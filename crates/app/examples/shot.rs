@@ -99,6 +99,7 @@ fn main() -> Outcome<()> {
             "alt" => run.send(Event::Mods(Mods { alt: true, ..Mods::default() })),
             "type" => run.send(Event::Text(next()?.to_owned())),
             "key" => run.send(Event::Key(key(next()?)?)),
+            "keyup" => run.send(Event::KeyUp(key(next()?)?)),
             "drop" => run.send(Event::File(next()?.into())),
             "new" => run.send(Event::Create(next()?.into())),
             "sleep" => {
