@@ -48,14 +48,10 @@ pub fn board(size: [f64; 2], kind: Kind, more: &str) -> String {
         )
     };
     let property = |name: &str, value: &str| {
-        format!(
-            r#"(property "Reference" "{name}" (at 0 0) (layer "F.SilkS")) (property "Value" "{value}" (at 0 0) (layer "F.Fab"))"#
-        )
+        format!(r#"(property "Reference" "{name}" (at 0 0) (layer "F.SilkS")) (property "Value" "{value}" (at 0 0) (layer "F.Fab"))"#)
     };
     let track = |x0: f64, y0: f64, x1: f64, y1: f64, width: f64| {
-        format!(
-            r#"(segment (start {x0} {y0}) (end {x1} {y1}) (width {width}) (layer "F.Cu") (net "/ANT"))"#
-        )
+        format!(r#"(segment (start {x0} {y0}) (end {x1} {y1}) (width {width}) (layer "F.Cu") (net "/ANT"))"#)
     };
     let antenna = match kind {
         Kind::Part => format!(
@@ -78,9 +74,7 @@ pub fn board(size: [f64; 2], kind: Kind, more: &str) -> String {
     };
     let mut vias = String::new();
     let mut via = |x: f64, y: f64| {
-        vias += &format!(
-            r#"(via (at {x} {y}) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net "GND"))"#
-        );
+        vias += &format!(r#"(via (at {x} {y}) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net "GND"))"#);
     };
     for i in 0..((w - 2.0) / 2.0) as usize {
         for j in 0..((h - 9.0) / 2.0) as usize {
@@ -122,21 +116,9 @@ pub fn measured() -> String {
     let (w, h, x, edge) = (26.0, 20.0, 11.5, 7.5);
     let mil = |v: f64| v * 0.0254;
     let rectangles = [
-        [0, 0, 20, 280],
-        [0, 260, 65, 280],
-        [45, 110, 65, 280],
-        [45, 110, 110, 130],
-        [90, 110, 110, 280],
-        [90, 260, 155, 280],
-        [135, 110, 155, 280],
-        [135, 110, 200, 130],
-        [180, 110, 200, 280],
-        [180, 260, 245, 280],
-        [225, 110, 245, 280],
-        [225, 110, 290, 130],
-        [20, 30, 293, 50],
-        [270, 110, 290, 280],
-        [270, 260, 435, 280],
+        [0, 0, 20, 280], [0, 260, 65, 280], [45, 110, 65, 280], [45, 110, 110, 130], [90, 110, 110, 280],
+        [90, 260, 155, 280], [135, 110, 155, 280], [135, 110, 200, 130], [180, 110, 200, 280], [180, 260, 245, 280],
+        [225, 110, 245, 280], [225, 110, 290, 130], [20, 30, 293, 50], [270, 110, 290, 280], [270, 260, 435, 280],
     ];
     let shapes: String = rectangles
         .iter()
@@ -154,26 +136,20 @@ pub fn measured() -> String {
     let end = edge + mil(200.0);
     let corner = x + mil(62.0);
     let zone = |layer: &str, fills: &[String]| {
-        let fills: String = fills
-            .iter()
-            .map(|f| format!(r#"(filled_polygon (layer "{layer}") (pts {}))"#, points(f)))
-            .collect();
+        let fills: String =
+            fills.iter().map(|f| format!(r#"(filled_polygon (layer "{layer}") (pts {}))"#, points(f))).collect();
         format!(
             r#"(zone (net "GND") (layer "{layer}") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.2)
             (fill yes) (polygon (pts {})) {fills})"#,
             points(&format!("0 0 {w} 0 {w} {h} 0 {h}"))
         )
     };
-    let box_of =
-        |x0: f64, y0: f64, x1: f64, y1: f64| format!("{x0} {y0} {x1} {y0} {x1} {y1} {x0} {y1}");
-    let front =
-        [box_of(0.0, edge, a, h), box_of(b, edge, w, h), box_of(a - 0.1, end + 1.6, b + 0.1, h)];
+    let box_of = |x0: f64, y0: f64, x1: f64, y1: f64| format!("{x0} {y0} {x1} {y0} {x1} {y1} {x0} {y1}");
+    let front = [box_of(0.0, edge, a, h), box_of(b, edge, w, h), box_of(a - 0.1, end + 1.6, b + 0.1, h)];
     let back = [box_of(0.0, edge, w, h), box_of(corner, edge - mil(60.0), w, edge + 0.1)];
     let mut vias = String::new();
     let mut via = |x: f64, y: f64| {
-        vias += &format!(
-            r#"(via (at {x} {y}) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net "GND"))"#
-        );
+        vias += &format!(r#"(via (at {x} {y}) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net "GND"))"#);
     };
     // The way to ground of the antenna, and those that keep the two sides together.
     via(x + mil(283.0), edge - mil(40.0));

@@ -322,11 +322,7 @@ impl Document {
                 };
                 Facts {
                     kind: "Copper area".to_owned(),
-                    title: if z.name.is_empty() {
-                        net.rsplit('/').next().unwrap_or(&net).to_owned()
-                    } else {
-                        z.name.clone()
-                    },
+                    title: if z.name.is_empty() { net.rsplit('/').next().unwrap_or(&net).to_owned() } else { z.name.clone() },
                     rows: vec![
                         ("Net", net),
                         ("Layers", self.layer_names(z.layers)),

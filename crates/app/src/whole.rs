@@ -443,10 +443,9 @@ impl App {
             "placing the parts" => {
                 ("Placing the parts", "Trying thousands of places for each of them.".to_owned())
             }
-            "trying a smaller board" => (
-                "Making the board smaller",
-                "As long as everything still gets connected.".to_owned(),
-            ),
+            "trying a smaller board" => {
+                ("Making the board smaller", "As long as everything still gets connected.".to_owned())
+            }
             "laying tracks" => {
                 ("Laying the tracks", "The layout with the best tracks is taken.".to_owned())
             }

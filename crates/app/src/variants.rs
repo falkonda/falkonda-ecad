@@ -668,8 +668,7 @@ impl App {
             let [x, y] = [0, 1].map(|i| (a[i].min(b[i]), a[i].max(b[i])));
             let is_seen = x.1 > 0.0 && y.1 > 0.0 && x.0 < w as f32 / k && y.0 < h as f32 / k;
             // A small sign in its middle, as large ones hide what is there.
-            let (mid, half) =
-                ([(x.0 + x.1) / 2.0, (y.0 + y.1) / 2.0], (x.1 - x.0).min(y.1 - y.0) / 2.0);
+            let (mid, half) = ([(x.0 + x.1) / 2.0, (y.0 + y.1) / 2.0], (x.1 - x.0).min(y.1 - y.0) / 2.0);
             let r = (half * 0.7).min(7.0);
             if is_seen && r > 1.5 {
                 lines.push(([mid[0] - r, mid[1] - r], [mid[0] + r, mid[1] + r]));

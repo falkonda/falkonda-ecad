@@ -29,8 +29,7 @@ impl Person {
     fn picks(&mut self, job: Job, does: Does) {
         self.app.open_job(Some(job));
         self.wait(0.05);
-        let at =
-            self.app.place_of_line(does).unwrap_or_else(|| panic!("{does:?} is not in the list"));
+        let at = self.app.place_of_line(does).unwrap_or_else(|| panic!("{does:?} is not in the list"));
         self.clicks_there(at);
     }
 
@@ -50,9 +49,7 @@ fn from_the_schematic_to_the_board_and_back() {
     let (mut p, dir) = with_signal("workflow", "IN");
     p.waits_for_the_path();
     p.picks(Job::Place, Does::PlaceAll);
-    p.waits_until("the parts are placed", |p| {
-        !p.doc().is_schematic() && p.app.layouts_there().is_some()
-    });
+    p.waits_until("the parts are placed", |p| !p.doc().is_schematic() && p.app.layouts_there().is_some());
     p.waits_until("the layers are known", |p| p.app.layers_offered().is_some());
 
     // Another number while the router still tries the layouts, and once more while it places.
@@ -173,10 +170,7 @@ fn wanders(p: &mut Person, seed: u64, steps: usize) -> Vec<String> {
             3 | 4 => {
                 p.picks(Job::Place, Does::PlaceAll);
                 p.wait(0.1);
-                if p.app.works_on().is_none()
-                    && p.app.notice.is_none()
-                    && p.app.layouts_there().is_none()
-                {
+                if p.app.works_on().is_none() && p.app.notice.is_none() && p.app.layouts_there().is_none() {
                     wrong.push(format!("Place does nothing after {done:?}"));
                 }
                 "Place".to_owned()
@@ -241,9 +235,7 @@ fn wanders(p: &mut Person, seed: u64, steps: usize) -> Vec<String> {
 fn nothing_gets_stuck_whatever_one_clicks() {
     let (mut p, dir) = with_signal("wander", "IN");
     p.app.run(Command::Arrange);
-    p.waits_until("the parts are placed", |p| {
-        !p.doc().is_schematic() && p.app.layers_offered().is_some()
-    });
+    p.waits_until("the parts are placed", |p| !p.doc().is_schematic() && p.app.layers_offered().is_some());
     p.waits_for_it();
     let mut wrong = Vec::new();
     for seed in 1..=6 {

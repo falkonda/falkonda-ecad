@@ -545,8 +545,7 @@ impl App {
                 (false, "") => "None".to_owned(),
                 (_, example) => format!("Such as {example}"),
             };
-            let is_count =
-                matches!(f.key, "pins" | "without" | "skip" | "polar" | "turned" | "flat");
+            let is_count = matches!(f.key, "pins" | "without" | "skip" | "polar" | "turned" | "flat");
             self.part_field(new, Spot::Size(f.key), place, &example, is_wrong);
             if !is_count {
                 let faint = text(theme::SMALL, theme::FAINT);

@@ -56,12 +56,7 @@ impl App {
                     self.ui.fill(place, 0.0, theme::HOVER);
                 }
                 let ink = if is_held { self.ui.light.ink() } else { theme::TEXT };
-                self.ui.text(
-                    place.inset(theme::PADDING, 0.0),
-                    Side::Left,
-                    name,
-                    text(theme::BODY, ink),
-                );
+                self.ui.text(place.inset(theme::PADDING, 0.0), Side::Left, name, text(theme::BODY, ink));
                 if r.clicked {
                     self.take_part(part);
                 }

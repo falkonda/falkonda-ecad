@@ -414,8 +414,7 @@ impl App {
         let matches = self.matching().is_some();
         let shapes = self.shaping().is_some();
         let fans = self.fanout().is_some();
-        let lays =
-            matches || fans || shapes || self.laying().is_some() && !self.is_dragging_copper();
+        let lays = matches || fans || shapes || self.laying().is_some() && !self.is_dragging_copper();
         let auto = !doc.is_schematic()
             && !lays
             && self.shows_auto()
@@ -480,10 +479,7 @@ impl App {
         let (title, rows) = match &doc.pages {
             Some(p) => {
                 let parts = p.design.parts.iter().filter(|p| !p.reference.starts_with('#')).count();
-                (
-                    "Schematic",
-                    vec![("Parts", number(parts)), ("Sheets", number(p.design.sheets.len()))],
-                )
+                ("Schematic", vec![("Parts", number(parts)), ("Sheets", number(p.design.sheets.len()))])
             }
             None => {
                 let (b, unit) = (&doc.board, self.unit);
@@ -491,21 +487,17 @@ impl App {
                 let edge = doc.edge();
                 if !edge.is_empty() {
                     let (w, h) = edge.size();
-                    let short =
-                        |v: i64| unit.length(v as f64).replace(&format!(" {}", unit.name()), "");
+                    let short = |v: i64| unit.length(v as f64).replace(&format!(" {}", unit.name()), "");
                     rows.push(("Size", format!("{} × {}", short(w), unit.length(h as f64))));
                 }
                 rows.push(("Copper layers", number(crate::layers::count(b))));
                 rows.push(("Parts", number(b.footprints.len())));
                 rows.push(("Vias", number(b.vias.len())));
                 if let Some(loose) = doc.loose.as_ref().filter(|l| l.has_nets()) {
-                    rows.push((
-                        "To connect",
-                        match loose.lines.len() {
-                            0 => "nothing".to_owned(),
-                            n => number(n),
-                        },
-                    ));
+                    rows.push(("To connect", match loose.lines.len() {
+                        0 => "nothing".to_owned(),
+                        n => number(n),
+                    }));
                 }
                 ("Board", rows)
             }
@@ -520,12 +512,7 @@ impl App {
         }
         rest.cut_top(8.0);
         let hint = "Click on anything to see what it is and to change it.";
-        self.ui.paragraph(
-            rest.inset(theme::PADDING, 0.0),
-            hint,
-            16.0,
-            text(theme::SMALL, theme::FAINT),
-        );
+        self.ui.paragraph(rest.inset(theme::PADDING, 0.0), hint, 16.0, text(theme::SMALL, theme::FAINT));
     }
 
     /// The tasks of a course, joined by a track as far as they are done.
