@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 const MAX_ERROR: Nm = 10_000;
 /// Between a name and what it stands beside.
-const GAP: Nm = 150_000;
+pub(crate) const GAP: Nm = 150_000;
 /// And between two names in one line, as they would read as one word.
 const WORD: Nm = 500_000;
 /// Rows of places around a part, each this much further away. The far ones only win if the others are taken.
@@ -47,8 +47,8 @@ pub struct Label {
 }
 
 /// The smallest letters that can be read and that all makers print, and their lines compared with that.
-const SMALL: Nm = 800_000;
-const LINES: f64 = 0.15;
+pub(crate) const SMALL: Nm = 800_000;
+pub(crate) const LINES: f64 = 0.15;
 /// What small letters cost, in millimetres away from the part.
 const SMALLER: f64 = 0.8;
 

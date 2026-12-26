@@ -1,0 +1,528 @@
+//! Print that belongs to the board and not to a footprint: "5V" beside the pin of a connector, "RESET"
+//! at a button, a title, a logo. What stands beside a part goes along with it, off the pads and lines at
+//! the new place. The rest stays where it is, unless a part came to lie there.
+
+use crate::art::{Free, Print};
+use crate::labels::{GAP, SMALL, LINES, body, gap, letters};
+use crate::problem::{BACK, FRONT, shifted};
+use crate::proposal::PartMove;
+use crate::state::middle;
+use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
+use ecad_edit::{is_group, with_members};
+use ecad_geom::{Angle, MM, Nm, Pt, Rect, pt};
+use ecad_poly::PolySet;
+use ecad_sexpr::{Doc, Kind, NodeId};
+use ecad_shape::closed::board_area;
+use ecad_shape::item::{self, drawing, pad_copper};
+use std::collections::{HashMap, HashSet};
+
+const MAX_ERROR: Nm = 10_000;
+const SILK: [Layer; 2] = [Layer::F_SILK, Layer::B_SILK];
+const COPPER: [Layer; 2] = [Layer::F_CU, Layer::B_CU];
+
+// How far a print may be from the part that it speaks of, in millimetres.
+/// From one that people touch, plug in or look at, as these are what labels are for.
+const FROM_HANDS: f64 = 4.0;
+/// From one with a pin on a net of that name.
+const FROM_NET: f64 = 3.0;
+const FROM_OTHERS: f64 = 1.0;
+/// How much nearer to its pin than to the next one a label must be to mean this one.
+const CLEAR: f64 = 0.1;
+/// Graphics larger than this are logos, and not marks at a part.
+const MARK: i64 = 5 * MM as i64;
+
+/// How far from its place a label looks for a free one, and in what steps.
+const FAR: Nm = 6 * MM;
+const STEP: Nm = 250_000;
+/// The same for titles and logos, which look on the whole board.
+const WIDE_STEP: Nm = 500_000;
+
+/// Drawings with less between them, in millimetres, are one logo.
+const WHOLE: f64 = 1.5;
+
+// What a square millimetre of overlap costs, compared with a millimetre away from the best place.
+const ON_PRINT: f64 = 30.0;
+const ON_BODY: f64 = 6.0;
+const OFF_BOARD: f64 = 60.0;
+const TOUCH: f64 = 2.0;
+/// Nearer to another pin than to its own, which can make a person connect it the wrong way round.
+const WRONG_PIN: f64 = 40.0;
+const TURNED: f64 = 0.5;
+const SMALLER: f64 = 1.0;
+
+/// Something printed, as large as it moves: a text, or drawings that touch or are in one group.
+struct Piece {
+    nodes: Vec<NodeId>,
+    side: usize,
+    room: Rect,
+    /// If it is one text and nothing else.
+    text: Option<Text>,
+}
+
+/// A label and the part, and maybe the pin, that it speaks of.
+struct Label {
+    piece: Piece,
+    part: NodeId,
+    pad: Option<NodeId>,
+    /// How far the pin is from it.
+    away: f64,
+}
+
+/// What is printed on the board itself, as it was before parts moved.
+pub(crate) struct Loose {
+    labels: Vec<Label>,
+    /// What speaks of no part.
+    others: Vec<Piece>,
+}
+
+fn is_locked(doc: &Doc, n: NodeId) -> bool {
+    doc.args(n).any(|a| match doc.head(a) {
+        Some("locked") => doc.arg(a, 0).is_none_or(|v| doc.raw(v) != "no"),
+        _ => doc.kind(a) == Kind::Atom && doc.raw(a) == "locked",
+    })
+}
+
+fn side_of(layer: Layer) -> Option<usize> {
+    SILK.iter().position(|&l| l == layer)
+}
+
+/// Around a text as it is drawn.
+fn around(t: &Text) -> Rect {
+    item::text(t, &t.text, MAX_ERROR).bounds()
+}
+
+/// Everything loose that is printed and not locked.
+fn pieces(board: &Board) -> Vec<Piece> {
+    let doc = &board.doc;
+    let mut all: Vec<Piece> = Vec::new();
+    for t in board.texts.iter().filter(|t| t.visible) {
+        if let Some(side) = side_of(t.layer) {
+            all.push(Piece { nodes: vec![t.node], side, room: around(t), text: Some(t.clone()) });
+        }
+    }
+    for s in &board.shapes {
+        for side in [FRONT, BACK].into_iter().filter(|&i| s.layers.contains(SILK[i])) {
+            let room = drawing(&s.geometry, s.width, false, MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds()));
+            all.push(Piece { nodes: vec![s.node], side, room, text: None });
+        }
+    }
+    all.retain(|p| !p.room.is_empty() && !is_locked(doc, p.nodes[0]));
+    if all.is_empty() {
+        return all;
+    }
+    // Groups stay together, and drawings that touch.
+    let groups = doc.args(doc.root()).filter(|&n| is_group(doc, n));
+    let mut group_of: HashMap<NodeId, usize> = HashMap::new();
+    let mut fixed: HashSet<usize> = HashSet::new();
+    for (i, group) in groups.enumerate() {
+        if is_locked(doc, group) {
+            fixed.insert(i);
+        }
+        with_members(doc, &[group]).into_iter().for_each(|n| _ = group_of.insert(n, i));
+    }
+    all.retain(|p| group_of.get(&p.nodes[0]).is_none_or(|g| !fixed.contains(g)));
+    let mut out: Vec<(Option<usize>, Piece)> = Vec::new();
+    for piece in all {
+        let mut own = (group_of.get(&piece.nodes[0]).copied(), piece);
+        while let Some(i) = out.iter().position(|(group, p)| {
+            let is_one = match (&p.text, &own.1.text) {
+                (None, None) => p.room.touches(&own.1.room),
+                (Some(_), None) => frames(&own.1.room, &p.room),
+                (None, Some(_)) => frames(&p.room, &own.1.room),
+                _ => false,
+            };
+            p.side == own.1.side && *group == own.0 && (group.is_some() || is_one)
+        }) {
+            let (_, with) = out.swap_remove(i);
+            own.1.nodes.extend(with.nodes);
+            own.1.room = own.1.room.union(with.room);
+            own.1.text = None;
+        }
+        out.push(own);
+    }
+    out.into_iter().map(|p| p.1).collect()
+}
+
+/// Whether a drawing is there to stand around one text.
+fn frames(drawing: &Rect, text: &Rect) -> bool {
+    let area = |r: &Rect| r.size().0 * r.size().1;
+    drawing.contains(text.min) && drawing.contains(text.max) && area(drawing) < 4 * area(text)
+}
+
+/// Whether a text names a net, such as "5V" for `+5V` or "SIG" for `/Sensor/SIG`.
+fn names_net(text: &str, net: &str) -> bool {
+    let plain = |s: &str| s.trim().trim_start_matches(['+', '/', '~']).to_ascii_uppercase();
+    let last = net.rsplit('/').next().unwrap_or(net);
+    !text.trim().is_empty() && plain(text) == plain(last)
+}
+
+/// Whether labels on boards usually speak of such a part.
+fn is_for_people(f: &Footprint) -> bool {
+    let known = ["J", "P", "CN", "CON", "X", "SW", "S", "BT", "B", "BAT", "TP", "LED", "F", "RV", "JP"];
+    letters(f.reference()).is_some_and(|l| known.contains(&l)) || f.lib_id.to_ascii_uppercase().contains("LED")
+}
+
+/// How far a pin is from the middle of a label, as long ones reach past other pins.
+fn from_middle(label: &Rect, pin: &Rect) -> f64 {
+    gap(&Rect::of([middle(label)]), pin)
+}
+
+fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
+    let own = f.pads.iter().find(|p| p.node == pad);
+    own.map_or(Rect::EMPTY, |p| pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds())))
+}
+
+/// Whether a text is the name of the board, who made it, or its revision.
+fn is_title(board: &Board, text: &str) -> bool {
+    // A revision such as "C" alone is in many texts.
+    let has = |value: &str| value.len() >= 4 && text.contains(value);
+    let words = |s: &str| -> Vec<String> { s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_uppercase).collect() };
+    let (own, title) = (words(text), words(&board.title));
+    has(&board.title)
+        || board.title_block.iter().any(|(_, value)| has(value))
+        || own.first().is_some_and(|w| w.len() >= 4 && title.first() == Some(w))
+        || own.iter().any(|w| w == "REV" || w == "REVISION")
+}
+
+/// The part that a piece speaks of.
+fn owner(board: &Board, piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> {
+    let (w, h) = piece.room.size();
+    if piece.text.is_none() && w.max(h) > MARK {
+        return None;
+    }
+    let text = piece.text.as_ref().map_or("", |t| &t.text);
+    if is_title(board, text) {
+        return None;
+    }
+    let mut best: Option<(f64, &Footprint)> = None;
+    for f in board.footprints.iter().filter(|f| !f.pads.is_empty()) {
+        let room = body(f)[piece.side];
+        let room = if room.is_empty() { body(f)[1 - piece.side] } else { room };
+        let away = gap(&piece.room, &room);
+        let is_named = f.pads.iter().any(|p| p.net != NetId::NONE && names_net(text, &board.nets[p.net.0 as usize]));
+        let far = match (is_for_people(f), is_named) {
+            (true, _) => FROM_HANDS,
+            (false, true) => FROM_NET,
+            _ => FROM_OTHERS,
+        };
+        let cost = away - far - if is_named && is_for_people(f) { FROM_NET } else { 0.0 };
+        if away <= far && best.is_none_or(|b| cost < b.0) {
+            best = Some((cost, f));
+        }
+    }
+    let f = best?.1;
+    let mut pads: Vec<(f64, &ecad_board::Pad)> = f.pads.iter().map(|p| (from_middle(&piece.room, &pad_room(f, p.node, piece.side)), p)).collect();
+    pads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The only pin of that name, or else the nearest one if it is clear which that is.
+    let mut named = pads.iter().filter(|p| p.1.net != NetId::NONE && names_net(text, &board.nets[p.1.net.0 as usize]));
+    let named = named.next().filter(|_| named.next().is_none());
+    let pad = named.or(pads.first()).filter(|first| {
+        let next = pads.iter().find(|p| p.1.net != first.1.net);
+        next.is_some_and(|n| n.0 >= first.0 + CLEAR || named.is_some())
+    });
+    Some((f.node, pad.map(|p| p.1.node), pad.map_or(0.0, |p| p.0)))
+}
+
+/// What a print has to keep off on one side of the board, and what each square millimetre of it costs.
+struct Taken {
+    things: [Vec<(Rect, f64)>; 2],
+    area: Option<PolySet>,
+}
+
+fn overlap(a: &Rect, b: &Rect) -> f64 {
+    let (w, h) = (a.max.x.min(b.max.x) - a.min.x.max(b.min.x), a.max.y.min(b.max.y) - a.min.y.max(b.min.y));
+    if w <= 0 || h <= 0 { 0.0 } else { f64::from(w) * f64::from(h) / f64::from(MM).powi(2) }
+}
+
+impl Taken {
+    /// Without the print of `moving`, and without names of parts that look for their own place later.
+    fn new(board: &Board, moving: &HashSet<NodeId>, renamed: &HashSet<NodeId>) -> Taken {
+        let mut things: [Vec<(Rect, f64)>; 2] = Default::default();
+        for f in &board.footprints {
+            let own_names: Vec<NodeId> = match renamed.contains(&f.node) {
+                true => crate::labels::names_of(f).map(|t| t.node).collect(),
+                false => Vec::new(),
+            };
+            for (side, things) in things.iter_mut().enumerate() {
+                for p in f.pads.iter().filter(|p| p.layers.contains(COPPER[side]) || p.drill.is_some()) {
+                    let hole = p.drill.map_or(0, |d| d.size.x.max(d.size.y) / 2);
+                    let room = pad_room(f, p.node, side).union(Rect::of([p.position]).grown(hole));
+                    things.push((room.grown(GAP / 2), ON_PRINT));
+                }
+                let lines = f.shapes.iter().filter(|s| s.layers.contains(SILK[side]));
+                let lines = lines.flat_map(|s| drawing(&s.geometry, s.width, false, MAX_ERROR));
+                things.extend(lines.map(|s| (s.bounds().grown(GAP / 2), ON_PRINT)));
+                let texts = f.texts.iter().filter(|t| t.visible && t.layer == SILK[side] && !own_names.contains(&t.node));
+                things.extend(texts.map(|t| (around(t), ON_PRINT)));
+            }
+            let side = usize::from(f.side == Layer::B_CU);
+            things[side].push((body(f)[side], ON_BODY));
+        }
+        for t in board.texts.iter().filter(|t| t.visible && !moving.contains(&t.node)) {
+            if let Some(side) = side_of(t.layer) {
+                things[side].push((around(t), ON_PRINT));
+            }
+        }
+        for s in board.shapes.iter().filter(|s| !moving.contains(&s.node)) {
+            for side in [FRONT, BACK].into_iter().filter(|&i| s.layers.contains(SILK[i])) {
+                let lines = drawing(&s.geometry, s.width, false, MAX_ERROR);
+                things[side].extend(lines.iter().map(|s| (s.bounds().grown(GAP / 2), ON_PRINT)));
+            }
+        }
+        let closed = board_area(board, MAX_ERROR);
+        Taken { things, area: closed.is_good.then_some(closed.area).filter(|a| !a.is_empty()) }
+    }
+
+    fn cost(&self, room: &Rect, side: usize) -> f64 {
+        let corners = |r: Rect| [r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)];
+        let is_off = self.area.as_ref().is_some_and(|a| corners(room.grown(GAP)).iter().any(|&c| !a.contains(c)));
+        let hits = self.things[side].iter().map(|(r, cost)| (overlap(room, r), cost)).filter(|h| h.0 > 0.0);
+        hits.map(|(area, cost)| cost * area + if *cost >= ON_PRINT { TOUCH } else { 0.0 }).sum::<f64>()
+            + if is_off { OFF_BOARD } else { 0.0 }
+    }
+
+    /// Whether nothing is in the way of print there, apart from bodies of parts.
+    fn is_free(&self, room: &Rect, side: usize) -> bool {
+        self.cost(room, side) < TOUCH
+    }
+}
+
+impl Loose {
+    pub fn new(board: &Board) -> Loose {
+        let mut out = Loose { labels: Vec::new(), others: Vec::new() };
+        for piece in pieces(board) {
+            match owner(board, &piece) {
+                Some((part, pad, away)) => out.labels.push(Label { piece, part, pad, away }),
+                None => out.others.push(piece),
+            }
+        }
+        out
+    }
+
+    /// Takes labels along with the parts that moved. For before their names look for a place.
+    pub fn follow(&self, e: &mut Edit, moves: &[PartMove]) -> Result<(), EditError> {
+        let moves: HashMap<NodeId, &PartMove> = moves.iter().filter(|m| m.is_change()).map(|m| (m.node, m)).collect();
+        let own: Vec<(&Label, &PartMove)> = self.labels.iter().filter_map(|l| Some((l, *moves.get(&l.part)?))).collect();
+        if own.is_empty() {
+            return Ok(());
+        }
+        let moving = own.iter().flat_map(|(l, _)| l.piece.nodes.iter().copied()).collect();
+        let mut taken = Taken::new(e.refresh(), &moving, &moves.keys().copied().collect());
+        for (l, m) in own {
+            let mut old = m.from_angle.0;
+            let mut center = middle(&l.piece.room);
+            let mut side = l.piece.side;
+            if m.flips {
+                // As the part is turned over.
+                e.flip_upright(&l.piece.nodes, m.from)?;
+                old = -old;
+                center = pt(center.x, 2 * m.from.y - center.y);
+                side = 1 - side;
+            }
+            let by = Angle(m.angle.0 - old).normalized();
+            let wanted = (center - m.from).rotated(by) + m.to;
+            let place = l.best(e.board(), &taken, side, wanted, by);
+            let Place { at, turn, small } = place;
+            l.piece.turn(e, center, turn)?;
+            if let Some((size, thickness)) = small {
+                e.set_text_size(l.piece.nodes[0], size, thickness)?;
+            }
+            // Letters of another size may not be around the same middle.
+            let now = room_of(e.refresh(), &l.piece.nodes, side);
+            e.translate(&l.piece.nodes, at - middle(&now))?;
+            taken.things[side].push((shifted(&now, at - middle(&now)), ON_PRINT));
+        }
+        Ok(())
+    }
+
+    /// Gives titles and logos that parts came to lie on a free place, as near as there is one. For when
+    /// all else has its place.
+    pub fn make_room(&self, e: &mut Edit) -> Result<(), EditError> {
+        let own = self.others.iter().flat_map(|p| p.nodes.iter().copied()).collect();
+        let taken = Taken::new(e.refresh(), &own, &HashSet::new());
+        let hit: Vec<&Piece> = self.others.iter().filter(|p| !taken.is_free(&p.room, p.side)).collect();
+        if hit.is_empty() {
+            return Ok(());
+        }
+        let moving: HashSet<NodeId> = hit.iter().flat_map(|p| p.nodes.iter().copied()).collect();
+        let Some(mut free) = Free::new(e.board(), &moving) else { return Ok(()) };
+        let mut left: Vec<Piece> = hit.into_iter().map(|p| Piece { nodes: p.nodes.clone(), text: p.text.clone(), ..*p }).collect();
+        // The largest first.
+        left.sort_by_key(|p| p.room.size().0 * p.room.size().1);
+        while let Some(piece) = left.pop() {
+            if !piece.settle(e, &mut free)? {
+                left.extend(piece.halves(e.refresh()).into_iter().flatten());
+                left.sort_by_key(|p| p.room.size().0 * p.room.size().1);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Around print as it is now.
+fn room_of(board: &Board, nodes: &[NodeId], side: usize) -> Rect {
+    let texts = board.texts.iter().filter(|t| nodes.contains(&t.node)).map(around);
+    let shapes = board.shapes.iter().filter(|s| nodes.contains(&s.node) && s.layers.contains(SILK[side]));
+    let shapes = shapes.flat_map(|s| drawing(&s.geometry, s.width, false, MAX_ERROR)).map(|s| s.bounds());
+    texts.chain(shapes).fold(Rect::EMPTY, Rect::union)
+}
+
+/// Where the middle of a label goes, how it is turned, and the size of its letters if they get smaller.
+struct Place {
+    at: Pt,
+    turn: Angle,
+    small: Option<(Pt, Nm)>,
+}
+
+/// Letters of at least the smallest size that can be read, so many times as large as they are.
+fn smaller(board: &Board, t: &Text, times: f64) -> Option<(Pt, Nm)> {
+    let least = ecad_rules::Settings::of(board).setup.text_height.max(SMALL);
+    let high = ((f64::from(t.size.y) * times) as Nm).max(least);
+    let wide = i64::from(t.size.x) * i64::from(high) / i64::from(t.size.y.max(1));
+    (high < t.size.y).then_some((pt(wide as Nm, high), (f64::from(high) * LINES) as Nm))
+}
+
+/// How large a box is once it lies across.
+fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
+    let (w, h) = room.size();
+    let (w, h) = if is_across { (h, w) } else { (w, h) };
+    pt((w as f64 * times / 2.0) as Nm, (h as f64 * times / 2.0) as Nm)
+}
+
+impl Label {
+    fn best(&self, board: &Board, taken: &Taken, side: usize, wanted: Pt, by: Angle) -> Place {
+        let part = board.footprints.iter().find(|f| f.node == self.part);
+        let rooms: Vec<(bool, Rect)> = part.into_iter().flat_map(|f| {
+            let net = f.pads.iter().find(|p| Some(p.node) == self.pad).map(|p| p.net);
+            let own = f.pads.iter().filter(move |p| Some(p.node) == self.pad || Some(p.net) != net);
+            own.map(move |p| (Some(p.node) == self.pad, pad_room(f, p.node, side)))
+        }).collect();
+        // A mark turns with its part. Letters stay level, as they were, if there is room for it.
+        let turns = self.piece.text.is_none();
+        let quarter = (by.0 / 90.0).round().rem_euclid(2.0) == 1.0;
+        let small = self.piece.text.as_ref().and_then(|t| smaller(board, t, 0.0));
+        let times = small.map_or(1.0, |s| f64::from(s.0.y) / f64::from(self.piece.text.as_ref().map_or(1, |t| t.size.y)));
+        let shapes: Vec<(bool, bool, f64)> = match turns {
+            true => vec![(quarter, false, 0.0)],
+            false => {
+                let normal = [(false, false, 0.0), (true, false, TURNED)];
+                let small = [(false, true, SMALLER), (true, true, SMALLER + TURNED)];
+                if small_is(&self.piece, times) { normal.into_iter().chain(small).collect() } else { normal.to_vec() }
+            }
+        };
+        let near: Vec<(Rect, f64)> = {
+            let reach = Rect::of([wanted]).grown(FAR + half_of(&self.piece.room, false, 1.0).x + half_of(&self.piece.room, false, 1.0).y);
+            taken.things[side].iter().filter(|t| t.0.touches(&reach)).copied().collect()
+        };
+        let here = Taken { things: if side == FRONT { [near, Vec::new()] } else { [Vec::new(), near] }, area: taken.area.clone() };
+        let mut best = (f64::INFINITY, Place { at: wanted, turn: Angle(0.0), small: None });
+        let steps = FAR / STEP;
+        for &(is_across, is_small, extra) in &shapes {
+            let half = half_of(&self.piece.room, is_across, if is_small { times } else { 1.0 });
+            for (x, y) in (-steps..=steps).flat_map(|x| (-steps..=steps).map(move |y| (x, y))) {
+                let off = pt(x * STEP, y * STEP);
+                let far = f64::from(off.x).hypot(f64::from(off.y)) / f64::from(MM);
+                if far + extra >= best.0 {
+                    continue;
+                }
+                let at = wanted + off;
+                let room = Rect { min: at - half, max: at + half };
+                let mut cost = far + extra + here.cost(&room, side);
+                if self.pad.is_some() {
+                    let least = |own: bool| rooms.iter().filter(|r| r.0 == own).map(|r| from_middle(&room, &r.1)).fold(f64::INFINITY, f64::min);
+                    let (own, other) = (least(true), least(false));
+                    cost += (own - self.away).max(0.0) + if other < own + CLEAR { WRONG_PIN } else { 0.0 };
+                }
+                if cost < best.0 {
+                    let turn = if turns { by } else { Angle(if is_across { 90.0 } else { 0.0 }) };
+                    best = (cost, Place { at, turn, small: small.filter(|_| is_small) });
+                }
+            }
+        }
+        best.1
+    }
+}
+
+/// Whether smaller letters would make a difference.
+fn small_is(piece: &Piece, times: f64) -> bool {
+    piece.text.is_some() && times < 0.95
+}
+
+impl Piece {
+    /// Turns it. A text gets the angle that it had at first and so much more, however it was turned over.
+    fn turn(&self, e: &mut Edit, about: Pt, by: Angle) -> Result<(), EditError> {
+        let mut by = by;
+        if let Some(t) = &self.text {
+            let now = e.refresh().texts.iter().find(|n| n.node == t.node).map_or(t.angle, |n| n.angle);
+            by = Angle(t.angle.0 + by.0 - now.0);
+        }
+        let by = by.normalized();
+        if by.0 != 0.0 { e.rotate(&self.nodes, about, by) } else { Ok(()) }
+    }
+
+    /// Several logos side by side that have no room together, parted where the widest gap is. Nothing for
+    /// a single one.
+    fn halves(&self, board: &Board) -> Option<[Piece; 2]> {
+        let rooms: Vec<Rect> = self.nodes.iter().map(|&n| room_of(board, &[n], self.side)).collect();
+        // Grows one half by what is nearest to it, and remembers where it had to go the farthest.
+        let mut left: Vec<usize> = (1..rooms.len()).collect();
+        let mut order = vec![0];
+        let mut far: Vec<f64> = left.iter().map(|&i| gap(&rooms[0], &rooms[i])).collect();
+        let mut widest = (WHOLE, 0);
+        while let Some(next) = (0..left.len()).min_by(|&a, &b| far[a].total_cmp(&far[b])) {
+            let (i, away) = (left.swap_remove(next), far.swap_remove(next));
+            if away > widest.0 {
+                widest = (away, order.len());
+            }
+            order.push(i);
+            far.iter_mut().zip(&left).for_each(|(f, &other)| *f = f.min(gap(&rooms[i], &rooms[other])));
+        }
+        let (a, b) = order.split_at(widest.1);
+        (!a.is_empty()).then(|| [a, b].map(|half| {
+            let nodes: Vec<NodeId> = half.iter().map(|&i| self.nodes[i]).collect();
+            let text = board.texts.iter().find(|t| nodes == [t.node]).cloned();
+            Piece { side: self.side, room: room_of(board, &nodes, self.side), nodes, text }
+        }))
+    }
+
+    /// Moves it to the nearest free place, turned, on the other side or with smaller letters if need be.
+    /// Gives whether there was one.
+    fn settle(&self, e: &mut Edit, free: &mut Free) -> Result<bool, EditError> {
+        let center = middle(&self.room);
+        let print = |is_across: bool, times: f64, side: usize| {
+            let half = half_of(&self.room, is_across, times);
+            Print::plain(Rect { min: pt(-half.x, -half.y), max: half }, side)
+        };
+        const TIMES: [f64; 4] = [1.0, 0.75, 0.5, 0.35];
+        let sizes = if self.text.is_some() { &TIMES[..] } else { &TIMES[..1] };
+        for &times in sizes {
+            let small = self.text.as_ref().and_then(|t| smaller(e.board(), t, times));
+            if times < 1.0 && small.is_none() {
+                break;
+            }
+            let real = match (&self.text, small) {
+                (Some(t), Some(s)) => f64::from(s.0.y) / f64::from(t.size.y),
+                _ => 1.0,
+            };
+            for (flips, is_across) in [(false, false), (false, true), (true, false), (true, true)] {
+                let side = if flips { 1 - self.side } else { self.side };
+                let own = print(is_across, real, side);
+                let Some(at) = free.nearest(&own, center, WIDE_STEP) else { continue };
+                if flips {
+                    e.flip_upright(&self.nodes, center)?;
+                }
+                // Turned over from left to right, so that nothing stands on its head.
+                let over = if flips && self.text.is_none() { 180.0 } else { 0.0 };
+                self.turn(e, center, Angle(over + if is_across { 90.0 } else { 0.0 }))?;
+                if let (Some((size, thickness)), true) = (small, times < 1.0) {
+                    e.set_text_size(self.nodes[0], size, thickness)?;
+                }
+                let now = room_of(e.refresh(), &self.nodes, side);
+                e.translate(&self.nodes, at - middle(&now))?;
+                free.take(&own.at(at));
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}

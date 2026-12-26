@@ -7,6 +7,7 @@ use crate::alike::Alike;
 use crate::cover::cover;
 use crate::edge::{EdgeWish, Facing, facing, notch};
 use crate::heat::{Warming, warmings};
+use crate::held;
 use crate::shield::{Cover, covers};
 use crate::frame::{Outline, frame, holes_to_corners, heaped};
 use crate::labels::names_of;
@@ -88,6 +89,8 @@ pub struct Part {
     /// Where it stays if it is fixed, and otherwise the same as `start`.
     pub home: Place,
     pub is_fixed: bool,
+    /// Locked tracks lead from it to other parts, so it stays.
+    pub is_held: bool,
     /// Where a person wants it.
     pub wish: Option<Wish>,
     /// How many of the limits of height it is too tall for, the lowest ones, on its own side and on the
@@ -670,7 +673,9 @@ impl Problem {
         };
         let via = class(0).get(Size::ViaDiameter).unwrap_or(600_000).max(setup.via_diameter) + clearance;
 
-        let mut stays = what_stays(board, &roles, options, (!has_no_outline).then_some(&closed.area));
+        let pieces = held::pieces(board);
+        let held: HashSet<NodeId> = pieces.iter().filter(|p| p.holds()).flat_map(|p| p.parts.iter().copied()).collect();
+        let mut stays = what_stays(board, &roles, options, (!has_no_outline).then_some(&closed.area), &held);
         let cuts = |f: &Footprint| f.shapes.iter().any(|s| s.layers.contains(Layer::EDGE));
         let loose: Vec<usize> = (0..stays.len()).filter(|&i| !stays[i] && cuts(&board.footprints[i])).collect();
         if !loose.is_empty() && !has_no_outline {
@@ -749,7 +754,14 @@ impl Problem {
         };
         let fixed = board.footprints.iter().zip(&parts).filter(|(_, p)| p.is_fixed);
         let zones = board.zones.iter().chain(fixed.flat_map(|(f, _)| &f.zones));
-        let blocked: Vec<_> = zones.filter_map(keep_out).collect();
+        let mut blocked: Vec<_> = zones.filter_map(keep_out).collect();
+        // Locked copper of parts that move goes with them. Parts keep off all other.
+        let moving: HashSet<NodeId> = parts.iter().filter(|p| !p.is_fixed).map(|p| p.node).collect();
+        let stay = pieces.iter().filter(|p| p.parts.is_disjoint(&moving));
+        blocked.extend(stay.flat_map(|p| p.keep_out(clearance)));
+        for (p, stays) in parts.iter_mut().zip(&stays) {
+            p.is_held = *stays && held.contains(&p.node);
+        }
         let region = Region::new(&area, &blocked);
         let low = heights.regions(&area, &blocked);
         crate::wish::settle(&mut parts, &region);
@@ -941,6 +953,7 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
             too_tall: None,
             edge,
             notch: notch(f).filter(|_| base == 0.0),
+            is_held: false,
             is_fixed: is_fixed || pads.is_empty() && first_is_empty(&shapes[0]),
             ride: None,
             flip: (options.both_sides && !is_fixed && wish.is_none_or(|w| w.side.is_none())).then_some(FLIPPED),
@@ -1042,7 +1055,7 @@ fn join_units(board: &Board, parts: &mut [Part], is_new: bool) {
 }
 
 /// Which parts are not to be moved.
-fn what_stays(board: &Board, roles: &Roles, options: &Options, area: Option<&PolySet>) -> Vec<bool> {
+fn what_stays(board: &Board, roles: &Roles, options: &Options, area: Option<&PolySet>, held: &HashSet<NodeId>) -> Vec<bool> {
     let heaped = heaped(board);
     let is_on_board = |f: &Footprint| {
         let middle = |p: &Pad| p.position;
@@ -1061,7 +1074,7 @@ fn what_stays(board: &Board, roles: &Roles, options: &Options, area: Option<&Pol
         if matches!(wish(f), Some(Ok(_))) {
             return false;
         }
-        if role.kind == Kind::Graphic {
+        if role.kind == Kind::Graphic || held.contains(&f.node) && !heaped {
             return true;
         }
         let is_for_hands = matches!(role.kind, Kind::Connector | Kind::Switch | Kind::Battery);
