@@ -220,7 +220,7 @@ fn compare(path: &Path, newest: u32, save: Option<&Path>, renderer: &Mutex<Rende
                 break;
             }
         };
-        let paint = Paint { surface: Surface::Layer(layer), color: [1.0; 4] };
+        let paint = Paint::new(Surface::Layer(layer), [1.0; 4]);
         let ours: Vec<u8> = {
             let mut r = renderer.lock().map_err(|_| "the renderer failed earlier")?;
             let model = r.upload(&scene);

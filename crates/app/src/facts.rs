@@ -216,7 +216,7 @@ impl Document {
             rows.push(("Tracks", tracks.to_string()));
         }
         rows.extend((vias > 0).then(|| ("Vias", vias.to_string())));
-        rows.extend((zones > 0).then(|| ("Zones", zones.to_string())));
+        rows.extend((zones > 0).then(|| ("Copper areas", zones.to_string())));
         Facts {
             kind: "Net".to_owned(),
             title: self.net_name(n).to_owned(),
@@ -321,12 +321,8 @@ impl Document {
                     net => self.net_name(net).to_owned(),
                 };
                 Facts {
-                    kind: "Zone".to_owned(),
-                    title: if z.name.is_empty() {
-                        self.layer_names(z.layers)
-                    } else {
-                        z.name.clone()
-                    },
+                    kind: "Copper area".to_owned(),
+                    title: if z.name.is_empty() { net.rsplit('/').next().unwrap_or(&net).to_owned() } else { z.name.clone() },
                     rows: vec![
                         ("Net", net),
                         ("Layers", self.layer_names(z.layers)),

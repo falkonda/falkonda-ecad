@@ -8,7 +8,8 @@ mod picture;
 
 use bytemuck::{Pod, Zeroable};
 use ecad_geom::{Pt, Rect, pt};
-use ecad_scene::{Item, Scene, Surface};
+use ecad_board::Layer;
+use ecad_scene::{Item, Scene, Source, Surface};
 use picture::{GpuTile, Textures};
 use std::fmt;
 use std::mem::{offset_of, size_of};
@@ -79,6 +80,22 @@ pub struct Paint {
     pub surface: Surface,
     /// Red, green, blue and opacity, 0 to 1, as on screen.
     pub color: [f32; 4],
+    pub only: Only,
+}
+
+/// What of a surface is drawn.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Only {
+    #[default]
+    All,
+    /// Pads, which stay bare where the rest is covered.
+    Pads,
+}
+
+impl Paint {
+    pub const fn new(surface: Surface, color: [f32; 4]) -> Paint {
+        Paint { surface, color, only: Only::All }
+    }
 }
 
 #[repr(C)]
@@ -127,10 +144,13 @@ impl Model {
     pub fn hide(&mut self, scene: &Scene, items: &[u32]) {
         for ((_, gpu), sheet) in self.sheets.iter_mut().zip(&scene.sheets) {
             let bars = items.iter().map(|&i| sheet.bars_of(i));
-            gpu.shown_bars = others(sheet.bars.len(), bars);
+            gpu.all.bars = others(sheet.bars.len(), bars);
             let triangles = items.iter().map(|&i| sheet.triangles_of(i));
             let corners = triangles.map(|t| t.start * 3..t.end * 3);
-            gpu.shown_mesh = others(sheet.indices.len(), corners);
+            gpu.all.mesh = others(sheet.indices.len(), corners);
+            if is_outer(sheet.surface) {
+                gpu.pads = pads(scene, sheet, items);
+            }
         }
     }
 }
@@ -138,9 +158,45 @@ impl Model {
 struct GpuSheet {
     bars: Option<wgpu::Buffer>,
     mesh: Option<(wgpu::Buffer, wgpu::Buffer)>,
-    /// The pieces of both that are drawn: bars, and indices of the mesh.
-    shown_bars: Vec<Range<u32>>,
-    shown_mesh: Vec<Range<u32>>,
+    all: Pieces,
+    pads: Pieces,
+}
+
+/// The pieces of a sheet that are drawn: bars, and indices of the mesh.
+#[derive(Default)]
+struct Pieces {
+    bars: Vec<Range<u32>>,
+    mesh: Vec<Range<u32>>,
+}
+
+/// Pads are only told from the rest where one looks at them.
+fn is_outer(s: Surface) -> bool {
+    matches!(s, Surface::Layer(Layer::F_CU | Layer::B_CU))
+}
+
+/// The pads of a sheet but for those that are left out, which are in order.
+fn pads(scene: &Scene, sheet: &ecad_scene::Sheet, out: &[u32]) -> Pieces {
+    let is_shown = |item: u32| {
+        let source = scene.items.get(item as usize).map(|i| i.source);
+        matches!(source, Some(Source::Pad { .. })) && out.binary_search(&item).is_err()
+    };
+    let (all, _) = sheet.indices.as_chunks::<3>();
+    let owner = |t: &[u32; 3]| sheet.vertices[t[0] as usize].item;
+    let mut mesh = runs(all.iter().map(|t| is_shown(owner(t))));
+    mesh.iter_mut().for_each(|r| *r = r.start * 3..r.end * 3);
+    Pieces { bars: runs(sheet.bars.iter().map(|b| is_shown(b.item))), mesh }
+}
+
+/// Where the same answer is `true` without a gap.
+fn runs(all: impl Iterator<Item = bool>) -> Vec<Range<u32>> {
+    let mut out: Vec<Range<u32>> = Vec::new();
+    for (i, _) in (0u32..).zip(all).filter(|(_, is)| *is) {
+        match out.last_mut() {
+            Some(last) if last.end == i => last.end += 1,
+            _ => out.push(i..i + 1),
+        }
+    }
+    out
 }
 
 /// What is left of `count` things without these pieces, which are in order.
@@ -461,8 +517,8 @@ impl Renderer {
             GpuSheet {
                 bars: buffer("bars", bytemuck::cast_slice(&bars), wgpu::BufferUsages::VERTEX),
                 mesh: vertices.zip(indices),
-                shown_bars: others(s.bars.len(), []),
-                shown_mesh: others(s.indices.len(), []),
+                all: Pieces { bars: others(s.bars.len(), []), mesh: others(s.indices.len(), []) },
+                pads: if is_outer(s.surface) { pads(scene, s, &[]) } else { Pieces::default() },
             }
         };
         let tiles: Vec<GpuTile> = scene
@@ -557,6 +613,10 @@ impl Renderer {
             if sheet.bars.is_none() && sheet.mesh.is_none() {
                 continue;
             }
+            let pieces = match paint.only {
+                Only::All => &sheet.all,
+                Only::Pads => &sheet.pads,
+            };
             {
                 let mut p = pass(
                     "layer",
@@ -570,14 +630,14 @@ impl Renderer {
                     p.set_pipeline(&self.triangles);
                     p.set_vertex_buffer(0, vertices.slice(..));
                     p.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-                    for piece in &sheet.shown_mesh {
+                    for piece in &pieces.mesh {
                         p.draw_indexed(piece.clone(), 0, 0..1);
                     }
                 }
                 if let Some(bars) = &sheet.bars {
                     p.set_pipeline(&self.bars);
                     p.set_vertex_buffer(0, bars.slice(..));
-                    for piece in &sheet.shown_bars {
+                    for piece in &pieces.bars {
                         p.draw(0..4, piece.clone());
                     }
                 }

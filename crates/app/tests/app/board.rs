@@ -43,7 +43,7 @@ fn a_click_takes_what_is_on_top_and_the_next_what_is_below() {
     assert_eq!(p.has(), ["Track  B.Cu  GND"]);
     p.wait(1.0);
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Zone  B.Cu  GND"]);
+    assert_eq!(p.has(), ["Copper area  GND"]);
     p.wait(1.0);
     p.clicks(20.0, 10.0);
     assert_eq!(p.has(), ["Track  F.Cu  /power/VCC"]);
