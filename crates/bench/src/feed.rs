@@ -243,6 +243,33 @@ fn by_feedback(b: &Builder, rails: &Rails, o: &Output, known: known::Regulator) 
     (volts < 200.0).then_some(volts)
 }
 
+/// The net where a regulator sends its set current through a resistor.
+pub(crate) fn set_net(v: &View, part: u32) -> Option<NetId> {
+    let pin = v.pads(part).find(|&r| is_called(&v.pin(r), &["SET", "VSET"]))?;
+    let own = v.regulator(part).filter(|k| k.way == Way::Set)?;
+    own.feedback?;
+    Some(v.net(pin)).filter(|n| *n != NetId::NONE)
+}
+
+/// The voltage that a set current makes at the resistors from there to ground.
+fn by_current(b: &Builder, o: &Output, known: known::Regulator) -> Option<f64> {
+    let v = &b.view;
+    let net = set_net(v, o.part)?;
+    let ohms = |e: &crate::Element| {
+        let Does::Resistor { ohms } = e.does else { return None };
+        let ends = [e.ends[0].net(v)?, e.ends[1].net(v)?];
+        let is_low = |n: NetId| v.roles.kind(n) == NetKind::Ground;
+        (ends == [net, ends[1]] && is_low(ends[1]) || ends == [ends[0], net] && is_low(ends[0])).then_some(ohms)
+    };
+    let sum: f64 = b.elements.iter().filter_map(ohms).map(|r| 1.0 / r.max(1e-3)).sum();
+    // Several share one resistor to stand side by side.
+    let count = v.on(net).iter().filter(|r| set_net(v, r.part) == Some(net)).count().max(1);
+    let volts = known.feedback? * count as f64 / sum;
+    // Those for voltages below ground have a name for it.
+    let is_below = v.intent.net(o.sense).volts.is_some_and(|w| w < 0.0);
+    (sum > 0.0 && volts < 200.0).then_some(if is_below { -volts } else { volts })
+}
+
 /// Whether the pin that turns a regulator on is held at ground.
 fn is_off(v: &View, part: u32) -> bool {
     v.pads(part).any(|r| {
@@ -342,8 +369,12 @@ impl Builder<'_> {
         // What the part itself says counts, as the name of a net is only a wish.
         let fixed =
             known::fixed_volts(v.footprint(part).value()).filter(|_| !o.is_one_of_many && !is_chip);
-        let divided =
-            known.and_then(|k| by_feedback(self, rails, o, k)).filter(|_| !o.is_one_of_many);
+        let divided = known
+            .and_then(|k| match k.way {
+                Way::Set => by_current(self, o, k),
+                _ => by_feedback(self, rails, o, k),
+            })
+            .filter(|_| !o.is_one_of_many);
         // Only one that makes a single voltage has it in its sheet.
         let told = || v.facts(part).filter(|f| f.all("vout").len() == 1)?.usual("vout");
         let made = divided.or(fixed).or_else(|| told().filter(|_| !o.is_one_of_many && !is_chip));
@@ -394,7 +425,7 @@ impl Builder<'_> {
             }
             None => ecad_intent::regulator_amps(v.footprint(part)).is_some_and(|amps| amps > 1.5),
         };
-        let is_known = known.is_some_and(|k| matches!(k.way, Way::Linear | Way::Adjust));
+        let is_known = known.is_some_and(|k| matches!(k.way, Way::Linear | Way::Adjust | Way::Set));
         let is_linear =
             !o.has_coil && !is_module && (is_known || taken.is_none_or(|t| t.abs() > volts.abs()));
         let does = if is_linear {
@@ -464,7 +495,7 @@ impl Builder<'_> {
             [input] => self.add(o.part, Does::Switch { ohms: 0.06 }, [End::Pad(input), o.out]),
             _ => {
                 for &input in &o.inputs {
-                    self.add(o.part, Does::Diode(Curve::Ideal), [End::Pad(input), o.out]);
+                    self.add(o.part, Does::Diode(Curve::Ideal(0.05)), [End::Pad(input), o.out]);
                 }
             }
         }

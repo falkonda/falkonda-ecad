@@ -187,6 +187,7 @@ impl<'a> Bench<'a> {
             }
         }
         b.join_batteries();
+        b.lead_as_diodes();
         for &(net, amps) in &settings.loads {
             let does = Does::Load { normal: amps, most: amps, volts: 1.0 };
             b.add(input::NOBODY, does, [End::Net(net), End::Ground]);

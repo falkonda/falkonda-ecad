@@ -3,6 +3,7 @@
 use crate::cell::LEAST;
 use crate::element::{Curve, Does, End};
 use crate::heat::resistor_watts;
+use crate::input::NOBODY;
 use crate::module::Takes;
 use crate::view::is_supply_pin;
 use crate::{Bench, Grade, Losses, Mostly, Noise, Quiet, Reached, State, Story, Work, amps, three};
@@ -81,7 +82,7 @@ impl Bench<'_> {
                 Does::Field { .. } | Does::Bipolar { .. } => e.ends.iter().any(|&end| is_on(end)),
                 _ => false,
             };
-            if takes && out.iter().all(|&(part, _)| part != e.part) {
+            if takes && e.part != NOBODY && out.iter().all(|&(part, _)| part != e.part) {
                 out.push((e.part, view.limits(e.part).volts));
             }
         }
