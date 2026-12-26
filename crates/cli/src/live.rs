@@ -2,7 +2,7 @@
 
 use crate::bench::{hertz, known, seconds, table, volts};
 use ecad_bench::{
-    Bench, Doing, Drive, Heard, Joins, Likeness, Live, Loose, Processor, Screen, Settings, Sort, Told, Touch, Trace,
+    Bench, Doing, Drive, Heard, Joins, Likeness, Live, Loose, Processor, Screen, Settings, Sort, Store, Told, Touch, Trace,
     Turning, Visit, Wifi, Wireless, Work, amps, programs_near, Lack, Program, RATE, three, together,
 };
 use ecad_board::{Board, NetId};
@@ -439,6 +439,18 @@ fn turning(names: &Names, m: &Turning) -> Vec<String> {
     vec![names.part(m.part), sort.to_owned(), does, amps(m.amps), gone, lost]
 }
 
+/// A row for a cell: how full it is, its mean current, and how long that goes on.
+fn store(names: &Names, s: &Store) -> Vec<String> {
+    let is_filling = s.amps < 0.0;
+    let current = format!("{} {}", if is_filling { "fills with" } else { "gives" }, amps(s.amps.abs()));
+    let over = format!("on average over {}", seconds(s.over));
+    let lasts = s.hours.map_or(String::new(), |h| {
+        let time = if h < 48.0 { format!("{} hours", three(h)) } else { format!("{} days", three(h / 24.0)) };
+        if is_filling { format!("full after {time}") } else { format!("empty after {time}") }
+    });
+    vec![names.part(s.part), format!("{} % full", three(s.charge)), current, over, lasts]
+}
+
 /// Says how near to the real ones the chips are, the least real last.
 fn likeness(live: &Live, names: &Names) {
     let marks = live.marks();
@@ -591,6 +603,11 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         println!("\nMotors");
         let rows = live.motors().into_iter().map(|m| turning(&names, &m));
         table(&rows.collect::<Vec<_>>());
+    }
+    let stores = live.stores();
+    if !stores.is_empty() {
+        println!("\nBatteries");
+        table(&stores.iter().map(|s| store(&names, s)).collect::<Vec<_>>());
     }
     println!("\nTo press, switch, turn or plug in");
     let rows = live.hands().into_iter().map(|h| {

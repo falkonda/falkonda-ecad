@@ -51,7 +51,7 @@ const SLOW: f64 = 4.0;
 
 /// What stands across a coil or cable for fast changes, in ohms for each henry: with 1 µH it is the
 /// 100 ohms of a cable. Without it, cutting a coil off would make millions of volts.
-const COIL: f64 = 1e8;
+pub(crate) const COIL: f64 = 1e8;
 
 /// What a cable resists and how much coil it is: ohms and henries for there and back.
 struct Cable {

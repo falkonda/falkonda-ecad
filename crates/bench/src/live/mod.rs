@@ -8,12 +8,14 @@ mod air;
 mod analog;
 mod brain;
 mod build;
+mod charge;
 mod find;
 mod formula;
 mod hands;
 mod logic;
 mod mark;
 mod motor;
+mod outside;
 mod ports;
 mod python;
 mod sound;
@@ -28,6 +30,7 @@ pub use hands::Touch;
 pub(crate) use wired::is_known as is_wired;
 pub use mark::{Likeness, Mark};
 pub use motor::{Sort, Turning};
+pub use outside::Store;
 pub use ecad_chips::{Edge, Feel, Screen};
 pub use ports::Drive;
 pub use python::{Lack, Program, Python, Script, changed as program_changed, is_python};
@@ -255,6 +258,7 @@ pub struct Live {
     /// What parts feel that aren't devices with a program of their own, and the resistor for it.
     feels: Vec<(u32, Feel, usize)>,
     spins: Vec<Spin>,
+    outside: outside::Outside,
     voices: Vec<Voice>,
     air: air::Air,
     /// Those that put files onto processors now, and what processors said that nobody has read yet.
@@ -305,6 +309,7 @@ impl Live {
         let nodes = find(&plan.nodes.all, &node_of)?;
         let (webs, spots) = webs(&plan, own, &node_of)?;
         let elements = find(&plan.elements.all, &|n| circuit.element(n))?;
+        plan.around.place(&elements);
         let place = |s: &mut Sense| {
             s.node = nodes[s.node];
             s.ground = nodes[s.ground];
@@ -431,6 +436,7 @@ impl Live {
             trace: Trace::default(),
             marks: plan.marks,
             spins,
+            outside: plan.around,
             voices: plan.voices,
             air: air::Air::default(),
             teachers: Vec::new(),
@@ -613,7 +619,8 @@ impl Live {
         let devices = self.host.world.devices.iter();
         let own = devices.flat_map(|d| d.act.feels().into_iter().map(|f| (d.part, f)));
         let own = own.chain(self.feels.iter().map(|f| (f.0, f.1)));
-        own.chain(self.spins.iter().flat_map(|s| s.motor.feels().map(|f| (s.motor.part, f)))).collect()
+        let own = own.chain(self.spins.iter().flat_map(|s| s.motor.feels().map(|f| (s.motor.part, f))));
+        own.chain(self.outside.feels()).collect()
     }
 
     /// Changes what a sensor feels, by its place in [`Live::feels`].
@@ -639,7 +646,20 @@ impl Live {
         if let Some(spin) = self.spins.get_mut(left / 4) {
             spin.motor.feel(left % 4, value);
             spin.tell(&mut self.host.circuit);
+        } else if let Some(left) = left.checked_sub(4 * self.spins.len()) {
+            self.outside.feel(left, value, &mut self.host.circuit);
         }
+    }
+
+    /// The cells at the board, how full they are and how long they last.
+    pub fn stores(&self) -> Vec<Store> {
+        self.outside.stores()
+    }
+
+    /// Takes the mean current of the cells from now on.
+    pub fn measure(&mut self) {
+        let now = self.time();
+        self.outside.begin(now);
     }
 
     /// The motors on the board and at its plugs, as they turned since [`Live::run`] was last called.
@@ -785,10 +805,14 @@ impl Live {
         let mut result = Ok(());
         while result.is_ok() {
             let mut until = self.until_air(end);
+            if !self.outside.is_empty() {
+                until = until.min(self.time() + outside::FOLLOWS);
+            }
             if !self.teachers.is_empty() {
                 until = until.min(self.time() + python::LOOKS);
             }
             result = self.stretch(until, &mut last);
+            self.outside.tell(&mut self.host.circuit);
             self.carry();
             self.teach();
             if until >= end {
@@ -814,7 +838,7 @@ impl Live {
 
     /// Goes on until a moment. `last` is the one up to which the lights are counted.
     fn stretch(&mut self, until: f64, last: &mut f64) -> Result<(), String> {
-        let Live { host, lamps, lights, watched, trace, spins, voices, .. } = self;
+        let Live { host, lamps, lights, watched, trace, spins, voices, outside, .. } = self;
         let trace = RefCell::new(trace);
         let begun = Cell::new(trace.borrow().times.len());
         let own: Vec<bool> =
@@ -828,6 +852,7 @@ impl Live {
             }
             *last = now;
             spins.iter_mut().for_each(|s| s.follow(circuit));
+            outside.follow(circuit);
             for voice in voices.iter_mut() {
                 if let From::Circuit(ends) = voice.from {
                     let [a, b] = ends.map(|n| circuit.volts(n));

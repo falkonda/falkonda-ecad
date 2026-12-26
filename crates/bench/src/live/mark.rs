@@ -55,6 +55,7 @@ pub(super) fn marks(plan: &Plan) -> Vec<Mark> {
         let chip = view.known(part).map(|k| k.kind);
         let (like, says) = match kind {
             _ if plan.brains.iter().any(|b| b.part == part) => return None,
+            _ if let Some(says) = plan.outside.get(&part) => (Likeness::Near, says.clone()),
             _ if let Some(m) = plan.motors.iter().find(|m| m.part == part) => {
                 (Likeness::Near, m.says.clone())
             }

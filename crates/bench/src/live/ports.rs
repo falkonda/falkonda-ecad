@@ -1,6 +1,7 @@
 //! Between voltages and what chips make of them. Inputs are seen as high or low with thresholds of
 //! their own, and outputs are resistors to the supply and to ground that are switched.
 
+use super::charge::{Guard, Stage};
 use super::logic::{Memory, Unit};
 
 /// What an output does.
@@ -116,6 +117,10 @@ pub(crate) enum Acts {
     Relay,
     /// A relay that stays: what brings it over, and what back.
     Latch(bool),
+    /// Fills a cell.
+    Charger(Stage),
+    /// Cuts a cell off.
+    Guard(Guard),
 }
 
 /// A chip, or a part of one that works by itself.
@@ -159,6 +164,9 @@ impl Chip {
 
     /// How long the output `k` takes to become this.
     pub fn delay_to(&self, k: usize, drive: Drive) -> f64 {
+        if let Acts::Guard(guard) = &self.acts {
+            return guard.delay_to(k, drive);
+        }
         let (Some(wait), Acts::Wired(_, _, turns)) = (self.wait, &self.acts) else { return self.delay };
         let is_high = if turns.pulls[1] { drive != Drive::Low } else { drive == Drive::High };
         let is_true = is_high != (turns.outputs >> k & 1 == 1);
@@ -171,6 +179,8 @@ impl Chip {
             match &mut self.acts {
                 Acts::Logic(_, memory) | Acts::Wired(_, memory, _) => *memory = Memory::default(),
                 Acts::Timer(is_set) => *is_set = false,
+                Acts::Charger(stage) => *stage = Stage::Off,
+                Acts::Guard(guard) => *guard = Guard::default(),
                 Acts::Relay | Acts::Latch(_) | Acts::Compare => {}
             }
             return vec![Drive::Off; self.outputs.len()];
@@ -203,6 +213,8 @@ impl Chip {
                 *is_set = now[2] && (!now[1] || *is_set && !now[0]);
                 vec![Drive::of(*is_set), if *is_set { Drive::Off } else { Drive::Low }]
             }
+            Acts::Charger(stage) => stage.react(&now),
+            Acts::Guard(guard) => guard.react(&now),
             Acts::Compare => vec![if now[0] { Drive::Low } else { Drive::High }],
             Acts::Relay => vec![Drive::of(!now[0]); self.outputs.len()],
             Acts::Latch(is_over) => {

@@ -7,6 +7,7 @@ use super::hands::{Touch, contacts, joins};
 use super::logic::{self, Family, Memory, Out, Pin as Place};
 use super::mark::{Mark, marks};
 use super::motor::{self, Arm, Motor, Stepper};
+use super::outside::Outside;
 use super::sound::{self, From, Voice, Way};
 use super::ports::{self, Acts, Chip, Drive, Input, OFF, Output, Scale, Sense, Turns};
 use super::web;
@@ -67,7 +68,7 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    fn at(&mut self, name: &str) -> usize {
+    pub(super) fn at(&mut self, name: &str) -> usize {
         if let Some(&at) = self.places.get(name) {
             return at;
         }
@@ -144,6 +145,9 @@ pub(crate) struct Plan<'a> {
     pub feels: Vec<(u32, Feel, usize)>,
     pub motors: Vec<Motor>,
     pub steppers: Vec<Stepper>,
+    /// What is around the board, and how the parts that belong to it do their work.
+    pub around: Outside,
+    pub outside: HashMap<u32, String>,
     /// The loudspeakers and buzzers, and chips that make sound by themselves.
     pub voices: Vec<Voice>,
     /// How near to the real ones its parts are, without those that run a program.
@@ -154,9 +158,9 @@ pub(crate) struct Plan<'a> {
 type Side<'a> = Option<(&'a str, f64, u8)>;
 
 /// The supply and the ground of a chip.
-struct Power {
-    high: String,
-    low: String,
+pub(super) struct Power {
+    pub high: String,
+    pub low: String,
 }
 
 impl<'a> Plan<'a> {
@@ -184,6 +188,8 @@ impl<'a> Plan<'a> {
             feels: Vec::new(),
             motors: Vec::new(),
             steppers: Vec::new(),
+            around: Outside::default(),
+            outside: HashMap::new(),
             voices: Vec::new(),
             marks: Vec::new(),
         };
@@ -197,6 +203,8 @@ impl<'a> Plan<'a> {
         plan.turn();
         arms.iter().for_each(|a| plan.arm(a));
         plan.steps();
+        plan.surround(&parts);
+        plan.chargers(&parts);
         for &part in &parts {
             let kind = plan.view.part_kind(part);
             if plan.works.contains(&part) {
@@ -245,7 +253,7 @@ impl<'a> Plan<'a> {
         plan
     }
 
-    fn node(&self, end: End) -> String {
+    pub(super) fn node(&self, end: End) -> String {
         end.node(&self.view, &HashMap::new())
     }
 
@@ -258,7 +266,7 @@ impl<'a> Plan<'a> {
     }
 
     /// A resistor that is always there.
-    fn resistor(&mut self, name: &str, a: &str, b: &str, ohms: f64) {
+    pub(super) fn resistor(&mut self, name: &str, a: &str, b: &str, ohms: f64) {
         if self.is_quiet(a) || self.is_quiet(b) {
             self.links.push((a.to_owned(), b.to_owned(), ohms));
         } else {
@@ -427,7 +435,7 @@ impl<'a> Plan<'a> {
     }
 
     /// Writes an output that can be joined to two sides.
-    fn output(&mut self, node: &str, high: Side, low: Side, now: Drive) -> usize {
+    pub(super) fn output(&mut self, node: &str, high: Side, low: Side, now: Drive) -> usize {
         let k = self.outputs.len();
         if self.is_quiet(node) {
             let spot = self.nodes.at(node);
@@ -520,14 +528,14 @@ impl<'a> Plan<'a> {
         Some(Power { high: self.node(ends[0]), low: self.node(ends[1]) })
     }
 
-    fn wakes(&mut self, power: &Power, least: f64) -> Option<Sense> {
+    pub(super) fn wakes(&mut self, power: &Power, least: f64) -> Option<Sense> {
         let (node, ground) = (self.nodes.at(&power.high), self.nodes.at(&power.low));
         let down = 0.9 * least;
         Some(Sense { node, ground, scale: Scale::Volts, up: least, down, is_high: false })
     }
 
     /// The pad with a number.
-    fn pad(&self, part: u32, number: u32) -> Option<PadRef> {
+    pub(super) fn pad(&self, part: u32, number: u32) -> Option<PadRef> {
         let number = number.to_string();
         let mut pads = self.view.by_number(part).into_iter();
         pads.find(|&r| self.view.roles.pad(r).number == number)
