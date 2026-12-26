@@ -13,6 +13,8 @@ pub struct RawPin {
     /// As it is written: `I/O`, `Power`.
     pub kind: String,
     pub about: String,
+    /// Rows of their own for the same number: what it is in other versions of the part.
+    pub again: Vec<RawPin>,
 }
 
 /// The pins of one package.
@@ -413,10 +415,13 @@ pub fn lists(tables: &[Table]) -> Vec<PinList> {
                                 p.about = format!("{} {about}", p.about).trim().to_owned();
                             }
                         }
-                        Some(p) => p.others.push(name),
+                        Some(p) => {
+                            p.others.push(name.clone());
+                            p.again.push(RawPin { number, name, kind, about, ..RawPin::default() });
+                        }
                         None => {
-                            let others = uses.clone();
-                            list.pins.push(RawPin { number, name, others, kind, about });
+                            let (others, again) = (uses.clone(), Vec::new());
+                            list.pins.push(RawPin { number, name, others, kind, about, again });
                         }
                     }
                 }

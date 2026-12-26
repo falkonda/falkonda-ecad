@@ -7,7 +7,8 @@ use crate::state::middle;
 use ecad_board::{Footprint, Layer, LayerSet, Pad};
 use ecad_geom::{Angle, Geometry, MM, Nm, Pt, Rect, pt};
 use ecad_roles::Kind;
-use ecad_shape::item::{drawing, ring_of};
+use ecad_shape::Shape;
+use ecad_shape::item::{drawing, pad_copper, ring_of};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Facing {
@@ -286,7 +287,67 @@ pub fn facing(f: &Footprint, kind: Kind) -> Option<Facing> {
         // The metal reaches a little over the edge, so that a plug goes all the way in.
         at -= MM;
     }
+    if !name.contains("EDGEPINOFFSET")
+        && let Some(housing) = before_nose(f, quarter)
+    {
+        // The barrel stands in front of the board, but there has to be some board around the pads.
+        let around = f.pads.iter().map(|p| far_side(&local_bounds(f, p), quarter)).max().unwrap_or(0);
+        at = at.min(housing.max(around + MM / 2));
+    }
     Some(Facing { quarter, at, is_drawn: false })
+}
+
+fn local_bounds(f: &Footprint, p: &Pad) -> Rect {
+    let copper = p.stack.on(if p.layers.contains(Layer::F_CU) { Layer::F_CU } else { Layer::B_CU });
+    let shapes = pad_copper(p, copper, 20_000);
+    Rect::of(shapes.iter().flat_map(|s| corners(&s.bounds())).map(|c| f.transform.invert(c)))
+}
+
+/// Where the housing of a socket ends and only its narrower barrel goes on, or a lever does.
+fn before_nose(f: &Footprint, quarter: u8) -> Option<Nm> {
+    const STEP: Nm = MM / 20;
+    let ahead = direction(quarter);
+    let (deep, wide) = (|p: Pt| p.x * ahead.x + p.y * ahead.y, |p: Pt| p.x * ahead.y + p.y * ahead.x);
+    let fab = LayerSet::of(&[Layer::F_FAB, Layer::B_FAB]);
+    let shapes = f.shapes.iter().filter(|s| !(s.layers & fab).is_empty());
+    let mut lines: Vec<[Pt; 2]> = Vec::new();
+    for shape in shapes.flat_map(|s| drawing(&s.geometry, 0, false, 20_000)) {
+        let ring = match &shape {
+            Shape::Track { line, .. } => vec![line.a, line.b],
+            other => corners(&other.bounds()).to_vec(),
+        };
+        let ring: Vec<Pt> = ring.into_iter().map(|p| f.transform.invert(p)).collect();
+        lines.extend((0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()]]));
+    }
+    let front = lines.iter().flatten().map(|&p| deep(p)).max()?;
+    let pads: Vec<Nm> = f.pads.iter().map(|p| deep(f.transform.invert(p.position))).collect();
+    let back = *pads.iter().min()?;
+    // How wide the drawing is at one depth.
+    let width = |at: Nm| {
+        // Slanted lines are often only the thread.
+        for with_slanted in [false, true] {
+            let (mut low, mut high) = (Nm::MAX, Nm::MIN);
+            for [a, b] in lines.iter().filter(|[a, b]| with_slanted || wide(*a) == wide(*b)) {
+                let (from, to) = (deep(*a), deep(*b));
+                if from.min(to) <= at && at <= from.max(to) && from != to {
+                    let share = f64::from(at - from) / f64::from(to - from);
+                    let x = wide(*a) + (f64::from(wide(*b) - wide(*a)) * share) as Nm;
+                    (low, high) = (low.min(x), high.max(x));
+                }
+            }
+            if low < high {
+                return high - low;
+            }
+        }
+        0
+    };
+    let most = (back..front).step_by(STEP as usize * 4).map(width).max()?;
+    let is_nose = |at: Nm| i64::from(width(at)) * 100 < i64::from(most) * 93;
+    let mut at = front - STEP;
+    while at > back && is_nose(at) {
+        at -= STEP;
+    }
+    (front - at > MM && at > back).then_some(at + STEP)
 }
 
 /// The side on which a part reaches much farther beyond its pads than on all others.

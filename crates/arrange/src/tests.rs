@@ -934,3 +934,26 @@ fn logos_get_a_free_place() {
         assert!(["R1", "R2", "R3", "LOGO3"].iter().all(|n| place(&board, n).0.distance(at) > 1.9 * f64::from(MM)), "{at:?}");
     }
 }
+
+#[test]
+fn the_barrel_of_a_lying_socket_stands_in_front_of_the_board() {
+    let line = |a: &str, b: &str| format!("(fp_line (start {a}) (end {b}) (stroke (width 0.1) (type solid)) (layer \"F.Fab\"))");
+    let housing = [("-5.5 5.5", "5.5 5.5"), ("5.5 5.5", "5.5 -5.5"), ("5.5 -5.5", "-5.5 -5.5"), ("-5.5 -5.5", "-5.5 5.5")];
+    // The barrel, and a line of its thread that is as wide as the housing.
+    let barrel = [("-4.8 -5.5", "-4.8 -16.9"), ("-4.8 -16.9", "4.8 -16.9"), ("4.8 -16.9", "4.8 -5.5"), ("-5.5 -9", "5.5 -10")];
+    let pads: String = [(-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)]
+        .map(|(x, y)| format!("(pad \"2\" thru_hole circle (at {x} {y}) (size 4 4) (drill 1.5) (layers \"*.Cu\" \"*.Mask\"))"))
+        .concat();
+    let read = |lines: &[(&str, &str)]| {
+        let lines: String = lines.iter().map(|(a, b)| line(a, b)).collect();
+        let text = format!(
+            "(kicad_pcb (version 20240108) (generator \"ecad\") (footprint \"BNC_Horizontal\" (layer \"F.Cu\") (at 50 50 90)
+                (property \"Reference\" \"J1\" (at 0 0) (layer \"F.SilkS\")) {lines} {pads}
+                (pad \"1\" thru_hole rect (at 0 0) (size 3 3) (drill 1) (layers \"*.Cu\" \"*.Mask\"))))"
+        );
+        crate::edge::facing(&Board::parse(text).unwrap().footprints[0], ecad_roles::Kind::Connector).unwrap()
+    };
+    let found = read(&[&housing[..], &barrel[..]].concat());
+    // Half a millimetre of board stays around the pads that hold it.
+    assert_eq!((found.quarter, found.at), (1, 7_500_000));
+}

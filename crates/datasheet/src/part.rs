@@ -159,6 +159,24 @@ fn is_same(row: &RawPin, drawn: &str) -> bool {
         })
 }
 
+/// Some pins are for one version of a part only: `NC` with a fixed output and `ADJ` with an
+/// adjustable one. The drawing of a version says which of the rows is meant.
+fn of_version(row: &RawPin, drawn: &str) -> Option<RawPin> {
+    let is_open = |n: &str| Pin::new("1", n).kind == Kind::NoConnect;
+    let says = |r: &RawPin| {
+        let about = r.about.to_lowercase();
+        is_open(&r.name) || about.contains("version") || about.contains(" only")
+    };
+    if row.again.is_empty() || !std::iter::once(row).chain(&row.again).any(says) {
+        return None;
+    }
+    let names = |r: &&RawPin| plain(&r.name) == plain(drawn);
+    let one = std::iter::once(row).chain(&row.again).find(names)?;
+    let is_other = |n: &&String| !row.again.iter().any(|a| a.name == **n) && **n != one.name;
+    let others = row.others.iter().filter(is_other).cloned().collect();
+    Some(RawPin { others, again: Vec::new(), ..one.clone() })
+}
+
 /// Whether the row and the drawing of one number mean the same pin, written in another way. Here
 /// the number says already which pin it is.
 fn is_like(row: &str, drawn: &str) -> bool {
@@ -236,6 +254,7 @@ fn by_name(told: &[Told], number: &str, drawn: &str) -> (Pin, Sure) {
         others: Vec::new(),
         kind: t.kind.clone(),
         about: t.about.clone(),
+        again: Vec::new(),
     };
     let mine = plain(drawn);
     let all = || told.iter().flat_map(|t| t.names.iter().map(move |n| (t, n)));
@@ -263,6 +282,10 @@ pub fn parts(lists: &[PinList], told: &[Told], drawings: &[Pinout]) -> Vec<Part>
         let mut pins: Vec<(Pin, Sure)> = Vec::new();
         for (number, drawn) in &d.pins {
             let row = rows.iter().find(|p| p.number == *number);
+            if let Some(one) = row.and_then(|r| of_version(r, drawn)) {
+                pins.push((from_row(number, &one), Sure::Both));
+                continue;
+            }
             pins.push(match row {
                 Some(row) if drawn.is_empty() => (from_row(number, row), Sure::OnlyTable),
                 Some(row) if is_same(row, drawn) => {

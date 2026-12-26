@@ -15,6 +15,8 @@ fn main() {
     let names = ["right", "up", "left", "down"];
     let seen = LayerSet::of(&[Layer::F_SILK, Layer::B_SILK, Layer::F_FAB, Layer::B_FAB]);
     let mut count = [0; 3];
+    // How far the edge is from where the footprint says that it should be.
+    let mut off: Vec<f64> = Vec::new();
     for path in std::env::args().skip(1) {
         let Ok(board) = Board::open(path.as_ref()) else { continue };
         let area: PolySet = board_area(&board, 5_000).area;
@@ -47,6 +49,12 @@ fn main() {
                 let d = direction(x.quarter);
                 i64::from(d.x) * i64::from(to.x) + i64::from(d.y) * i64::from(to.y) > 500_000
             });
+            if let Some(x) = found.filter(|_| is_right == Some(true)) {
+                let d = direction(x.quarter);
+                let at = f.transform.apply(Pt { x: d.x * x.at, y: d.y * x.at });
+                let across = Pt { x: if d.x == 0 { f.transform.invert(middle).x } else { 0 }, y: if d.y == 0 { f.transform.invert(middle).y } else { 0 } };
+                off.push(region.to_edge(at + f.transform.apply(across) - f.transform.apply(Pt { x: 0, y: 0 }), is));
+            }
             count[match is_right { Some(true) => 0, Some(false) => 1, None => 2 }] += 1;
             if is_right != Some(true) {
                 let side = found.map_or("not found", |f| names[usize::from(f.quarter)]);
@@ -55,4 +63,7 @@ fn main() {
         }
     }
     println!("right {}, wrong {}, not found {}", count[0], count[1], count[2]);
+    off.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
+    let within = |most: f64| off.iter().filter(|o| o.abs() <= most).count();
+    println!("of {} that look right, the edge is within 1 mm at {}, 2 mm at {}, 4 mm at {}", off.len(), within(1.0), within(2.0), within(4.0));
 }
