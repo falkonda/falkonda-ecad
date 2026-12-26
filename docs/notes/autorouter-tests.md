@@ -4,6 +4,10 @@
 - `--example quality -- HUMAN ROUTED` compares detours, bends, tiny pieces, odd angles and the tips of `ecad-advice`. People complain about too many vias, clock lines far too long, tracks too thin for their current, long setup, open ends.
 
 ## Numbers
+- 2026-12-26, with pairs that start anywhere: the same 41 boards, 6 open and 4 violations as before (issue21482 and the antenna of issue24951). 110.5 m of track (110.8), 7,244 vias (7,298). Tips: impedance 0 (4 before, originals 2), plane-gap 6 (7), no-ground 1 (3), pair-skew 1 (1), noise 1 (1). 1,146 s with three boards at a time (1,193).
+- Boards with many pairs: fw16_MCIO8i 76 s (138), One-Air-Max 41 s (173), CM5_MINIMA_3 50 s (29), issue22826 33 s (13); tinytapeout 390 vias (445). On 36 pairs of 5 boards 170 mm lie alone and 40 mm are uneven before the lengths are evened out.
+- With the command, which evens lengths afterwards: Compute Module 5 has 28 of 28 fast connections as long as they should be, StickHub 16 of 16.
+- Trap: a track lay over a pad of its own partner on an inner layer (issue14559, pads without copper on unused layers). Only KiCad's check found it, so always run it after changes to walls.
 - 2026-12-26, with ground vias, old widths, room for crystals and planes that are used from the start: the same 41 boards, 6 open as before, 4 violations as before, 110.8 m of track (110.1), 7,298 vias (4,758; originals 12,524). Surface-mounted ground pads are 0.9 mm from a way down on average and 85 of 2,002 more than 3 mm (originals 350); 41 of these are on issue5093, whose ground areas do not reach them, neither in the original. Tips: plane-gap 6 (originals 7), no-ground 1 (3), impedance 4 (2), pair-skew 1 (1).
 - Same run, time: some boards got slower, others faster (single runs on an idle machine): tinytapeout 99 s (59), issue5093 26 s (10), One-Air-Max 67 s (58), coldfire 27 s (21), issue24951 49 s (57), issue3812 30 s (50). The vias themselves take less than a second; the rest is more rounds, since the areas of crystals and wider supplies leave less room.
 - `clear` on a board: tracks of others at crystals, and how far ground pads are from a way down.
@@ -17,7 +21,7 @@
 - Same run, tracks on inner planes: 1.9 m (22.6); originals 13.0. Tips: plane-gap 12 (20, originals 7), no-ground 1 (2), impedance 4 (5), pair-skew 2 (2).
 - Same run, time: 497 s for all (443), longest 102 s (64). So it is 12 % slower as a whole, though a round takes less than half the time on the largest board: off the planes there is less room and it needs more rounds. Worst: fw16_MCIO8i 102 s (47), video 94 s (64), tinytapeout 36 s (22).
 - 2026-12-25, with pairs and planned wide supplies: 36 boards, 20 to 1566 connections, 2 to 8 layers, 10,908 connections: all routed, no violations (originals: 217 open, 1,237 violations). 20 % less track, 41 % fewer vias (originals have extra ground vias and length matching). 0.2 to 122 s with two boards at a time on 2 cores each.
-- Of 89 pairs there, share side by side and difference in length (original first): Compute Module 5 90/71 %, median 0.15/0.00 mm; issue22826 11/71 %, 1.09/0.00 mm; issue6284 55/86 %, 4.4/2.3 mm; tinytapeout 90/88 %. Still worse than the original: StickHub 65/40 %, coldfire CAN, issue5093, issue11814, issue6039 (70/0 %).
+- Of 89 pairs there, share side by side and difference in length (original first): Compute Module 5 90/71 %, median 0.15/0.00 mm; issue22826 11/71 %, 1.09/0.00 mm; issue6284 55/86 %, 4.4/2.3 mm; tinytapeout 90/88 %. (Before pairs could start away from the pads.)
 - Tips of `ecad-advice` on all of them, original against ours: plane-gap 12/16, impedance 4/10, pair-skew 2/4, no-ground 6/6. These are the next to fix.
 - Left out there: ultrasound (15 connections open, impossible with its rules; the original has 348 open), issue24951 (3 open; the original 110), and the boards with 12 or more layers.
 - issue22826's 8 thin tracks are the human's own locked ones, not ours.
