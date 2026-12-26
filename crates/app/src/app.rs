@@ -1212,6 +1212,10 @@ impl App {
                 self.pass(0.0);
             }
         }
+        // Before anything is laid out, or it would stay until the next event.
+        if self.notice.as_ref().is_some_and(|n| n.until <= now) {
+            self.notice = None;
+        }
         self.advance_space(dt as f32);
         let before = self.moved_by();
         self.pass(dt as f32);
@@ -1250,9 +1254,6 @@ impl App {
         self.look_at_new_parts();
         self.look_at_carried();
         self.look_at_bringing();
-        if self.notice.as_ref().is_some_and(|n| n.until <= now) {
-            self.notice = None;
-        }
     }
 
     fn take(&mut self, e: Event) {
