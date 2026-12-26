@@ -475,13 +475,13 @@ fn fits(part: &Part, o: &Outline) -> bool {
 /// What stands beside a drawing of the pins about the package: the pitch in the maker's own code
 /// `PRQP0100JD-B`, and the body and the pitch in `100-pin plastic LQFP (14 × 20 mm, 0.65 mm pitch)`.
 #[derive(Default)]
-struct Beside {
+pub(crate) struct Beside {
     pitch: Option<f64>,
     body: Option<[f64; 2]>,
 }
 
 impl Beside {
-    fn read(page: &Page, count: usize) -> Beside {
+    pub(crate) fn read(page: &Page, count: usize) -> Beside {
         let words = page.words.iter().filter(|w| w.turns == 0);
         let own = words.map(|w| w.text.trim_matches(['(', ')', ',', ':']));
         let is_whole = |c: &&str| jeita::own_code(c).is_some_and(|k| k.pins as usize == count);
@@ -505,7 +505,7 @@ impl Beside {
         }
     }
 
-    fn fits(&self, o: &Outline) -> bool {
+    pub(crate) fn fits(&self, o: &Outline) -> bool {
         let is_near = |a: f64, b: f64| (a - b).abs() < 0.03;
         let is_body = |b: [f64; 2]| {
             let [x, y] = o.sizes["body"][..] else { return true };
@@ -620,12 +620,12 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
     let drawings = |o: &Outline| read.iter().filter(|p| p.sides.is_some() && fits(p, o)).count();
     let lone: Vec<String> =
         sizes.iter().filter(|o| has_ends && drawings(o) == 1).map(|o| o.code.clone()).collect();
+    let is_drawn = |p: &&Part| p.sides.is_some();
+    let count_of = |p: &Part| p.pins.iter().filter(|(p, _)| p.number != "EP").count();
+    let counts: Vec<usize> = read.iter().filter(is_drawn).map(count_of).collect();
     // The pages of the drawings.
-    let drawn: Vec<usize> = read
-        .iter()
-        .filter(|p| p.sides.is_some())
-        .filter_map(|p| p.pages.first().copied())
-        .collect();
+    let drawn: Vec<usize> =
+        read.iter().filter(is_drawn).filter_map(|p| p.pages.first().copied()).collect();
     for mut part in read {
         let is_for_all = has_one && part.sides.is_some();
         let mut mine: Vec<String> = names_in(&part.title);
@@ -668,6 +668,7 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
         let is_alone = part.sides.is_some() && drawn.iter().filter(|p| **p == own).count() == 1;
         let written = pages.get(own.wrapping_sub(1)).filter(|_| is_alone);
         let written = written.map_or_else(Beside::default, |p| Beside::read(p, count));
+        let has_rival = counts.iter().filter(|c| **c == count).count() > 1;
         let variant = sgmicro::variant(&part.title);
         let beside = families(&beside);
         let families = families(&part.package);
@@ -743,7 +744,13 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
                     fitting.push(o);
                 }
             }
-            fitting.retain(|o| written.fits(o));
+            // Another body with as many pins at each side has the same pins, if no other drawing
+            // is there for it.
+            let own: Vec<String> =
+                fitting.iter().filter(|o| written.fits(o)).map(|o| o.answer("pins")).collect();
+            fitting.retain(|o| {
+                written.fits(o) || !has_rival && own.contains(&o.answer("pins")) && o.pins > 0
+            });
             let mut add = |o: Option<&Outline>| {
                 let is_taken = |s: &str| out.iter().any(|q: &Ready| q.symbol.name == s);
                 let mut symbol = variant.map_or(name.clone(), |v| format!("{name}_{v}"));

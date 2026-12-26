@@ -546,7 +546,7 @@ fn the_end_of_an_order_number_gives_the_package() {
     let sheet = small_sheet(["OUT", "GND", "IN", "EN", "VCC"]);
     let orders = crate::ends::orders(&sheet);
     let all: Vec<_> =
-        orders.iter().map(|o| (o.order.as_str(), o.product.as_str(), o.code)).collect();
+        orders.iter().map(|o| (o.order.as_str(), o.product.as_str(), o.code.as_deref())).collect();
     assert_eq!(
         all,
         [("TPV6823-S5TR", "TPV6823", Some("S5T")), ("TPV6823-S5TR-S", "TPV6823", Some("S5T"))]
@@ -594,4 +594,161 @@ fn three_pins_are_read_only_in_a_drawing_of_a_package() {
     let names: Vec<&str> = all[0].pins.iter().map(|p| p.1.as_str()).collect();
     assert_eq!(names, ["GND", "RESET", "VDD"]);
     assert!(draw("Table 3").is_empty());
+}
+
+/// A page of SG Micro with one package.
+fn sg_package(name: &str, rows: &[&[&str]]) -> Page {
+    let mut p = page();
+    write(&mut p, 43.0, 80.0, 15.0, "PACKAGE OUTLINE DIMENSIONS");
+    write(&mut p, 43.0, 100.0, 12.0, name);
+    table(&mut p, 150.0, 500.0, &[80.0, 80.0, 80.0, 80.0], rows);
+    write(&mut p, 520.0, 750.0, 8.0, "TX00048.000");
+    p
+}
+
+/// The first page of a sheet of SG Micro, with two drawings of packages with a tab.
+fn sg_front(title: &str) -> Page {
+    let mut p = page();
+    write(&mut p, 440.0, 50.0, 18.0, title);
+    // The leads below.
+    write(&mut p, 120.0, 120.0, 9.0, &format!("{title} (TOP VIEW)"));
+    write(&mut p, 148.0, 136.0, 8.0, "TAB IS GND");
+    for (i, name) in ["IN", "GND", "OUT"].iter().enumerate() {
+        let x = 135.0 + 32.0 * i as f64;
+        write(&mut p, x, 220.0, 8.0, &(i + 1).to_string());
+        write(&mut p, x - 4.0, 241.0, 8.0, name);
+    }
+    write(&mut p, 148.0, 256.0, 9.0, "SOT-223-3");
+    // The leads at the right, and other pins.
+    write(&mut p, 380.0, 120.0, 9.0, &format!("{title} (TOP VIEW)"));
+    write(&mut p, 360.0, 160.0, 8.0, "TAB IS");
+    write(&mut p, 360.0, 170.0, 8.0, "VOUT");
+    for (i, name) in ["VIN", "VOUT", "GND"].iter().enumerate() {
+        let y = 140.0 + 25.0 * i as f64;
+        write(&mut p, 440.0, y, 8.0, &(3 - i).to_string());
+        write(&mut p, 460.0, y, 8.0, name);
+    }
+    write(&mut p, 400.0, 225.0, 9.0, "TO-252-2");
+    write(&mut p, 43.0, 760.0, 8.0, "www.sg-micro.com");
+    p
+}
+
+#[test]
+fn packages_with_a_tab() {
+    let small: [&[&str]; 10] = [
+        &["Symbol", "MIN", "NOM", "MAX"],
+        &["A", "1.500", "1.650", "1.800"],
+        &["A1", "0.020", "0.060", "0.100"],
+        &["b", "0.660", "0.750", "0.840"],
+        &["b1", "2.900", "3.000", "3.100"],
+        &["c", "0.230", "0.290", "0.350"],
+        &["D", "6.300", "6.500", "6.700"],
+        &["E", "3.300", "3.500", "3.700"],
+        &["E1", "6.700", "7.000", "7.300"],
+        &["e", "2.250", "2.300", "2.350"],
+    ];
+    let large: [&[&str]; 12] = [
+        &["Symbol", "MIN", "NOM", "MAX"],
+        &["A", "2.200", "2.300", "2.400"],
+        &["A1", "0.000", "0.060", "0.127"],
+        &["b", "0.660", "0.760", "0.860"],
+        &["c", "0.460", "0.520", "0.580"],
+        &["D", "6.500", "6.600", "6.700"],
+        &["D1", "5.100", "5.280", "5.460"],
+        &["E", "6.000", "6.100", "6.200"],
+        &["e", "2.186", "2.286", "2.386"],
+        &["L", "9.800", "10.100", "10.400"],
+        &["L1", "2.800", "2.900", "3.000"],
+        &["L2", "1.400", "1.550", "1.700"],
+    ];
+    let mut large = large.to_vec();
+    large.push(&["V", "5.300", "5.350", "5.400"]);
+    let pages =
+        [sg_front("SGM2212"), sg_package("SOT-223-3", &small), sg_package("TO-252-2", &large)];
+    let all = ready(&pages, Density::default());
+    let found: Vec<(&str, Vec<&str>)> = all
+        .iter()
+        .map(|r| (r.package.as_str(), r.pins.iter().map(|p| p.name.as_str()).collect()))
+        .collect();
+    assert_eq!(
+        found,
+        [("SOT-223-3", vec!["IN", "GND", "OUT"]), ("TO-252-3", vec!["GND", "VOUT", "VIN"])]
+    );
+    let o = outline::read(&pages);
+    assert_eq!(o[0].form, Form::Tab);
+    assert_eq!(o[0].sizes["out"][0].nominal, 1.75);
+    assert_eq!(o[1].sizes["out"][0].nominal, 1.1);
+    assert_eq!(o[1].answer("without"), "2");
+}
+
+#[test]
+fn leads_that_lie_flat_go_below_the_body() {
+    let rows: [&[&str]; 11] = [
+        &["Symbol", "MIN", "NOM", "MAX"],
+        &["A", "0.525", "0.560", "0.600"],
+        &["A1", "0.000", "0.025", "0.050"],
+        &["b", "0.170", "0.220", "0.270"],
+        &["c", "0.090", "0.130", "0.180"],
+        &["D", "1.500", "1.600", "1.700"],
+        &["E", "1.100", "1.200", "1.300"],
+        &["E1", "1.500", "1.600", "1.700"],
+        &["e", "0.450", "0.500", "0.550"],
+        &["L", "0.100", "0.200", "0.300"],
+        &["L1", "0.200", "0.300", "0.400"],
+    ];
+    let mut p = sg_package("SOT-563-6", &rows);
+    // In the drawing of the copper, it says the pitch once more.
+    write(&mut p, 400.0, 300.0, 6.0, "0.50");
+    let o = &outline::read(&[p])[0];
+    assert_eq!((o.pins, o.doubts.len()), (6, 0), "{:?}", o.doubts);
+    let nominal = |k: &str| o.sizes[k][0].nominal;
+    assert_eq!([nominal("body"), nominal("span"), nominal("lead")], [1.2, 1.6, 0.3]);
+    assert_eq!(o.answer("flat"), "1");
+}
+
+/// Two drawings with other pins, each with what it is for below it.
+#[test]
+fn two_pin_orders_of_a_package_are_told_apart() {
+    let mut pages = vec![page()];
+    write(&mut pages[0], 60.0, 40.0, 14.0, "XYZ1234");
+    for (what, last) in [("with USB pin", "DM"), ("without USB pin", "PD1")] {
+        let mut p = page();
+        let mut names = NAMES;
+        names[7] = last;
+        drawing(&mut p, "XYZ1234 (8 LD SOIC) TOP VIEW", &names);
+        write(&mut p, 60.0, 300.0, 9.0, &format!("Figure 1.5 Pin Assignment (8-pin) {what}"));
+        let mut rows = ROWS;
+        let own = ["8", last, "I/O", "Switch"];
+        rows[8] = &own;
+        table(&mut p, 60.0, 400.0, &[60.0, 80.0, 60.0, 250.0], &rows);
+        pages.push(p);
+    }
+    pages.push(sizes_page(&SIZES));
+    let all = ready(&pages, Density::default());
+    let names: Vec<&str> = all.iter().map(|r| r.symbol.name.as_str()).collect();
+    assert_eq!(names, ["XYZ1234_SOIC-8_pinout1", "XYZ1234_SOIC-8_pinout2"]);
+    let note = &all[0].open[0];
+    assert!(note.contains("with USB pin, page 2, pin 8 is DM and not PD1"), "{note}");
+    assert!(all[1].open[0].contains(" without USB pin,"));
+}
+
+/// The code of the package beside the pins says which of two packages they are for.
+#[test]
+fn a_drawing_goes_with_the_package_that_its_page_names() {
+    let o = |pitch: f64| {
+        let mut o = outline::read(&[sizes_page(&SIZES)]).remove(0);
+        o.sizes.insert("pitch", vec![ecad_package::Size::exact(pitch)]);
+        o
+    };
+    let mut p = page();
+    write(&mut p, 60.0, 300.0, 8.0, "Package : PRSP0008JB-A (8P6S-A)");
+    let beside = crate::make::Beside::read(&p, 8);
+    assert!(beside.fits(&o(0.65)) && !beside.fits(&o(1.27)));
+    // Two codes don't tell.
+    write(&mut p, 60.0, 320.0, 8.0, "PLSP0008KB-A");
+    assert!(crate::make::Beside::read(&p, 8).fits(&o(1.27)));
+    let mut p = page();
+    write(&mut p, 60.0, 60.0, 8.0, "8-pin plastic SSOP (3.9 × 4.9 mm, 1.27 mm pitch)");
+    let beside = crate::make::Beside::read(&p, 8);
+    assert!(beside.fits(&o(1.27)) && !beside.fits(&o(0.65)));
 }

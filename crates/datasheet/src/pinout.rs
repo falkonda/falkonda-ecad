@@ -420,15 +420,22 @@ pub(crate) fn title(
     lines.reverse();
     let text = |l: &[&Word]| l.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" ");
     let found = text(&lines);
+    let mut below: Vec<&Word> =
+        phrases.iter().filter(mine).filter(|p| (y1 + 8.0..y1 + 60.0).contains(&p.base)).collect();
+    below.sort_by(|a, b| a.base.total_cmp(&b.base));
+    // The one above belongs to the drawing above.
+    let is_figure = |p: &&Word| p.text.starts_with("Figure ");
+    if lines.last().is_some_and(|p| is_figure(&p))
+        && let Some(own) = below.first().copied().filter(is_figure)
+    {
+        return own.text.clone();
+    }
     let is_enough = found.chars().filter(|c| c.is_alphabetic()).count() > 5;
     // `SGM2019 (TOP VIEW)` above and `SOT-23-5/SC70-5` below.
     let lacks = is_enough && crate::outline::family(&found).is_none();
     if is_enough && !lacks {
         return found;
     }
-    let mut below: Vec<&Word> =
-        phrases.iter().filter(mine).filter(|p| (y1 + 8.0..y1 + 60.0).contains(&p.base)).collect();
-    below.sort_by(|a, b| a.base.total_cmp(&b.base));
     if lacks {
         let name = below.first().filter(|p| {
             let first = p.text.split(['-', '(', ' ']).next().unwrap_or_default();
@@ -661,7 +668,8 @@ fn read_tab(page: &Page, count: usize) -> Vec<Pinout> {
                 all.min_by(|a, b| far(a).1.total_cmp(&far(b).1)).cloned()
             };
             // Long names stand close beside each other, so that they look like one.
-            nearest(&named, 0.2).or_else(|| nearest(&page.words, 0.4))
+            let (whole, word) = (nearest(&named, 0.2), nearest(&page.words, 0.4)?);
+            Some(whole.filter(|w| far(w).1 < far(&word).1 + 1.0).unwrap_or(word))
         };
         let Some(names) = taken.iter().map(|w| outside(w)).collect::<Option<Vec<Word>>>() else {
             continue;
