@@ -1,5 +1,5 @@
-//! Puts one of each footprint that data sheets give without a question on a board, to look at them in 3D or to check
-//! them with KiCad: `board BOARD.kicad_pcb FILE.pdf...`
+//! Puts one of each footprint that data sheets give without a question on a board, to look at them
+//! in 3D or to check them with KiCad: `board BOARD.kicad_pcb FILE.pdf...`
 
 use ecad_package::Density;
 use std::fmt::Write;
