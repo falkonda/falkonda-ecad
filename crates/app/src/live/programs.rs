@@ -9,7 +9,7 @@ use crate::input::Key;
 use crate::line::Line;
 use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
-use ecad_bench::Doing;
+use ecad_bench::{Doing, amps};
 use std::path::PathBuf;
 
 /// So many lines of what a processor said are seen.
@@ -111,6 +111,12 @@ impl Live {
         let used = ui.text(row, Side::Left, &name, text(theme::BODY, theme::TEXT));
         row.cut_left(used + 8.0);
         ui.text(row, Side::Left, w.file.as_deref().unwrap_or(w.is.name), small);
+        if w.is.takes.seconds > 0.0 {
+            let mut row = Area::new(at.x, *y, at.w, theme::ROW).inset(14.0, 0.0);
+            *y += theme::ROW;
+            ui.text(row.cut_right(170.0), Side::Right, &format!("at most {}", amps(w.is.takes.most)), small);
+            ui.text(row, Side::Left, &format!("Takes {}", amps(w.amps)), text(theme::SMALL, theme::TEXT));
+        }
 
         if let Some(trouble) = &w.trouble {
             note(ui, at, y, trouble);

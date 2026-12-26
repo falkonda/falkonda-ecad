@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::io::stdout().write_all(&esp.said())?;
             match stop {
                 // Nobody is on the wires, so it makes the edges.
-                Stop::Bytes | Stop::Tones => {}
+                Stop::Bytes | Stop::Tones | Stop::Power => {}
                 Stop::Time => break,
                 Stop::Sample(source, _) => {
                     // Half a volt at the first pin, and a tenth more at each further one.

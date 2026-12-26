@@ -10,6 +10,7 @@ mod ops;
 mod serial;
 mod timer;
 
+use crate::meter::{Meter, Need};
 use io::{Eeprom, Sampler, Watchdog};
 pub use model::{Model, Place};
 use ops::{Op, decode, is_long};
@@ -83,6 +84,8 @@ pub enum Stop {
     /// It is about to send sound. Those on its wires may take it all at once, see [`crate::Core::tones`].
     /// If nobody does, it makes the edges.
     Tones,
+    /// It takes much more current from now on, or much less.
+    Power,
 }
 
 /// Some frames of sound, each a number for each side, over a clock, a wire for the side and one for
@@ -162,6 +165,11 @@ pub struct Avr {
     hz: f64,
     /// The clock is off, and so are the timers.
     is_frozen: bool,
+    meter: Meter,
+    /// Cycles in which it only waited.
+    waited: u64,
+    /// It fell into a deep sleep or woke from one.
+    is_turned: bool,
     /// When the pins changed last. An instruction may run a little past it.
     changed: u64,
     /// The upper half of what is written or read in two parts.
@@ -210,6 +218,9 @@ impl Avr {
             hz,
             model,
             is_frozen: false,
+            meter: Meter::default(),
+            waited: 0,
+            is_turned: true,
             changed: 0,
             half: 0,
             raised: 0,
@@ -311,6 +322,9 @@ impl Avr {
             if let Some(stop) = self.stop.take() {
                 return stop;
             }
+            if std::mem::take(&mut self.is_turned) && self.weigh() {
+                return Stop::Power;
+            }
             if self.now >= self.next {
                 self.look_inside();
                 continue;
@@ -331,11 +345,49 @@ impl Avr {
             }
             self.is_held = false;
             if self.sleeps {
-                self.now = self.next.min(until).max(self.now);
+                let next = self.next.min(until).max(self.now);
+                self.waited += next - self.now;
+                self.now = next;
                 continue;
             }
             self.step();
         }
+    }
+
+    /// What it takes at 5 V. The figures are the usual ones of an ATmega328P, from memory: 5.2 mA at 8 MHz
+    /// and 1.2 mA while it waits, 20 µA for the guard of the supply, 6 µA for the watchdog.
+    fn need(&self) -> Need {
+        const WORKS: f64 = 0.65e-9;
+        const WAITS: f64 = 0.15e-9;
+        const SAMPLER: f64 = 250e-6;
+        const GUARD: f64 = 20e-6;
+        const WATCHDOG: f64 = 6e-6;
+        const LEAK: f64 = 0.1e-6;
+        let has = |at: usize, bits: u8| self.data[at] & bits != 0;
+        let hz = self.hz / f64::from(self.slow);
+        // The converter goes on in sleep if the program forgot to switch it off.
+        let mut rest = LEAK + if has(0x7A, 0x80) { SAMPLER } else { 0.0 };
+        rest += if has(0x60, 0x48) { WATCHDOG } else { 0.0 };
+        if self.is_frozen {
+            let is_guarded = !has(0x55, 0x40);
+            // On standby the quartz swings on.
+            let swings = if self.sleep_kind() >= 6 { 0.2e-3 } else { 0.0 };
+            return Need::flat(rest + swings + if is_guarded { GUARD } else { 0.0 });
+        }
+        Need { works: rest + GUARD + WORKS * hz, waits: rest + GUARD + WAITS * hz }
+    }
+
+    fn weigh(&mut self) -> bool {
+        let (now, waited) = (self.now as f64 / self.hz, self.waited as f64 / self.hz);
+        self.meter.change(now, waited, self.need())
+    }
+
+    /// The charge that it has taken since its first start, in ampere seconds, and its current now, at 5 V.
+    pub fn charge(&mut self) -> (f64, f64) {
+        self.weigh();
+        let need = self.meter.need;
+        let charge = self.meter.charge(self.now as f64 / self.hz, self.waited as f64 / self.hz);
+        (charge, if self.sleeps { need.waits } else { need.works })
     }
 
     fn interrupt(&mut self, reason: u8) {
@@ -822,5 +874,30 @@ impl Avr {
         // Ones written to these mean something, zeros nothing.
         let old = if matches!(at, 0x23 | 0x26 | 0x29 | 0x35..=0x3C) { 0 } else { self.read(at) };
         self.write(at, if on { old | bit } else { old & !bit });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sheet of the ATmega328P has 5.2 mA at 8 MHz and 5 V, and 1.2 mA while it waits.
+    #[test]
+    fn it_takes_less_asleep() {
+        let amps = |mode: u8| {
+            // SMCR = mode, sleep, and again.
+            let words = [0xE000 | u16::from(mode), 0xBF03, 0x9588, 0xCFFE];
+            let flash: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let mut avr = Avr::new(&flash, 8e6, Model::of("ATMEGA328P-AU").unwrap());
+            let stops = std::iter::from_fn(|| Some(avr.run(8_000)).filter(|s| *s != Stop::Time));
+            assert!(stops.count() < 5);
+            let before = avr.charge().0;
+            while avr.run(16_000) != Stop::Time {}
+            (avr.charge().0 - before) / 1e-3
+        };
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 0.01 * b, "{a} for {b}");
+        near(amps(0), 5.2e-3 + 20e-6);
+        near(amps(1), 1.2e-3 + 20e-6);
+        near(amps(5), 20.1e-6);
     }
 }

@@ -176,6 +176,9 @@ ask the user first.
 doesn't know that: look those up. The ready USB block takes the jump away. Elsewhere about 0.5 to 2 ohms between
 plug and supply, or a larger capacitor with some resistance of its own, calm it. Then simulate again.
 
+Under each processor stands what it takes on average, at most and now, from its data sheet. For battery life let it
+run for a whole round of its program (wake, measure, send, sleep) and divide the capacity by the average.
+
 Buzzers and loudspeakers sound: `--sound out.wav` writes what one would hear, and the table "Sound" names the tone. Say in
 the value what it is: `Active buzzer 5V` has a tone of its own, `Passive buzzer` needs one, `Speaker 4 Ohm 3W`.
 

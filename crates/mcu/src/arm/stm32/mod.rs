@@ -202,6 +202,20 @@ impl Parts {
         all.into_iter().filter(|m| m.0 != 0).map(|m| m.1).collect()
     }
 
+    /// How much of all its parts has a clock.
+    pub fn clocked(&self) -> f64 {
+        let c = self.clocks;
+        // Those that the chips of this kind have.
+        let all = [(c.fast, 0x5E7D), (c.slow, 0x1AE6_4807), (c.memory, 0x41)];
+        let sum = |of: fn(&(u32, u32)) -> u32| all.iter().map(|a| of(a).count_ones()).sum::<u32>();
+        f64::from(sum(|a| a.0 & a.1)) / f64::from(sum(|a| a.1))
+    }
+
+    /// Whether its regulator rests in a deep sleep, and whether that is standby.
+    pub fn rests(&self) -> (bool, bool) {
+        (self.power & 1 != 0, self.power & 2 != 0)
+    }
+
     fn speeds(&self) -> [u32; 3] {
         let c = self.clocks.config;
         let whole = [2, 4, 8, 16, 64, 128, 256, 512];

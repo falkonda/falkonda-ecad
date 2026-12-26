@@ -48,6 +48,10 @@ pub struct Facts {
     pub usual: f64,
     /// The quartz that it can take.
     pub quartz: (f64, f64),
+    /// What it takes while it is held in reset, in amperes, and the supply for which its currents are, if
+    /// they grow with it.
+    pub held: f64,
+    pub grows: Option<f64>,
 }
 
 /// `VOL` of the AVR is 0.45 to 0.5 V at 20 mA, and its weak resistor gives 138 µA at 5 V.
@@ -62,6 +66,8 @@ const AVR: Facts = Facts {
     inner: 8e6,
     usual: 16e6,
     quartz: (3e4, 2.1e7),
+    held: 1.5e-3,
+    grows: Some(5.0),
 };
 /// From DS5319. The thresholds lie in the middle between those that are promised, 200 mV apart.
 const STM32F1: Facts = Facts {
@@ -75,6 +81,8 @@ const STM32F1: Facts = Facts {
     inner: 8e6,
     usual: 8e6,
     quartz: (1e6, 2.5e7),
+    held: 5e-3,
+    grows: None,
 };
 
 /// From the data sheet of the ESP32-C6, version 1.6. The thresholds lie in the middle between those that are
@@ -91,6 +99,8 @@ const ESP32C6: Facts = Facts {
     inner: 4e7,
     usual: 4e7,
     quartz: (1e7, 6e7),
+    held: 1e-6,
+    grows: None,
 };
 
 /// How an ELF file names each kind.
@@ -370,6 +380,11 @@ impl Core {
     /// Cycles per second. The program can change it.
     pub fn hz(&self) -> f64 {
         each!(self, a => a.hz())
+    }
+
+    /// The charge that it has taken since its first start, in ampere seconds, and its current now.
+    pub fn charge(&mut self) -> (f64, f64) {
+        each!(self, a => a.charge())
     }
 
     /// Begins again, after it had no power or was held in reset.
