@@ -10,7 +10,7 @@ use crate::theme::{self, Color};
 use ecad_board::{Board, Layer, NetId, PadKind};
 use ecad_geom::{Pt, Rect};
 use ecad_render::{Only, Paint, look};
-use ecad_scene::{Item, Memory, Scene, Sheet, Source, Surface};
+use ecad_scene::{Bar, Item, Memory, Scene, Sheet, Source, Surface, Vertex};
 use ecad_schematic::{Design, Others};
 use ecad_sexpr::markup::unescape;
 use rayon::prelude::*;
@@ -638,7 +638,9 @@ impl Document {
         } else if row.is_some_and(LayerRow::is_copper) && top != Some(surface) {
             // Copper further down steps back, so that the top layer can be read.
             let is_outer = matches!(surface, Surface::Layer(Layer::F_CU | Layer::B_CU));
-            color[3] *= if is_outer { 0.5 } else { 0.32 };
+            // The more of them there are, the fainter each is, or they add up to a haze.
+            let inner = self.layers.iter().filter(|r| r.is_copper()).count().saturating_sub(2);
+            color[3] *= if is_outer { 0.5 } else { 0.32 * (2.0 / inner.max(2) as f32) };
         }
         Paint::new(surface, color)
     }
@@ -949,21 +951,23 @@ pub(crate) fn only(scene: &Scene, items: &[u32]) -> Scene {
     Scene {
         sheets,
         tiles: Vec::new(),
-        items: Vec::new(),
+        items: items.iter().filter_map(|&i| scene.items.get(i as usize).copied()).collect(),
         bounds: Rect::EMPTY,
         bad_outlines: Vec::new(),
     }
 }
 
-/// Shapes lie in a sheet in the order of their items, so each item is one piece of it.
+/// Shapes lie in a sheet in the order of their items, so each item is one piece of it. They are
+/// counted anew.
 fn extract(s: &Sheet, items: &[u32]) -> Sheet {
     let mut out =
         Sheet { surface: s.surface, bars: Vec::new(), vertices: Vec::new(), indices: Vec::new() };
-    for &item in items {
-        out.bars.extend(&s.bars[s.bars_of(item)]);
+    for (new, &item) in (0..).zip(items) {
+        out.bars.extend(s.bars[s.bars_of(item)].iter().map(|b| Bar { item: new, ..*b }));
         let from = s.vertices.partition_point(|v| v.item < item);
         let base = out.vertices.len();
-        out.vertices.extend(s.vertices[from..].iter().take_while(|v| v.item == item));
+        let own = s.vertices[from..].iter().take_while(|v| v.item == item);
+        out.vertices.extend(own.map(|v| Vertex { item: new, ..*v }));
         let triangles = s.triangles_of(item);
         let corners = &s.indices[triangles.start * 3..triangles.end * 3];
         out.indices.extend(corners.iter().map(|&i| (i as usize - from + base) as u32));

@@ -53,7 +53,7 @@ impl App {
         self.presets(rest.cut_top(TABS));
         let Some(doc) = &self.doc else { return };
         let rows = doc.layers.clone();
-        let active = doc.active;
+        let active = self.on_top();
         let between = between(&doc.board, self.unit);
         let alone = self.ui.input.mods.alt || self.ui.input.mods.command;
         let mut click = None;
@@ -91,6 +91,14 @@ impl App {
         }
     }
 
+    /// The layer one works on, or else the copper that is nearest.
+    fn on_top(&self) -> Option<Surface> {
+        let doc = self.doc.as_ref()?;
+        let mut copper = doc.layers.iter().filter(|r| r.is_copper());
+        let near = if self.camera.flipped() { copper.next_back() } else { copper.next() };
+        doc.active.or(near.map(|r| r.surface))
+    }
+
     /// Which layers to see at once.
     fn presets(&mut self, area: Area) {
         let mut row = area.inset(6.0, 2.0);
@@ -122,19 +130,19 @@ impl App {
         self.dock(area);
         let Some(doc) = &self.doc else { return };
         let rows: Vec<LayerRow> = doc.layers.iter().filter(|r| r.is_copper()).cloned().collect();
-        let near = if self.camera.flipped() { rows.last() } else { rows.first() };
-        let at = doc.active.or(near.map(|r| r.surface));
+        let at = self.on_top();
         let is_chosen = doc.active.is_some();
         let mut rest = area;
         let mut work = None;
         let tight = rows.len() as f32 * 82.0 > area.w;
-        for row in &rows {
+        for (i, row) in rows.iter().enumerate() {
             let on = at == Some(row.surface);
             let style = text(theme::BODY, if on { theme::TEXT } else { theme::QUIET });
             let style = if on { style.semibold() } else { style };
             let title = row.title();
-            let name = if tight && !on { "" } else { title.as_str() };
-            let w = self.ui.width(name, style) + if name.is_empty() { 26.0 } else { 40.0 };
+            let name = if tight && !on { (i + 1).to_string() } else { title };
+            let name = name.as_str();
+            let w = self.ui.width(name, style) + if tight { 32.0 } else { 40.0 };
             if rest.w < w {
                 break;
             }

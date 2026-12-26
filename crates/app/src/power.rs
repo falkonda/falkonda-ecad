@@ -508,16 +508,12 @@ impl Power {
     fn show(&mut self, ui: &mut Ui, doc: &Document, area: Area, here: Option<f64>) -> Option<Goal> {
         let mut goal = None;
         let mut rest = area;
-        let mut top = rest.cut_top(40.0).inset(14.0, 5.0);
-        if ui.icon_button("close power", top.cut_right(30.0), Icon::Close, false) {
+        let top = rest.cut_top(theme::HEAD_ROW);
+        let note = if self.running.is_some() { "Working…" } else { "" };
+        if ui.closable(top, "Power and heat", note, "close power") {
             self.open = false;
         }
-        let used =
-            ui.text(top, Side::Left, "Power and heat", text(theme::BODY, theme::TEXT).semibold());
-        top.cut_left(used + 10.0);
-        if self.running.is_some() {
-            ui.text(top, Side::Right, "Working…", text(theme::SMALL, theme::QUIET));
-        }
+        rest.cut_top(8.0);
         self.hear(ui);
         let watched = self.watched(doc);
         let report = self.report.take();

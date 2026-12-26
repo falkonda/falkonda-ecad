@@ -141,16 +141,13 @@ impl Live {
         self.places.clear();
         self.hear(ui);
         let mut rest = area;
-        let mut top = rest.cut_top(40.0).inset(14.0, 5.0);
-        if ui.icon_button("close live", top.cut_right(30.0), Icon::Close, false) {
+        let is_on = !self.shown.volts.is_empty();
+        let clock = format!("{:.*} s", if self.pace < 0.05 { 5 } else { 1 }, self.shown.time);
+        let clock = if is_on { clock.as_str() } else { "" };
+        if ui.closable(rest.cut_top(theme::HEAD_ROW), "Running board", clock, "close live") {
             self.open = false;
         }
-        ui.text(top, Side::Left, "Running board", text(theme::BODY, theme::TEXT).semibold());
-        let is_on = !self.shown.volts.is_empty();
-        if is_on {
-            let clock = format!("{:.*} s", if self.pace < 0.05 { 5 } else { 1 }, self.shown.time);
-            ui.text(top, Side::Right, &clock, text(theme::SMALL, theme::QUIET));
-        }
+        rest.cut_top(8.0);
         ui.scrolled("live", rest, |ui, at| {
             let mut y = at.y;
             if let Some(trouble) = &self.shown.trouble {

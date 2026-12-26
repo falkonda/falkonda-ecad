@@ -64,7 +64,7 @@ impl App {
         if self.panels {
             side = rest.cut_right(SIDE);
             rest.cut_right(SEAM);
-            if !self.in_space() && !self.looks_only() {
+            if !self.in_space() && !self.looks_only() && !self.is_comparing() {
                 tools = rest.cut_left(TOOLS);
                 rest.cut_left(SEAM);
             }

@@ -720,6 +720,16 @@ impl Ui {
         self.text(inner, Side::Left, title, text(theme::BODY, theme::TEXT).semibold());
     }
 
+    /// The head of a panel that can be put away. Gives whether that was clicked.
+    pub fn closable(&mut self, area: Area, title: &str, note: &str, close: &str) -> bool {
+        self.head(area, title, "");
+        let mut inner = area.inset(theme::PADDING, 0.0);
+        let mark = inner.cut_right(20.0);
+        let mark = Area { x: mark.x + 4.0, y: mark.y + (mark.h - 21.0) / 2.0, w: 20.0, h: 20.0 };
+        self.text(inner, Side::Right, note, text(theme::SMALL, theme::QUIET));
+        self.icon_button(close, mark, Icon::Close, false)
+    }
+
     /// A square button with an icon.
     pub fn icon_button(&mut self, name: &str, area: Area, icon: Icon, on: bool) -> bool {
         let id = id(name);
