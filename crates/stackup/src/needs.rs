@@ -100,6 +100,11 @@ impl Needs {
         let is_hungry = fields.iter().any(|f| f.pads >= MANY);
         let below: HashSet<NetId> = fields.iter().flat_map(|f| f.supplies.iter().copied()).collect();
         let is_crowded = below.len() > ONE_LAYER;
+        if is_crowded {
+            let why = format!("the {} supplies below its chips need two layers of their own", below.len());
+            all.push(Need { layers: 10, tracks: 4, why });
+            all.sort_by_key(|n| std::cmp::Reverse((n.layers, n.tracks)));
+        }
         Needs { all, fields, room, supplies, is_crowded, is_hungry, is_fast, buses }
     }
 

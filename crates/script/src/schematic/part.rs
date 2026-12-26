@@ -646,13 +646,18 @@ impl SheetWorld<'_, '_> {
             return refuse("a power symbol needs a place", "give pins or points, power(\"GND\",u.pin(4))");
         }
         let is_ground = ["GND", "VSS", "VEE", "EARTH"].iter().any(|g| name.to_uppercase().contains(g));
-        let own = self.library("power").ok().and_then(|l| l.symbol(&name).ok());
+        let (plain, drawn) = if is_ground { ("GND", GROUND) } else { ("VCC", SUPPLY) };
+        // A name of one's own gets the library's usual symbol, so that both stay the same.
+        let library = self.library("power").ok();
+        let own = [name.as_str(), plain].into_iter().find_map(|n| {
+            let found = library.as_ref()?.symbol(n).ok()?;
+            Some((found.doc, format!("power:{n}")))
+        });
         let (source, id) = match own {
-            Some(s) => (s.doc, format!("power:{name}")),
+            Some(own) => own,
             None => {
-                let (symbol, id) = if is_ground { (GROUND, "power:GND") } else { (SUPPLY, "power:VCC") };
-                let text = format!("(kicad_symbol_lib (version 20220914) {symbol})");
-                (ecad_sexpr::Doc::parse(text).map_err(|e| failed(e.into()))?, id.to_owned())
+                let text = format!("(kicad_symbol_lib (version 20220914) {drawn})");
+                (ecad_sexpr::Doc::parse(text).map_err(|e| failed(e.into()))?, format!("power:{plain}"))
             }
         };
         let mut nodes = Vec::new();
