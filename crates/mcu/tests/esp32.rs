@@ -3,7 +3,7 @@
 use ecad_mcu::{Chip, Core, Pin, Stop, read};
 
 mod flash;
-use flash::{READER, SLEEPER, flash, flash_with};
+use flash::{PLAYER, READER, SLEEPER, flash, flash_with};
 
 fn start(chip: &str) -> Core {
     start_with(chip, &flash())
@@ -142,4 +142,62 @@ fn a_program_for_another_chip_is_refused() {
     let said = chip.start(&read(&bytes).unwrap(), None).unwrap_err();
     assert_eq!(said, "This program is for an ESP32-C3, and here is an ESP32-C6.");
     assert_eq!(Chip::of("ESP32-C61-WROOM-1").map(|c| c.name()), None);
+}
+
+/// Whoever takes the sound at once has to get the same as somebody who looks at each edge.
+#[test]
+fn sound_goes_out_at_once_and_by_edges() {
+    const PINS: [usize; 3] = [6, 7, 18];
+    let begin = || {
+        let mut core = start_with("ESP32-C6", &flash_with(&PLAYER));
+        core.watch(PINS.iter().fold(0, |all, p| all | 1 << p));
+        core
+    };
+    let mut whole: Vec<u32> = Vec::new();
+    let mut frame = 0.0;
+    run(&mut begin(), 0.03, |core, until| {
+        let stop = core.run(until);
+        if stop == Stop::Tones {
+            let tones = core.tones().unwrap();
+            assert_eq!([tones.clock, tones.side, tones.data], PINS);
+            assert_eq!((tones.slots, tones.room), (2, 16));
+            assert!(tones.is_late && tones.is_left_first);
+            whole.extend(tones.words);
+            frame = tones.frame;
+            core.tones_are_taken();
+        }
+        stop
+    });
+    // 160 MHz by 14 5/29, 8 and 32.
+    assert!((1.0 / frame - 44_099.6).abs() < 0.5, "{}", 1.0 / frame);
+    assert_eq!(whole[..4], [0x2000_0000, 0x1000_0000, 0x2000_0000, 0x1000_0000]);
+    assert_eq!(whole[64..66], [0xE000_0000, 0xF000_0000]);
+    assert_eq!(whole[128..256], whole[..128]);
+
+    let mut core = begin();
+    let mut was = [false; 2];
+    let mut bits: Vec<bool> = Vec::new();
+    let mut edges = Vec::new();
+    run(&mut core, 0.03, |core, until| {
+        let stop = core.run(until);
+        if stop == Stop::Pins {
+            let [clock, side, data] = PINS.map(|p| core.pin(p) == Pin::High);
+            if clock && !was[0] {
+                // The number of a side begins one bit after its wire has changed.
+                if was[1] != side || !bits.is_empty() {
+                    bits.push(data);
+                }
+                was[1] = side;
+                edges.push(core.changed());
+            }
+            was[0] = clock;
+        }
+        stop
+    });
+    let word = |b: &[bool]| b.iter().fold(0u32, |sum, b| sum << 1 | u32::from(*b)) << 16;
+    let seen: Vec<u32> = bits[1..].chunks_exact(16).map(word).collect();
+    let from = whole.windows(200).position(|w| w == &seen[..200]);
+    assert!(from.is_some_and(|k| k < 4), "{:x?}", &seen[..8]);
+    let each = (edges[3200] - edges[0]) / 3200.0;
+    assert!((each * 32.0 / frame - 1.0).abs() < 1e-3, "{each}");
 }

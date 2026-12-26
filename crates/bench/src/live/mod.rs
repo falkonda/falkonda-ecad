@@ -16,6 +16,7 @@ mod mark;
 mod motor;
 mod ports;
 mod python;
+mod sound;
 mod web;
 mod wired;
 mod world;
@@ -30,6 +31,8 @@ pub use motor::{Sort, Turning};
 pub use ecad_chips::{Edge, Feel, Screen};
 pub use ports::Drive;
 pub use python::{Lack, Program, Python, Script, changed as program_changed, is_python};
+
+pub use sound::{Heard, RATE, together};
 
 pub(crate) use analog::amplifier;
 
@@ -49,6 +52,7 @@ use ecad_schematic::PinKind;
 use ecad_sim::{Method, Simulation};
 use ecad_spice::{Dialect, Netlist};
 use motor::Spin;
+use sound::{From, Voice};
 use ports::{Input, Place, Scale, Sense};
 use web::{Far, Link, Web};
 use world::{Device, Host, Traced, World};
@@ -251,6 +255,7 @@ pub struct Live {
     /// What parts feel that aren't devices with a program of their own, and the resistor for it.
     feels: Vec<(u32, Feel, usize)>,
     spins: Vec<Spin>,
+    voices: Vec<Voice>,
     air: air::Air,
     /// Those that put files onto processors now, and what processors said that nobody has read yet.
     teachers: Vec<python::Teacher>,
@@ -392,6 +397,11 @@ impl Live {
                 load.element = elements[load.element];
             }
         }
+        for voice in &mut plan.voices {
+            if let From::Circuit(ends) = &mut voice.from {
+                *ends = ends.map(|e| nodes[e]);
+            }
+        }
         let world =
             World::new(own, plan.chips, plan.outputs, plan.brains, plan.devices, webs, spots);
         let mut lights: Vec<Light> = plan.lamps.iter().map(light).collect();
@@ -421,6 +431,7 @@ impl Live {
             trace: Trace::default(),
             marks: plan.marks,
             spins,
+            voices: plan.voices,
             air: air::Air::default(),
             teachers: Vec::new(),
             left: Vec::new(),
@@ -735,6 +746,11 @@ impl Live {
         let own = self.watched.iter().flatten().copied();
         let own = own.filter(|n| self.host.world.is_own(*n)).collect();
         self.host.world.probe(own);
+        for device in &mut self.host.world.devices {
+            let mut own = device.sets.iter().zip(&device.pins).filter(|s| s.0.is_some());
+            let is_seen = own.any(|(_, s)| s.is_some_and(|s| self.watched.contains(&Some(s.node))));
+            device.act.is_watched(is_seen);
+        }
         let is_seen = nets.iter().any(|n| self.supplies.get(n.0 as usize) == Some(&true));
         for &element in &self.calm {
             self.host.circuit.bear(element, if is_seen { 1.0 } else { UNSEEN });
@@ -745,6 +761,16 @@ impl Live {
     pub fn seen(&mut self) -> Trace {
         let empty = Trace { times: Vec::new(), volts: vec![Vec::new(); self.watched.len()] };
         std::mem::replace(&mut self.trace, empty)
+    }
+
+    /// What makes sound on the board, and what it played since the last time.
+    pub fn heard(&mut self) -> Vec<Heard> {
+        self.voices.iter_mut().map(Voice::heard).collect()
+    }
+
+    /// Whether anything on the board could make sound.
+    pub fn has_sound(&self) -> bool {
+        !self.voices.is_empty()
     }
 
     /// Goes on for so many seconds.
@@ -788,7 +814,7 @@ impl Live {
 
     /// Goes on until a moment. `last` is the one up to which the lights are counted.
     fn stretch(&mut self, until: f64, last: &mut f64) -> Result<(), String> {
-        let Live { host, lamps, lights, watched, trace, spins, .. } = self;
+        let Live { host, lamps, lights, watched, trace, spins, voices, .. } = self;
         let trace = RefCell::new(trace);
         let begun = Cell::new(trace.borrow().times.len());
         let own: Vec<bool> =
@@ -802,6 +828,12 @@ impl Live {
             }
             *last = now;
             spins.iter_mut().for_each(|s| s.follow(circuit));
+            for voice in voices.iter_mut() {
+                if let From::Circuit(ends) = voice.from {
+                    let [a, b] = ends.map(|n| circuit.volts(n));
+                    voice.follow(now, a - b);
+                }
+            }
             if !watched.is_empty() {
                 let trace = &mut **trace.borrow_mut();
                 trace.times.push(now);
@@ -819,7 +851,9 @@ impl Live {
             trace.join(begun.get(), &own, &curves);
             begun.set(trace.times.len());
         };
-        host.run(until, each, curves).map_err(|e| e.to_string())
+        let result = host.run(until, each, curves).map_err(|e| e.to_string());
+        sound::listen(voices, &mut host.world.devices, host.circuit.time());
+        result
     }
 }
 

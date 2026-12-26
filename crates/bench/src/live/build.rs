@@ -7,6 +7,7 @@ use super::hands::{Touch, contacts, joins};
 use super::logic::{self, Family, Memory, Out, Pin as Place};
 use super::mark::{Mark, marks};
 use super::motor::{self, Arm, Motor, Stepper};
+use super::sound::{self, From, Voice, Way};
 use super::ports::{self, Acts, Chip, Drive, Input, OFF, Output, Scale, Sense, Turns};
 use super::web;
 use super::wired::{self, Fit};
@@ -15,6 +16,7 @@ use crate::{Bench, State};
 use crate::element::{Curve, Does, End};
 use crate::known::{self, ChipKind};
 use crate::relay::{self, Rest};
+use crate::sounder::{self, Sort};
 use crate::stand::RESISTORS;
 use crate::triangle;
 use crate::view::{LAMP_MINUS, LAMP_PLUS, View, is_called, is_supply_pin};
@@ -142,6 +144,8 @@ pub(crate) struct Plan<'a> {
     pub feels: Vec<(u32, Feel, usize)>,
     pub motors: Vec<Motor>,
     pub steppers: Vec<Stepper>,
+    /// The loudspeakers and buzzers, and chips that make sound by themselves.
+    pub voices: Vec<Voice>,
     /// How near to the real ones its parts are, without those that run a program.
     pub marks: Vec<Mark>,
 }
@@ -180,6 +184,7 @@ impl<'a> Plan<'a> {
             feels: Vec::new(),
             motors: Vec::new(),
             steppers: Vec::new(),
+            voices: Vec::new(),
             marks: Vec::new(),
         };
         let present = |part: &u32| !plan.view.is_absent(*part);
@@ -217,8 +222,10 @@ impl<'a> Plan<'a> {
         }
         plan.comparators();
         plan.plugs();
+        plan.voices(&parts);
         for &part in &parts {
-            if plan.view.part_kind(part) == Kind::Chip && !plan.works.contains(&part) {
+            let is_chip = plan.view.part_kind(part) == Kind::Chip && !plan.works.contains(&part);
+            if is_chip && plan.voices.iter().all(|w| w.part != part) {
                 match Processor::of(&plan.view.names(part)) {
                     Some(chip) => plan.brain(part, chip, wakers),
                     None => plan.free_pins(part, wakers),
@@ -284,7 +291,7 @@ impl<'a> Plan<'a> {
                 let net = NetId(n);
                 let pads = v.on(net);
                 let is_plain = |r: &PadRef| match v.part_kind(r.part) {
-                    _ if self.is_steady(*r) => false,
+                    _ if self.is_steady(*r) || sounder::of(&v, r.part).is_some() => false,
                     Kind::Chip => self.is_digital(r.part) && !self.is_reset(*r),
                     Kind::Led => ecad_chips::find(&v.names(r.part)).is_some(),
                     Kind::Resistor => v.by_number(r.part).len() == 2,
@@ -921,6 +928,17 @@ impl<'a> Plan<'a> {
                 self.resistor(&format!("Rd{part}p{k}"), &node, supply, BOARD);
             }
         }
+        for tie in model.ties {
+            let Some(pad) = places[tie.pin] else { continue };
+            let node = self.at(pad);
+            let up = if self.is_board(part) { tie.up_on_board } else { tie.up };
+            for (side, ohms) in [(&own.high, up), (&own.low, tie.down)] {
+                if ohms.is_finite() {
+                    self.resistor(&format!("Rd{part}t{}{}", tie.pin, u8::from(side == &own.low)), &node, side, ohms);
+                }
+            }
+        }
+        act.mounted(self.is_board(part));
         let power = self.wakes(&own, model.least);
         let load = model.loads.then(|| {
             let _ = writeln!(self.text, "Rd{part}l {} {} {OFF:e}", own.high, own.low);
@@ -981,6 +999,45 @@ impl<'a> Plan<'a> {
             (a * y - b * x).abs() <= 1e5 * x.hypot(y)
         };
         pads.len() >= 4 && pads.iter().all(|p| p.drill.is_some() && is_in_row(p.position))
+    }
+
+    /// Finds what makes sound. What hangs at a chip that makes it by itself is played by the chip.
+    fn voices(&mut self, parts: &[u32]) {
+        let v = self.view;
+        let mut taken = Vec::new();
+        for (k, device) in self.devices.iter_mut().enumerate() {
+            let count = device.act.voices();
+            if count == 0 {
+                continue;
+            }
+            let model = ecad_chips::find(&v.names(device.part));
+            let ends = model.filter(|_| count == 1).map(|m| {
+                let own = |pin: usize| v.by_number(device.part).into_iter().find(|r| {
+                    let number = v.roles.pad(*r).number.parse().ok();
+                    let by_number = number.is_some() && m.number(pin, v.by_number(device.part).len()) == number;
+                    m.pin(&v.pin(*r)) == Some(pin) || by_number
+                });
+                m.sets.iter().filter_map(|p| own(*p)).collect::<Vec<_>>()
+            });
+            let (part, way) = match ends.as_deref() {
+                None => (device.part, Way::Line),
+                Some(&[a, b]) => {
+                    let Some((part, ohms)) = sound::hanging(&v, device.part, [a, b]) else { continue };
+                    device.act.hangs(ohms);
+                    (part, Way::Part(Sort::Loudspeaker { ohms }))
+                }
+                Some(_) => continue,
+            };
+            taken.push(part);
+            self.voices.push(Voice::new(part, From::Chip(k), way));
+        }
+        for &part in parts.iter().filter(|p| !taken.contains(p)) {
+            if let Some(own) = sounder::of(&v, part) {
+                let ends = own.ends.map(|e| self.at(e));
+                let ends = ends.map(|n| self.nodes.at(&n));
+                self.voices.push(Voice::new(part, From::Circuit(ends), Way::Part(own.sort)));
+            }
+        }
     }
 
     /// The 555 and the two of them in a 556.

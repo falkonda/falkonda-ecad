@@ -6,6 +6,7 @@ use crate::esp::space::Space;
 
 /// The parts that it works with, by the number that a program chooses them with.
 pub const BUS: u32 = 0;
+pub const SOUND: u32 = 3;
 pub const CIPHER: u32 = 6;
 pub const DIGEST: u32 = 7;
 pub const VOLTS: u32 = 8;
