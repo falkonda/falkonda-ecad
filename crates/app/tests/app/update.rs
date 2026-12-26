@@ -244,7 +244,7 @@ fn copper(p: &Person) -> usize {
 }
 
 /// A schematic whose signal has this name, and whose parts have footprints.
-fn with_signal(folder: &str, name: &str) -> (Person, std::path::PathBuf) {
+pub fn with_signal(folder: &str, name: &str) -> (Person, std::path::PathBuf) {
     let (_, dir) = Person::with_schematic(folder);
     library(&dir);
     for file in ["test.kicad_sch", "power.kicad_sch"] {
@@ -356,12 +356,18 @@ fn a_finished_board_is_made_again_with_other_layers() {
     p.wait(0.1);
     assert_eq!((copper(&p), p.doc().board.footprints.len()), (2, 3));
     assert!(p.app.layers_offered().is_some());
-    // Once somebody works on it, it is theirs.
+    // Once somebody works on it, it is theirs, and other layers leave it as it is.
     let place = p.doc().board.footprints[0].transform.translate;
     p.clicks(place.x as f64 * 1e-6, place.y as f64 * 1e-6);
     p.presses(Key::Letter('r'));
     p.wait(1.0);
-    assert!(p.app.layers_offered().is_none());
+    let tracks = p.doc().board.tracks.len();
+    let turned = p.doc().board.footprints[0].transform;
+    p.app.take_layers(4);
+    p.wait(0.5);
+    let board = &p.doc().board;
+    assert_eq!((copper(&p), board.tracks.len()), (4, tracks));
+    assert_eq!(board.footprints[0].transform, turned);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -450,4 +456,26 @@ fn a_smaller_board_takes_its_rules_and_packages_along() {
     p.wait(0.1);
     assert!(p.app.boards_compared().is_empty());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The number of copper layers is taken wherever one is while choosing a layout.
+#[test]
+fn a_placed_board_takes_other_layers() {
+    let (mut p, dir) = with_signal("placed-layers", "IN");
+    p.presses(Key::F8);
+    p.waits_until("the parts came", |p| !p.doc().is_schematic() && p.doc().board.footprints.len() == 3);
+    p.app.run(Command::Arrange);
+    p.waits_until("all is known", |p| p.app.layouts_wait() == Some((false, true)));
+    p.waits_until("the layers are known", |p| p.app.layers_offered().is_some());
+    assert_eq!(copper(&p), 2);
+    p.app.choose_layout(1);
+    p.wait(0.2);
+    for n in [4, 6, 2] {
+        p.clicks_button(&format!("layers {n}"));
+        p.wait(0.1);
+        eprintln!("asked {n}, now {} layouts {:?} notice {:?}", copper(&p), p.app.layouts_wait(), p.app.notice.as_ref().map(|n| n.text.clone()));
+        p.waits_until("it is placed again", |p| copper(p) == n && p.app.layouts_wait() == Some((false, true)));
+        assert!(p.app.layers_offered().is_some());
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
