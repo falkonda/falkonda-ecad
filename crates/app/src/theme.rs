@@ -39,6 +39,7 @@ enum Tone {
     Core,
     Hatch,
     Mask,
+    Head,
     Board,
     Page,
 }
@@ -135,6 +136,8 @@ pub const WARNING: Color = tone(Tone::Warning);
 pub const CORE: Color = tone(Tone::Core);
 pub const HATCH: Color = tone(Tone::Hatch);
 pub const MASK: Color = tone(Tone::Mask);
+/// The bar at the top and the heads of panels, one step nearer than a panel.
+pub const HEAD: Color = tone(Tone::Head);
 /// Behind a board, and behind a page of a schematic.
 pub const BOARD: Color = tone(Tone::Board);
 pub const PAGE: Color = tone(Tone::Page);
@@ -159,16 +162,16 @@ const fn tones(all: [u32; Tone::Board as usize]) -> Tones {
 }
 
 const DARK: Tones = tones([
-    0x121211, 0x282826, 0x474642, 0x7A7770, 0x1A1A19, 0x353532, 0x44433F, 0xF1EFE8, 0xBCB9B0,
-    0xA4A198, 0x161615, 0xFF8A70, 0xF5C04A, 0x3B3D2F, 0x56594A, 0x3E5B4B,
+    0x131517, 0x24272B, 0x383D44, 0x7C848E, 0x191B1E, 0x2F3339, 0x3C424A, 0xECEEF1, 0xB9BFC7,
+    0x9CA3AC, 0x17191C, 0xFF8D7A, 0xE8B552, 0x34382D, 0x4B5042, 0x3E5B4B, 0x2B2F34,
 ]);
 const LIGHT: Tones = tones([
-    0xDAD7CF, 0xF3F1EC, 0xCFCBC1, 0x827F76, 0xFFFFFF, 0xE8E5DE, 0xDBD7CD, 0x1B1A18, 0x4C4A44,
-    0x5F5C55, 0xFAF9F6, 0xA8280F, 0x7D5200, 0xDDDCC6, 0xC3C3A8, 0x7FA48F,
+    0xC9CED4, 0xF7F8F9, 0xD6DADF, 0x7B838D, 0xFFFFFF, 0xE9ECEF, 0xDCE0E5, 0x15181B, 0x464D56,
+    0x59616B, 0xFAFBFC, 0xA8280F, 0x7D5200, 0xE3DFC8, 0xC9C4A6, 0x7FA48F, 0xEDEFF2,
 ]);
 const STRONG: Tones = tones([
     0x000000, 0x0A0A0A, 0x8C8C8C, 0xD8D8D8, 0x000000, 0x2C2C2C, 0x3C3C3C, 0xFFFFFF, 0xEDEDED,
-    0xDCDCDC, 0x000000, 0xFFA08C, 0xFFD25E, 0x1E2014, 0x8A8E70, 0x5C8A70,
+    0xDCDCDC, 0x000000, 0xFFA08C, 0xFFD25E, 0x1E2014, 0x8A8E70, 0x5C8A70, 0x181818,
 ]);
 
 /// The colours of the window.
@@ -297,8 +300,8 @@ pub fn paint(s: Surface) -> [f32; 4] {
 /// Behind a board in 3D: the greys of the window, a little lighter in the middle.
 pub fn space() -> [[f32; 3]; 2] {
     match NOW.with_borrow(|now| now.shade) {
-        Shade::Dark => [[0.172, 0.172, 0.165], [0.071, 0.071, 0.067]],
-        Shade::Light => [[0.953, 0.945, 0.925], [0.760, 0.745, 0.710]],
+        Shade::Dark => [[0.165, 0.176, 0.192], [0.066, 0.072, 0.080]],
+        Shade::Light => [[0.953, 0.961, 0.969], [0.745, 0.765, 0.788]],
         // Not black, as many boards and parts are.
         Shade::Strong => [[0.24; 3], [0.15; 3]],
     }
@@ -315,16 +318,18 @@ pub fn is_dark(over: Over) -> bool {
 
 pub const PADDING: f32 = 12.0;
 /// Corners of windows over the design. Docked panels have none.
-pub const RADIUS: f32 = 5.0;
+pub const RADIUS: f32 = 6.0;
 /// Corners of buttons, fields and rows.
 pub const SMALL_RADIUS: f32 = 3.0;
-pub const ROW: f32 = 26.0;
+pub const ROW: f32 = 24.0;
 /// Buttons and fields.
-pub const BUTTON: f32 = 28.0;
+pub const BUTTON: f32 = 26.0;
+/// The head of a part of a panel.
+pub const HEAD_ROW: f32 = 28.0;
 pub const LARGE: f32 = 22.0;
-pub const TITLE: f32 = 16.5;
-pub const BODY: f32 = 14.0;
-pub const SMALL: f32 = 12.5;
+pub const TITLE: f32 = 16.0;
+pub const BODY: f32 = 12.5;
+pub const SMALL: f32 = 11.5;
 
 #[cfg(test)]
 mod tests {
@@ -342,7 +347,7 @@ mod tests {
         in_each(|shade| {
             let least = if shade == Shade::Strong { 7.0 } else { 4.5 };
             for ink in [TEXT, QUIET, FAINT, ERROR, WARNING] {
-                for back in [PANEL, HOVER, FIELD] {
+                for back in [PANEL, HOVER, FIELD, HEAD] {
                     let c = ink.contrast(back);
                     assert!(c >= least, "{shade:?}, {ink:?} on {back:?}: {c}");
                 }

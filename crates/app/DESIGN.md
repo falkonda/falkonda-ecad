@@ -8,14 +8,17 @@ something is missing there, add it there.
 
 The window is the faceplate of an instrument, and the design is on its screen. Three things follow:
 
+The owner picked this look ("Graphite") from three: dark and dense as the big professional programs. What looks
+like a toy is wrong: large round shapes, thick lines, big letters, bright fields, drawings of things that could be shown.
+
 1. **The design gets the room.** Panels are docked at the edges, flat, with dark seams between
    them. Nothing lies over the design but what belongs to a place on it (names, marks, a field at
    the text one types) and windows that ask for something.
-2. **The interface has no colour of its own.** Panels are plain grey, letters are the white of
-   silkscreen. What is active is lit in `ui.light`: the colour of the layer one works on, or of
-   wires on a page. So colour always means something: red is the front copper, never a mood.
-3. **Things are drawn as what they are.** Layers are a cut through the board. Steps are pads joined
-   by a track, and a thin line where a track is still to come. No picture is there to decorate.
+2. **The interface has no colour of its own.** Panels are cool graphite, letters are nearly white, and
+   what is active is light with dark letters (`ui.light`) or a step lighter (`PRESSED`). So colour
+   always means something: red is the front copper, never a mood.
+3. **Things are drawn as what they are.** Layers are a cut through the board. A board is a board: its own
+   body below the copper, pads of bare gold, other layers further back. No picture is there to decorate.
 
 ## Colour
 
@@ -23,6 +26,7 @@ The window is the faceplate of an instrument, and the design is on its screen. T
 | --- | --- |
 | `GROUND` | behind the design, seams |
 | `PANEL`, `HOVER`, `PRESSED` | panels, and rows or buttons under the pointer or held |
+| `HEAD` | the bar, and heads of panels and of their parts (`Ui::head`, `Ui::closable`) |
 | `FIELD` | where one types |
 | `PANEL_EDGE` | lines inside panels, edge of windows. Only for order |
 | `CONTROL` | edge of what can be pressed or filled in |
@@ -31,7 +35,7 @@ The window is the faceplate of an instrument, and the design is on its screen. T
 | `WARNING`, `ERROR` | something is open, something is wrong. Always with words |
 | `CORE`, `HATCH`, `MASK` | the inside of a board, seen from its side |
 | `BOARD`, `PAGE`, `LESSON` | behind a board, a page, the drawing of a lesson |
-| `ui.light` | the active tool, layer, sheet or step; caret and picked text; progress |
+| `ui.light` | the active tool, choice or step; caret and picked text; progress. Always `TEXT` |
 
 These are names, not colours: what each looks like is decided when it is drawn. So:
 
@@ -51,7 +55,7 @@ These are names, not colours: what each looks like is decided when it is drawn. 
 
 ## The logo
 An F whose middle arm is a cut stone (`docs/logo`, the icon in `crates/app/linux`). In the window `Ui::mark` draws it,
-beside the name on the start screen and in About, nowhere else. Its orange, `theme::STONE`, is the one colour
+beside the name on the start screen and in About, and at the left end of the bar, where it leads to the start screen. Its orange, `theme::STONE`, is the one colour
 that means nothing but Falkonda, so nothing else has it. The stem has the colour of the text beside it. Keep room
 of one stem around it, don't turn, outline or bend it, and in one colour the stone has that colour too.
 
@@ -82,31 +86,36 @@ A part that a person gave a place has a pin on its upper edge: a small disc of `
 Only parts on the side one looks at, and none that are too small to see.
 
 ## The jobs
-Below the bar stand the main jobs in the order one does them, in plain words: Schematic, Place, Route,
-Check, Simulate, Make, and More for the rest (`jobs.rs`). They are the steps of the way, too: pads that fill as
-the board comes along. A click opens a list of all that belongs to the job, each with a name, one line that says
+In the bar stand the main jobs in the order one does them, in plain words: Schematic, Place, Route,
+Check, Simulate, Make, and More for the rest (`jobs.rs`). They are the steps of the way, too: a tick is what is done,
+a line below is where one is, and a short note says what is open. Windows below 1160 have them in a row of their
+own. Schematic on a board, and Place or Route on a page, go to the other half first. Else a click opens a list of all that belongs to the job, each with a name, one line that says
 what it does, and its key. What can't be done yet stays in the list and says what is missing.
 
 - **Nothing is only behind a key.** A new command goes into one of these lists, or has a button with its name;
   the test `nothing_is_only_behind_a_key` fails otherwise.
 - **One thing does one thing.** "Place" moves parts and lays no tracks, "Route" lays tracks and moves no part.
   What does both says so in its name: "Place and route".
-- The next step is the main button at the right end of the row. It goes away while the line above the foot, or a
+- The next step is the main button at the right end of the bar. It goes away while the line above the foot, or a
   panel that is open, has the same button.
 
 ## Letters
 
-DINish, after the lettering of technical drawings. JetBrains Mono for scripts only.
-`LARGE` 22 for the title of the start screen or a lesson, `TITLE` 16.5 for the name of a selected
-thing or a window, `BODY` 14, `SMALL` 12.5. Nothing is smaller. Semibold for titles and what is
+IBM Plex Sans, which stays clear at small sizes. JetBrains Mono for scripts only.
+`LARGE` 22 for the title of the start screen or a lesson, `TITLE` 16 for the name of a selected
+thing or a window, `BODY` 12.5, `SMALL` 11.5. Nothing is smaller. Semibold for titles and what is
 active, medium for tabs, regular for the rest. Digits are equally wide. Sentence case, left
 aligned; only short words on buttons and in tabs are centred.
 
 ## Room and shape
 
-Rows are 26 high, buttons and fields 28, tools 30, the bar 40, the row of jobs 36, the foot 30. Text starts 12 or 14
+From left to right: the tools (icons only, 44), what the design is made of (232: copper layers and layers, or usual
+parts, sheets and parts), the design, and what is selected or what there is to know (280). Below the board are its
+copper layers as tabs. Below 1080 the second panel goes on top of the last one, and so it does beside a list such as
+the mistakes below 1460. Everything always is in the same place: nothing goes away because something is selected.
+Rows are 24 high, heads 28, buttons and fields 26, tools 33, the bar 40, the foot 26. Text starts 12
 from the edge of a panel. In docked panels rows are lit over the full width without round corners.
-Windows have corners of 5, buttons and fields 3. Only windows over the design have a shadow.
+Windows have corners of 6, buttons and fields 3. Only windows over the design have a shadow.
 Lists are dense, and scroll. No cards in cards, no boxes around what a line or a gap can order.
 
 ## Controls
@@ -119,6 +128,7 @@ Lists are dense, and scroll. No cards in cards, no boxes around what a line or a
 | Icon | `icon_button` | known actions, always with a tip that has the name and the key |
 | Tick | `check` | on or off |
 | Slider | `slider` | a value between two ends, also with the arrow keys |
+| Several of which one holds | `one_of`, numbers of layers in `layers.rs` | few choices that all fit |
 | Docked panel | `App::dock` | at the edges, from `App::rooms` |
 | Window | `Ui::panel` | asks for something, or belongs to a place on the design |
 
@@ -134,8 +144,7 @@ itself but what flows in the drawings of lessons, and the pictures at the tools 
 While the pointer or the keyboard rests on a tool, a picture under the tools shows how it is used
 (`film.rs`): `GROUND` with the colours of the design, a pointer that clicks where one clicks, and keys as
 caps when they are pressed. It lasts 3 to 5 seconds, plays three times and ends with what was made. Below it
-stand one or two short sentences. It lies beside the tool only where the tools have no names or there is no
-room under them. It never lies on the design otherwise, and never keeps a click from it. A new tool gets a
+stand one or two short sentences. It lies beside the tool. It never lies on the design otherwise, and never keeps a click from it. A new tool gets a
 picture, and it shows what really happens: try the tool first.
 
 An open list of a job has such a picture beside it, for the line under the pointer or the keys. The line has
@@ -154,7 +163,8 @@ picture in Dark, Light and High contrast.
 
 ## Start screen
 One column with what one can begin, the rest are drawings: boards one worked on, drawn from their
-files (`mini.rs`), and courses in the same form. Words only name them.
+files (`mini.rs`), and courses in the same form, with the finished board one gets (`courses/*.kicad_pcb`, made by the
+tests that play them). Words only name them.
 
 ## Schematic pages
 Green is what carries current: wires, junctions, and the names of nets. Symbols, pins and frames

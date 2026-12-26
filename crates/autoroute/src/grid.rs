@@ -11,12 +11,12 @@
 
 use crate::cuts::Cuts;
 use crate::shadow::{Is, Shadow, Shadows};
-use crate::solid::point_to_side;
+use crate::solid::{Part, point_to_side};
 use crate::task::{SLACK, Task, Thing, ViaSize};
 use ecad_geom::{Nm, Rect, Vec2};
 use ecad_shape::Tree;
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// The lower bits of a cell: the net that can be there, or one of these.
@@ -28,6 +28,9 @@ pub const STEP_BITS: u32 = 16;
 /// And above, how many other nets are in the way.
 pub const USE_BITS: u32 = 20;
 pub const ONE_USE: u32 = 1 << USE_BITS;
+/// Half as wide as this, a track says that there may be none on a layer: impedance profiles of KiCad give
+/// 50 mm for layers with planes.
+const WIDEST: f64 = 5e6;
 
 /// The steps to the neighbours, going round clockwise. The first four have a bit in the cell that
 /// they start at, and the others in the cell that they end at.
@@ -76,7 +79,7 @@ pub struct TrackMap {
 
 impl TrackMap {
     fn has(&self, layer: usize) -> bool {
-        self.layers >> layer & 1 == 1
+        self.layers >> layer & 1 == 1 && self.half[layer] < WIDEST
     }
 
     /// The cells of one of its layers.
@@ -298,8 +301,10 @@ impl Maps {
             i as u16
         };
         let every = (1 << layers) - 1;
-        let of_net = task.nets.iter().map(|n| {
-            if n.pins.len() < 2 { (0, 0) } else { (map_of(n.class, &n.width, None, every, 0), map_of(n.class, &n.neck, None, every, n.pins.len())) }
+        // The lines of pairs have no pins while there is a net for both.
+        let lines: HashSet<u32> = task.nets.iter().filter_map(|n| n.of_pair).flat_map(|p| task.pairs[p].nets).collect();
+        let of_net = task.nets.iter().enumerate().map(|(i, n)| {
+            if n.pins.len() < 2 && !lines.contains(&(i as u32)) { (0, 0) } else { (map_of(n.class, &n.width, None, every, 0), map_of(n.class, &n.neck, None, every, n.pins.len())) }
         });
         let of_net = of_net.collect();
         let planes = task.planes.iter().map(|p| map_of(task.nets[p.net as usize].class, &vec![p.min_width + PLANE_ROUNDING; layers], Some(p.clearance), p.layers, 0));
@@ -466,6 +471,12 @@ impl Maps {
         let start: Vec<u32> = inside.iter().map(|&i| if i { FREE } else { BLOCKED }).collect();
         for t in &mut self.tracks {
             t.cells = start.repeat(t.layers.count_ones() as usize);
+            for layer in 0..grid.layers {
+                if t.layers >> layer & 1 == 1 && !t.has(layer) {
+                    let sheet = t.sheet(layer, grid);
+                    t.cells[sheet].fill(BLOCKED);
+                }
+            }
         }
         for v in &mut self.vias {
             v.cells = start.clone();
@@ -631,22 +642,41 @@ impl Maps {
         self.look_again(spans);
     }
 
-    /// Closes points for good, for all nets.
-    pub fn block(&mut self, spans: &[Span]) {
+    /// Closes points for all nets. Gives who had them.
+    pub fn block(&mut self, spans: &[Span]) -> Vec<u32> {
+        let mut before = Vec::new();
         for s in spans {
-            let (map, row) = (s.map as usize, s.row as usize * self.grid.columns);
-            let tracks = self.tracks.len() * self.grid.layers;
-            let (cells, start) = match map.checked_sub(tracks) {
-                None => {
-                    let track = &mut self.tracks[map / self.grid.layers];
-                    let start = track.sheet(map % self.grid.layers, &self.grid).start + row;
-                    (&mut track.cells, start)
-                }
-                Some(via) => (&mut self.vias[via].cells, row),
-            };
-            cells[start + s.from as usize..start + s.to as usize].iter_mut().for_each(|c| *c |= BLOCKED);
+            let cells = self.cells_of(s);
+            before.extend(cells.iter().map(|c| *c & BLOCKED));
+            cells.iter_mut().for_each(|c| *c |= BLOCKED);
         }
         self.look_again(spans);
+        before
+    }
+
+    /// Opens points again that [`Maps::block`] closed.
+    pub fn unblock(&mut self, spans: &[Span], before: &[u32]) {
+        let mut before = before.iter();
+        // The last ones first, as some are there twice.
+        let owners: Vec<Vec<u32>> = spans.iter().map(|s| before.by_ref().take((s.to - s.from) as usize).copied().collect()).collect();
+        for (s, owners) in spans.iter().zip(&owners).rev() {
+            self.cells_of(s).iter_mut().zip(owners).for_each(|(c, was)| *c = *c & !BLOCKED | was);
+        }
+        self.look_again(spans);
+    }
+
+    fn cells_of(&mut self, s: &Span) -> &mut [u32] {
+        let (map, row) = (s.map as usize, s.row as usize * self.grid.columns);
+        let tracks = self.tracks.len() * self.grid.layers;
+        let (cells, start) = match map.checked_sub(tracks) {
+            None => {
+                let track = &mut self.tracks[map / self.grid.layers];
+                let start = track.sheet(map % self.grid.layers, &self.grid).start + row;
+                (&mut track.cells, start)
+            }
+            Some(via) => (&mut self.vias[via].cells, row),
+        };
+        &mut cells[start + s.from as usize..start + s.to as usize]
     }
 
     /// Notes the squares in which something is not as it was.
@@ -972,7 +1002,18 @@ fn draw_walls(shadows: &Shadows<'_>, shift: &[[i16; 2]], walls: &[Wall<'_>], map
             let solid = &*wall.thing.solid;
             let far = wall.reach.iter().copied().fold(0.0, f64::max);
             let [x0, y0, x1, y1] = grid.around(&solid.bounds, far + 2.0 * grid.step);
+            // Most of the box around a slanted track is far from it.
+            let slanted = match solid.parts[..] {
+                [Part::Bar { a, b, radius }] if a.x != b.x && a.y != b.y => Some((if a.y <= b.y { (a, b) } else { (b, a) }, radius)),
+                _ => None,
+            };
             for y in y0.max(first)..y1.min(end) {
+                let (mut x0, mut x1) = (x0, x1);
+                if let Some(((a, b), radius)) = slanted {
+                    let Some((from, to)) = across(a, b, radius + far + 2.0 * grid.step, grid.point(y * grid.columns).y) else { continue };
+                    let column = |x: f64| ((x - grid.corner.x) / grid.step).max(0.0) as usize;
+                    (x0, x1) = (x0.max(column(from)), x1.min(column(to) + 1));
+                }
                 for x in x0..x1 {
                     let i = y * grid.columns + x;
                     let p = shifted(grid.point(i), shift[i]);

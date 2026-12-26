@@ -48,7 +48,7 @@ pub fn compare(path: &Path, save: Option<&Path>, renderer: &Mutex<Renderer>) -> 
     let height = (f64::from(WIDTH) * size.y / size.x).clamp(64.0, 4000.0) as u32;
     let view = View::fit(area, WIDTH, height);
     let theirs = raster(&svg, &view)?;
-    let paints = scene.sheets.iter().map(|s| Paint { surface: s.surface, color: [1.0; 4] });
+    let paints = scene.sheets.iter().map(|s| Paint::new(s.surface, [1.0; 4]));
     let paints: Vec<Paint> = paints.collect();
     let ours: Vec<u8> = {
         let mut r = renderer.lock().map_err(|_| "the renderer failed earlier")?;

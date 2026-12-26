@@ -28,7 +28,7 @@ pub use flash::Copper;
 pub use frame::{FrameNote, PageNames, board_frame_texts, build_board_frame};
 pub use pad::{mask_growth, paste_growth};
 pub use page::{build_page, page_words};
-pub use sink::{Counts, Memory};
+pub use sink::{Counts, Memory, build_areas};
 pub use table::table_lines;
 pub use text::{shown, text_angle, text_pen, text_style};
 

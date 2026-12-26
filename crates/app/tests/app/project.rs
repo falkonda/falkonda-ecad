@@ -62,6 +62,9 @@ impl Person {
 #[test]
 fn a_part_is_selected_on_both_sides() {
     let (mut p, _) = Person::with_project("both");
+    // Large enough that nothing has to be brought closer.
+    p.does(Event::Resize([1600, 1000]));
+    p.wait(1.0);
     p.clicks(50.8, 50.8);
     assert_eq!(p.has(), ["Part  R1"]);
     p.presses(Key::Tab);

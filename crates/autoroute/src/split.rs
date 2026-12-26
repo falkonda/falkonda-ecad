@@ -7,6 +7,7 @@ use crate::task::{SLACK, Task, ViaSize};
 use crate::tidy::{self, Tidy, is_octilinear};
 use crate::world::{Piece, World};
 use ecad_geom::{Angle, Vec2};
+use std::collections::HashMap;
 
 /// A track or via of one of the lines.
 pub type Lines = [Vec<Piece>; 2];
@@ -41,8 +42,11 @@ enum Fault {
 /// that does not work, it looks for other ways. Gives the links that worked and what they became.
 pub fn split<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>, links: &[Link]) -> Vec<(Link, Lines)> {
     const TRIES: usize = 8;
+    /// What counts as the same place, in nanometres.
+    const SAME: f64 = 100_000.0;
     let mut out = Vec::new();
     let mut left: Vec<&Link> = links.iter().collect();
+    let mut before: HashMap<u32, Vec<Vec2>> = HashMap::new();
     for _ in 0..TRIES {
         let mut again = Vec::new();
         for link in left {
@@ -63,7 +67,18 @@ pub fn split<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>, links: &[Link]) -
             router.say(|| format!("pair {:?} has to go elsewhere: {fault:?}", router.task.pairs[link.pair].nets));
             match fault {
                 Fault::Vias(at) => router.route_elsewhere(link.net, at, None),
-                Fault::Place(at, layers) => router.route_elsewhere(link.net, at, Some(layers)),
+                Fault::Place(at, layers) => {
+                    let places = before.entry(link.net).or_default();
+                    let is_again = places.iter().any(|b| (*b - at).length() < SAME);
+                    places.push(at);
+                    // It comes from the gate, if it stays where it was.
+                    let far = |g: &&Gate| (g.at - at).length();
+                    let gates = router.gates_of(&router.routes[link.net as usize].wires).filter(|g| 1 << g.layer & layers != 0);
+                    match gates.min_by(|a, b| far(a).total_cmp(&far(b))).map(|g| (g.layer, g.at)).filter(|_| is_again) {
+                        Some((layer, gate)) => router.close_gate(link.net, layer, gate),
+                        None => router.route_elsewhere(link.net, at, Some(layers)),
+                    }
+                }
                 Fault::Gate(at, layer) => router.close_gate(link.net, layer, at),
                 Fault::Other(_) => {}
             }
@@ -76,9 +91,42 @@ pub fn split<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>, links: &[Link]) -
         let lost: Vec<u32> = left.iter().map(|l| l.net).filter(|&n| router.missing_of(n) > 0).collect();
         if !lost.is_empty() && !router.is_stopped() {
             let loose: Vec<u32> = router.nets().into_iter().filter(|&n| out.iter().all(|(l, _): &(Link, Lines)| l.net != n)).collect();
-            router.make_room(&loose, &lost);
+            router.make_room(&loose, &lost, 0, true);
             loose.iter().for_each(|&n| tidy.renew(router, n));
             tidy::draw(router, tidy, &left.iter().map(|l| l.net).collect::<Vec<_>>());
+        }
+    }
+    out
+}
+
+/// Takes the end of a line at an open gate off, so much that a track there is `clear` of the rest.
+pub fn cut_end(line: &mut Vec<Piece>, gate: &Gate, clear: f64) -> Vec<Piece> {
+    let is_at = |p: &Piece, at: Vec2| (p.a - at).length() < 1.0 || (p.b - at).length() < 1.0;
+    let is_loose = |line: &[Piece], at: Vec2| line.iter().filter(|p| is_at(p, at)).count() == 1;
+    let own = line.iter().filter(|p| p.drill == 0.0 && p.layers >> gate.layer & 1 == 1);
+    let ends = own.flat_map(|p| [p.a, p.b]).filter(|&at| is_loose(line, at));
+    let far = |at: &Vec2| (*at - gate.at).length();
+    let Some(mut at) = ends.min_by(|a, b| far(a).total_cmp(&far(b))) else { return Vec::new() };
+    let mut out: Vec<Piece> = Vec::new();
+    let mut left = f64::NEG_INFINITY;
+    while let Some(i) = line.iter().position(|p| p.drill > 0.0 && is_at(p, at)).or_else(|| line.iter().position(|p| is_at(p, at))) {
+        let p = line[i];
+        if p.drill > 0.0 || out.is_empty() {
+            left = left.max(clear + p.half);
+        }
+        let to = if (p.a - at).length() < 1.0 { p.b } else { p.a };
+        let long = (to - at).length();
+        if p.drill == 0.0 && long > left + 1_000.0 {
+            let cut = (at + (to - at).scaled(left / long)).round().vec();
+            out.push(Piece { a: at, b: cut, ..p });
+            line[i] = Piece { a: cut, b: to, ..p };
+            break;
+        }
+        out.push(line.remove(i));
+        left -= long;
+        at = to;
+        if left <= 0.0 && p.drill == 0.0 {
+            break;
         }
     }
     out
@@ -106,7 +154,7 @@ fn split_one(router: &Router<'_>, tidy: &mut Tidy<'_>, links: &[Link], link: &Li
             }
         }
         lines.inspect(|lines| {
-            lines.iter().flatten().for_each(|p| {
+            lines.iter().flatten().chain(&router.leads_of(&router.routes[link.net as usize].wires)).for_each(|p| {
                 tidy.world.add(*p);
             });
         })
@@ -244,8 +292,8 @@ impl Splitter<'_> {
             // The straight ends of the fans take part, so that corners can reach into them.
             let straight = STRAIGHT * self.pair.pitch(*layer);
             let mut points = points.clone();
-            if i == 0 { points.insert(0, points[0] - first.scaled(straight)) }
-            if i + 1 == count { points.push(points[points.len() - 1] + last.scaled(straight)) }
+            if i == 0 && !m.gates[0].is_open() { points.insert(0, points[0] - first.scaled(straight)) }
+            if i + 1 == count && !m.gates[1].is_open() { points.push(points[points.len() - 1] + last.scaled(straight)) }
             let points = straightened(points);
             for (line, sign) in [(0, sides[i]), (1, -sides[i])] {
                 let path = beside(&points, sign * self.pair.pitch(*layer) / 2.0, [i > 0, i + 1 < count]).ok_or(Fault::Place(points[points.len() / 2], 1 << layer))?;
@@ -262,17 +310,18 @@ impl Splitter<'_> {
             *path = straightened(path.iter().map(|p| p.round().vec()).collect());
         }
         for line in 0..2 {
-            let ends = [paths[line][0][0], *paths[line][count - 1].last().unwrap()];
-            let fans = m.gates.map(|g| *g.fans[line].last().unwrap());
-            let off = (fans[0] - ends[0]).length().max((fans[1] - ends[1]).length());
-            if off > 10.0 {
-                return Err(Fault::Other("it misses its gate"));
+            for (k, g) in m.gates.iter().enumerate().filter(|(_, g)| !g.is_open()) {
+                let end = if k == 0 { &mut paths[line][0][0] } else { paths[line][count - 1].last_mut().unwrap() };
+                let of_fan = *g.fans[line].last().unwrap();
+                if (of_fan - *end).length() > 10.0 {
+                    return Err(Fault::Other("it misses its gate"));
+                }
+                *end = of_fan;
             }
-            paths[line][0][0] = fans[0];
-            *paths[line][count - 1].last_mut().unwrap() = fans[1];
         }
         let halves = |i: usize| self.pair.width[m.legs[i].0] / 2.0;
-        if self.pair.is_fast {
+        // The ways from open gates are not known yet.
+        if self.pair.is_fast && !m.gates.iter().any(|g| g.is_open()) {
             self.make_even(&mut paths, m, &sides, &halves);
         }
         // Tracks in pads next to them may need more room than the pads.
@@ -300,7 +349,7 @@ impl Splitter<'_> {
             match m.gates.iter().find(is_in) {
                 Some(g) if p.drill == 0.0 => Fault::Gate(g.at, g.layer),
                 _ if p.drill > 0.0 => Fault::Vias(p.a),
-                _ => Fault::Place((p.a + p.b).scaled(0.5), p.layers),
+                _ => Fault::Place(self.worst_place(p), p.layers),
             }
         };
         if let Some(p) = out.iter().flatten().find(|p| !self.world.fits(p)) {
@@ -310,6 +359,14 @@ impl Splitter<'_> {
             Some(p) => Err(fault(&p)),
             None => Ok(out),
         }
+    }
+
+    /// Where on a track something is too close.
+    fn worst_place(&self, p: &Piece) -> Vec2 {
+        let bits = ((p.b - p.a).length() / STEP).ceil().max(1.0) as usize;
+        let at = |i: usize| p.a + (p.b - p.a).scaled(i as f64 / bits as f64);
+        let bad: Vec<usize> = (0..=bits).filter(|&i| !self.world.fits(&Piece { a: at(i), b: at(i), ..*p })).collect();
+        if bad.is_empty() { at(bits / 2) } else { at(bad[bad.len() / 2]) }
     }
 
     /// A piece that is closer to the other line than the rules allow.
@@ -521,8 +578,10 @@ fn leads(path: &[Vec2], to: Vec2, half: f64, around: Option<(Vec2, f64)>) -> Vec
             let mut all = kept.clone();
             all.extend(more);
             let all = straightened(all);
+            let count = kept.len();
             let bends: f64 = all.windows(3).map(|w| crate::tidy::corner(w[0], w[1], w[2], half)).sum();
-            let is_sharp = all.windows(3).any(|w| unit(w[1] - w[0]).dot(unit(w[2] - w[1])) < -0.01);
+            // Corners further back are what they are.
+            let is_sharp = all[count.min(all.len()).saturating_sub(2)..].windows(3).any(|w| unit(w[1] - w[0]).dot(unit(w[2] - w[1])) < -0.01);
             if !is_sharp {
                 out.push((length(&all) + bends, all));
             }

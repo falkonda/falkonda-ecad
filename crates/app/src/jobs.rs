@@ -324,6 +324,22 @@ struct Shown {
     note: String,
 }
 
+/// One job in the row, as it is drawn.
+struct Tab {
+    job: Job,
+    state: State,
+    /// It is what one is at.
+    is_at: bool,
+    is_done: bool,
+    named: bool,
+    note: String,
+    w: f32,
+}
+
+/// Beside the words of a job, and for the tick before them.
+const GAP: f32 = 10.0;
+const SIGN: f32 = 19.0;
+
 fn name_style() -> TextStyle {
     text(theme::BODY, theme::TEXT).medium()
 }
@@ -373,96 +389,123 @@ impl App {
         shown(Some(step.stage), step.state, if is_done { String::new() } else { step.note() })
     }
 
-    /// The jobs in a row, joined by a track as far as they are done, and by a thin line where a
-    /// track is still to come.
+    /// What the jobs need, if there is so much room for them.
+    pub(crate) fn jobs_width(&mut self, room: f32) -> f32 {
+        self.lay_jobs(room).1
+    }
+
+    /// The jobs with what is said about each, and how wide they are together.
+    fn lay_jobs(&mut self, room: f32) -> (Vec<Tab>, f32) {
+        let all: Vec<Shown> = Job::ALL.into_iter().filter_map(|j| self.how_it_stands(j)).collect();
+        let current = self.whole_stage().or(self.guide.path().and_then(|p| p.stage()));
+        // On a schematic one works on that, whatever is still to do on the board.
+        let on_page = self.on_schematic();
+        let first_of_board = all.iter().find(|s| s.stage.is_some() && s.job != Job::Schematic);
+        let first_of_board = first_of_board.map(|s| s.job);
+        let is_at = |s: &Shown| match (on_page, current) {
+            (true, _) => s.job == Job::Schematic,
+            (false, Some(Stage::Schematic)) => Some(s.job) == first_of_board,
+            (false, now) => s.stage.is_some() && s.stage == now,
+        };
+        let mut tabs = Vec::new();
+        // As much as fits: all names and notes, then the note of the current one alone, then no
+        // notes, then only signs for the others.
+        for tight in 0..4 {
+            tabs.clear();
+            let mut whole = 0.0;
+            for s in &all {
+                let is_at = is_at(s);
+                let named = tight < 3 || is_at || s.job == Job::More;
+                let noted = tight == 0 || tight == 1 && is_at;
+                let note = if noted { s.note.clone() } else { String::new() };
+                let is_done = s.state == State::Done;
+                let mut w = 2.0 * GAP + 4.0;
+                if is_done {
+                    w += SIGN;
+                }
+                if named {
+                    w += self.ui.width(s.job.name(), name_style().semibold()) + 14.0;
+                }
+                if !note.is_empty() {
+                    w += self.ui.width(&note, text(theme::SMALL, theme::QUIET)) + 6.0;
+                }
+                whole += w;
+                tabs.push(Tab { job: s.job, state: s.state, is_at, is_done, named, note, w });
+            }
+            if whole <= room || tight == 3 {
+                return (tabs, whole);
+            }
+        }
+        (tabs, 0.0)
+    }
+
+    /// The jobs in a row, those that are done with a tick.
     pub(crate) fn jobs_row(&mut self, area: Area) {
         self.jobs.places.clear();
         if area.w <= 0.0 || area.h <= 0.0 {
             return;
         }
-        self.dock(area);
-        let mut rest = area.inset(8.0, 0.0);
-        let all: Vec<Shown> = Job::ALL.into_iter().filter_map(|j| self.how_it_stands(j)).collect();
-        let current = self.whole_stage().or(self.guide.path().and_then(|p| p.stage()));
-        let is_current = |s: &Shown| s.stage.is_some() && s.stage == current;
-        self.next_button(&mut rest);
-        let small = text(theme::SMALL, theme::QUIET);
-        // As much as fits: all names and notes, then the note of the current one alone, then no
-        // notes, then only marks for the others.
-        let words = |tight: u8, s: &Shown| {
-            let name = tight < 3 || is_current(s) || s.job == Job::More;
-            let note = tight == 0 || tight == 1 && is_current(s);
-            (
-                if name { s.job.name() } else { "" },
-                if note { s.note.clone() } else { String::new() },
-            )
-        };
-        let sign = |s: &Shown| if s.job == Job::More { 8.0 } else { 26.0 };
-        let width = |ui: &mut Ui, s: &Shown, (name, note): &(&str, String)| {
-            let gap = |w: f32| if w > 0.0 { w + 6.0 } else { 0.0 };
-            let below = if name.is_empty() { 0.0 } else { 18.0 };
-            sign(s) + gap(ui.width(name, name_style())) + gap(ui.width(note, small)) + below
-        };
-        let joint = 20.0;
-        let ui = &mut self.ui;
-        let mut total = |tight: u8| -> f32 {
-            all.iter().map(|s| width(ui, s, &words(tight, s)) + joint).sum::<f32>()
-        };
-        let tight = (0..3).find(|t| total(*t) <= rest.w).unwrap_or(3);
-        for (i, s) in all.iter().enumerate() {
-            let shown = words(tight, s);
-            if i > 0 {
-                let line = rest.cut_left(joint).inset(1.0, 0.0);
-                let is_joined = all[i - 1].state == State::Done;
-                let thick = if is_joined { 3.0 } else { 1.0 };
-                let y = line.y + ((line.h - thick) / 2.0).floor();
-                let color = if is_joined { theme::QUIET } else { theme::CONTROL };
-                if s.job != Job::More {
-                    self.ui.fill(Area { y, h: thick, ..line }, thick / 2.0, color);
-                }
-            }
-            let own = rest.cut_left(width(&mut self.ui, s, &shown));
-            if own.w <= 0.0 {
+        let mut rest = area;
+        for tab in self.lay_jobs(area.w).0 {
+            let own = rest.cut_left(tab.w);
+            if own.w <= 0.0 || own.right() > area.right() + 0.5 {
                 break;
             }
-            self.jobs.places.push((s.job, own));
-            let (name, note) = shown;
-            let r = self.ui.sense(id(("job", s.job as u8)), own);
-            let lit = self.ui.glide(id(("job lit", s.job as u8)), r.hovered as u8 as f32);
-            let is_open = self.jobs.open == Some(s.job);
-            let back = if is_open { theme::PRESSED } else { theme::HOVER.fade(lit) };
-            self.ui.fill(own.inset(0.0, 3.0), theme::SMALL_RADIUS, back);
-            let mut inner = own;
-            let mark = inner.cut_left(sign(s));
-            let is_current = is_current(s);
-            if s.job != Job::More {
-                let is_on = s.stage.is_none() && !s.note.is_empty();
-                let color = match s.state {
-                    _ if is_current || is_on => self.ui.light,
-                    State::Open => theme::WARNING,
-                    State::Done => theme::QUIET,
-                    _ => theme::CONTROL,
-                };
-                self.pad(mark, s.state == State::Done || is_current || is_on, color);
+            self.jobs.places.push((tab.job, own));
+            let r = self.ui.sense(id(("job", tab.job as u8)), own);
+            let lit = self.ui.glide(id(("job lit", tab.job as u8)), r.hovered as u8 as f32);
+            let is_open = self.jobs.open == Some(tab.job);
+            let back = match (is_open, tab.is_at) {
+                (true, _) => theme::PRESSED,
+                (_, true) => theme::FIELD,
+                _ => theme::HOVER.fade(lit),
+            };
+            self.ui.fill(own, 0.0, back);
+            if tab.is_at {
+                self.ui.fill(Area { y: own.bottom() - 2.0, h: 2.0, ..own }, 0.0, theme::TEXT);
             }
-            let style = name_style();
-            let style = if is_current { style.semibold() } else { style };
-            let used = self.ui.text(inner, Side::Left, name, style);
-            if used > 0.0 {
+            let mut inner = own.inset(GAP, 0.0);
+            if tab.is_done {
+                self.ui.icon(inner.cut_left(14.0), Icon::Check, 13.0, theme::QUIET);
+                inner.cut_left(SIGN - 14.0);
+            }
+            let color = if tab.is_at { theme::TEXT } else { theme::QUIET.mix(theme::TEXT, lit) };
+            let style = TextStyle { color, ..name_style() };
+            let style = if tab.is_at { style.semibold() } else { style };
+            if tab.named {
+                let used = self.ui.text(inner, Side::Left, tab.job.name(), style);
                 inner.cut_left(used + 6.0);
             }
-            let used = self.ui.text(inner, Side::Left, &note, small);
-            if used > 0.0 {
-                inner.cut_left(used + 4.0);
+            if !tab.note.is_empty() {
+                let is_open = tab.state == State::Open && !tab.is_done;
+                let color = if is_open { theme::WARNING } else { theme::QUIET };
+                let used = self.ui.text(inner, Side::Left, &tab.note, text(theme::SMALL, color));
+                inner.cut_left(used + 6.0);
             }
-            if !name.is_empty() {
-                let color = theme::QUIET.mix(theme::TEXT, lit);
-                self.ui.icon(inner.cut_left(14.0), Icon::Below, 13.0, color);
+            if tab.named {
+                let color = theme::FAINT.mix(theme::TEXT, lit);
+                self.ui.icon(inner.cut_left(12.0), Icon::Below, 11.0, color);
             }
-            if r.clicked {
-                self.open_job(if is_open { None } else { Some(s.job) });
+            if r.clicked && !self.goes_across(tab.job) {
+                self.open_job(if is_open { None } else { Some(tab.job) });
             }
         }
+    }
+
+    /// The jobs of the other half of a project lead there. Gives `true` if it was so.
+    fn goes_across(&mut self, job: Job) -> bool {
+        let on_page = self.on_schematic();
+        let is_there = match job {
+            Job::Schematic => on_page,
+            Job::Place | Job::Route => !on_page,
+            _ => true,
+        };
+        if is_there || !self.has_other_half() {
+            return false;
+        }
+        self.open_job(None);
+        self.run(Command::Switch);
+        true
     }
 
     /// Why this cannot be done now, if so.

@@ -90,10 +90,12 @@ ecad: tools for KiCad boards and schematics
       --table FILE.csv          save all values
       --signals                 list the signals that there are
       --netlist                 write the netlist for SPICE instead
+  ecad simulate FILE.cir        the same for a netlist for SPICE (.cir .ckt .sp .spi .spice .net)
   ecad simulate BOARD           power up a whole board: voltages, currents and heat. Parts without
                                 a model get one that is common for their kind
       --supply VIN=12           a voltage that you know better
       --load +3V3=0.5           a current that something outside takes, or a part: U1=80m
+                                (a field Load of the part keeps it: 2A, 5W, 1A 3A or +1V0=3A +1V8=1A)
       --around 40  --wind 1     the temperature around the board, and moving air in m/s
       --picture WARM.png        a picture of how warm both sides get
       --table FILE.csv          save how all supplies come up when the board is plugged in, and what
@@ -273,7 +275,8 @@ ecad: tools for KiCad boards and schematics
   ecad why BOARD PLACE...       why the things there are as they are: what they join or serve, why
                                 they go that way, and why this wide; as in R5, 120.5,80 or a net
   ecad arrange BOARD [-o FILE]  find the best places for the parts
-      --route                   also route the best few, and take the one that comes out best
+      --route                   also route the best few, and take the one that comes out best;
+                                without -o it goes to BOARD-arranged.kicad_pcb
       --seconds NUMBER          stop routing then
       --why                     say for each part why it goes there
       --all                     also move connectors and holes that are on the board
@@ -308,6 +311,8 @@ ecad: tools for KiCad boards and schematics
                                 \"+24V: 1 mm; LED*: 0.8 mm\"; with --again, those that were wider
                                 than usual stay so without this
       --ground-vias no          none that only join the ground areas of all layers
+      --pairs-apart CAN*        pairs whose lines need not lie side by side
+      --lengths no              leaves the lengths of fast signals as they come out
       --gaps-through MM         gaps from so many millimetres on hold through all layers, 4 if left
                                 out; \"no\" is on the same layer only
       --save                    keep all this in the project, for the next time and the window
@@ -396,6 +401,9 @@ pub fn run() -> ExitCode {
         ["new", path] => new::run(path),
         ["netlist", schematic] => netlist::run(schematic),
         ["simulate", board, options @ ..] if board.ends_with(".kicad_pcb") => bench::run(board, options),
+        ["simulate", file, options @ ..] if simulate::is_netlist(file) => {
+            simulate::run_netlist(file, options)
+        }
         ["simulate", schematic, options @ ..] => simulate::run(schematic, options),
         ["live", board, words @ ..] => live::run(board, words),
         ["erc", schematic, options @ ..] => erc::run(schematic, options),
