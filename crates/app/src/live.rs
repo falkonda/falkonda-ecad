@@ -9,6 +9,7 @@ mod marks;
 mod programs;
 mod run;
 mod scope;
+mod sound;
 mod turns;
 mod wifi;
 
@@ -32,6 +33,8 @@ use std::sync::{Arc, Weak};
 
 /// Probes that a person has.
 const PROBES: usize = 4;
+/// How loud a board is played until somebody says it.
+const LOUD: f32 = 0.8;
 /// How far a knob is dragged from one end to the other, and what a notch of the wheel does.
 const TURN: f32 = 150.0;
 const NOTCH: f64 = 0.04;
@@ -105,6 +108,9 @@ pub struct Live {
     typing: Option<(Typed, Line)>,
     /// What the router around the board is told.
     wifi: Wifi,
+    /// How loud the board is played, from 0 to 1, and before it was silenced.
+    pub(crate) volume: f32,
+    louder: f32,
     /// The chip whose network is joined, to open its page then.
     visits: Option<u32>,
     /// An address that the browser is to open.
@@ -151,6 +157,8 @@ impl Default for Live {
             wants_file: false,
             typing: None,
             wifi: Wifi::default(),
+            volume: LOUD,
+            louder: LOUD,
             opens: None,
             visits: None,
             grab: None,
@@ -486,6 +494,7 @@ impl App {
         self.drop_old_live();
         let Some(doc) = &self.doc else { return };
         self.live.give_keys(doc);
+        self.live.volume = f32::from(self.prefs.volume) / 100.0;
         let is_same = std::ptr::eq(self.live.seen.as_ptr(), Arc::as_ptr(&doc.board));
         if is_same || self.moving.is_some() || self.copper_is_coming() || self.auto.is_busy() {
             return;
@@ -517,6 +526,7 @@ impl App {
             folder: doc.path.parent().map(|p| p.to_owned()),
             programs: live.programs.clone(),
             wifi: live.wifi.clone(),
+            volume: live.volume,
         };
         live.table = Some(Table::new(start, &self.compute, self.wake.clone()));
     }
@@ -592,6 +602,7 @@ impl App {
 
         self.draw_screens(&doc, &live.shown.screens, design);
         self.draw_motors(&doc, &live, design);
+        self.draw_sounds(&doc, &live, design);
         let pointer = self.ui.input.pointer.filter(|p| design.has(*p) && is_free);
         let mut near = self.draw_marks(&doc, &live.shown.marks, design, pointer);
         for (i, hand) in live.shown.hands.clone().iter().enumerate() {

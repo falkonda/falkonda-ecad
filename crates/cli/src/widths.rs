@@ -7,6 +7,15 @@ use std::process::ExitCode;
 
 const WIDTHS: RangeInclusive<Nm> = 60_000..=5_000_000;
 
+/// Says so if nobody told how far the layers of a board are apart, which all impedances depend on.
+pub fn about_stack(stack: &Stack) {
+    match stack.known {
+        Known::Described => {}
+        Known::Untouched => println!("Note: the board's stack looks like KiCad's first proposal, not like a real one."),
+        Known::Assumed => println!("Note: the board does not say its stack. This is a usual one."),
+    }
+}
+
 pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
     let gap = match options {
         [] => 150_000,
@@ -14,11 +23,7 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
         _ => return Err("expected --gap MM".into()),
     };
     let stack = Stack::of(&Board::open(Path::new(board))?);
-    match stack.known {
-        Known::Described => {}
-        Known::Untouched => println!("Note: the board's stack looks like KiCad's first proposal, not like a real one."),
-        Known::Assumed => println!("Note: the board does not say its stack. This is a usual one."),
-    }
+    about_stack(&stack);
     for (i, c) in stack.copper.iter().enumerate() {
         println!("{:<8} {:.4} mm copper", c.layer.name(), c.thickness);
         if let Some(b) = stack.between.get(i) {

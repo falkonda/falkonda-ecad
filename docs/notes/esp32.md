@@ -38,9 +38,9 @@ Goal: a board with an ESP32 runs the program that would be flashed, unchanged, f
 - Cycles of the core are not measured on a chip. Loops that wait by the clock are right, code from the flash can be some percent off.
 
 ## Known gaps
-- Bluetooth, 802.15.4; I2S, CAN, PARLIO, sleep in step with the router, the small processor, SPI and I²C as the one that is asked, sigma-delta, glitch filters, events between parts, HMAC and signatures.
+- Bluetooth, 802.15.4; microphones over I2S, CAN, PARLIO, sleep in step with the router, the small processor, SPI and I²C as the one that is asked, sigma-delta, glitch filters, events between parts, HMAC and signatures.
 - The current that the chip draws doesn't follow its work yet.
 - Boards that carry a ready module (DevKit, XIAO).
 
 ## Next
-Sound (I2S), then Bluetooth and the gaps, then the C3, H2, S3 and the first ESP32.
+Bluetooth and the gaps, then the C3, H2, S3 and the first ESP32.

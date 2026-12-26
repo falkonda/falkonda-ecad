@@ -2,7 +2,7 @@
 
 use crate::arm::{name_of, pin_of};
 use crate::esp::{Pad, numbered, pad_of};
-use crate::{Arm, Avr, Esp, EspKind, EspKept, Firmware, Frame, Message, Model, Pin, Place, Stm32, Stop};
+use crate::{Arm, Avr, Esp, EspKind, EspKept, Firmware, Frame, Message, Model, Pin, Place, Stm32, Stop, Tones};
 use std::sync::Arc;
 
 /// A processor that can run its program here.
@@ -415,6 +415,20 @@ impl Core {
     pub fn reply(&mut self, answers: &[Option<u8>]) {
         if let Core::Esp(a) = self {
             a.reply(answers);
+        }
+    }
+
+    /// What [`Stop::Tones`] is about.
+    pub fn tones(&self) -> Option<Tones> {
+        match self {
+            Core::Esp(a) => a.tones(),
+            _ => None,
+        }
+    }
+
+    pub fn tones_are_taken(&mut self) {
+        if let Core::Esp(a) = self {
+            a.tones_are_taken();
         }
     }
 
