@@ -10,11 +10,14 @@ mod bus;
 mod chain;
 mod feeds;
 mod find;
+mod fpga;
+mod link;
 mod memory;
 mod words;
 
 pub use bus::{Bus, Needs, Ohms};
 pub use chain::Chain;
+pub use link::Link;
 pub use memory::{Duty, Lane, Memory, MemoryKind, MemoryPin};
 pub use feeds::{fuse_amps, is_load_switch, regulator_amps};
 pub use words::{is_clock, volts};
@@ -96,6 +99,8 @@ pub struct Intent {
     pub memories: Vec<Memory>,
     /// How the commands of memories should go from chip to chip.
     pub chains: Vec<Chain>,
+    /// Pairs that a chip sends to an FPGA together with their clock.
+    pub links: Vec<Link>,
     /// What looks like a memory, but could not be taken for one, so that its lines get no lengths and no
     /// order.
     pub doubts: Vec<Doubt>,
@@ -171,8 +176,14 @@ impl Finder<'_> {
         for net in ids().filter(|&n| self.is_signal(n)) {
             let i = net.0 as usize;
             bus[i] = match partner[i] {
-                Some(_) => find::pair_bus(&words[i], &pins[i])
-                    .or_else(|| find::single_bus(&words[i], &pins[i]).filter(|b| *b == Bus::Slow)),
+                Some((other, _)) => find::pair_bus(&words[i], &pins[i])
+                    .or_else(|| {
+                        // `ADC1_D2_P` is slow at a resistor and quick from chip to chip.
+                        let is_quick = self.fpga_at(net, other).is_some();
+                        let slow = || find::single_bus(&words[i], &pins[i]).filter(|b| *b == Bus::Slow);
+                        let slow = if is_quick && self.chips(net).len() > 1 { None } else { slow() };
+                        slow.or(is_quick.then_some(Bus::Lvds))
+                    }),
                 None => find::single_bus(&words[i], &pins[i]),
             };
         }
@@ -222,7 +233,9 @@ impl Finder<'_> {
                 feeds: feeds[i].iter().map(|f| f.0.clone()).collect(),
             }
         });
-        Intent { nets: nets.collect(), lines, memories, chains, doubts }
+        let nets: Vec<Net> = nets.collect();
+        let links = self.links(&nets);
+        Intent { nets, lines, memories, chains, links, doubts }
     }
 
     /// What looks like a memory without being one of `memories`.
@@ -439,6 +452,25 @@ impl Finder<'_> {
         }
     }
 
+    /// The chips on a net, by their places among the parts.
+    fn chips(&self, net: NetId) -> Vec<u32> {
+        let chips = self.pads(net).iter().filter(|r| self.roles.part(**r).kind == Kind::Chip);
+        let mut chips: Vec<u32> = chips.map(|r| r.part).collect();
+        chips.sort_unstable();
+        chips.dedup();
+        chips
+    }
+
+    /// The FPGA where two nets are at the two pins of a pair.
+    fn fpga_at(&self, net: NetId, other: NetId) -> Option<u32> {
+        let is_mate = |a: &PadRef| {
+            let mut there = self.pads(other).iter().filter(|b| b.part == a.part);
+            self.roles.part(*a).kind == Kind::Chip
+                && there.any(|b| fpga::are_mates(&self.roles.pad(*a).function, &self.roles.pad(*b).function))
+        };
+        self.pads(net).iter().find(|a| is_mate(a)).map(|a| a.part)
+    }
+
     fn pins(&self, net: NetId) -> Pins {
         let mut out = Pins::default();
         if !self.is_signal(net) {
@@ -448,9 +480,9 @@ impl Finder<'_> {
             let part = self.roles.part(r);
             let f = &self.board.footprints[r.part as usize];
             let about = || Words::of(&format!("{} {}", f.lib_id, f.value()));
-            // Pins of FPGAs such as `IO_L3P_T0_DQS_34` tell what they could be used for, not what they are.
+            // Pins such as `IO_L3P_T0_DQS_34` tell what they could be used for, not what they are.
             let function = &self.roles.pad(r).function;
-            let function = Words::of(if function.starts_with("IO_") { "" } else { function });
+            let function = Words::of(if fpga::is_pin(function) { "" } else { function });
             match part.kind {
                 Kind::Chip => {
                     out.chips.push(function);

@@ -9,7 +9,7 @@ use crate::text::{capital, number, size};
 use ecad_board::{Layer, NetId};
 use ecad_geom::{MM, Nm, Rect};
 use ecad_guide::{Basis, Fix, Level, Mark, Tip};
-use ecad_intent::{Source, Wanted};
+use ecad_intent::{Ohms, Source, Wanted};
 use ecad_roles::NetKind;
 use ecad_sexpr::NodeId;
 use ecad_shape::Tree;
@@ -39,6 +39,8 @@ const GAPS: [Nm; 9] = [90_000, 100_000, 125_000, 150_000, 175_000, 200_000, 250_
 const EASY: Nm = 150_000;
 /// How far off the impedance of a line may be, as makers do not promise more either.
 const NEAR: f64 = 0.1;
+/// What part of the impedance that lines have far apart is enough where they cannot have the right one.
+const ENOUGH: f64 = 0.97;
 
 /// Sizes that give a line the impedance it wants on a layer.
 #[derive(Clone, PartialEq, Debug)]
@@ -55,6 +57,11 @@ pub struct Fit {
 }
 
 impl Fit {
+    /// Whether a signal still works with it: it is as near as makers of boards promise, or its bus allows it.
+    pub fn works_for(&self, wanted: &Ohms) -> bool {
+        (self.ohms / wanted.ohms - 1.0).abs() <= NEAR || (wanted.from..=wanted.to).contains(&self.ohms)
+    }
+
     /// For people, such as "0.121 mm with 0.125 mm between the lines".
     pub fn size(&self) -> String {
         let mm = |nm: Nm| f64::from(nm) / 1e6;
@@ -195,9 +202,8 @@ impl Advisor {
         is_outer || !is_plane
     }
 
-    /// The sizes that give a net `ohms` on a layer, whatever its class says now. `None` if the layer
-    /// is a plane, or if no usual track comes within ten per cent there. `least` are the smallest
-    /// width and gap.
+    /// The sizes that give a net `ohms` on a layer, whatever its class says now, or come nearest to it
+    /// there. `None` if the layer is a plane. `least` are the smallest width and gap.
     ///
     /// The gap of a pair is as wide as its lines or 0.15 mm. With a smaller one, the least error in
     /// it changes the impedance; a wider one takes room and makes the lines wider.
@@ -208,21 +214,27 @@ impl Advisor {
             to(a).total_cmp(&to(b))
         });
         let widths = least[0]..=WIDEST;
-        let is_near = |is: &f64| (is / ohms - 1.0).abs() <= NEAR;
         if self.intent.net(net).partner.is_none() {
             let width = self.lines.width_for(&place, ohms, widths).unwrap_or(least[0]);
             let line = self.lines.single(&place, width)?;
-            let fit = Fit { width, gap: None, ohms: line.ohms, delay: line.delay, over };
-            return Some(fit).filter(|f| is_near(&f.ohms));
+            return Some(Fit { width, gap: None, ohms: line.ohms, delay: line.delay, over });
         }
         let width = |gap: &Nm| self.lines.pair_width_for(&place, ohms, *gap, widths.clone());
-        let gaps = GAPS.into_iter().filter(|&g| g >= least[1]);
-        let mut fits = gaps.filter_map(|gap| Some((width(&gap)?, gap)));
+        let gaps = || GAPS.into_iter().filter(|&g| g >= least[1]);
+        let mut fits = gaps().filter_map(|gap| Some((width(&gap)?, gap)));
         let best = fits.find(|&(width, gap)| gap >= width.min(EASY));
-        let (width, gap) = best.unwrap_or((least[0], (2 * least[0]).max(least[1])));
-        let pair = self.lines.pair(&place, width, gap)?;
-        let fit = Fit { width, gap: Some(gap), ohms: pair.differential, delay: pair.delay, over };
-        Some(fit).filter(|f| is_near(&f.ohms))
+        let fit = |(width, gap): (Nm, Nm)| {
+            let pair = self.lines.pair(&place, width, gap)?;
+            Some(Fit { width, gap: Some(gap), ohms: pair.differential, delay: pair.delay, over })
+        };
+        if best.is_some() {
+            return fit(best?);
+        }
+        // Too close to a plane for any width, or too far from it. The thinnest lines come nearest then. More
+        // room between them helps, but less and less.
+        let widest = fit((least[0], gaps().last()?))?;
+        let mut narrower = gaps().filter_map(|gap| fit((least[0], gap)));
+        narrower.find(|f| f.ohms >= ((1.0 - NEAR) * ohms).min(ENOUGH * widest.ohms))
     }
 
     /// The planes that a new track on a layer has around it.

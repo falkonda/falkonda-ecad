@@ -53,7 +53,7 @@ fn list(board: &Board, class: &Class, height: &dyn Fn(Layer, Layer) -> Option<f6
             let def = board.layers.iter().find(|d| d.layer == l);
             def.and_then(|d| d.user_name.clone()).unwrap_or_else(|| l.name().to_string())
         };
-        println!("  {:<7} {}", name(line.layer), line.why(|over| height(line.layer, over), name));
+        println!("  {:<7} {}", name(line.layer), line.why(&class.wanted, |over| height(line.layer, over), name));
     }
     println!();
 }
