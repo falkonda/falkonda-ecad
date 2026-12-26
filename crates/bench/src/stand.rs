@@ -672,7 +672,9 @@ impl Builder<'_> {
             }
             Some(_) => self.say(part, Grade::Known, format!("only as a load: {amps}")),
             None => {
-                self.say(part, Grade::Guess, format!("only as a load, guessed by its size: {amps}"))
+                let told = "its field Load can tell it, such as 2A or 5W";
+                let says = format!("only as a load, guessed by its size: {amps}; {told}");
+                self.say(part, Grade::Guess, says);
             }
         }
     }

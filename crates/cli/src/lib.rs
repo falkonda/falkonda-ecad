@@ -90,10 +90,12 @@ ecad: tools for KiCad boards and schematics
       --table FILE.csv          save all values
       --signals                 list the signals that there are
       --netlist                 write the netlist for SPICE instead
+  ecad simulate FILE.cir        the same for a netlist for SPICE (.cir .ckt .sp .spi .spice .net)
   ecad simulate BOARD           power up a whole board: voltages, currents and heat. Parts without
                                 a model get one that is common for their kind
       --supply VIN=12           a voltage that you know better
       --load +3V3=0.5           a current that something outside takes, or a part: U1=80m
+                                (a field Load of the part keeps it: 2A, 5W, 1A 3A or +1V0=3A +1V8=1A)
       --around 40  --wind 1     the temperature around the board, and moving air in m/s
       --picture WARM.png        a picture of how warm both sides get
       --table FILE.csv          save how all supplies come up when the board is plugged in, and what
