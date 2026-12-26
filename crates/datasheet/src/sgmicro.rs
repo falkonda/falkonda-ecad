@@ -11,14 +11,16 @@ use ecad_package::{Form, Size};
 use std::collections::BTreeMap;
 
 pub fn is_mine(page: &Page) -> bool {
-    page.words.iter().any(|w| w.text.contains("sg-micro.com"))
+    // Some pages lack the address at the foot.
+    page.words.iter().any(|w| w.text.contains("sg-micro.com")) || drawing(page).is_some()
 }
 
 /// `SGMicro JULY 2019 REV. A.1`, from the foot of the first page.
 pub fn sheet(pages: &[Page]) -> String {
     let lines = pages.first().map(outline::lines).unwrap_or_default();
     let is_foot = |t: &str| {
-        let year = t.split(|c: char| !c.is_ascii_digit()).any(|w| w.len() == 4 && w.starts_with("20"));
+        let year =
+            t.split(|c: char| !c.is_ascii_digit()).any(|w| w.len() == 4 && w.starts_with("20"));
         year && t.starts_with(|c: char| c.is_ascii_uppercase()) && t.len() < 40
     };
     let foot = lines.iter().rev().take(6).find(|l| is_foot(&l.1));
@@ -51,6 +53,8 @@ pub fn named(text: &str) -> Option<Named> {
         let digits = part.trim_end_matches(|c: char| c.is_ascii_uppercase());
         pins = digits.parse().ok().or(pins);
     }
+    // `TO-252-2` counts without the lead that is cut short.
+    let pins = if family == "TO-252" { Some(3) } else { pins };
     // `SOT-23` alone has three.
     let is_kind = |n: &u32| ["SOT", "TSOT", "SOD"].iter().any(|s| first == format!("{s}-{n}"));
     let pins = pins.filter(|n| !is_kind(n)).unwrap_or(3);
@@ -110,7 +114,9 @@ pub fn read(page: &Page, number: usize) -> Option<Outline> {
                 .filter_map(|w| outline::number(w.text.trim_end_matches('°')))
                 .collect();
             let (sizes, mut doubts) = meaning(&name, &copper, &l)?;
-            doubts.extend(differs(name.form, &sizes, &copper));
+            if page.words.iter().any(|w| w.text == "LAND") {
+                doubts.extend(differs(name.form, &sizes, &copper));
+            }
             (sizes, doubts, l)
         }
         None => {
@@ -125,7 +131,7 @@ pub fn read(page: &Page, number: usize) -> Option<Outline> {
             doubts.push(format!("the body is not that in the name {title}"));
         }
     }
-    let _ = drawing(page);
+
     Some(Outline {
         family: name.family.to_owned(),
         code: plain(title.split(" (").next().unwrap_or(&title)),
@@ -149,7 +155,10 @@ fn differs(form: Form, sizes: &Sizes, copper: &[f64]) -> Option<String> {
     let of = |k: &str, i: usize| sizes.get(k).and_then(|s| s.get(i)).map(|s| s.nominal);
     let has = |from: f64, to: f64| copper.iter().any(|n| (from..=to).contains(n));
     let pitch = of("pitch", 0)?;
-    if !has(pitch - 0.026, pitch + 0.026) {
+    // The middle lead of a TO-252 has no copper.
+    let is_there = has(pitch - 0.026, pitch + 0.026)
+        || form == Form::Tab && has(2.0 * pitch - 0.026, 2.0 * pitch + 0.026);
+    if !is_there {
         return Some(format!("the pitch {pitch} is not in the drawing of the copper"));
     }
     let (tips, lead) = match form {
@@ -193,15 +202,25 @@ fn meaning(
     {
         l.insert("L".to_owned(), foot);
     }
+    // `L` stands out of the body there, and `L1` is all that lies on the board.
+    let is_flat = outline::is_flat(name.family);
+    if is_flat && let Some(all) = l.get("L1").copied() {
+        l.insert("L".to_owned(), all);
+    }
     if name.form == Form::Balls
         && let Some(d) = l.get("d").copied()
     {
         l.insert("b".to_owned(), d);
     }
-    if name.family == "SOT-89" {
-        return sot89(&l);
+    if name.form == Form::Tab {
+        return with_tab(name.family, name.pins, &l);
     }
     let (mut sizes, mut doubts) = outline::meaning(name.family, name.form, name.pins, &l)?;
+    if is_flat {
+        sizes.insert("flat", vec![Size::exact(1.0)]);
+        // They go on below the body.
+        doubts.retain(|d| !d.contains("than there is room beside the body"));
+    }
     // `D1` and `E1` are the metal area also where it is as long as the body. Four contacts of a
     // part of 1 × 1 mm leave room only for metal that is turned.
     let is_turned = name.form == Form::NoLeadTwo
@@ -220,6 +239,58 @@ fn meaning(
     // It has none, or else its letters would be there.
     doubts.retain(|d| !d.contains("no size of a metal area"));
     Some((sizes, doubts))
+}
+
+/// Parts with a tab. It has the same net as the lead in the middle.
+fn with_tab(family: &str, pins: u32, l: &BTreeMap<String, Size>) -> Option<(Sizes, Vec<String>)> {
+    if family == "SOT-89" {
+        return sot89(l);
+    }
+    let get = |k: &str| l.get(k).copied();
+    let (body, long) = (get("E")?, get("D")?);
+    let less = |a: Size, b: f64| Size::exact(((a.nominal - b) * 1e3).round() / 1e3);
+    let is_small = family == "SOT-223";
+    let span = if is_small { get("E1")? } else { get("L")? };
+    // Below the body it is narrower than at its end.
+    let (out, tab, lead) = match family {
+        // The feet are as in JEDEC TO-261: the table has only the least length.
+        "SOT-223" => {
+            let foot = Size::new(0.75, 0.95, 1.15);
+            (Size::exact(less(span, body.nominal).nominal / 2.0), [foot, get("b1")?], foot)
+        }
+        "TO-252" => {
+            let out = less(span, body.nominal + get("L1")?.nominal);
+            (out, [get("V")?, get("D1")?], get("L2")?)
+        }
+        // `V` begins at the body or at the end of the tab.
+        "TO-263" => {
+            let (out, mut below) = (get("B")?, get("V")?);
+            if below.nominal < 6.0 {
+                below = Size::exact(below.nominal + out.nominal);
+            }
+            (out, [below, long], get("L2")?)
+        }
+        _ => return None,
+    };
+    let mut sizes: Sizes = [
+        ("body", vec![body, long]),
+        ("span", vec![span]),
+        ("out", vec![out]),
+        ("tab", tab.to_vec()),
+        ("lead", vec![lead]),
+        ("width", vec![get("b")?]),
+        ("pitch", vec![Size::exact(get("e")?.nominal)]),
+        ("height", vec![get("A")?]),
+        ("gap", vec![get("A1")?]),
+        ("thick", vec![get("c")?]),
+    ]
+    .into_iter()
+    .collect();
+    // The pads for the leads are those that count, and the one that is cut short has none.
+    let key = if family == "TO-252" { "without" } else { "joined" };
+    sizes.insert(key, vec![Size::exact(f64::from(pins.div_ceil(2)))]);
+    let is_odd = !(0.8..2.0).contains(&out.nominal);
+    Some((sizes, if is_odd { vec!["the tab is odd".into()] } else { vec![] }))
 }
 
 /// The metal below is as in JEDEC TO-243, the rest is in the table.

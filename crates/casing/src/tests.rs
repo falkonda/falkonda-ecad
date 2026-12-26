@@ -13,6 +13,7 @@ pub(crate) fn soic8() -> Casing {
         pins: Pins { rows: 4, columns: 0, pitch: 1.27, gaps: vec![] },
         middle: None,
         first: None,
+        is_flat: false,
     })
 }
 

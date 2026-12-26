@@ -56,6 +56,8 @@ pub struct GullWing {
     pub middle: Option<[f32; 2]>,
     /// The width of the first lead where it is wider, and how much nearer to the middle it stands.
     pub first: Option<[f32; 2]>,
+    /// The leads leave the body at its lower side and lie flat on the board: SOT-563.
+    pub is_flat: bool,
 }
 
 /// Contacts under the edge of a sawn body: QFN, DFN.
@@ -440,7 +442,11 @@ impl GullWing {
     fn build(&self, m: &mut Mesh, marking: &[&str]) {
         let thick = self.lead_thickness;
         let low = self.standoff;
-        let middle = low + 0.52 * (self.height - low);
+        let middle = if self.is_flat {
+            (1.05 * thick).max(low + 0.2 * (self.height - low))
+        } else {
+            low + 0.52 * (self.height - low)
+        };
         let all = self.pins.places();
         let top = moulded(m, self.body, low, self.height, middle, all.len() > 3, 0.0);
         for (n, p) in all.iter().enumerate() {
@@ -449,7 +455,11 @@ impl GullWing {
             let i = if p.is_at_side() { 0 } else { 1 };
             let tip = self.span[i] / 2.0;
             let from = self.body[i] / 2.0 - 0.05;
-            let side = Outline::polygon(&lead_side(from, middle, tip, self.lead_length, thick));
+            let side = if self.is_flat {
+                Outline::polygon(&[[from, 0.0], [tip, 0.0], [tip, thick], [from, thick]])
+            } else {
+                Outline::polygon(&lead_side(from, middle, tip, self.lead_length, thick))
+            };
             let wide = first.map_or(self.lead_width, |f| f[0]);
             m.strip(&side, wide, 0.12 * thick, TIN, |q| p.put(q));
             // The cut end shows the copper inside.

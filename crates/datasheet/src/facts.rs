@@ -808,7 +808,11 @@ fn is_for(way: &str, key: &str) -> bool {
 /// What kind of chip a title or a heading of a maker's list names.
 pub fn way(text: &str) -> Option<&'static str> {
     let t = words(text);
-    let way = WAYS.iter().find(|(_, all)| all.iter().any(|w| has(&t, w))).map(|w| w.0)?;
+    let way = WAYS.iter().find(|(_, all)| all.iter().any(|w| has(&t, w))).map(|w| w.0);
+    // SG Micro calls some of its linear ones just `High Voltage Regulator`.
+    let is_other = ["SWITCHING", "SWITCH", "SYNCHRONOUS", "PWM", "TERMINATION", "SHUNT", "MULTI"];
+    let is_plain = has(&t, "VOLTAGE REGULATOR") && !is_other.iter().any(|w| has(&t, w));
+    let way = way.or(is_plain.then_some("linear"))?;
     // Without the transistors, which stand beside it.
     let is_control = has(&t, "CONTROLLER") || has(&t, "CONTROLLERS");
     Some(match way {
@@ -871,10 +875,12 @@ pub fn sheet(pages: &[Page]) -> String {
 pub fn title(pages: &[Page], names: &[String]) -> String {
     let Some(page) = pages.first() else { return String::new() };
     let is_name = |w: &&Word| {
+        // `SGM2236xQ` stands for the SGM2236-ADJQ and the others.
+        let stem = w.text.split_once('x').map(|s| s.0).filter(|s| s.len() > 4);
         w.turns == 0
             && w.size > 10.5
             && w.base < 0.3 * page.size.1
-            && names.iter().any(|n| w.text.contains(n))
+            && names.iter().any(|n| w.text.contains(n) || stem.is_some_and(|s| n.starts_with(s)))
     };
     let Some(name) = page.words.iter().find(is_name) else { return String::new() };
     // SG Micro has long titles in letters as large as the name.

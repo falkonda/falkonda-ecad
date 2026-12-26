@@ -485,7 +485,8 @@ impl Beside {
         let words = page.words.iter().filter(|w| w.turns == 0);
         let own = words.map(|w| w.text.trim_matches(['(', ')', ',', ':']));
         let is_whole = |c: &&str| jeita::own_code(c).is_some_and(|k| k.pins as usize == count);
-        let mut own: Vec<f64> = own.filter(is_whole).filter_map(jeita::own_pitch).collect();
+        let mut own: Vec<&str> = own.filter(is_whole).collect();
+        own.sort_unstable();
         own.dedup();
         let bodies = outline::lines(page).into_iter().filter_map(|(_, text)| {
             let (before, rest) = text.split_once('(')?;
@@ -499,7 +500,7 @@ impl Beside {
         bodies.dedup();
         match (&own[..], &bodies[..]) {
             ([], [(body, pitch)]) => Beside { pitch: Some(*pitch), body: Some(*body) },
-            ([pitch], _) => Beside { pitch: Some(*pitch), body: None },
+            ([code], _) => Beside { pitch: jeita::own_pitch(code), body: None },
             _ => Beside::default(),
         }
     }

@@ -46,7 +46,7 @@ impl Outline {
                 _ => self.pins.to_string(),
             };
         }
-        if matches!(key, "without" | "joined" | "turned") {
+        if matches!(key, "without" | "joined" | "turned" | "flat") {
             let all = self.sizes.get(key).into_iter().flatten();
             return all.map(|s| format!("{}", s.nominal)).collect::<Vec<_>>().join(" ");
         }
@@ -198,7 +198,14 @@ pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
 }
 
 /// Names of families, longer ones first, and words that mean them.
-const FAMILIES: [(&str, Form); 58] = [
+const FAMILIES: [(&str, Form); 65] = [
+    ("SOT-563", Form::TwoSides),
+    ("SOT-553", Form::TwoSides),
+    ("SOT-666", Form::TwoSides),
+    ("SOT-723", Form::TwoSides),
+    ("SOD-523", Form::TwoSides),
+    ("SOD-323F", Form::TwoSides),
+    ("SOD-123F", Form::TwoSides),
     ("WPAK", Form::Joined),
     ("TDSON", Form::Joined),
     ("POWERPAK", Form::Joined),
@@ -274,6 +281,13 @@ const LONG: [(&str, &str, Form); 14] = [
     ("DUAL-IN-LINE", "DIP", Form::Through),
     ("SMALL OUTLINE", "SOIC", Form::TwoSides),
 ];
+
+/// Whether the leads of this family lie flat on the board, without a bend.
+pub fn is_flat(family: &str) -> bool {
+    ["SOT-5", "SOT-6", "SOT-7", "SOD-5", "SOD-323F", "SOD-123F"]
+        .iter()
+        .any(|f| family.starts_with(f))
+}
 
 /// The family in a text, its form, and where it was found.
 pub fn family(text: &str) -> Option<(&'static str, Form)> {

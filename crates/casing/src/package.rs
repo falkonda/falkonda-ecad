@@ -53,7 +53,6 @@ impl Casing {
         };
         let height = more.height;
         Some(match package {
-            Package::GullWing { is_flat: true, .. } => return None,
             Package::GullWing {
                 body,
                 span,
@@ -63,10 +62,15 @@ impl Casing {
                 pins,
                 middle,
                 first,
+                is_flat,
                 ..
             } => {
                 // Usual ones of JEDEC: MS-012 for wide pitches, MO-153 and MS-026 for fine ones.
-                let usual = if *pitch > 1.0 { (0.17, 0.21) } else { (0.10, 0.15) };
+                let usual = match () {
+                    _ if *is_flat => (0.02, 0.13),
+                    _ if *pitch > 1.0 => (0.17, 0.21),
+                    _ => (0.10, 0.15),
+                };
                 Casing::GullWing(GullWing {
                     body: two(body),
                     span: two(span),
@@ -78,6 +82,7 @@ impl Casing {
                     pins: all(pins, *pitch),
                     middle: middle.as_ref().map(two),
                     first: first.map(|(wide, shift)| [one(&wide), shift as f32]),
+                    is_flat: *is_flat,
                 })
             }
             Package::NoLead {
