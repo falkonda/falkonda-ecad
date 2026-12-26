@@ -175,12 +175,15 @@ impl App {
         if is_there {
             return;
         }
-        let style = text(theme::SMALL, theme::TEXT).semibold();
-        let w = self.ui.width(label, style) + 24.0;
+        let style = text(theme::BODY, theme::TEXT).semibold();
+        let w = self.ui.width(label, style) + 28.0;
         if rest.w < w + 320.0 {
             return;
         }
-        if self.ui.main_button(label, rest.cut_right(w).inset(0.0, 4.0)) {
+        rest.cut_right(8.0);
+        let place = rest.cut_right(w);
+        rest.cut_right(6.0);
+        if self.ui.main_button(label, place.inset(0.0, (place.h - theme::BUTTON) / 2.0)) {
             match does {
                 Ok(command) => self.do_next(command),
                 Err(stage) => self.look_at_stage(stage),

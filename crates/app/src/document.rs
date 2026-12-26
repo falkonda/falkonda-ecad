@@ -49,6 +49,39 @@ pub struct LayerRow {
 }
 
 impl LayerRow {
+    /// Whether KiCad named it, and not a person.
+    fn is_usual(&self) -> bool {
+        const USUAL: [&str; 4] = ["F.Silkscreen", "B.Silkscreen", "F.Courtyard", "B.Courtyard"];
+        USUAL.contains(&self.name.as_str())
+    }
+
+    /// What it is, in plain words. The name in the file stands beside it.
+    pub fn title(&self) -> String {
+        let Some(l) = self.layer().filter(|l| l.name() == self.name || self.is_usual()) else {
+            return self.name.clone();
+        };
+        let words = match l {
+            Layer::F_CU => "Front",
+            Layer::B_CU => "Back",
+            Layer::EDGE => "Board edge",
+            Layer::F_SILK => "Front print",
+            Layer::B_SILK => "Back print",
+            Layer::F_MASK => "Front mask",
+            Layer::B_MASK => "Back mask",
+            Layer::F_PASTE => "Front paste",
+            Layer::B_PASTE => "Back paste",
+            Layer::F_FAB => "Front assembly",
+            Layer::B_FAB => "Back assembly",
+            Layer::F_COURTYARD => "Front room",
+            Layer::B_COURTYARD => "Back room",
+            l => match l.copper_depth() {
+                Some(n) => return format!("Inner {n}"),
+                None => return self.name.clone(),
+            },
+        };
+        words.to_owned()
+    }
+
     pub fn color(&self) -> Color {
         theme::surface(self.surface)
     }
@@ -570,6 +603,12 @@ impl Document {
         if let Some(active) = self.active {
             order.retain(|s| *s != active);
             order.push(active);
+        }
+        // What is printed on the other side would be read backwards.
+        let print = [Layer::F_SILK, Layer::B_SILK].map(Surface::Layer);
+        let [print, behind] = if flipped { [print[1], print[0]] } else { print };
+        if self.is_visible(print) && self.active != Some(behind) {
+            order.retain(|s| *s != behind);
         }
         // Holes go through all copper but leave the drawings above it alone.
         let is_copper = |s: &Surface| matches!(s, Surface::Layer(l) if l.is_copper());

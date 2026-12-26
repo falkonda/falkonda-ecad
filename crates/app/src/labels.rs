@@ -26,6 +26,8 @@ struct Label {
     net: NetId,
     /// On something selected, which is drawn in a light colour.
     lit: bool,
+    /// On bare metal, which is light.
+    bare: bool,
 }
 
 impl App {
@@ -43,6 +45,7 @@ impl App {
             // While some nets are shown, the names of others step back too.
             let dim = !shown.is_empty() && !shown.contains(&l.net);
             // What is selected is lighter than the rest on a dark ground, and darker on a light one.
+            let (usual, lit) = if l.bare { (DARK, DARK) } else { (usual, lit) };
             let ink = if dim {
                 usual.fade(DIMMED)
             } else if l.lit {
@@ -85,6 +88,8 @@ impl App {
         let (Some(doc), Some(top)) = (&self.doc, self.top_copper()) else { return };
         let (scale, seen) = (self.camera.scale(), self.seen());
         let selected: HashSet<Target> = doc.selection.iter().copied().collect();
+        let near = if self.camera.flipped() { Layer::B_CU } else { Layer::F_CU };
+        let bare = theme::look().pads.is_some() && top == near;
         let moving = self.moving.as_ref().filter(|m| !m.copy);
         let least = (SMALLEST * self.ui.scale) as f64 / scale;
         for n in doc.wide_pads.iter().take_while(|n| n.width as f64 >= least) {
@@ -137,7 +142,7 @@ impl App {
                             (place[0] - along[1] as f64 * shift) as f32,
                             (place[1] + along[0] as f64 * shift) as f32,
                         ];
-                        out.push(Label { at, along, text: text.to_owned(), size, net: p.net, lit });
+                        out.push(Label { at, along, text: text.to_owned(), size, net: p.net, lit, bare: bare && p.drill.is_none() });
                     }
                 };
                 if two {
@@ -207,7 +212,7 @@ impl App {
                 free.then(|| point(t))
             });
             if let Some(at) = place {
-                out.push(Label { at, along, text: name.to_owned(), size, net: t.net, lit });
+                out.push(Label { at, along, text: name.to_owned(), size, net: t.net, lit, bare: false });
             }
         }
     }

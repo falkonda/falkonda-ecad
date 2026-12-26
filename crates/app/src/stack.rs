@@ -4,7 +4,7 @@ use crate::app::{App, Command};
 use crate::document::LayerRow;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::{Area, Side, Ui, id, text};
+use crate::ui::{Area, Side, TextStyle, Ui, id, text};
 use ecad_scene::Surface;
 
 /// The solder mask on both sides.
@@ -49,8 +49,7 @@ impl App {
             let numbers = rest.cut_top(h);
             self.layer_numbers(numbers);
         }
-        let hint = "Click to work on it";
-        self.ui.head(rest.cut_top(theme::HEAD_ROW), "Layers", hint);
+        self.ui.head(rest.cut_top(theme::HEAD_ROW), "Layers", "click to work on one");
         self.presets(rest.cut_top(TABS));
         let Some(doc) = &self.doc else { return };
         let rows = doc.layers.clone();
@@ -128,12 +127,13 @@ impl App {
         let is_chosen = doc.active.is_some();
         let mut rest = area;
         let mut work = None;
-        let tight = rows.len() as f32 * 92.0 > area.w;
+        let tight = rows.len() as f32 * 82.0 > area.w;
         for row in &rows {
             let on = at == Some(row.surface);
             let style = text(theme::BODY, if on { theme::TEXT } else { theme::QUIET });
             let style = if on { style.semibold() } else { style };
-            let name = if tight && !on { "" } else { row.name.as_str() };
+            let title = row.title();
+            let name = if tight && !on { "" } else { title.as_str() };
             let w = self.ui.width(name, style) + if name.is_empty() { 26.0 } else { 40.0 };
             if rest.w < w {
                 break;
@@ -190,6 +190,16 @@ fn core(ui: &mut Ui, area: Area, words: &str) {
     }
 }
 
+/// What a layer is, with its name in the file beside it.
+fn name(ui: &mut Ui, mut place: Area, row: &LayerRow, style: TextStyle) {
+    let title = row.title();
+    let used = ui.text(place, Side::Left, &title, style);
+    place.cut_left(used + 8.0);
+    if title != row.name && place.w > 60.0 {
+        ui.text(place, Side::Left, &row.name, text(theme::SMALL, theme::FAINT));
+    }
+}
+
 fn copper_row(ui: &mut Ui, area: Area, row: &LayerRow, active: bool) -> Option<Click> {
     let (mut left, eye) = (area, id(("eye", &row.name)));
     let end = left.cut_right(38.0);
@@ -204,7 +214,7 @@ fn copper_row(ui: &mut Ui, area: Area, row: &LayerRow, active: bool) -> Option<C
     let ink = if row.visible { theme::TEXT } else { theme::FAINT };
     left.cut_left(theme::PADDING + 2.0);
     let style = text(theme::BODY, ink);
-    ui.text(left, Side::Left, &row.name, if active { style.semibold() } else { style });
+    name(ui, left, row, if active { style.semibold() } else { style });
     ui.text(left, Side::Right, &row.role, text(theme::SMALL, theme::FAINT));
     let ink = theme::FAINT.mix(theme::TEXT, near);
     ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, ink);
@@ -226,7 +236,7 @@ fn plain_row(ui: &mut Ui, area: Area, row: &LayerRow, active: bool) -> Option<Cl
     ui.fill(sign, 0.0, own.fade(if row.visible { 1.0 } else { 0.4 }));
     left.cut_left(theme::PADDING + 2.0);
     let style = text(theme::BODY, ink);
-    ui.text(left, Side::Left, &row.name, if active { style.semibold() } else { style });
+    name(ui, left, row, if active { style.semibold() } else { style });
     // The sign for shown layers only where one points, so that hidden ones stand out.
     if !row.visible || near || active {
         ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, theme::FAINT);

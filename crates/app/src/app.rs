@@ -2138,7 +2138,7 @@ impl App {
                 (body, 1.0),
                 (App::map_paints(), if has_map { 1.0 } else { 0.0 }),
                 (paints, board),
-                (selected, if doc.has_zone() { 0.45 } else { 1.0 }),
+                (selected, if doc.has_zone() { 0.28 } else { 1.0 }),
                 (hovered, 1.0),
             ];
         }
