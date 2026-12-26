@@ -41,7 +41,7 @@ const WIDE_STEP: Nm = 500_000;
 const WHOLE: f64 = 1.5;
 
 // What a square millimetre of overlap costs, compared with a millimetre away from the best place.
-const ON_PRINT: f64 = 30.0;
+pub(crate) const ON_PRINT: f64 = 30.0;
 const ON_BODY: f64 = 6.0;
 const OFF_BOARD: f64 = 60.0;
 const TOUCH: f64 = 2.0;
@@ -51,21 +51,21 @@ const TURNED: f64 = 0.5;
 const SMALLER: f64 = 1.0;
 
 /// Something printed, as large as it moves: a text, or drawings that touch or are in one group.
-struct Piece {
-    nodes: Vec<NodeId>,
-    side: usize,
-    room: Rect,
+pub(crate) struct Piece {
+    pub nodes: Vec<NodeId>,
+    pub side: usize,
+    pub room: Rect,
     /// If it is one text and nothing else.
-    text: Option<Text>,
+    pub text: Option<Text>,
 }
 
 /// A label and the part, and maybe the pin, that it speaks of.
-struct Label {
-    piece: Piece,
-    part: NodeId,
-    pad: Option<NodeId>,
+pub(crate) struct Label {
+    pub piece: Piece,
+    pub part: NodeId,
+    pub pad: Option<NodeId>,
     /// How far the pin is from it.
-    away: f64,
+    pub away: f64,
 }
 
 /// What is printed on the board itself, as it was before parts moved.
@@ -82,12 +82,12 @@ fn is_locked(doc: &Doc, n: NodeId) -> bool {
     })
 }
 
-fn side_of(layer: Layer) -> Option<usize> {
+pub(crate) fn side_of(layer: Layer) -> Option<usize> {
     SILK.iter().position(|&l| l == layer)
 }
 
 /// Around a text as it is drawn.
-fn around(t: &Text) -> Rect {
+pub(crate) fn around(t: &Text) -> Rect {
     item::text(t, &t.text, MAX_ERROR).bounds()
 }
 
@@ -163,11 +163,11 @@ fn is_for_people(f: &Footprint) -> bool {
 }
 
 /// How far a pin is from the middle of a label, as long ones reach past other pins.
-fn from_middle(label: &Rect, pin: &Rect) -> f64 {
+pub(crate) fn from_middle(label: &Rect, pin: &Rect) -> f64 {
     gap(&Rect::of([middle(label)]), pin)
 }
 
-fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
+pub(crate) fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
     let own = f.pads.iter().find(|p| p.node == pad);
     own.map_or(Rect::EMPTY, |p| pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds())))
 }
@@ -224,19 +224,19 @@ fn owner(board: &Board, piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> 
 }
 
 /// What a print has to keep off on one side of the board, and what each square millimetre of it costs.
-struct Taken {
-    things: [Vec<(Rect, f64)>; 2],
+pub(crate) struct Taken {
+    pub things: [Vec<(Rect, f64)>; 2],
     area: Option<PolySet>,
 }
 
-fn overlap(a: &Rect, b: &Rect) -> f64 {
+pub(crate) fn overlap(a: &Rect, b: &Rect) -> f64 {
     let (w, h) = (a.max.x.min(b.max.x) - a.min.x.max(b.min.x), a.max.y.min(b.max.y) - a.min.y.max(b.min.y));
     if w <= 0 || h <= 0 { 0.0 } else { f64::from(w) * f64::from(h) / f64::from(MM).powi(2) }
 }
 
 impl Taken {
     /// Without the print of `moving`, and without names of parts that look for their own place later.
-    fn new(board: &Board, moving: &HashSet<NodeId>, renamed: &HashSet<NodeId>) -> Taken {
+    pub fn new(board: &Board, moving: &HashSet<NodeId>, renamed: &HashSet<NodeId>) -> Taken {
         let mut things: [Vec<(Rect, f64)>; 2] = Default::default();
         for f in &board.footprints {
             let own_names: Vec<NodeId> = match renamed.contains(&f.node) {
@@ -273,12 +273,18 @@ impl Taken {
         Taken { things, area: closed.is_good.then_some(closed.area).filter(|a| !a.is_empty()) }
     }
 
-    fn cost(&self, room: &Rect, side: usize) -> f64 {
+    pub fn cost(&self, room: &Rect, side: usize) -> f64 {
         let corners = |r: Rect| [r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)];
         let is_off = self.area.as_ref().is_some_and(|a| corners(room.grown(GAP)).iter().any(|&c| !a.contains(c)));
         let hits = self.things[side].iter().map(|(r, cost)| (overlap(room, r), cost)).filter(|h| h.0 > 0.0);
         hits.map(|(area, cost)| cost * area + if *cost >= ON_PRINT { TOUCH } else { 0.0 }).sum::<f64>()
             + if is_off { OFF_BOARD } else { 0.0 }
+    }
+
+    /// Whether print there can be read, though it may be under a part.
+    pub fn is_clear(&self, room: &Rect, side: usize) -> bool {
+        let is_hit = self.things[side].iter().any(|(r, cost)| *cost >= ON_PRINT && overlap(room, r) > 0.0);
+        !is_hit && self.cost(room, side) < OFF_BOARD
     }
 
     /// Whether nothing is in the way of print there, apart from bodies of parts.
@@ -299,6 +305,11 @@ impl Loose {
         out
     }
 
+    /// The parts that something printed speaks of.
+    pub fn labelled(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.labels.iter().map(|l| l.part)
+    }
+
     /// Takes labels along with the parts that moved, and makes way with others where these came to lie on
     /// them. For before the names of the parts look for a place.
     pub fn follow(&self, e: &mut Edit, moves: &[PartMove]) -> Result<(), EditError> {
@@ -313,7 +324,7 @@ impl Loose {
         free.iter().for_each(|l| taken.things[l.piece.side].push((l.piece.room, ON_PRINT)));
         for l in hit {
             let (center, side) = (middle(&l.piece.room), l.piece.side);
-            let place = l.best(e.board(), &taken, side, center, Angle(0.0));
+            let place = l.best(e.board(), &taken, side, center, Angle(0.0)).1;
             l.piece.put(e, &mut taken, center, side, place)?;
         }
         for l in own {
@@ -330,7 +341,7 @@ impl Loose {
             }
             let by = Angle(m.angle.0 - old).normalized();
             let wanted = (center - m.from).rotated(by) + m.to;
-            let place = l.best(e.board(), &taken, side, wanted, by);
+            let place = l.best(e.board(), &taken, side, wanted, by).1;
             l.piece.put(e, &mut taken, center, side, place)?;
         }
         Ok(())
@@ -369,14 +380,14 @@ fn room_of(board: &Board, nodes: &[NodeId], side: usize) -> Rect {
 }
 
 /// Where the middle of a label goes, how it is turned, and the size of its letters if they get smaller.
-struct Place {
-    at: Pt,
-    turn: Angle,
-    small: Option<(Pt, Nm)>,
+pub(crate) struct Place {
+    pub at: Pt,
+    pub turn: Angle,
+    pub small: Option<(Pt, Nm)>,
 }
 
 /// Letters of at least the smallest size that can be read, so many times as large as they are.
-fn smaller(board: &Board, t: &Text, times: f64) -> Option<(Pt, Nm)> {
+pub(crate) fn smaller(board: &Board, t: &Text, times: f64) -> Option<(Pt, Nm)> {
     let least = ecad_rules::Settings::of(board).setup.text_height.max(SMALL);
     let high = ((f64::from(t.size.y) * times) as Nm).max(least);
     let wide = i64::from(t.size.x) * i64::from(high) / i64::from(t.size.y.max(1));
@@ -384,14 +395,15 @@ fn smaller(board: &Board, t: &Text, times: f64) -> Option<(Pt, Nm)> {
 }
 
 /// How large a box is once it lies across.
-fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
+pub(crate) fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
     let (w, h) = room.size();
     let (w, h) = if is_across { (h, w) } else { (w, h) };
     pt((w as f64 * times / 2.0) as Nm, (h as f64 * times / 2.0) as Nm)
 }
 
 impl Label {
-    fn best(&self, board: &Board, taken: &Taken, side: usize, wanted: Pt, by: Angle) -> Place {
+    /// The best place and what it costs.
+    pub fn best(&self, board: &Board, taken: &Taken, side: usize, wanted: Pt, by: Angle) -> (f64, Place) {
         let part = board.footprints.iter().find(|f| f.node == self.part);
         let rooms: Vec<(bool, Rect)> = part.into_iter().flat_map(|f| {
             let net = f.pads.iter().find(|p| Some(p.node) == self.pad).map(|p| p.net);
@@ -440,7 +452,7 @@ impl Label {
                 }
             }
         }
-        best.1
+        best
     }
 }
 
@@ -451,7 +463,7 @@ fn small_is(piece: &Piece, times: f64) -> bool {
 
 impl Piece {
     /// Moves it from around `center` to a place, which is taken then.
-    fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place) -> Result<(), EditError> {
+    pub fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place) -> Result<(), EditError> {
         self.turn(e, center, to.turn)?;
         if let Some((size, thickness)) = to.small {
             e.set_text_size(self.nodes[0], size, thickness)?;

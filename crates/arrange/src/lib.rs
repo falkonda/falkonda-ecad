@@ -42,6 +42,7 @@ pub mod proposal;
 pub mod random;
 pub mod region;
 pub mod shield;
+pub mod signs;
 pub mod spot;
 pub mod state;
 pub mod tall;

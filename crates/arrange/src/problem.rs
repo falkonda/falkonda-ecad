@@ -905,6 +905,7 @@ fn covers_of(covers: &[Cover], parts: usize) -> Vec<Vec<u32>> {
 /// The parts as they are before any of them moves.
 fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], builder: &Builder, is_new: bool) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::with_capacity(board.footprints.len());
+    let words = crate::signs::rows(board, roles);
     for (f, role) in board.footprints.iter().zip(&roles.parts) {
         let side = if f.side == Layer::B_CU { BACK } else { FRONT };
         let is_fixed = stays[parts.len()];
@@ -926,6 +927,12 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
         }
         let mut front = facing(f, role.kind).filter(|_| !is_fixed && base == 0.0);
         let (mut first, pads) = builder.shape(f, role.kind, Angle(base), side, front.as_mut());
+        if let Some(row) = words.get(&f.node).filter(|_| base == 0.0 && !is_fixed) {
+            let room = crate::signs::room(row, &first.bounds[side], front.map(|f| f.quarter));
+            first.boxes[side].push(room);
+            first.bounds[side] = first.bounds[side].union(room);
+            first.extent = first.extent.union(room);
+        }
         let card = unit::card(f, Angle(base)).filter(|_| is_new && !is_fixed);
         if let Some(card) = card {
             first.inside.push((side as u8, card));
