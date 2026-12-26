@@ -9,6 +9,7 @@ mod board;
 mod flat;
 mod schematic;
 mod values;
+mod words;
 
 pub use board::origin;
 pub use schematic::STEP;

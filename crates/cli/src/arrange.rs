@@ -42,7 +42,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     let (mut board, roles, own) = match ecad_finish::is_open(&board) {
         true => {
             let own = ecad_finish::ready(ecad_finish::marked(board), &drawn, true, layers)?;
-            own.layers.iter().chain(&own.signals.told()).for_each(|l| println!("  {l}"));
+            own.layers.iter().chain(&own.signals.told()).chain(&own.rooms).for_each(|l| println!("  {l}"));
             (own.board.clone(), own.roles.clone(), Some(own))
         }
         false if layers.is_some() => {
@@ -97,7 +97,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         let mut placed = board.clone();
         with_ground(&mut placed)?;
         crate::files::save(&placed, &name)?;
-        ecad_classes::keep(&mut placed, &name)?;
+        ecad_finish::keep(&mut placed, &name)?;
         tell_locked(&board, &old);
         println!("wrote {}{}", name.display(), if old.is_empty() { "" } else { ", without the old tracks of these parts" });
         board.undo();
@@ -160,7 +160,7 @@ fn routed(board: &Board, all: &[Trial], is_stopped: bool, out: &str, tells: bool
     let mut doubts: Vec<_> = homeless.into_iter().collect();
     doubts.extend(ecad_finish::doubts(&finished, false));
     crate::files::save(&finished, out)?;
-    ecad_classes::keep(&mut finished, Path::new(out))?;
+    ecad_finish::keep(&mut finished, Path::new(out))?;
     println!("wrote layout 1 with its tracks to {out}");
     crate::fab::tell(&doubts);
     Ok(if best.routed.open.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })

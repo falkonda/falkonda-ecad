@@ -26,9 +26,13 @@ impl Shift {
 
     /// Turns a part half around a point.
     pub fn half_turn(part: &Footprint, about: Pt) -> Shift {
+        Shift::turned(part, about, Angle(180.0))
+    }
+
+    /// Turns a part around a point.
+    pub fn turned(part: &Footprint, about: Pt, turn: Angle) -> Shift {
         let from = part.transform.translate;
-        let to = about + about - from;
-        Shift { node: part.node, from, to, turn: Angle(180.0) }
+        Shift { node: part.node, from, to: (from - about).rotated(turn) + about, turn }
     }
 
     /// Where a point of the part comes to lie.

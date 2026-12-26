@@ -2,11 +2,12 @@
 
 use crate::fields::{Field, fields};
 use crate::room::Room;
-use ecad_board::Board;
+use ecad_board::{Board, NetId};
 use ecad_intent::{Bus, Intent, MemoryKind};
 use ecad_roles::{NetKind, Roles};
 use ecad_rules::Rules;
 use ecad_shape::Places;
+use std::collections::HashSet;
 
 /// Pairs with edges faster than this, in picoseconds, need ground right beside them. On two layers
 /// it is a whole board's thickness away.
@@ -30,6 +31,9 @@ pub struct Need {
     pub why: String,
 }
 
+/// So many supplies can share a layer, and still each of them reaches all its pins below a chip.
+const ONE_LAYER: usize = 4;
+
 /// What a board asks of its layers.
 #[derive(Clone, Debug)]
 pub struct Needs {
@@ -41,6 +45,8 @@ pub struct Needs {
     pub room: Room,
     /// How many supplies are large enough for a layer of their own.
     pub supplies: usize,
+    /// Below chips with a field of pins there are so many different ones that they need more than one layer.
+    pub is_crowded: bool,
     /// A chip has so many supply pins that it cannot do without such a layer.
     pub is_hungry: bool,
     /// Whether signals are so fast that the way of their currents counts.
@@ -92,7 +98,14 @@ impl Needs {
         let supplies = roles.nets.iter().filter(|n| n.kind == NetKind::Supply && n.pads.len() >= PADS);
         let supplies = supplies.count();
         let is_hungry = fields.iter().any(|f| f.pads >= MANY);
-        Needs { all, fields, room, supplies, is_hungry, is_fast, buses }
+        let below: HashSet<NetId> = fields.iter().flat_map(|f| f.supplies.iter().copied()).collect();
+        let is_crowded = below.len() > ONE_LAYER;
+        if is_crowded {
+            let why = format!("the {} supplies below its chips need two layers of their own", below.len());
+            all.push(Need { layers: 10, tracks: 4, why });
+            all.sort_by_key(|n| std::cmp::Reverse((n.layers, n.tracks)));
+        }
+        Needs { all, fields, room, supplies, is_crowded, is_hungry, is_fast, buses }
     }
 
     /// The fewest layers that are enough for everything.
