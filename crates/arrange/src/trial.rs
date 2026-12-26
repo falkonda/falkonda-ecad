@@ -131,9 +131,10 @@ pub fn place_and_route_from(
     let mut room = options.room;
     // The area of a smaller board to try, and how often that went wrong since the last success.
     let (mut less, mut misses, mut failed) = (None, 0, Vec::new());
+    let mut spills = options.spills;
     for round in 0..if count > MANY { 1 } else { ROUNDS + SMALLER_ROUNDS } {
         let count = if count > MANY { 1 } else { options.count };
-        let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), ..options.clone() };
+        let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), spills, ..options.clone() };
         watch.begin(if less.is_some() { "trying a smaller board" } else { "placing the parts" });
         let search = || arrange(board, roles.clone(), &options, &|_| !watch.is_stopped());
         let layouts = if first.is_empty() { compute.pool.install(search) } else { std::mem::take(&mut first) };
@@ -184,7 +185,10 @@ pub fn place_and_route_from(
             false if round + 1 >= ROUNDS => break,
             // Another layout may do for lengths, before a larger board.
             false if all.first().is_some_and(|t| t.left() == 0) && round == 0 => {}
-            false => room += 0.3,
+            false => {
+                room += 0.3;
+                spills = true;
+            }
         }
         if is_other {
             better(&all[..all.len().min(most)]);

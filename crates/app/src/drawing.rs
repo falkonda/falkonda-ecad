@@ -4,12 +4,12 @@
 use crate::app::{App, Command};
 use crate::camera::Point;
 use crate::document::Document;
+use crate::fanout::Fanout;
 use crate::icons::Icon;
 use crate::input::{Cursor, Key};
 use crate::joins::Rewired;
 use crate::line::Line;
 use crate::matcher::How;
-use crate::fanout::Fanout;
 use crate::matching::Matching;
 use crate::moving::{REST, Step};
 use crate::pages::{PAGE_GRID, Pages};

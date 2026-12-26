@@ -201,7 +201,8 @@ impl App {
         parts.dedup();
         let named = |&p: &u32| doc.board.footprints[p as usize].reference().to_owned();
         let names: Vec<String> = parts.iter().map(named).collect();
-        let is_whole = parts.iter().map(|&p| pads_of(&doc.board, p).len()).sum::<usize>() == pads.len();
+        let is_whole =
+            parts.iter().map(|&p| pads_of(&doc.board, p).len()).sum::<usize>() == pads.len();
         let name = match (is_whole, pads.len()) {
             (true, _) => names.join(", "),
             (false, 1) => format!("1 pad of {}", names.join(", ")),
@@ -290,7 +291,9 @@ impl App {
             Key::Letter('v') => wish.vias_in_pads = !wish.vias_in_pads,
             Key::Letter('w') => {
                 let now = wish.width.or(f.found.as_ref().map(|f| f.out.widths[0]));
-                let Some(next) = now.and_then(|now| step(&WIDTHS, now, !shift)) else { return true };
+                let Some(next) = now.and_then(|now| step(&WIDTHS, now, !shift)) else {
+                    return true;
+                };
                 wish.width = Some(next);
             }
             _ => return false,
@@ -380,7 +383,8 @@ impl App {
             let Item::Pad(_, pad) = place.on(&doc.board) else { continue };
             let [x, y] = self.camera.to_screen([pad.position.x as f64, pad.position.y as f64]);
             let size = pad.stack.on(Layer::F_CU).size;
-            let r = (size.x.max(size.y) as f64 * self.camera.scale() / k / 2.0 + 3.0).max(4.0) as f32;
+            let r =
+                (size.x.max(size.y) as f64 * self.camera.scale() / k / 2.0 + 3.0).max(4.0) as f32;
             rings.push(Area::new((x / k) as f32 - r, (y / k) as f32 - r, 2.0 * r, 2.0 * r));
         }
         for ring in rings {
@@ -554,7 +558,11 @@ impl View<'_> {
             self.rest.cut_top(10.0);
             let n = open.pads.len();
             let count = if n == 1 { "1 pad stays".to_owned() } else { format!("{n} pads stay") };
-            self.words(&format!("{count} open, as {}. A click goes there.", open.why), theme::SMALL, theme::QUIET);
+            self.words(
+                &format!("{count} open, as {}. A click goes there.", open.why),
+                theme::SMALL,
+                theme::QUIET,
+            );
             for (place, name) in &open.pads {
                 let row = self.rest.cut_top(theme::ROW);
                 if row.bottom() < seen.y || row.y > seen.bottom() {
@@ -586,7 +594,8 @@ impl View<'_> {
         let via = wish.via.unwrap_or(out.via);
         let bare = say(via.0);
         let bare = bare.split(' ').next().unwrap_or("");
-        if let Some(to) = self.size("Via", wish.via.is_some(), &format!("{bare} / {}", say(via.1))) {
+        if let Some(to) = self.size("Via", wish.via.is_some(), &format!("{bare} / {}", say(via.1)))
+        {
             new.via = to.and_then(|up| step(&VIAS, via, up).or(wish.via));
         }
         let beyond = wish.beyond.map_or("Auto".to_owned(), &say);

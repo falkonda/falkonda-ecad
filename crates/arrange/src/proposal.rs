@@ -2,10 +2,11 @@
 
 use crate::frame::Outline;
 use crate::labels;
+use crate::loose::Loose;
 use crate::measure::{Report, measure};
 use crate::problem::{Part, Place, Problem};
 use crate::state::State;
-use ecad_board::{Board, Edit, EditError, NetId};
+use ecad_board::{Edit, EditError};
 use ecad_geom::{Angle, Nm, Pt, Rect, format_mm, pt};
 use ecad_intent::Bus;
 use ecad_roles::{BondKind, Kind};
@@ -110,6 +111,7 @@ impl Proposal {
     /// Moves the parts of the board that this was made from, puts their names where they can be read,
     /// and draws its edge if there is none.
     pub fn apply(&self, e: &mut Edit) -> Result<(), EditError> {
+        let loose = Loose::new(e.refresh());
         if let Some(circle) = self.outline.as_ref().and_then(Outline::circle) {
             e.add(&circle)?;
         } else if let Some(Outline { bounds: r, .. }) = &self.outline {
@@ -140,9 +142,12 @@ impl Proposal {
                 e.translate(&node, pt(m.to.x - m.from.x, m.to.y - m.from.y))?;
             }
         }
-        let changed = self.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
-        let labels = labels::labels(e.refresh(), &changed);
-        labels::apply(&labels, e)
+        loose.follow(e, &self.moves)?;
+        let mut changed: HashSet<NodeId> = self.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
+        changed.extend(labels::covered(e.refresh(), &changed));
+        let labels = labels::labels(e.board(), &changed);
+        labels::apply(&labels, e)?;
+        loose.make_room(e)
     }
 }
 
@@ -175,16 +180,6 @@ impl Proposal {
     }
 }
 
-/// The tracks and vias that led to parts that move, except for locked ones. They fit no longer.
-pub fn old_tracks(board: &Board, proposal: &Proposal) -> Vec<NodeId> {
-    let moved: HashSet<NodeId> = proposal.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
-    let parts = board.footprints.iter().filter(|f| moved.contains(&f.node));
-    let nets: HashSet<NetId> = parts.flat_map(|f| f.pads.iter().map(|p| p.net)).collect();
-    let tracks = board.tracks.iter().filter(|t| !t.locked && nets.contains(&t.net)).map(|t| t.node);
-    let vias = board.vias.iter().filter(|v| !v.locked && nets.contains(&v.net)).map(|v| v.node);
-    tracks.chain(vias).collect()
-}
-
 /// Why a part is at its place, in words.
 fn reason(problem: &Problem, state: &State, i: usize) -> String {
     let own = &problem.parts[i];
@@ -213,6 +208,9 @@ fn usual_reason(problem: &Problem, state: &State, i: usize) -> String {
     let own = &problem.parts[i];
     if let Some(ride) = own.ride {
         return format!("together with {}, as both hold the same thing", problem.parts[ride.on as usize].reference);
+    }
+    if own.is_held {
+        return "where it was, as locked tracks lead from it to other parts".into();
     }
     if own.is_fixed {
         return match own.kind {
