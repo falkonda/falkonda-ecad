@@ -31,6 +31,7 @@ struct Running {
     watch: Arc<ecad_compute::Watch>,
     since: Instant,
     again: Again,
+    layers: Option<usize>,
     result: Receiver<Result<Built, String>>,
     pictures: Receiver<Option<Mini>>,
     /// How far the board is.
@@ -238,6 +239,16 @@ impl App {
         is_busy
     }
 
+    /// What the board is being made of right now.
+    pub(crate) fn making(&self) -> Option<&Again> {
+        self.whole.running.as_ref().map(|r| &r.again)
+    }
+
+    /// The number of layers that was asked for it.
+    pub(crate) fn layers_making(&self) -> Option<usize> {
+        self.whole.running.as_ref().and_then(|r| r.layers)
+    }
+
     /// Begins with the work itself, in the background.
     pub(crate) fn begin_whole(&mut self, options: Options, libraries: Libraries) {
         let Some(board) = self.halves().find(|d| !d.is_schematic()).map(|d| d.board.clone()) else {
@@ -293,6 +304,7 @@ impl App {
             watch: watch.clone(),
             since: Instant::now(),
             again: again.clone(),
+            layers,
             result,
             pictures,
             picture: None,

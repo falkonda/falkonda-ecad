@@ -24,7 +24,7 @@ use crate::input::{Button, Cursor, Event, Key, Mods};
 use crate::jobs::Jobs;
 use crate::keep::Noted;
 use crate::kept::Kept;
-use crate::lay::Layouts;
+use crate::lay::{Layouts, Origin};
 use crate::live::{DUSK, Live};
 use crate::looking::Looking;
 use crate::make::Making;
@@ -471,6 +471,8 @@ pub struct App {
     pub(crate) usual: bool,
     pub auto: Auto,
     pub(crate) layouts: Layouts,
+    /// The versions of the board that we placed, up to the present one.
+    pub(crate) placed: Vec<Origin>,
     /// Finished boards to choose from, and the packages in the schematic that came with one.
     pub(crate) compared: Option<Compared>,
     pub(crate) along: Vec<Along>,
@@ -606,6 +608,7 @@ impl App {
             usual: false,
             auto: Auto::default(),
             layouts: Layouts::default(),
+            placed: Vec::new(),
             compared: None,
             along: Vec::new(),
             noted: Vec::new(),
@@ -794,6 +797,7 @@ impl App {
         self.auto = Auto::default();
         self.whole = Whole::default();
         self.layouts = Layouts::default();
+        self.placed = Vec::new();
         (self.compared, self.along, self.noted) = Default::default();
         if !again {
             self.camera.jump(view, self.insets());

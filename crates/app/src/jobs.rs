@@ -309,6 +309,9 @@ pub(crate) struct Jobs {
     pub open: Option<Job>,
     /// The line that the keys are on.
     chosen: usize,
+    /// What the open list shows. It stays while the list is open, so that no line moves away under a
+    /// hand when work in the background ends.
+    lines: Vec<Option<usize>>,
     /// Where each one was drawn last.
     places: Vec<(Job, Area)>,
 }
@@ -329,6 +332,7 @@ impl App {
     /// Opens the list of a job, or closes it.
     pub fn open_job(&mut self, job: Option<Job>) {
         (self.jobs.open, self.jobs.chosen) = (job, 0);
+        self.jobs.lines = job.map_or(Vec::new(), |j| self.lines(j));
         self.watch(None);
     }
 
@@ -507,6 +511,28 @@ impl App {
         }
     }
 
+    /// What the list of a job shows: its entries, and `None` for what is left to do there.
+    fn lines(&self, job: Job) -> Vec<Option<usize>> {
+        let left = self.how_it_stands(job).filter(|s| s.stage.is_some() && !s.note.is_empty());
+        // What is open comes first. Tips can wait.
+        let is_urgent = left.as_ref().is_some_and(|l| l.state != State::Done);
+        let count = job.entries().len();
+        let mut lines: Vec<Option<usize>> = (0..count).map(Some).collect();
+        if left.is_some() {
+            lines.insert(if is_urgent { 0 } else { count }, None);
+        }
+        lines
+    }
+
+    /// The middle of a line in the open list, on the screen.
+    pub fn place_of_line(&self, does: Does) -> Option<[f64; 2]> {
+        let job = self.jobs.open?;
+        let entry = job.entries().iter().position(|e| e.does == does)?;
+        let i = self.jobs.lines.iter().position(|l| *l == Some(entry))?;
+        let r = self.ui.place(id(("job row", job as u8, i)))?;
+        Some([r.x + r.w / 2.0, r.y + r.h / 2.0].map(|v| f64::from(v * self.ui.scale)))
+    }
+
     /// The list that is open, over everything else.
     pub(crate) fn show_job(&mut self, window: Area) {
         let Some(mut job) = self.jobs.open else { return };
@@ -524,12 +550,8 @@ impl App {
         let is_long = job == Job::More;
         let own = job.entries();
         let left = self.how_it_stands(job).filter(|s| s.stage.is_some() && !s.note.is_empty());
-        // What is open comes first. Tips can wait.
-        let is_urgent = left.as_ref().is_some_and(|l| l.state != State::Done);
-        let mut lines: Vec<Option<usize>> = (0..own.len()).map(Some).collect();
-        if left.is_some() {
-            lines.insert(if is_urgent { 0 } else { own.len() }, None);
-        }
+        let lines = self.jobs.lines.clone();
+        let is_urgent = lines.first() == Some(&None);
         let columns =
             if is_long { ((window.w - 24.0) / COLUMN).floor().clamp(1.0, 4.0) } else { 1.0 };
         let shown: Vec<(&str, Vec<Command>)> = if is_long {
@@ -647,7 +669,7 @@ impl App {
                     }
                     None => {
                         let name = if is_urgent { "Show what is open" } else { "Show the tips" };
-                        (name, left.as_ref().map_or("", |l| &l.note), "", false)
+                        (name, left.as_ref().map_or("Nothing any more", |l| &l.note), "", false)
                     }
                 };
                 let mut first = inner.cut_top(20.0);

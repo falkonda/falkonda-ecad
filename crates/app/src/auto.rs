@@ -200,10 +200,22 @@ fn time(d: Duration) -> String {
 }
 
 impl App {
-    /// Begins to lay all tracks, or stops that and keeps what is there.
-    pub(crate) fn route_all(&mut self) {
+    /// Stops laying tracks, and keeps what is there.
+    fn stop_routing(&mut self) {
         if let Some(running) = &self.auto.running {
             running.watch.stop();
+        }
+    }
+
+    /// Begins to lay all tracks.
+    pub(crate) fn route_all(&mut self) {
+        if self.auto.is_busy() {
+            // A second click is impatience, and no reason to leave the board half done.
+            self.panels = true;
+            self.tell("The tracks are being laid already. The panel at the right can stop it".into(), false);
+        } else if self.layouts.route_later() {
+            let text = "The tracks come as soon as the parts have their places";
+            self.tell(text.to_owned(), false);
         } else if self.wanted.is_changed || !self.take_known_tracks() {
             self.begin_routing(false, None);
         }
@@ -287,8 +299,14 @@ impl App {
         let stopped = running.watch.is_stopped();
         drop(running);
         self.drop_tool();
+        let origin = self.placed().cloned();
         let Some(doc) = &mut self.doc else { return };
         doc.take_board(found.board);
+        let version = doc.versions.now();
+        if let Some(mut origin) = origin {
+            origin.routed = true;
+            self.note_placed(origin);
+        }
         let cost = if found.wishes.shape_tracks() && !stopped && found.wanted > 0 {
             let with = (found.before, found.rules, found.wishes);
             Cost::Asked(compare(with, self.compute.clone(), self.wake.clone()))
@@ -296,7 +314,7 @@ impl App {
             Cost::None
         };
         self.auto.outcome = Some(Outcome {
-            version: doc.versions.now(),
+            version,
             open: found.open,
             wanted: found.wanted,
             sum: found.sum,
@@ -342,7 +360,7 @@ impl App {
             let stopping = running.is_some_and(|r| r.watch.is_stopped());
             let label = if stopping { "Stopping…" } else { "Stop and keep these" };
             if self.ui.side_button("stop routing", rest.cut_top(theme::BUTTON), label) {
-                self.route_all();
+                self.stop_routing();
             }
             return;
         }

@@ -10,7 +10,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = args.first().ok_or("Name a program.")?;
     let seconds: f64 = args.get(1).map_or(Ok(1.0), |s| s.parse())?;
     let shows = args.iter().any(|a| a == "pins");
-    let mut esp = Esp::new(&std::fs::read(path)?, 4 << 20, 40e6);
+    let file = std::fs::read(path)?;
+    let size = file.len().next_power_of_two().max(4 << 20);
+    let mut esp = Esp::new(&file, size, 40e6);
     if shows {
         esp.watch(0x7FFF_FFFF);
     }
@@ -29,6 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let stop = esp.run(until);
             std::io::stdout().write_all(&esp.said())?;
             match stop {
+                // Nobody is on the wires, so it makes the edges.
+                Stop::Bytes => {}
                 Stop::Time => break,
                 Stop::Sample(source, _) => {
                     // Half a volt at the first pin, and a tenth more at each further one.
