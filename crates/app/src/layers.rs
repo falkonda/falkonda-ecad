@@ -4,15 +4,17 @@
 
 use crate::app::{App, Command};
 use crate::document::{Document, Target};
+use crate::lay::Origin;
 use crate::theme;
 use crate::ui::{Area, Side, TextStyle, Ui, text};
 use crate::whole::Again;
-use ecad_board::{Board, Layer};
+use ecad_board::{Board, EditError, Layer, ViaKind};
 use ecad_roles::{Drawn, Roles};
 use ecad_stackup::{Choice, MOST, Offer, offer, with_layers};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 
+const HEAD: f32 = 24.0;
 const NUMBERS: f32 = 30.0;
 const STEP: f32 = 17.0;
 const SMALL: TextStyle = text(theme::SMALL, theme::QUIET);
@@ -54,7 +56,9 @@ pub(crate) enum Made {
     /// We made all of it, from this.
     Whole(Again),
     /// We placed its parts, and nothing was changed since.
-    Placed,
+    Placed(Origin),
+    /// Somebody worked on it.
+    Own,
 }
 
 pub(crate) fn count(board: &Board) -> usize {
@@ -70,6 +74,60 @@ fn has_stack(board: &Board) -> bool {
 pub(crate) fn chosen(board: &Board) -> Option<usize> {
     let count = count(board);
     (count > 2 || has_stack(board)).then_some(count)
+}
+
+/// Takes everything off that is on copper layers which a board with so many has not. Says how much
+/// that is, in words.
+fn clear_layers(board: &mut Board, count: usize) -> Result<Option<String>, EditError> {
+    let copper = board.layers.iter().filter(|l| l.layer.is_copper()).map(|l| l.layer);
+    let inner = |l: &Layer| !l.is_outer_copper();
+    let gone: Vec<Layer> = copper.filter(inner).filter(|l| l.copper_depth().is_some_and(|d| d as usize > count - 2)).collect();
+    if gone.is_empty() {
+        return Ok(None);
+    }
+    let is_gone = |l: Layer| gone.contains(&l);
+    let tracks: Vec<_> = board.tracks.iter().filter(|t| is_gone(t.layer)).map(|t| t.node).collect();
+    let is_cut = |v: &&ecad_board::Via| v.kind != ViaKind::Through && (is_gone(v.top) || is_gone(v.bottom));
+    let vias: Vec<_> = board.vias.iter().filter(is_cut).map(|v| v.node).collect();
+    let (mut zones, mut parts) = (Vec::new(), Vec::new());
+    for z in board.zones.iter().filter(|z| z.layers.iter().any(is_gone)) {
+        let stays = z.layers.iter().any(|l| l.is_copper() && !is_gone(l));
+        if stays { parts.push(z.node) } else { zones.push(z.node) }
+    }
+    let on = |all: ecad_board::LayerSet| !all.is_empty() && all.iter().all(is_gone);
+    let shapes = board.shapes.iter().filter(|s| on(s.layers)).map(|s| s.node);
+    let texts = board.texts.iter().filter(|t| is_gone(t.layer)).map(|t| t.node);
+    let others: Vec<_> = shapes.chain(texts).collect();
+    let all: Vec<_> = [&tracks[..], &vias, &zones, &others].concat();
+    let names: Vec<String> = gone.iter().map(|l| l.name().to_string()).collect();
+    board.edit("Clear layers", |e| {
+        for node in parts {
+            e.change(node, |doc| {
+                let is_named = |doc: &ecad_sexpr::Doc, n| names.iter().any(|name| doc.text(n) == *name);
+                if let Some(list) = doc.find(node, "layers") {
+                    doc.remove_where(list, is_named);
+                }
+                doc.remove_where(node, |doc, n| {
+                    let layer = doc.find(n, "layer").and_then(|l| doc.arg(l, 0));
+                    layer.is_some_and(|l| is_named(doc, l))
+                });
+            })?;
+        }
+        e.delete(&all)
+    })?;
+    let count = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let lost = [
+        count(tracks.len(), "piece of track", "pieces of track"),
+        count(vias.len(), "via", "vias"),
+        count(zones.len(), "filled area", "filled areas"),
+        count(others.len(), "drawing", "drawings"),
+    ];
+    let lost: Vec<String> = lost.into_iter().flatten().collect();
+    Ok((!lost.is_empty()).then(|| lost.join(", ")))
 }
 
 fn is_bare(board: &Board) -> bool {
@@ -114,25 +172,37 @@ impl Document {
 }
 
 impl App {
-    /// How the board that is shown got what is on it. `None` if it is not only our work.
+    /// How the board that is shown got what is on it, or will have it once what works now is done.
     pub(crate) fn made(&self) -> Option<Made> {
         let doc = self.doc.as_ref().filter(|d| !d.is_schematic())?;
-        let is_busy = self.is_making_whole() || self.layouts.is_placing();
-        if doc.board.footprints.is_empty() || self.looks_only() || is_busy {
+        if self.looks_only() {
             return None;
         }
-        let version = doc.versions.now();
-        if is_bare(&doc.board) {
-            Some(Made::Bare)
-        } else if let Some(again) = self.whole.again(version) {
-            Some(Made::Whole(again.clone()))
-        } else {
-            self.layouts.made(version).then_some(Made::Placed)
+        if let Some(again) = self.making() {
+            return Some(Made::Whole(again.clone()));
         }
+        if doc.board.footprints.is_empty() {
+            return None;
+        }
+        Some(if let Some(origin) = self.layouts.origin().or(self.placed()) {
+            Made::Placed(origin.clone())
+        } else if let Some(again) = self.whole.again(doc.versions.now()) {
+            Made::Whole(again.clone())
+        } else if is_bare(&doc.board) {
+            Made::Bare
+        } else {
+            Made::Own
+        })
     }
 
     fn offers_layers(&self) -> bool {
         self.layers.offer.is_some() && self.made().is_some()
+    }
+
+    /// The number of layers of the board, or of the one that is on its way.
+    pub fn layers_now(&self) -> Option<usize> {
+        let placing = self.layouts.origin().map(|o| count(&o.base));
+        placing.or(self.layers_making()).or(self.doc.as_ref().map(|d| count(&d.board)))
     }
 
     /// The number of layers that somebody took instead of the best one.
@@ -145,7 +215,7 @@ impl App {
     /// The height of the numbers of layers above the cut through the board, if they are there.
     pub(crate) fn layers_height(&self) -> Option<f32> {
         let lines = if self.layers.lines == 0 { LINES } else { self.layers.lines };
-        self.offers_layers().then_some(NUMBERS + 22.0 + lines as f32 * STEP)
+        self.offers_layers().then_some(HEAD + NUMBERS + 22.0 + lines as f32 * STEP)
     }
 
     /// The board that is not shown now, or is, just got its first parts: it gets its layers too.
@@ -212,45 +282,70 @@ impl App {
         self.notice = notice;
     }
 
-    /// Takes another number of copper layers. A board that we made is made again with it.
+    /// Takes another number of copper layers. A board that we made is made again with it, also while
+    /// it is still being made. On any other all stays that can.
     pub fn take_layers(&mut self, n: usize) {
-        if self.refuses() || self.whole_is_in_the_way() {
+        if self.refuses() {
             return;
         }
         let Some(choice) = self.layers.offer.as_ref().map(|o| o.with(n)) else { return };
         match self.made() {
             None => {}
-            Some(Made::Bare) => self.lay_layers(&choice),
             Some(Made::Whole(again)) => self.make_again(again, &choice),
-            Some(Made::Placed) => {
-                self.run(Command::Undo);
-                self.lay_layers(&choice);
-                self.run(Command::Arrange);
+            Some(Made::Placed(origin)) => {
+                self.place_on(with_layers(&origin.base, &choice), origin);
             }
+            Some(Made::Bare | Made::Own) => self.lay_layers(&choice),
         }
     }
 
     fn lay_layers(&mut self, choice: &Choice) {
+        self.cancel_move();
+        self.drop_tool();
         let Some(doc) = &mut self.doc else { return };
-        let label = format!("Take {} copper layers", choice.layers());
-        doc.take_layers(with_layers(&doc.board, choice), label);
+        let n = choice.layers();
+        let (before, is_bare) = (count(&doc.board), is_bare(&doc.board));
+        let mut board = Board::clone(&doc.board);
+        let lost = match clear_layers(&mut board, n) {
+            Ok(lost) => lost,
+            Err(e) => return self.tell(format!("The board keeps its layers: {e}"), true),
+        };
+        doc.take_layers(with_layers(&board, choice), format!("Take {n} copper layers"));
         self.after_change();
+        let place = self.keys_for(Command::Arrange);
+        let route = self.keys_for(Command::Route);
+        let back = self.keys_for(Command::Undo);
+        let words = match lost {
+            Some(lost) => format!("{n} copper layers now. Gone with the others: {lost}. {back} brings them back"),
+            None if is_bare => format!("{n} copper layers now. {place} places the parts anew"),
+            None if n > before => format!("{n} copper layers now. The new ones are empty, and {route} makes use of them"),
+            None => format!("{n} copper layers now"),
+        };
+        self.tell(words, false);
     }
 
     /// The numbers of layers to choose from, and what there is to say about one of them.
     pub(crate) fn layer_numbers(&mut self, area: Area) {
-        let (Some(offer), Some(made), Some(doc)) = (&self.layers.offer, self.made(), &self.doc)
+        let (Some(offer), Some(made), Some(now)) =
+            (&self.layers.offer, self.made(), self.layers_now())
         else {
             return;
         };
-        let (offer, now) = (offer.clone(), count(&doc.board));
+        let offer = offer.clone();
         let best = offer.best().layers();
         let last = offer.choices.last().map_or(2, Choice::layers);
         let most = last.max(self.layers.most).max(now);
         let mut rest = area.inset(14.0, 8.0);
-        let is_bare = matches!(made, Made::Bare);
+        let head = rest.cut_top(HEAD);
+        self.ui.text(head, Side::Left, "Copper layers", text(theme::BODY, theme::TEXT).semibold());
+        let again = match made {
+            Made::Whole(_) => "Makes the board again.",
+            Made::Placed(ref o) if o.routed => "Places and routes again.",
+            Made::Placed(_) => "Places the parts again.",
+            Made::Bare | Made::Own => "",
+        };
         let words = |n: usize| {
-            let again = (n != now && !is_bare).then(|| "Makes the board again.".to_owned());
+            let again = (n != now && !again.is_empty()).then(|| again.to_owned());
             again.into_iter().chain(says(&offer, &offer.with(n))).collect::<Vec<_>>()
         };
         if self.layers.lines == 0 {
@@ -270,6 +365,8 @@ impl App {
             if row.w < 30.0 {
                 break;
             }
+            // It has to look like something to click on.
+            self.ui.frame(place, theme::SMALL_RADIUS, theme::PANEL, theme::CONTROL);
             if self.ui.button(&format!("layers {n}"), place, &label, n == now) && n != now {
                 taken = Some(n);
             }
