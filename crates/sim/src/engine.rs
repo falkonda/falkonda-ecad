@@ -15,8 +15,11 @@ pub(crate) struct Engine {
     pub warnings: Vec<ecad_spice::Error>,
     pattern: Pattern,
     factors: Option<Factors<f64>>,
-    /// The entry of each node in its own equation.
-    diagonals: Vec<Entry>,
+    /// Each node with its entry in its own equation.
+    diagonals: Vec<(usize, Entry)>,
+    /// A conductance from each node to the voltage that it had, while it is let go slowly.
+    anchor: f64,
+    anchored: Vec<f64>,
     held: Vec<Held>,
     /// With how much more of an error each may have than others.
     charges: Vec<(State, f64)>,
@@ -50,9 +53,9 @@ impl Engine {
         let nodes = setup.unknowns.len();
         let is_node: Vec<bool> =
             setup.unknowns.iter().map(|unknown| matches!(unknown, Unknown::Voltage(_))).collect();
-        let diagonals: Vec<Entry> = (1..nodes)
+        let diagonals: Vec<(usize, Entry)> = (1..nodes)
             .filter(|&node| is_node[node])
-            .map(|node| setup.entries.at(node, node))
+            .map(|node| (node, setup.entries.at(node, node)))
             .collect();
         let held = circuit.starts.iter().filter(|start| start.node != 0).map(|start| {
             let row = setup.entries.row(start.node);
@@ -86,6 +89,8 @@ impl Engine {
             pattern,
             factors: None,
             diagonals,
+            anchor: 0.0,
+            anchored: Vec::new(),
             held,
             charges,
             charges_from,
@@ -104,8 +109,14 @@ impl Engine {
         }
         let shunt = sim.shunt + 1.0 / sim.options.rshunt;
         if shunt != 0.0 {
-            for &entry in &self.diagonals {
+            for &(_, entry) in &self.diagonals {
                 sim.matrix[entry] += shunt;
+            }
+        }
+        if self.anchor != 0.0 {
+            for &(node, entry) in &self.diagonals {
+                sim.matrix[entry] += self.anchor;
+                sim.right[node] += self.anchor * self.anchored[node];
             }
         }
         if !sim.is_dc() {
@@ -164,6 +175,18 @@ impl Engine {
         true
     }
 
+    /// The unknown that changes most, for its size.
+    fn restless(&self) -> String {
+        let change = |at: usize| {
+            let (new, old) = (self.sim.right[at], self.sim.x[at]);
+            (new - old).abs() / (old.abs().max(new.abs()) + self.sim.options.vntol)
+        };
+        let volts = |at: &usize| matches!(self.unknowns[*at], Unknown::Voltage(_));
+        let all = (1..self.unknowns.len()).filter(volts);
+        let most = all.max_by(|a, b| change(*a).total_cmp(&change(*b)));
+        most.map_or_else(String::new, |at| name(&self.unknowns[at]))
+    }
+
     /// Solves the equations until the solution does not change any more.
     fn iterate(&mut self, limit: usize) -> Found {
         // Some circuits need more than the limits that ngspice has by default.
@@ -184,7 +207,7 @@ impl Engine {
             self.solve(reorder)?;
             reorder = false;
             if round > limit {
-                return Err(Failure::NotSettled);
+                return Err(Failure::NotSettled(self.restless()));
             }
             let mut settled = !self.sim.unsettled && round != 1 && self.is_settled();
             self.sim.phase = match phase {
@@ -223,7 +246,8 @@ impl Engine {
         self.sim.goal = goal;
         self.sim.phase = Phase::Junction;
         let Err(first) = self.iterate(limit) else { return Ok(()) };
-        if self.step_conductance(limit, |sim| &mut sim.shunt).is_ok()
+        if self.let_go_slowly(limit).is_ok()
+            || self.step_conductance(limit, |sim| &mut sim.shunt).is_ok()
             || self.step_conductance(limit, |sim| &mut sim.gmin).is_ok()
             || self.step_sources().is_ok()
         {
@@ -287,6 +311,45 @@ impl Engine {
         self.iterate(limit)
     }
 
+    /// Goes from zero volts to rest as over time: a conductance from each node to the voltage that it had
+    /// lets it move only so far at once. ngspice has no such way, it is for circuits with many loops
+    /// of amplifiers, in which every other way comes to a place where the state jumps.
+    fn let_go_slowly(&mut self, limit: usize) -> Found {
+        const HARDEST: f64 = 1e6;
+        const STEPS: usize = 2000;
+        let most = self.sim.options.iterations[1].max(1);
+        self.clear();
+        self.anchored = self.sim.x.clone();
+        self.anchor = 1.0;
+        let mut found = Err(Failure::NotSettled(String::new()));
+        for _ in 0..STEPS {
+            let before = self.rounds;
+            if self.iterate(most).is_ok() {
+                self.anchored.clone_from(&self.sim.x);
+                self.sim.phase = Phase::Float;
+                if self.anchor <= self.sim.options.gmin {
+                    let last = std::mem::take(&mut self.anchor);
+                    found = self.iterate(limit);
+                    if found.is_ok() {
+                        break;
+                    }
+                    self.anchor = last;
+                }
+                let is_easy = self.rounds - before <= most / 4;
+                self.anchor /= if is_easy { 4.0 } else { 1.5 };
+            } else {
+                self.sim.x.clone_from(&self.anchored);
+                self.sim.phase = Phase::Junction;
+                self.anchor *= 8.0;
+                if self.anchor > HARDEST {
+                    break;
+                }
+            }
+        }
+        self.anchor = 0.0;
+        found
+    }
+
     /// Switches the sources off and turns them up.
     fn step_sources(&mut self) -> Found {
         let most = self.sim.options.iterations[1].max(1);
@@ -339,7 +402,7 @@ impl Engine {
             }
         }
         self.sim.source_factor = 1.0;
-        if good == 1.0 { Ok(()) } else { found.and(Err(Failure::NotSettled)) }
+        if good == 1.0 { Ok(()) } else { found.and(Err(Failure::NotSettled(self.restless()))) }
     }
 
     /// Makes room for the values of a new point. Those of the last ones move back.
@@ -587,5 +650,56 @@ pub(crate) fn name(unknown: &Unknown) -> String {
     match unknown {
         Unknown::Voltage(node) => format!("v({node})"),
         Unknown::Current(element) => format!("i({element})"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ecad_spice::{Dialect, Netlist};
+
+    /// A converter that is short of voltage, and amplifiers in a row that hang on it.
+    #[test]
+    fn letting_go_slowly_comes_to_the_same_rest() {
+        let mut text = "amplifiers
+            Vin in 0 12
+            Rin in vin 0.05
+            Bc xc 0 V=max(0,min(5+20*(5-v(vp)),0.98*v(vin)))
+            Rc xc yc 1e-3
+            Vc yc vp 0
+            Bic vin 0 I=max(0,v(vp)*i(Vc))/0.88/max(0.5,v(vin))*min(1,max(0,2*v(vin)))
+            Rr vp o0 3k
+            Rq o0 0 1k\n"
+            .to_owned();
+        for i in 1..=6 {
+            let before = i - 1;
+            text += &format!(
+                "B{i} x{i} 0 V=v(vp)/2+0.49*v(vp)*tanh(1e4*v(o{before},o{i}))
+                V{i} x{i} y{i} 0
+                Ro{i} y{i} o{i} 50
+                Rl{i} o{i} 0 1k
+                Bh{i} vp 0 I=max(0,i(V{i}))\n"
+            );
+        }
+        let netlist = Netlist::parse(&(text + ".end\n"), Dialect::LTSPICE_PSPICE).unwrap();
+        let circuit = netlist.circuit(27.0).unwrap();
+        let mut found = Vec::new();
+        for is_slow in [false, true] {
+            let mut engine = Engine::new(&circuit, Options::default(), 300.15).unwrap();
+            engine.sim.goal = Goal::OperatingPoint;
+            if is_slow {
+                engine.let_go_slowly(100).unwrap();
+            } else {
+                engine.rest(Goal::OperatingPoint, 100).unwrap();
+            }
+            let at = |node: &str| {
+                engine.unknowns.iter().position(|u| name(u) == format!("v({node})")).unwrap()
+            };
+            found.push([engine.sim.x[at("vp")], engine.sim.x[at("o6")]]);
+        }
+        let [direct, slow] = found[..] else { unreachable!() };
+        // 5 V and a bit, as the loop of the converter has a gain of 20, and a quarter of that.
+        assert!((direct[0] - 5.0).abs() < 0.01 && (direct[1] - 1.25).abs() < 0.01, "{direct:?}");
+        assert!((direct[0] - slow[0]).abs() < 1e-4 && (direct[1] - slow[1]).abs() < 1e-4, "{slow:?}");
     }
 }

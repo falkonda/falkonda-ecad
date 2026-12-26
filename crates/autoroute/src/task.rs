@@ -7,7 +7,7 @@ use crate::pairs::{self, Gate, Pair};
 use crate::quiet::Quiet;
 use crate::solid::{Outline, Part, Solid};
 use crate::wishes::Plan;
-use ecad_board::{Board, Islands, Layer, LayerSet, NetId, Footprint, Pad, PadCopper, PadKind, PadShape, Track, Via, Zone};
+use ecad_board::{Board, Islands, Layer, LayerSet, NetId, Footprint, Pad, PadCopper, PadKind, PadShape, Track, Unconnected, Via, Zone};
 use ecad_connect::Contacts;
 use ecad_geom::{Angle, Nm, Pt, Rect, Vec2};
 use ecad_intent::Intent;
@@ -80,6 +80,8 @@ pub struct Net {
     pub partner: Option<Partner>,
     /// The number of the pair, for a net that stands for both of its lines.
     pub of_pair: Option<usize>,
+    /// The net of the board that it is only a part of, see [`Task::take_apart`].
+    pub part_of: Option<u32>,
     /// Layers that it must not use.
     pub barred: u32,
     /// Whether its tracks must stay on their layer.
@@ -553,10 +555,25 @@ impl<'a> Reader<'a> {
 
     /// The shapes of an item, layers with the same shape together.
     fn copper(&self, item: Item<'_>) -> Vec<(u32, Arc<Solid>)> {
+        self.shapes(item, |layer| Some(self.outlines.shape(item, layer)))
+    }
+
+    /// What a pad or via will have on layers where it only has a hole as long as no track arrives there.
+    fn copper_to_come(&self, item: Item<'_>) -> Vec<(u32, Arc<Solid>)> {
+        let is_left_out = match item {
+            Item::Pad(_, p) => p.kind == PadKind::ThroughHole && matches!(p.unconnected, Unconnected::Remove | Unconnected::KeepEnds),
+            Item::Via(v) => matches!(v.unconnected, Unconnected::Remove | Unconnected::KeepEnds),
+            _ => false,
+        };
+        let is_bare = |layer| is_left_out && !self.outlines.has_copper(item, layer);
+        self.shapes(item, |layer| is_bare(layer).then(|| self.outlines.shape_with(item, layer, true)))
+    }
+
+    fn shapes(&self, item: Item<'_>, shape_on: impl Fn(Layer) -> Option<Shape>) -> Vec<(u32, Arc<Solid>)> {
         let on = item.layers(self.board);
         let mut out: Vec<(u32, Shape)> = Vec::new();
         for (i, &layer) in self.layers.iter().enumerate().filter(|(_, l)| on.contains(**l)) {
-            let shape = self.outlines.shape(item, layer);
+            let Some(shape) = shape_on(layer) else { continue };
             match out.iter_mut().find(|s| s.1 == shape) {
                 Some(known) => known.0 |= 1 << i,
                 None => out.push((1 << i, shape)),
@@ -1101,6 +1118,13 @@ fn obstacles(r: &mut Reader<'_>, every: u32, nets: &[Net], through: f64) -> (Vec
                     let gaps = r.known_gaps(wide);
                     things.push(Thing { solid: solid.clone(), layers: every & !layers, net, gaps, stops_tracks: true, stops_vias: false, is_copper: false, is_area: true, around: None, spares: 0.0 });
                 }
+            }
+        }
+        // A pad that has no copper on a layer gets it back once a track arrives there. Planes may stay close.
+        if net != 0 && nets[net as usize].pins.len() > 1 {
+            for (layers, solid) in r.copper_to_come(item) {
+                let gaps = r.gaps_to(Kind::Clearance, Some(item), solid.bounds.min + Pt { x: solid.bounds.size().0 as Nm / 2, y: solid.bounds.size().1 as Nm / 2 }, r.layers[layers.trailing_zeros() as usize]);
+                things.push(Thing { solid, layers, net, gaps, stops_tracks: true, stops_vias: true, is_copper: false, is_area: true, around: None, spares: 0.0 });
             }
         }
         if let Some((line, width)) = hole(item) {

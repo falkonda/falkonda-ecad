@@ -15,7 +15,7 @@ use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Story, 
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, pt};
 use ecad_project::Picture;
-use ecad_render::Paint;
+use ecad_render::{Only, Paint};
 use ecad_scene::{Ink, Item, Scene, Sheet, Source, Surface, Tile};
 use ecad_schematic::Design;
 use std::path::PathBuf;
@@ -362,7 +362,7 @@ impl App {
     }
 
     pub(crate) fn map_paints() -> Vec<Paint> {
-        vec![Paint { surface: MAP, color: [1.0; 4] }]
+        vec![Paint::new(MAP, [1.0; 4])]
     }
 
     /// The board as it is drawn over the warmth, which needs all colours for itself.
@@ -379,11 +379,11 @@ impl App {
                 Surface::Layer(l) if l == Layer::EDGE => 1.0,
                 Surface::PlatedHoles | Surface::BareHoles => {
                     let [r, g, b, _] = theme::GROUND.rgba();
-                    return Some(Paint { surface: p.surface, color: [r, g, b, 0.7] });
+                    return Some(Paint { color: [r, g, b, 0.7], ..*p });
                 }
                 _ => return None,
             };
-            Some(Paint { surface: p.surface, color: [r, g, b, part] })
+            (p.only == Only::All).then_some(Paint { color: [r, g, b, part], ..*p })
         };
         paints.iter().filter_map(paint).collect()
     }
@@ -508,16 +508,12 @@ impl Power {
     fn show(&mut self, ui: &mut Ui, doc: &Document, area: Area, here: Option<f64>) -> Option<Goal> {
         let mut goal = None;
         let mut rest = area;
-        let mut top = rest.cut_top(40.0).inset(14.0, 5.0);
-        if ui.icon_button("close power", top.cut_right(30.0), Icon::Close, false) {
+        let top = rest.cut_top(theme::HEAD_ROW);
+        let note = if self.running.is_some() { "Working…" } else { "" };
+        if ui.closable(top, "Power and heat", note, "close power") {
             self.open = false;
         }
-        let used =
-            ui.text(top, Side::Left, "Power and heat", text(theme::BODY, theme::TEXT).semibold());
-        top.cut_left(used + 10.0);
-        if self.running.is_some() {
-            ui.text(top, Side::Right, "Working…", text(theme::SMALL, theme::QUIET));
-        }
+        rest.cut_top(8.0);
         self.hear(ui);
         let watched = self.watched(doc);
         let report = self.report.take();

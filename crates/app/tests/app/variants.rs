@@ -50,6 +50,9 @@ impl Person {
 #[test]
 fn a_variant_has_its_own_values_on_both_halves() {
     let (mut p, dir) = Person::with_halves("variants");
+    // Large enough that nothing has to be brought closer.
+    p.does(Event::Resize([1600, 1000]));
+    p.wait(1.0);
     assert_eq!(p.lists_variants(), ["Standard"]);
     p.types("Lite");
     p.wait(0.05);

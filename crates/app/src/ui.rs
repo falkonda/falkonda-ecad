@@ -187,7 +187,7 @@ const SETTLE: f32 = 22.0;
 /// Height of a bar over a name, times the letter size.
 const BAR_HEIGHT: f32 = 0.84;
 /// Height of a capital letter, times the letter size.
-const CAPITALS: f32 = 0.712;
+const CAPITALS: f32 = 0.698;
 
 /// The words of a text. A number and its unit are one, so they stay on one line.
 fn words(text: &str) -> Vec<String> {
@@ -710,14 +710,34 @@ impl Ui {
         size * 1.4
     }
 
+    /// The head of a part of a panel, with something short at its right end.
+    pub fn head(&mut self, area: Area, title: &str, note: &str) {
+        self.fill(area, 0.0, theme::HEAD);
+        self.fill(Area { y: area.bottom() - 1.0, h: 1.0, ..area }, 0.0, theme::GROUND);
+        let mut inner = area.inset(theme::PADDING, 0.0);
+        let used = self.text(inner, Side::Right, note, text(theme::SMALL, theme::FAINT));
+        inner.cut_right(used + 6.0);
+        self.text(inner, Side::Left, title, text(theme::BODY, theme::TEXT).semibold());
+    }
+
+    /// The head of a panel that can be put away. Gives whether that was clicked.
+    pub fn closable(&mut self, area: Area, title: &str, note: &str, close: &str) -> bool {
+        self.head(area, title, "");
+        let mut inner = area.inset(theme::PADDING, 0.0);
+        let mark = inner.cut_right(20.0);
+        let mark = Area { x: mark.x + 4.0, y: mark.y + (mark.h - 21.0) / 2.0, w: 20.0, h: 20.0 };
+        self.text(inner, Side::Right, note, text(theme::SMALL, theme::QUIET));
+        self.icon_button(close, mark, Icon::Close, false)
+    }
+
     /// A square button with an icon.
     pub fn icon_button(&mut self, name: &str, area: Area, icon: Icon, on: bool) -> bool {
         let id = id(name);
         let r = self.sense(id, area);
         let lit = self.glide(id, if r.held { 1.0 } else { r.hovered as u8 as f32 * 0.7 });
-        self.fill(area, theme::SMALL_RADIUS, theme::PRESSED.fade(lit));
-        let color = if on { self.light } else { theme::QUIET.mix(theme::TEXT, lit) };
-        self.icon(area, icon, 18.0, color);
+        self.fill(area, theme::SMALL_RADIUS, theme::PRESSED.fade(if on { 1.0 } else { lit }));
+        let color = if on { theme::TEXT } else { theme::QUIET.mix(theme::TEXT, lit) };
+        self.icon(area, icon, 16.0, color);
         r.clicked
     }
 

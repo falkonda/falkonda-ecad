@@ -243,6 +243,33 @@ fn by_feedback(b: &Builder, rails: &Rails, o: &Output, known: known::Regulator) 
     (volts < 200.0).then_some(volts)
 }
 
+/// The net where a regulator sends its set current through a resistor.
+pub(crate) fn set_net(v: &View, part: u32) -> Option<NetId> {
+    let pin = v.pads(part).find(|&r| is_called(&v.pin(r), &["SET", "VSET"]))?;
+    let own = v.regulator(part).filter(|k| k.way == Way::Set)?;
+    own.feedback?;
+    Some(v.net(pin)).filter(|n| *n != NetId::NONE)
+}
+
+/// The voltage that a set current makes at the resistors from there to ground.
+fn by_current(b: &Builder, o: &Output, known: known::Regulator) -> Option<f64> {
+    let v = &b.view;
+    let net = set_net(v, o.part)?;
+    let ohms = |e: &crate::Element| {
+        let Does::Resistor { ohms } = e.does else { return None };
+        let ends = [e.ends[0].net(v)?, e.ends[1].net(v)?];
+        let is_low = |n: NetId| v.roles.kind(n) == NetKind::Ground;
+        (ends == [net, ends[1]] && is_low(ends[1]) || ends == [ends[0], net] && is_low(ends[0])).then_some(ohms)
+    };
+    let sum: f64 = b.elements.iter().filter_map(ohms).map(|r| 1.0 / r.max(1e-3)).sum();
+    // Several share one resistor to stand side by side.
+    let count = v.on(net).iter().filter(|r| set_net(v, r.part) == Some(net)).count().max(1);
+    let volts = known.feedback? * count as f64 / sum;
+    // Those for voltages below ground have a name for it.
+    let is_below = v.intent.net(o.sense).volts.is_some_and(|w| w < 0.0);
+    (sum > 0.0 && volts < 200.0).then_some(if is_below { -volts } else { volts })
+}
+
 /// Whether the pin that turns a regulator on is held at ground.
 fn is_off(v: &View, part: u32) -> bool {
     v.pads(part).any(|r| {
@@ -312,11 +339,20 @@ impl Builder<'_> {
         }
         // Half of the supply of a memory, for the ends of its lines.
         let is_half = is_called(&v.net_name(o.sense).to_uppercase(), &["VTT"]);
-        if let Some(least) =
-            o.inputs.iter().filter_map(|&r| rails.volts(v.net(r))).min_by(f64::total_cmp)
-            && is_half
-        {
-            rails.learn(o.sense, least / 2.0);
+        if is_half {
+            // Of what the memory gets, not of what feeds the chip itself.
+            let own = ["VLDOIN", "VDDQSNS", "VDDQ", "PVIN", "VTTIN"];
+            let whole = v.pads(part).find(|&r| is_called(&v.pin(r), &own)).map(|r| v.net(r));
+            if whole.is_some_and(|net| rails.volts(net).is_none()) && !guess {
+                return false;
+            }
+            let least = || {
+                let all = o.inputs.iter().filter_map(|&r| rails.volts(v.net(r)));
+                all.min_by(f64::total_cmp)
+            };
+            if let Some(volts) = whole.and_then(|net| rails.volts(net)).or_else(least) {
+                rails.learn(o.sense, volts / 2.0);
+            }
         }
         let taken = o.inputs.iter().find_map(|&r| rails.volts(v.net(r)));
         let named = rails.volts(o.sense);
@@ -342,8 +378,12 @@ impl Builder<'_> {
         // What the part itself says counts, as the name of a net is only a wish.
         let fixed =
             known::fixed_volts(v.footprint(part).value()).filter(|_| !o.is_one_of_many && !is_chip);
-        let divided =
-            known.and_then(|k| by_feedback(self, rails, o, k)).filter(|_| !o.is_one_of_many);
+        let divided = known
+            .and_then(|k| match k.way {
+                Way::Set => by_current(self, o, k),
+                _ => by_feedback(self, rails, o, k),
+            })
+            .filter(|_| !o.is_one_of_many);
         // Only one that makes a single voltage has it in its sheet.
         let told = || v.facts(part).filter(|f| f.all("vout").len() == 1)?.usual("vout");
         let made = divided.or(fixed).or_else(|| told().filter(|_| !o.is_one_of_many && !is_chip));
@@ -360,6 +400,7 @@ impl Builder<'_> {
             }
             (Some(made), _) if divided.is_some() => (made, Grade::Known, "set by its resistors"),
             (Some(made), _) => (made, Grade::Known, "as its name says"),
+            (None, Some(named)) if is_half => (named, Grade::Known, "half of what the memory gets"),
             (None, Some(named)) => (named, Grade::Known, "as its net is called"),
             // The cores of chips that make their own supply.
             (None, None) if is_chip && guess => (1.2, Grade::Guess, ""),
@@ -394,7 +435,7 @@ impl Builder<'_> {
             }
             None => ecad_intent::regulator_amps(v.footprint(part)).is_some_and(|amps| amps > 1.5),
         };
-        let is_known = known.is_some_and(|k| matches!(k.way, Way::Linear | Way::Adjust));
+        let is_known = known.is_some_and(|k| matches!(k.way, Way::Linear | Way::Adjust | Way::Set));
         let is_linear =
             !o.has_coil && !is_module && (is_known || taken.is_none_or(|t| t.abs() > volts.abs()));
         let does = if is_linear {
@@ -418,6 +459,54 @@ impl Builder<'_> {
             self.say(part, grade, format!("{way}, makes {} V, {why}", crate::three(volts)));
         }
         true
+    }
+
+    /// A chip whose use isn't known gets a load by its size. One that turns out to feed other chips is
+    /// a converter, which loses what its efficiency says and takes only a little for itself.
+    pub fn spare_makers(&mut self) {
+        /// What a converter with several outputs takes for itself.
+        const OWN: (f64, f64) = (0.01, 0.03);
+        let v = self.view;
+        let has_load = |part: u32, net: NetId| {
+            self.elements.iter().any(|e| {
+                e.part != part
+                    && matches!(e.does, Does::Load { .. })
+                    && e.ends[0].net(&v) == Some(net)
+            })
+        };
+        let mut makers: Vec<(u32, Vec<f64>)> = Vec::new();
+        for e in &self.elements {
+            let Does::Switching { volts, .. } = e.does else { continue };
+            let is_unknown = v.known(e.part).is_none() && v.module(e.part).is_none();
+            if is_unknown && e.ends[3].net(&v).is_some_and(|net| has_load(e.part, net)) {
+                match makers.iter_mut().find(|m| m.0 == e.part) {
+                    Some(maker) => maker.1.push(volts),
+                    None => makers.push((e.part, vec![volts])),
+                }
+            }
+        }
+        for (part, made) in makers {
+            let loads = self.elements.iter_mut().filter(|e| e.part == part);
+            let mut loads: Vec<_> = loads
+                .filter_map(|e| match &mut e.does {
+                    Does::Load { normal, most, .. } => Some((normal, most)),
+                    _ => None,
+                })
+                .collect();
+            if loads.is_empty() {
+                continue;
+            }
+            let count = loads.len() as f64;
+            for (normal, most) in &mut loads {
+                (**normal, **most) = (OWN.0 / count, OWN.1 / count);
+            }
+            let made: Vec<String> = made.iter().map(|&volts| crate::three(volts)).collect();
+            self.say(
+                part,
+                Grade::Guess,
+                format!("switching, on average, makes {} V, with usual losses", made.join(", ")),
+            );
+        }
     }
 
     /// Something that fills a battery. It only does so when [`crate::Bench::charging`] asks.
@@ -464,7 +553,7 @@ impl Builder<'_> {
             [input] => self.add(o.part, Does::Switch { ohms: 0.06 }, [End::Pad(input), o.out]),
             _ => {
                 for &input in &o.inputs {
-                    self.add(o.part, Does::Diode(Curve::Ideal), [End::Pad(input), o.out]);
+                    self.add(o.part, Does::Diode(Curve::Ideal(0.05)), [End::Pad(input), o.out]);
                 }
             }
         }

@@ -2,7 +2,7 @@
 
 use crate::person::Person;
 use ecad_app::document::Document;
-use ecad_app::input::{Button, Event, Key, Mods};
+use ecad_app::input::{Event, Key, Mods};
 use ecad_board::Board;
 
 #[allow(dead_code)]
@@ -155,12 +155,8 @@ fn a_coil_is_tuned_to_its_chip() {
     p.presses(Key::F(12));
     let (head, _) = p.waits_for("Coil at U1 on NFC");
     assert!(head.starts_with("To ring at 13.56 MHz it wants 14"), "{head}");
-    // The field for the capacitor of the chip is in the panel, below the title.
-    let at = [380.0, 159.0];
     for (typed, wanted) in [("50", "With 50 pF in the chip, fit 9"), ("300", "too many turns")] {
-        for e in [Event::Pointer(at), Event::Press(Button::Left), Event::Release(Button::Left)] {
-            p.does(e);
-        }
+        p.clicks_button("chip field");
         p.wait(0.1);
         p.types(typed);
         p.presses(Key::Enter);

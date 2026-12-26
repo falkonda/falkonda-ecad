@@ -78,6 +78,16 @@ pub(crate) struct Sink {
     tiles: Vec<Tile>,
 }
 
+/// Plain areas on one surface: the points of each, and where its holes start in them.
+pub fn build_areas(s: Surface, areas: impl IntoIterator<Item = (Vec<Pt>, Vec<u32>)>) -> Scene {
+    let mut sink = Sink::new();
+    sink.begin(Source::Frame(0), NetId::NONE);
+    for (points, holes) in areas {
+        sink.polygon_with_holes(s, points, holes);
+    }
+    Sink::finish(vec![sink], LayerSet::EMPTY, &mut Memory::default())
+}
+
 impl Sink {
     pub fn new() -> Sink {
         Sink { items: Vec::new(), bars: vec![Vec::new(); SURFACES], inks: Vec::new(), outlines: Vec::new(), tiles: Vec::new() }

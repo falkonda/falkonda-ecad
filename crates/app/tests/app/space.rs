@@ -152,8 +152,8 @@ fn goes_to_what_is_selected_on_its_side() {
     p.wait(1.0);
     assert!(p.app.depth.camera.is_behind());
     let seen = at(&p, 30.0, 10.0, -0.8);
-    // Between the left edge and the panels on the right.
-    assert!((seen[0] - (1200.0 - 276.0) / 2.0).abs() < 60.0, "{seen:?} {:?}", p.app.depth.camera);
+    // Between the panels on the left and on the right.
+    assert!((seen[0] - (232.0 + 1200.0 - 280.0) / 2.0).abs() < 60.0, "{seen:?} {:?}", p.app.depth.camera);
 }
 
 #[test]
