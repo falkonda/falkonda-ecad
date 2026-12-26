@@ -1,0 +1,334 @@
+//! Pairs that have their lines, and how the rest of a board gets around them and to their ends.
+
+use crate::pairs::{Gate, Link, SHORTEST};
+use crate::parts::Line;
+use crate::route::Router;
+use crate::split::{self, Lines};
+use crate::task::Task;
+use crate::tidy::{self, Tidy};
+use crate::solid::{closest, side_to_side};
+use crate::world::Piece;
+use crate::{Copper, Outcome, outcome, solid};
+use ecad_board::Board;
+use ecad_geom::Vec2;
+use ecad_rules::Rules;
+use ecad_shape::Places;
+use std::collections::{BTreeMap, HashSet};
+
+/// A pair that has its lines.
+pub struct Laid {
+    pub link: Link,
+    pub lines: Lines,
+    gates: [Gate; 2],
+    /// Whether other tracks may join its lines only at their ends, so that they are used as a whole.
+    is_whole: bool,
+    /// How often it already looked for another place to start.
+    tries: usize,
+}
+
+/// A connection that has no good way because of the pairs.
+pub struct Stuck {
+    pub net: u32,
+    pub from: Vec2,
+    pub to: Vec2,
+    /// Or its way is only long.
+    pub is_missing: bool,
+}
+
+/// How often a pair makes way for others or looks for a better place to start.
+const TRIES: usize = 2;
+/// If a place to start is bad, others so close to it are too, in nanometres.
+const ALIKE: f64 = 1_000_000.0;
+/// Pairs further away from an open connection are not to blame, in nanometres.
+pub const NEAR: f64 = 3_000_000.0;
+
+/// Makes lines of all pairs that were routed.
+pub fn lay(router: &mut Router<'_>, links: &[Link]) -> Vec<Laid> {
+    let nets: Vec<u32> = links.iter().map(|l| l.net).collect();
+    let mut tidy = tidy::drawn(router, &nets);
+    let made = split::split(router, &mut tidy, links);
+    router.say(|| format!("{} of {} pairs lie side by side", made.len(), links.len()));
+    made.into_iter().filter_map(|(link, lines)| Laid::new(router, link, lines)).collect()
+}
+
+impl Laid {
+    fn new(router: &Router<'_>, link: Link, lines: Lines) -> Option<Laid> {
+        let gates: Vec<Gate> = router.gates_of(&router.routes[link.net as usize].wires).cloned().collect();
+        router.say(|| {
+            let place = |g: &Gate| format!("{:?} ({:.2}, {:.2}){}", router.task.layers[g.layer], g.at.x / 1e6, g.at.y / 1e6, if g.is_open() { " open" } else { "" });
+            format!("pair {:?}: {}", router.task.pairs[link.pair].nets, gates.iter().map(place).collect::<Vec<_>>().join(" to "))
+        });
+        let gates = gates.try_into().ok()?;
+        Some(Laid { link, lines, gates, is_whole: true, tries: 0 })
+    }
+
+    /// Whether tracks still have to come to its ends, and may join it only there.
+    fn is_shut(&self) -> bool {
+        self.is_whole && self.gates.iter().any(|g| g.is_open())
+    }
+
+    /// How far its lines are from a connection, and the piece that is nearest.
+    pub fn nearest(&self, from: Vec2, to: Vec2) -> (f64, Option<Piece>) {
+        let all = self.lines.iter().flatten().map(|p| (side_to_side(from, to, p.a, p.b), Some(*p)));
+        all.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f64::INFINITY, None))
+    }
+
+    /// Its lines, cut where other tracks may not join them any more.
+    fn cut(&self, task: &Task) -> [Line; 2] {
+        [0, 1].map(|i| {
+            let net = task.pairs[self.link.pair].nets[i];
+            let class = task.nets[net as usize].class;
+            let mut rest = self.lines[i].clone();
+            let ends = self.gates.each_ref().map(|g| {
+                // A track that ends there keeps clear of what comes after it.
+                let clear = task.between[class][class].track + task.classes[class].width[g.layer] / 2.0 + 1_000.0;
+                if self.is_shut() && g.is_open() { split::cut_end(&mut rest, g, clear) } else { Vec::new() }
+            });
+            Line { net, pads: self.gates.each_ref().map(|g| g.pads[i]), ends, rest }
+        })
+    }
+}
+
+/// Where lines only come together for a moment because one of them ends at an open gate close to the other
+/// gate, looks for better ways. Says whether there is one.
+pub fn make_longer(router: &mut Router<'_>, link: &Link) -> bool {
+    const TRIES: usize = 6;
+    for _ in 0..TRIES {
+        if router.missing_of(link.net) > 0 {
+            return false;
+        }
+        let gates: Vec<&Gate> = router.gates_of(&router.routes[link.net as usize].wires).collect();
+        if router.length_of(link.net) >= SHORTEST || !gates.iter().any(|g| g.is_open()) {
+            return true;
+        }
+        let Some(worst) = gates.into_iter().max_by(|a, b| a.rest.total_cmp(&b.rest)) else { return true };
+        let (layer, at) = (worst.layer, worst.at);
+        router.close_gate(link.net, layer, at);
+    }
+    false
+}
+
+/// The pair that has to change something for a connection.
+fn to_blame(router: &Router<'_>, made: &[Laid], e: &Stuck) -> Option<usize> {
+    let far = |m: &Laid| m.nearest(e.from, e.to).0;
+    let own = |m: &Laid| router.task.pairs[m.link.pair].nets.contains(&e.net) && m.is_shut() && (e.is_missing || m.tries < TRIES);
+    let other = |m: &Laid| e.is_missing && m.tries < TRIES && far(m) < NEAR;
+    let nearest = |is_in: &dyn Fn(&Laid) -> bool| (0..made.len()).filter(|&i| is_in(&made[i])).min_by(|&a, &b| far(&made[a]).total_cmp(&far(&made[b])));
+    nearest(&own).or_else(|| nearest(&other))
+}
+
+/// Looks for other ways for pairs that some connections find no good way because of. After a few tries, or
+/// if there is none, tracks may join the lines of their own net anywhere. Without any such pair, it says so.
+pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck]) -> bool {
+    let mut to_move: BTreeMap<usize, Vec<&Stuck>> = BTreeMap::new();
+    for e in stuck {
+        if let Some(i) = to_blame(router, made, e) {
+            to_move.entry(i).or_default().push(e);
+        }
+    }
+    let mut fixed: HashSet<u32> = made.iter().map(|m| m.link.net).collect();
+    let (mut again, mut before, count) = (Vec::new(), Vec::new(), to_move.len());
+    for (i, stuck) in to_move {
+        let m = &mut made[i];
+        let nets = router.task.pairs[m.link.pair].nets;
+        let is_own = |e: &&&Stuck| nets.contains(&e.net);
+        // A long way to the ends is better than none.
+        let stays = m.is_whole && stuck.iter().filter(is_own).all(|e| !e.is_missing);
+        m.tries += 1;
+        if m.tries > TRIES || router.is_stopped() {
+            m.is_whole = stays;
+            continue;
+        }
+        let (net, all) = (m.link.net, router.routes.clone());
+        // Tracks that do not get to an end start at its pads. Others are near something of the pair.
+        let of_pads = |g: &Gate| stuck.iter().filter(is_own).flat_map(|e| g.pads.map(|p| (p - e.from).length().min((p - e.to).length()))).fold(f64::INFINITY, f64::min);
+        let of_gate = |g: &Gate| stuck.iter().map(|e| side_to_side(e.from, e.to, g.at, g.at)).fold(f64::INFINITY, f64::min);
+        let open = m.gates.iter().filter(|g| g.is_open() && of_pads(g) < f64::INFINITY).min_by(|a, b| of_pads(a).total_cmp(&of_pads(b)));
+        let gate = open.or_else(|| m.gates.iter().filter(|g| of_gate(g) < NEAR).min_by(|a, b| of_gate(a).total_cmp(&of_gate(b))));
+        router.free_lines(net);
+        match (gate, m.nearest(stuck[0].from, stuck[0].to).1) {
+            (Some(g), _) => {
+                // Others next to it would be no better. The last time, only places in front of the pads are left.
+                let is_last = m.tries == TRIES && router.has_exact_gate(net, g.pads);
+                let is_alike = |o: &Gate| o.pads == g.pads && o.is_open() && g.is_open() && (is_last || (o.at - g.at).length() < ALIKE);
+                router.close_gates(net, |o| is_alike(o) || (o.layer == g.layer && o.at == g.at));
+            }
+            (None, Some(p)) => {
+                let at = closest((stuck[0].from + stuck[0].to).scaled(0.5), p.a, p.b);
+                router.route_elsewhere(net, at, Some(p.layers).filter(|_| p.drill == 0.0));
+            }
+            (None, None) => {}
+        }
+        fixed.remove(&net);
+        if router.missing_of(net) > 0 {
+            // Tracks that are not of pairs are only planned here, so they make room.
+            let loose: Vec<u32> = router.nets().into_iter().filter(|n| !fixed.contains(n)).collect();
+            router.make_room(&loose, &[net], 0, true);
+        }
+        if router.missing_of(net) > 0 || router.has_detour(net) || !make_longer(router, &m.link) {
+            router.restore(all);
+            router.set_lines(net, &m.lines);
+            fixed.insert(net);
+            (m.is_whole, m.tries) = (stays, TRIES);
+            continue;
+        }
+        before.push((i, all[net as usize].clone(), stays));
+        again.push(m.link.clone());
+    }
+    router.say(|| format!("{count} pairs are in the way or have no good way to their ends, {} of them go elsewhere", again.len()));
+    if again.is_empty() {
+        return count > 0;
+    }
+    let mut tidy = Tidy::new(router);
+    for (_, m) in made.iter().enumerate().filter(|(i, _)| before.iter().all(|b| b.0 != *i)) {
+        tidy.take_off(|n| n == m.link.net);
+        tidy.drop_fans(m.link.net);
+        m.lines.iter().flatten().chain(&router.leads_of(&router.routes[m.link.net as usize].wires)).for_each(|p| _ = tidy.world.add(*p));
+    }
+    let nets: Vec<u32> = again.iter().map(|l| l.net).collect();
+    tidy::draw(router, &mut tidy, &nets);
+    let mut new = split::split(router, &mut tidy, &again);
+    for (i, old, stays) in before.into_iter().rev() {
+        let net = made[i].link.net;
+        if let Some(k) = new.iter().position(|n| n.0.net == net) {
+            let (link, lines) = new.swap_remove(k);
+            let tries = made[i].tries;
+            if let Some(m) = Laid::new(router, link, lines) {
+                made[i] = Laid { tries, ..m };
+                continue;
+            }
+        }
+        // It stays where it was, if there still is room.
+        let m = &mut made[i];
+        router.clear(net);
+        if m.lines.iter().flatten().all(|p| tidy.world.fits(p)) {
+            m.lines.iter().flatten().for_each(|p| _ = tidy.world.add(*p));
+            router.put_back(net, old);
+            router.set_lines(net, &m.lines);
+            (m.is_whole, m.tries) = (stays, TRIES);
+        } else {
+            made.remove(i);
+        }
+    }
+    true
+}
+
+/// Routes everything but the pairs around them. If that does not work and pairs may be to blame, it only says
+/// what is stuck. `hopeless` is how many connections are so without the pairs.
+pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, hopeless: usize) -> Option<Result<Outcome, Vec<Stuck>>> {
+    let (mut lines, mut there, mut cut) = (Copper::default(), Copper::default(), Vec::new());
+    for m in made {
+        m.lines.iter().flatten().for_each(|p| lines.add(p, router.task));
+        let own = m.cut(router.task);
+        own.iter().flat_map(|l| l.ends.iter().flatten().chain(&l.rest)).for_each(|p| there.add(p, router.task));
+        cut.extend(own);
+    }
+    let mut paired = board.clone();
+    there.add_to(&mut paired).ok()?;
+    let mut task = Task { via_price: router.task.via_price, ..Task::planned(&paired, rules, &Places::new(&paired), router.task.plan.clone()) };
+    task.take_apart(&cut);
+    let mut own = Router::after(router, &task, router.watch);
+    let stuck = |own: &mut Router<'_>, is_known: bool| -> Vec<Stuck> {
+        let mut out = Vec::new();
+        for n in own.nets().into_iter().filter(|_| !router.is_stopped()) {
+            let net = task.on_board(n);
+            if own.routes[n as usize].missing > 0 && is_known {
+                out.extend(own.open(n).into_iter().map(|o| Stuck { net, from: o.from, to: o.to, is_missing: true }));
+            } else if task.nets[n as usize].part_of.is_some() && own.has_detour(n) {
+                let pads = || task.nets[n as usize].pins.iter().map(|&p| &task.pins[p as usize]).filter(|p| p.is_pad).map(|p| p.center);
+                let is_of_gate = |at: &Vec2| made.iter().any(|m| m.is_shut() && m.gates.iter().any(|g| g.is_open() && g.pads.iter().any(|p| (*p - *at).length() < 1.0)));
+                out.extend(pads().find(is_of_gate).map(|at| Stuck { net, from: at, to: at, is_missing: false }));
+            }
+        }
+        out.retain(|e| to_blame(router, made, e).is_some());
+        for e in &out {
+            router.say(|| format!("{} {} from ({:.2}, {:.2}) to ({:.2}, {:.2})", if e.is_missing { "no way for" } else { "a long way for" }, e.net, e.from.x / 1e6, e.from.y / 1e6, e.to.x / 1e6, e.to.y / 1e6));
+        }
+        out
+    };
+    own.start_from(router);
+    // What lines shut in stays so, however long it looks, and ways do not get shorter.
+    let is_shut_in = own.hopeless() as usize > hopeless;
+    let shut_in = stuck(&mut own, is_shut_in);
+    if !shut_in.is_empty() {
+        return Some(Err(shut_in));
+    }
+    // Moving a pair is faster than all tries to get past it.
+    let next = own.settle();
+    let left = stuck(&mut own, true);
+    if !left.is_empty() {
+        return Some(Err(left));
+    }
+    own.settle_rest(next);
+    let left = stuck(&mut own, true);
+    if !left.is_empty() {
+        return Some(Err(left));
+    }
+    own.improve_ways();
+    let mut out = outcome(&mut own, &paired, rules);
+    // Lines join two pads each. From open gates, they still have to get there.
+    let open = |m: &Laid| m.gates.iter().filter(|g| g.is_open()).count() as i32;
+    let joined: i32 = made.iter().map(|m| 2 * (1 - open(m))).sum();
+    out.wanted = (out.wanted as i32 + joined).max(0) as u32;
+    trim(&task, &mut lines, &out);
+    lines.tracks.append(&mut out.copper.tracks);
+    lines.vias.append(&mut out.copper.vias);
+    out.copper = lines;
+    Some(Ok(out))
+}
+
+/// Cuts the ends of lines off that nothing is at. Other tracks of their nets may have come to them a bit
+/// further on.
+fn trim(task: &Task, lines: &mut Copper, out: &Outcome) {
+    /// Less than this is no end.
+    const SLACK: f64 = 2_000.0;
+    let mut i = 0;
+    while i < lines.tracks.len() {
+        let t = lines.tracks[i].clone();
+        i += 1;
+        if out.open.iter().any(|o| o.net == t.net) {
+            continue;
+        }
+        let layer = 1u32 << task.layers.iter().position(|l| *l == t.layer).unwrap_or(0);
+        let half = t.width as f64 / 2.0;
+        // Where along it something of its net is, from the first end to the second.
+        let (from, to) = (t.a.vec(), t.b.vec());
+        let long = (to - from).length();
+        let mut joints: Vec<f64> = Vec::new();
+        let along = |p: Vec2, reach: f64| {
+            let at = solid::closest(p, from, to);
+            ((p - at).length() <= reach).then(|| (at - from).length())
+        };
+        let others = lines.tracks.iter().enumerate().filter(|(k, _)| k + 1 != i).map(|(_, o)| o).chain(&out.copper.tracks);
+        for o in others.filter(|o| o.net == t.net && o.layer == t.layer) {
+            let (a, b) = (o.a.vec(), o.b.vec());
+            joints.extend([a, b].into_iter().filter_map(|p| along(p, half)));
+            for (at, end) in [(0.0, from), (long, to)] {
+                if solid::point_to_side(end, a, b) <= o.width as f64 / 2.0 {
+                    joints.push(at);
+                }
+            }
+        }
+        let vias = lines.vias.iter().chain(&out.copper.vias).filter(|v| v.net == t.net);
+        joints.extend(vias.filter_map(|v| along(v.at.vec(), v.width as f64 / 2.0)));
+        for (_, solid) in task.pins.iter().filter(|p| p.is_pad && task.on_board(p.net) == t.net.0).flat_map(|p| &p.copper).filter(|c| c.0 & layer != 0) {
+            const STEPS: usize = 20;
+            let inside = (0..=STEPS).map(|k| long * k as f64 / STEPS as f64).filter(|&at| solid.distance(from + (to - from).scaled(at / long.max(1.0)), 1.0) <= 0.0);
+            joints.extend(inside);
+        }
+        let first = joints.iter().copied().fold(f64::INFINITY, f64::min);
+        let last = joints.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if first <= SLACK && last >= long - SLACK {
+            continue;
+        }
+        let place = |at: f64| (from + (to - from).scaled(at / long)).round();
+        if last - first <= SLACK {
+            lines.tracks.remove(i - 1);
+        } else {
+            let t = &mut lines.tracks[i - 1];
+            (t.a, t.b) = (if first <= SLACK { t.a } else { place(first) }, if last >= long - SLACK { t.b } else { place(last) });
+        }
+        // Now another one may have a loose end.
+        i = 0;
+    }
+}

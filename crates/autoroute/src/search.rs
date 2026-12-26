@@ -1,6 +1,7 @@
 //! Finds the cheapest way for one connection through the grid.
 
 use crate::grid::{BLOCKED, FREE, Maps, STEP_BITS, STEPS};
+use ecad_geom::Vec2;
 use crate::guide::Guide;
 use crate::own::Own;
 use crate::plane::Islands;
@@ -24,6 +25,24 @@ pub struct Port {
     pub cost: f32,
     /// For a pair, on which side its positive line is, seen from the pads there.
     pub side: bool,
+    /// The directions of [`STEPS`] that tracks may leave to, a bit for each.
+    pub leaves: u8,
+}
+
+impl Port {
+    /// All directions.
+    pub const ANY: u8 = u8::MAX;
+
+    /// Those that do not go against a direction.
+    pub fn along(way: Vec2) -> u8 {
+        let goes = |&(x, y): &(i32, i32)| way.dot(Vec2::new(x as f64, y as f64)) > -0.01 * way.length();
+        STEPS.iter().enumerate().filter(|(_, s)| goes(s)).fold(0, |all, (d, _)| all | 1 << d)
+    }
+
+    /// Whether a way that ends with a step into a direction, if it is one, may end here.
+    fn takes(&self, how: u32) -> bool {
+        how >= 8 || self.leaves >> ((how + 4) % 8) & 1 == 1
+    }
 }
 
 /// The part of the grid to look at: first column and row, and the ones after the last. It starts
@@ -41,6 +60,8 @@ pub struct Way {
     /// From start to end. Two nodes at the same point on different layers are a via.
     pub nodes: Vec<u32>,
     pub cost: f32,
+    /// For a pair, which of the starts and ends it uses. More than one may be at the same node.
+    pub ports: Option<[usize; 2]>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -374,7 +395,10 @@ impl Query<'_> {
             let (same, other) = (e.side as usize, !e.side as usize);
             // Changing sides is not nice.
             for (copy, cost) in [(other, e.cost), (other + 2, e.cost), (same + 2, e.cost + self.costs.via)] {
-                s.ends.set(i + copy * single, Node { cost, mark: round });
+                let old = s.ends.get(i + copy * single);
+                if old.mark != round || cost < old.cost {
+                    s.ends.set(i + copy * single, Node { cost, mark: round });
+                }
             }
         }
         /// What it still costs to get to the end from a point of the window.
@@ -460,7 +484,9 @@ impl Query<'_> {
             s.visited += 1;
             let end = s.ends.get(i);
             if end.mark == round {
-                let cost = node.cost + end.cost;
+                let (level, at) = (i / (w * h), i % (w * h));
+                let here = (level % grid.layers * grid.sheet + (at / w + y0) * grid.columns + at % w + x0) as u32;
+                let cost = node.cost + if self.is_pair { self.cheapest_end(here, level / grid.layers, node.mark & HOW).0 } else { end.cost };
                 if cost < best.0 {
                     best = (cost, i as u32);
                 }
@@ -479,6 +505,7 @@ impl Query<'_> {
             let costs = &self.costs.layers[layer];
             let before_via = if self.is_pair && how >= VIA { s.nodes.get(i % (w * h) + (how - VIA) as usize * w * h).mark & HOW } else { START };
             let steps = if self.barred >> layer & 1 == 1 { &[][..] } else { &STEPS[..] };
+            let leaves = if self.is_pair && how == START { self.cheapest_start(here as u32, level / grid.layers).map_or(Port::ANY, |i| self.starts[i].leaves) } else { Port::ANY };
             for (d, &(dx, dy)) in steps.iter().enumerate() {
                 let turn = if how < 8 {
                     let t = (d as i32 - how as i32).unsigned_abs() as usize;
@@ -489,7 +516,7 @@ impl Query<'_> {
                 } else {
                     0.0
                 };
-                if turn == f32::INFINITY {
+                if turn == f32::INFINITY || leaves >> d & 1 == 0 {
                     continue;
                 }
                 let (nx, ny) = (lx as i32 + dx, ly as i32 + dy);
@@ -548,7 +575,27 @@ impl Query<'_> {
             }
         }
         nodes.reverse();
-        Some(Way { nodes, cost: best.0 })
+        let copies = [i, best.1 as usize].map(|i| i / single);
+        let how = s.nodes.get(best.1 as usize).mark & HOW;
+        let ports = self.is_pair.then(|| [self.cheapest_start(nodes[0], copies[0]).unwrap_or(0), self.cheapest_end(nodes[nodes.len() - 1], copies[1], how).1]);
+        Some(Way { nodes, cost: best.0, ports })
+    }
+
+    /// Which start of a pair a way in a copy of the layers has at a node.
+    fn cheapest_start(&self, node: u32, copy: usize) -> Option<usize> {
+        let here = |i: &usize| self.starts[*i].node == node && self.starts[*i].side as usize == copy;
+        (0..self.starts.len()).filter(here).min_by(|&a, &b| self.starts[a].cost.total_cmp(&self.starts[b].cost))
+    }
+
+    /// The same for its end, and what that costs. It got there by `how`.
+    fn cheapest_end(&self, node: u32, copy: usize, how: u32) -> (f32, usize) {
+        let cost = |p: &Port| match (p.side as usize == copy & 1, copy & 2 != 0) {
+            (false, _) => p.cost,
+            (true, true) => p.cost + self.costs.via,
+            (true, false) => f32::INFINITY,
+        };
+        let here = self.ends.iter().enumerate().filter(|(_, p)| p.node == node && p.takes(how));
+        here.map(|(i, p)| (cost(p), i)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f32::INFINITY, 0))
     }
 
     /// Goes on from a node to the other layers.

@@ -6,6 +6,7 @@ use crate::plane::{Islands, Sheet, join_covered, sheets};
 use crate::solid::{Outline, Part, closest};
 use crate::joined::{ByNode, Joined};
 use crate::own::Own;
+use crate::leads::{self, Both, Lead, Leads};
 use crate::pairs::{Gate, GateId};
 use crate::price::Prices;
 use crate::search::{Costs, Planes, Port, Query, Scratch, Window};
@@ -31,6 +32,8 @@ pub struct Wire {
     /// wire.
     pub pins: [Option<(u32, Landing)>; 2],
     pub cost: f32,
+    /// How the lines of a pair get to its gates.
+    leads: Vec<Both>,
     /// Everything that it is in the way of, once that was asked for.
     spans: OnceLock<Arc<[Span]>>,
 }
@@ -71,6 +74,8 @@ pub struct Landing {
     pub at: Vec2,
     /// Whether there is only room for a thin track.
     pub is_thin: bool,
+    /// For pairs, which gate of the pin it is.
+    pub gate: u32,
 }
 
 pub struct Router<'a> {
@@ -110,6 +115,12 @@ pub struct Router<'a> {
     did_not_fit: HashMap<(u32, u32, ecad_geom::Pt), u32>,
     /// See [`pairs::rivals`](crate::pairs::rivals).
     rivals: HashMap<GateId, Vec<(u32, GateId)>>,
+    /// How the lines get to the gates of pairs.
+    leads: Leads,
+    /// Nets whose tracks are not made shorter than they are on the grid.
+    pub stay: HashSet<u32>,
+    /// Who had the points before that the lines of pairs closed.
+    closed: HashMap<u32, Vec<u32>>,
     pub log: bool,
     started: std::time::Instant,
 }
@@ -182,7 +193,8 @@ impl<'a> Router<'a> {
     fn with_maps(task: &'a Task, maps: Maps, watch: &'a Watch) -> Router<'a> {
         let step = maps.grid.step;
         let world = World::new(task);
-        let entries: Vec<Entry> = (0..task.pins.len()).into_par_iter().map(|p| entry(task, &maps, &world, p)).collect();
+        let leads = leads::find(task, &maps);
+        let entries: Vec<Entry> = (0..task.pins.len()).into_par_iter().map(|p| entry(task, &maps, &world, &leads, p)).collect();
         let layers = (0..task.layers.len()).map(|l| {
             // Tracks across one layer and down the next are less in each other's way.
             const OTHER_WAY: f32 = 1.2;
@@ -223,6 +235,9 @@ impl<'a> Router<'a> {
             is_planning: false,
             did_not_fit: HashMap::new(),
             rivals: crate::pairs::rivals(task),
+            leads,
+            stay: HashSet::new(),
+            closed: HashMap::new(),
             log: false,
             started: std::time::Instant::now(),
         }
@@ -250,7 +265,7 @@ impl<'a> Router<'a> {
         self.wanted = nets.iter().map(|&n| self.connections(n)).sum();
         self.watch.set(0, self.wanted);
         self.route(&nets.iter().map(|&n| (n, Vec::new())).collect::<Vec<_>>());
-        self.say(|| format!("{} connections are impossible", self.routes.iter().map(|r| r.hopeless()).sum::<u32>()));
+        self.say(|| format!("{} connections are impossible", self.hopeless()));
         self.negotiate(&nets, 60);
         self.settle_fights(&nets);
         self.rescue(&nets);
@@ -316,7 +331,7 @@ impl<'a> Router<'a> {
     pub fn improve_plan(&mut self, links: &[u32]) {
         if self.missing() > 0 {
             let nets = self.nets();
-            self.make_room(&nets, links);
+            self.make_room(&nets, links, 0, true);
         }
         self.costs.conflict = f32::INFINITY;
         if !self.watch.is_stopped() {
@@ -326,14 +341,27 @@ impl<'a> Router<'a> {
 
     /// Does not let a pair start or end at a gate any more.
     pub fn close_gate(&mut self, net: u32, layer: usize, at: Vec2) {
-        let sheet = self.maps.grid.sheet;
+        self.close_gates(net, |g| g.layer == layer && g.at == at);
+    }
+
+    /// The same for several gates.
+    pub fn close_gates(&mut self, net: u32, is_closed: impl Fn(&Gate) -> bool) {
         for &p in &self.task.nets[net as usize].pins {
+            let gates = &self.task.pins[p as usize].gates;
             let entry = &mut self.entries[p as usize];
-            let is_open = |(p, l): &(Port, Landing)| l.at != at || p.node as usize / sheet != layer;
+            let is_left = |(_, l): &(Port, Landing)| !is_closed(&gates[l.gate as usize]);
             let ports = std::mem::take(&mut entry.ports).into_iter().zip(std::mem::take(&mut entry.landings));
-            (entry.ports, entry.landings) = ports.filter(is_open).unzip();
+            (entry.ports, entry.landings) = ports.filter(is_left).unzip();
         }
         self.route_again(net);
+    }
+
+    /// Whether a pair can still start right in front of these pads.
+    pub fn has_exact_gate(&self, net: u32, pads: [Vec2; 2]) -> bool {
+        self.task.nets[net as usize].pins.iter().any(|&p| {
+            let gates = &self.task.pins[p as usize].gates;
+            self.entries[p as usize].landings.iter().map(|l| &gates[l.gate as usize]).any(|g| g.pads == pads && !g.is_open())
+        })
     }
 
     /// Routes a net again that must keep away from a place, on some layers or with its vias there.
@@ -354,6 +382,12 @@ impl<'a> Router<'a> {
         while !self.routes[net as usize].wires.is_empty() {
             self.remove(net, 0);
         }
+    }
+
+    /// How long the tracks of a net are on the grid.
+    pub fn length_of(&self, net: u32) -> f64 {
+        let place = |n: u32| self.maps.place(self.layer(n), n as usize % self.maps.grid.sheet);
+        self.routes[net as usize].wires.iter().flat_map(|w| w.nodes.windows(2)).map(|s| (place(s[1]) - place(s[0])).length()).sum()
     }
 
     /// Whether the way of a pair is much longer than it would have to be.
@@ -388,14 +422,45 @@ impl<'a> Router<'a> {
 
     /// Goes on from the ways that another router found for almost the same board.
     pub fn run_from(&mut self, old: &Router<'_>) {
-        let nets = self.nets();
+        self.start_from(old);
+        let tries = self.settle();
+        self.settle_rest(tries);
+        self.improve_ways();
+    }
+
+    /// Takes the ways that another router found, and looks for those that are missing. They may still
+    /// cross. After that, it is known what is shut in by things that do not move.
+    pub fn start_from(&mut self, old: &Router<'_>) {
         let kept = self.kept_of(old);
         self.price_planes();
         self.route(&kept);
-        self.say(|| format!("{} missing after the pairs, {:.0} mm", self.missing(), self.length()));
+        self.say(|| format!("{} missing after the pairs, {} shut in, {:.0} mm", self.missing(), self.hopeless(), self.length()));
+    }
+
+    /// Makes room for everything, so that nothing crosses any more, as long as each try helps. Says which
+    /// one would be next.
+    pub fn settle(&mut self) -> usize {
+        let nets = self.nets();
         self.costs.conflict = f32::INFINITY;
         self.settle_fights(&nets);
-        self.rescue(&nets);
+        let next = self.make_room(&nets, &self.to_pairs(), 0, true);
+        debug_assert!(nets.iter().all(|&n| self.fights(n).iter().all(|&f| f == 0)));
+        next
+    }
+
+    /// Goes on with the other tries.
+    pub fn settle_rest(&mut self, next: usize) {
+        self.make_room(&self.nets(), &self.to_pairs(), next, false);
+    }
+
+    /// The nets that lead to pairs. They decide whether a pair can stay as it is.
+    fn to_pairs(&self) -> Vec<u32> {
+        self.nets().into_iter().filter(|&n| self.task.nets[n as usize].part_of.is_some()).collect()
+    }
+
+    /// Looks for better ways for all nets.
+    pub fn improve_ways(&mut self) {
+        let nets = self.nets();
         self.improve_all(&nets);
     }
 
@@ -471,6 +536,11 @@ impl<'a> Router<'a> {
         }
     }
 
+    /// Connections that no order of the nets can make.
+    pub fn hopeless(&self) -> u32 {
+        self.routes.iter().map(|r| r.hopeless()).sum()
+    }
+
     /// Connections that are missing but may still be possible.
     pub fn missing(&self) -> u32 {
         self.routes.iter().map(|r| r.missing - r.hopeless()).sum()
@@ -489,7 +559,7 @@ impl<'a> Router<'a> {
 
     /// Makes room for nets that have no way.
     pub fn rescue(&mut self, nets: &[u32]) {
-        self.make_room(nets, &[]);
+        self.make_room(nets, &[], 0, false);
     }
 
     /// The same, where `links` count more than others.
@@ -498,7 +568,9 @@ impl<'a> Router<'a> {
     /// Places that nets fought for get dearer, so in the end each goes where it is needed the least.
     /// Unlike in [`Router::negotiate`], nothing ever crosses, so it does not go around in circles
     /// where only a few nets are left that all want the same place.
-    pub fn make_room(&mut self, nets: &[u32], links: &[u32]) {
+    ///
+    /// Begins with a try and says which one comes next. If it `gives_up`, one in vain is the last.
+    pub fn make_room(&mut self, nets: &[u32], links: &[u32], first: usize, gives_up: bool) -> usize {
         /// What it costs to push another net aside, for each try.
         const PRICES: [f32; 4] = [20.0, 60.0, 10.0, 120.0];
         /// So many ways in vain are enough, or this many for all that is missing.
@@ -509,7 +581,8 @@ impl<'a> Router<'a> {
         self.is_stuck = false;
         self.round = 1;
         self.effort.usual.fetch_max(self.looked - self.in_rescues, Relaxed);
-        for (i, price) in PRICES.into_iter().enumerate() {
+        let mut next = first;
+        for (i, price) in PRICES.into_iter().enumerate().skip(first) {
             let before = lacking(self);
             // A short try is always worth it.
             if before == 0 || (i > 0 && self.has_tried_enough()) || self.watch.is_stopped() {
@@ -555,12 +628,14 @@ impl<'a> Router<'a> {
             let is_better = best.1.is_some();
             self.restore(best.1.unwrap_or(old));
             self.maps.set_history(&self.bias);
-            // Pairs can also get thinner lines or run apart, so this need not go on for long.
-            if !links.is_empty() && !is_better {
+            // Pairs can also start elsewhere, get thinner lines or run apart, so this need not go on for long.
+            next = i + 1;
+            if links.iter().any(|&n| self.missing_of(n) > 0) || gives_up && !is_better {
                 break;
             }
         }
         self.costs.conflict = f32::INFINITY;
+        next
     }
 
     /// Whether more rescues are not worth the time. Counts points that were looked at, since the
@@ -742,18 +817,12 @@ impl<'a> Router<'a> {
             let cells = &self.maps.tracks[map].cells;
             [s[0], s[1]].iter().any(|&n| others(cells[n as usize], own.of_tracks(map) + n as usize) > 0)
         });
-        bad.count() as u32 + wires.iter().map(|w| self.gate_fights(w)).sum::<u32>()
+        bad.count() as u32 + wires.iter().map(|w| self.gate_fights(net, w)).sum::<u32>()
     }
 
     /// The gates of a pair where a wire starts and ends.
     fn gate_ids(&self, w: &Wire) -> impl Iterator<Item = GateId> {
-        // Pads with a hole have some at the same place on several layers.
-        let layers = [w.nodes[0], w.nodes[w.nodes.len() - 1]].map(|n| self.layer(n));
-        w.pins.into_iter().zip(layers).filter_map(|(end, l)| {
-            let (p, end) = end?;
-            let i = self.task.pins[p as usize].gates.iter().position(|g| g.at == end.at && g.layer == l)?;
-            Some((p, i as u32))
-        })
+        w.pins.into_iter().flatten().filter(|(p, _)| !self.task.pins[*p as usize].gates.is_empty()).map(|(p, end)| (p, end.gate))
     }
 
     /// How many nets use something where a gate needs the room.
@@ -762,8 +831,103 @@ impl<'a> Router<'a> {
         rivals.iter().filter(|(net, id)| self.routes[*net as usize].wires.iter().any(|w| self.gate_ids(w).any(|i| i == *id))).count() as u32
     }
 
-    fn gate_fights(&self, w: &Wire) -> u32 {
-        self.gate_ids(w).map(|id| self.users(id)).sum()
+    fn gate_fights(&self, net: u32, w: &Wire) -> u32 {
+        self.gate_ids(w).map(|id| self.users(id)).sum::<u32>() + self.on_leads(net, w.leads.iter().flat_map(|l| l.lines.iter())).filter(|u| u.0 > 0).count() as u32
+    }
+
+    /// For the end of a step of a line on its way to a gate of a net, how many others are in the way, and
+    /// where its history is.
+    fn on_lead(&self, net: u32, line: u32, node: u32, is_via: bool) -> (u32, usize) {
+        let maps = &self.maps;
+        let own = &self.routes[net as usize].spans;
+        let ((x, y), layer) = (self.place(node), self.layer(node));
+        let (cell, map, layer) = if is_via {
+            let via = maps.via_of[self.task.nets[line as usize].class][1] as usize;
+            (maps.vias[via].cells[node as usize % maps.grid.sheet], maps.tracks.len() * maps.grid.layers + via, maps.grid.layers)
+        } else {
+            let track = maps.of_net[line as usize].1 as usize;
+            (maps.tracks[track].cells[node as usize], track * maps.grid.layers + layer, layer)
+        };
+        let all = cell >> USE_BITS;
+        let is_own = || {
+            let i = own.partition_point(|o| (o.map as usize, o.row as usize, o.from as usize) <= (map, y, x));
+            i.checked_sub(1).map(|i| &own[i]).is_some_and(|o| (o.map as usize, o.row as usize) == (map, y) && x < o.to as usize)
+        };
+        (if all > 0 && is_own() { all - 1 } else { all }, maps.history_at(layer, x, y))
+    }
+
+    /// The same for all steps.
+    fn on_leads<'b>(&'b self, net: u32, leads: impl Iterator<Item = &'b Lead> + 'b) -> impl Iterator<Item = (u32, usize)> + 'b {
+        leads.flat_map(move |l| l.nodes.windows(2).map(move |s| self.on_lead(net, l.net, s[1], self.layer(s[0]) != self.layer(s[1]))))
+    }
+
+    /// What others and their history make a step dearer, in steps. Infinite if they cannot give way.
+    fn price_on(&self, (others, place): (u32, usize)) -> f32 {
+        self.maps.history[place] + if others > 0 { self.costs.conflict * others as f32 } else { 0.0 }
+    }
+
+    /// For each gate of a pin, how its lines get there and what that costs more now. The best ones may take
+    /// other ways than usual if something is in the way.
+    fn ways_to_gates(&self, net: u32, pin: u32) -> Vec<(Option<Both>, f32)> {
+        /// So many points are looked at for each.
+        const FEW: usize = 3_000;
+        /// So many are worth looking for other ways.
+        const MOST: usize = 3;
+        let gates = &self.task.pins[pin as usize].gates;
+        let mut out: Vec<(Option<Both>, f32)> = (0..gates.len()).map(|i| {
+            let leads = self.leads.get(&(pin, i as u32));
+            let price = leads.map_or(0.0, |l| self.on_leads(net, l.lines.iter()).map(|at| self.price_on(at)).sum());
+            (leads.cloned(), price)
+        }).collect();
+        let is_taken = |b: &Both| self.on_leads(net, b.lines.iter()).any(|at| at.0 > 0);
+        let mut dear: Vec<usize> = (0..gates.len()).filter(|&i| out[i].0.as_ref().is_some_and(is_taken)).collect();
+        dear.sort_by(|&a, &b| gates[a].cost().total_cmp(&gates[b].cost()));
+        for i in dear.into_iter().take(MOST) {
+            let price = |line: u32, node: u32, is_via: bool| self.price_on(self.on_lead(net, line, node, is_via));
+            let Some(new) = leads::both(self.task, &self.maps, &gates[i], pin, &price, FEW) else { continue };
+            // What is longer than usual counts as well.
+            let more = out[i].0.as_ref().map_or(0.0, |old| new.long - old.long).max(0.0) / self.maps.grid.step;
+            let price = self.on_leads(net, new.lines.iter()).map(|at| self.price_on(at)).sum::<f32>() + more as f32;
+            if price < out[i].1 {
+                out[i] = (Some(new), price);
+            }
+        }
+        out
+    }
+
+    /// Where the lines to the gates of a wire are.
+    fn cover_leads(&self, w: &Wire, spans: &mut Vec<Span>) {
+        for lead in w.leads.iter().flat_map(|l| l.lines.iter()) {
+            let class = self.task.nets[lead.net as usize].class;
+            for p in self.pieces_of(lead) {
+                if p.drill > 0.0 {
+                    self.maps.cover_via(self.task, self.maps.via_of[class][1] as usize, class, p.a, spans);
+                } else {
+                    self.maps.cover_line(self.task, class, p.half, p.layers.trailing_zeros() as usize, p.a, p.b, spans);
+                }
+            }
+        }
+    }
+
+    fn pieces_of(&self, lead: &Lead) -> Vec<Piece> {
+        let net = lead.net;
+        let of = |s: &[u32]| {
+            let (class, sheet) = (self.task.nets[net as usize].class, self.maps.grid.sheet);
+            let (track, via) = (self.maps.of_net[net as usize].1 as usize, self.maps.via_of[class][1] as usize);
+            let (from, to) = (self.layer(s[0]), self.layer(s[1]));
+            if from != to {
+                let (at, size) = (self.maps.via_place(via, s[0] as usize % sheet), self.maps.vias[via].size);
+                return Piece { net, layers: (1 << self.maps.grid.layers) - 1, a: at, b: at, half: size.width / 2.0, drill: size.drill };
+            }
+            let place = |n: u32| self.maps.place(from, n as usize % sheet);
+            Piece { net, layers: 1 << from, a: place(s[0]), b: place(s[1]), half: self.maps.tracks[track].half[from], drill: 0.0 }
+        };
+        lead.nodes.windows(2).map(of).collect()
+    }
+
+    /// The ways of the lines to the gates that wires of pairs start and end at.
+    pub fn leads_of(&self, wires: &[Wire]) -> Vec<Piece> {
+        wires.iter().flat_map(|w| &w.leads).flat_map(|l| l.lines.iter()).flat_map(|l| self.pieces_of(l)).collect()
     }
 
     /// For each wire of a net, at how many of its points others are in the way.
@@ -780,7 +944,7 @@ impl<'a> Router<'a> {
                 let cells = &self.maps.tracks[if **thin { neck } else { wide } as usize].cells;
                 cells[s[0] as usize] >> USE_BITS > 1 || cells[s[1] as usize] >> USE_BITS > 1
             });
-            bad.count() as u32 + self.gate_fights(w)
+            bad.count() as u32 + self.gate_fights(net, w)
         };
         self.routes[net as usize].wires.iter().map(of).collect()
     }
@@ -821,13 +985,16 @@ impl<'a> Router<'a> {
         const GATE: f32 = 10.0;
         let gates: Vec<GateId> = self.routes[net as usize].wires.iter().flat_map(|w| self.gate_ids(w)).filter(|&g| self.users(g) > 0).collect();
         for (p, i) in gates {
-            let g = &self.task.pins[p as usize].gates[i as usize];
-            let sheet = self.maps.grid.sheet;
             let entry = &mut self.entries[p as usize];
-            for (port, _) in entry.ports.iter_mut().zip(&entry.landings).filter(|(p, l)| l.at == g.at && p.node as usize / sheet == g.layer) {
+            for (port, _) in entry.ports.iter_mut().zip(&entry.landings).filter(|(_, l)| l.gate == i) {
                 port.cost += by * GATE;
             }
         }
+        let leads = self.routes[net as usize].wires.iter().flat_map(|w| &w.leads).flat_map(|l| l.lines.iter());
+        let mut places: Vec<usize> = self.on_leads(net, leads).filter(|u| u.0 > 0).map(|u| u.1).collect();
+        places.sort_unstable();
+        places.dedup();
+        places.into_iter().for_each(|p| self.maps.learn(p, by));
     }
 
     /// Routes nets again, but for the wires that they keep.
@@ -944,6 +1111,7 @@ impl<'a> Router<'a> {
                 self.maps.cover_line(self.task, class, half, g.layer, a, b, &mut spans);
             }
         }
+        self.cover_leads(w, &mut spans);
         Maps::settle(&mut spans);
         spans
     }
@@ -1061,6 +1229,8 @@ impl<'a> Router<'a> {
             let is_start = |i: usize| part_of[i] == part_of[to.0];
             let mut starts = Vec::new();
             let mut ends = Vec::new();
+            // For pairs, the gates of both.
+            let mut at_gates: [Vec<(u32, Landing, Option<Both>)>; 2] = [Vec::new(), Vec::new()];
             for (i, &p) in pins.iter().enumerate() {
                 let ports = &self.entries[p as usize].ports;
                 let list = if is_start(i) { &mut starts } else { &mut ends };
@@ -1069,23 +1239,28 @@ impl<'a> Router<'a> {
                     list.extend(ports);
                     continue;
                 }
-                for (k, g) in gates.iter().enumerate() {
+                let leads = self.ways_to_gates(net, p);
+                for (k, (g, (leads, price))) in gates.iter().zip(leads).enumerate() {
                     let users = self.users((p, k as u32));
                     let more = if users > 0 { users as f32 * self.costs.conflict * (g.cost() / grid.step) as f32 } else { 0.0 };
+                    let more = more + price;
                     if more < f32::INFINITY {
-                        let own = ports.iter().zip(&self.entries[p as usize].landings).filter(|(q, l)| l.at == g.at && q.node as usize / sheet == g.layer);
-                        list.extend(own.map(|(q, _)| Port { cost: q.cost + more, ..*q }));
+                        let own = ports.iter().zip(&self.entries[p as usize].landings).filter(|(_, l)| l.gate == k as u32);
+                        for (q, l) in own.filter(|(q, _)| q.side == g.side()) {
+                            list.push(Port { cost: q.cost + more, ..*q });
+                            at_gates[!is_start(i) as usize].push((p, *l, leads.clone()));
+                        }
                     }
                 }
             }
             let mut vias = Vec::new();
             for (i, w) in wires.iter().enumerate() {
                 let list = if is_start(first_wire + i) { &mut starts } else { &mut ends };
-                list.extend(w.nodes.iter().map(|&node| Port { node, cost: 0.0, side: false }));
+                list.extend(w.nodes.iter().map(|&node| Port { node, cost: 0.0, side: false, leaves: Port::ANY }));
                 for s in w.nodes.windows(2).filter(|s| s[0] as usize / sheet != s[1] as usize / sheet) {
                     let at = s[0] as usize % sheet;
                     vias.push(at as u32);
-                    list.extend((0..grid.layers).map(|l| Port { node: (l * sheet + at) as u32, cost: 0.0, side: false }));
+                    list.extend((0..grid.layers).map(|l| Port { node: (l * sheet + at) as u32, cost: 0.0, side: false, leaves: Port::ANY }));
                 }
             }
             let (mut start_islands, mut end_islands) = (Vec::new(), Vec::new());
@@ -1170,14 +1345,19 @@ impl<'a> Router<'a> {
                     Some((p, entry.landings[i]))
                 })
             };
-            let ends = [pin_at(way.nodes[0], true), pin_at(way.nodes[way.nodes.len() - 1], false)];
+            let gates = way.ports.map(|ports| [0, 1].map(|k| at_gates[k].get(ports[k])));
+            let leads = gates.iter().flatten().flatten().filter_map(|g| g.2.clone()).collect();
+            let ends = match gates {
+                Some(gates) => gates.map(|g| g.map(|&(p, l, _)| (p, l))),
+                None => [pin_at(way.nodes[0], true), pin_at(way.nodes[way.nodes.len() - 1], false)],
+            };
             let thin = query.thin_steps(&way.nodes);
             if way.nodes.len() < 2 {
                 // Two parts share a point but were not seen as connected. That cannot get better.
                 give_up(lost);
                 continue;
             }
-            wires.push(Wire { thin, pins: ends, nodes: way.nodes, cost: way.cost, spans: OnceLock::new() });
+            wires.push(Wire { thin, pins: ends, nodes: way.nodes, cost: way.cost, leads, spans: OnceLock::new() });
             parts.add(&wires[wires.len() - 1]);
         };
         self.trim(pins, &mut wires, islands);
@@ -1316,6 +1496,8 @@ impl<'a> Router<'a> {
             }
         }
         self.costs.conflict = f32::INFINITY;
+        // From now on, nets that are routed at the same time may not take the same place either.
+        self.round = self.round.max(1);
         self.maps.set_history(&self.bias);
         open.extend(nets.iter().filter(|&&n| self.is_open(n)));
         open.sort_unstable();
@@ -1360,6 +1542,7 @@ impl<'a> Router<'a> {
                 self.maps.cover_line(self.task, class, half, g.layer, a, b, &mut spans);
             }
         }
+        self.routes[net as usize].wires.iter().for_each(|w| self.cover_leads(w, &mut spans));
         Maps::settle(&mut spans);
         let grid = &self.maps.grid;
         // They were not all right at their points before.
@@ -1386,12 +1569,28 @@ impl<'a> Router<'a> {
                 self.maps.cover_line(self.task, class, p.half, p.layers.trailing_zeros() as usize, p.a, p.b, &mut spans);
             }
         }
+        self.routes[net as usize].wires.iter().for_each(|w| self.cover_leads(w, &mut spans));
         Maps::settle(&mut spans);
         let old = std::mem::replace(&mut self.routes[net as usize].spans, spans);
         self.maps.count(&old, false);
         self.maps.count(&self.routes[net as usize].spans, true);
         // They stay there, so nobody needs to try to push them aside.
-        self.maps.block(&self.routes[net as usize].spans);
+        let before = self.maps.block(&self.routes[net as usize].spans);
+        self.closed.insert(net, before);
+    }
+
+    /// Gives a net the ways back that it had before.
+    pub fn put_back(&mut self, net: u32, old: NetRoute) {
+        self.maps.count(&self.routes[net as usize].spans, false);
+        self.maps.count(&old.spans, true);
+        self.routes[net as usize] = old;
+    }
+
+    /// Lets a pair with lines move again.
+    pub fn free_lines(&mut self, net: u32) {
+        if let Some(before) = self.closed.remove(&net) {
+            self.maps.unblock(&self.routes[net as usize].spans, &before);
+        }
     }
 
     /// The pieces of a net's planes where all copper is now.
@@ -1443,7 +1642,8 @@ impl<'a> Router<'a> {
         }
     }
 
-    /// Learns where the planes of a net really have copper. `real` tells it for a zone and a layer.
+    /// Learns where the planes of a net really have copper. `real` tells it for a zone and a layer. If that
+    /// is nothing new, the net lost its plane when its tracks were drawn, so from now on they stay on the grid.
     pub fn correct(&mut self, net: u32, real: impl Fn(usize, Layer) -> Outline) {
         let spans = self.routes[net as usize].spans.clone();
         self.maps.count(&spans, false);
@@ -1453,6 +1653,9 @@ impl<'a> Router<'a> {
             count += s.correct(&self.maps, &outline);
         }
         self.maps.count(&spans, true);
+        if count == 0 {
+            self.stay.insert(net);
+        }
         self.say(|| format!("the planes of net {net} have no copper at {count} points where it was expected"));
     }
 
@@ -1606,7 +1809,7 @@ fn copper_ports(maps: &Maps, neck: &TrackMap, layer: usize, net: u32, part: &Par
             Part::Bar { a, b, .. } if off < near => closest(at, *a, *b),
             _ => continue,
         };
-        out.push((off > 0.0, Port { node: node as u32, cost: 0.0, side: false }, Landing { at: to, is_thin: true }));
+        out.push((off > 0.0, Port { node: node as u32, cost: 0.0, side: false, leaves: Port::ANY }, Landing { at: to, is_thin: true, gate: 0 }));
     }
 }
 
@@ -1624,7 +1827,7 @@ fn wished_way(task: &Task, layer: usize) -> Option<[f32; 3]> {
 }
 
 /// Finds the points of the grid where tracks can end on a pin.
-fn entry(task: &Task, maps: &Maps, world: &World<'_>, pin: usize) -> Entry {
+fn entry(task: &Task, maps: &Maps, world: &World<'_>, leads: &Leads, pin: usize) -> Entry {
     let p = &task.pins[pin];
     let grid = &maps.grid;
     let net = &task.nets[p.net as usize];
@@ -1636,15 +1839,20 @@ fn entry(task: &Task, maps: &Maps, world: &World<'_>, pin: usize) -> Entry {
     let neck = &maps.tracks[neck_map as usize];
     if !p.gates.is_empty() {
         let mut out = Entry::default();
-        for g in &p.gates {
+        for (k, g) in p.gates.iter().enumerate() {
+            let lead = leads.get(&(pin as u32, k as u32));
+            if g.is_open() && lead.is_none() {
+                continue;
+            }
+            let cost = g.cost() + lead.map_or(0.0, |l| l.more);
             let [x0, y0, x1, y1] = grid.around(&ecad_geom::Rect::of([g.at.round()]), 2.0 * grid.step);
             for i in (y0..y1).flat_map(|y| (x0..x1).map(move |x| y * grid.columns + x)) {
                 let node = g.layer * grid.sheet + i;
                 let at = maps.place(g.layer, i);
                 let is_free = neck.cells[node] & BLOCKED == FREE && (at - g.at).dot(g.way) > -0.3 * grid.step;
                 if is_free && world.fits(&Piece { net: p.net, layers: 1 << g.layer, a: at, b: g.at, half: halves_on(g.layer)[0], drill: 0.0 }) {
-                    out.ports.push(Port { node: node as u32, cost: (((at - g.at).length() + g.cost()) / grid.step) as f32, side: g.side() });
-                    out.landings.push(Landing { at: g.at, is_thin: false });
+                    out.ports.push(Port { node: node as u32, cost: (((at - g.at).length() + cost) / grid.step) as f32, side: g.side(), leaves: Port::along(g.way) });
+                    out.landings.push(Landing { at: g.at, is_thin: false, gate: k as u32 });
                 }
             }
         }
@@ -1661,7 +1869,7 @@ fn entry(task: &Task, maps: &Maps, world: &World<'_>, pin: usize) -> Entry {
                 for i in points {
                     let at = maps.place(layer, i);
                     if neck.cells[layer * grid.sheet + i] & BLOCKED == p.net && solid.distance(at, 1.0) == 0.0 {
-                        ports.push((Port { node: (layer * grid.sheet + i) as u32, cost: 0.0, side: false }, Landing { at, is_thin: false }));
+                        ports.push((Port { node: (layer * grid.sheet + i) as u32, cost: 0.0, side: false, leaves: Port::ANY }, Landing { at, is_thin: false, gate: 0 }));
                     }
                 }
             }
@@ -1725,10 +1933,10 @@ fn entry(task: &Task, maps: &Maps, world: &World<'_>, pin: usize) -> Entry {
                 // Tracks do not get wider than the pad inside of it.
                 let is_thin = q != at && fits(at, q)? == 1 || p.width < 2.0 * halves[0];
                 let is_thin = is_thin && halves[1] < halves[0];
-                Some(Landing { at: q, is_thin })
+                Some(Landing { at: q, is_thin, gate: 0 })
             });
             let Some(landing) = landing else { continue };
-            near.push((off > 0.0, Port { node: node as u32, cost: (far / grid.step) as f32, side: false }, landing));
+            near.push((off > 0.0, Port { node: node as u32, cost: (far / grid.step) as f32, side: false, leaves: Port::ANY }, landing));
         }
         let inside = near.iter().any(|n| !n.0);
         ports.extend(near.into_iter().filter(|n| !n.0 || !inside).map(|n| (n.1, n.2)));

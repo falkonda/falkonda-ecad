@@ -466,3 +466,27 @@ fn pads_outside_of_the_board_stay_open() {
     assert_eq!((found.wanted, found.open.len()), (3, 2));
     assert!(found.open.iter().all(|o| o.why == Why::NoRoom));
 }
+
+/// Pads that have no copper on inner layers where nothing arrives get it once a track does.
+#[test]
+fn tracks_stay_away_from_copper_that_only_comes_with_another_track() {
+    let pads = [(5.0, 9.365, "A"), (10.0, 9.365, "A"), (5.0, 10.635, "C"), (10.0, 10.635, "C"), (7.0, 10.0, "B"), (13.0, 10.0, "B")];
+    let pads = pads.iter().enumerate().map(|(i, (x, y, net))| {
+        format!(
+            r#"(footprint "P" (layer "F.Cu") (uuid "f{i}") (at {x} {y})
+            (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.6) (layers "*.Cu") (remove_unused_layers yes) (keep_end_layers yes)
+            (net "{net}") (uuid "p{i}")))"#
+        )
+    });
+    // Tracks are only allowed on the inner layer.
+    let outer = r#"(zone (layers "F.Cu" "B.Cu") (uuid "k") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+        (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))"#;
+    let start = START.replace(r#"(2 "B.Cu" signal)"#, r#"(4 "In1.Cu" signal) (2 "B.Cu" signal)"#);
+    let mut b = Board::parse(format!("{start}{}{outer})", pads.collect::<String>())).unwrap();
+    let found = routed(&mut b, 1);
+    assert_eq!((found.wanted, found.open.len()), (3, 0));
+    assert!(found.copper.tracks.iter().all(|t| Some(t.layer) == Layer::inner(1)));
+    let checked = ecad_drc::check(b, true);
+    let bad = checked.findings.iter().filter(|f| matches!(f.kind, ecad_drc::Kind::Clearance | ecad_drc::Kind::ShortingItems | ecad_drc::Kind::HoleClearance));
+    assert_eq!(bad.map(|f| f.kind).collect::<Vec<_>>(), []);
+}

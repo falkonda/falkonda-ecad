@@ -6,7 +6,7 @@ use crate::app::{App, Command};
 use crate::document::{Document, Target};
 use crate::lay::Origin;
 use crate::theme;
-use crate::ui::{Area, Side, TextStyle, Ui, text};
+use crate::ui::{Area, Side, TextStyle, Ui, id, text};
 use crate::whole::Again;
 use ecad_board::{Board, EditError, Layer, ViaKind};
 use ecad_roles::{Drawn, Roles};
@@ -14,9 +14,9 @@ use ecad_stackup::{Choice, MOST, Offer, offer, with_layers};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 
-const HEAD: f32 = 24.0;
-const NUMBERS: f32 = 30.0;
-const STEP: f32 = 17.0;
+const HEAD: f32 = theme::HEAD_ROW + 8.0;
+const NUMBERS: f32 = 28.0;
+const STEP: f32 = 16.0;
 const SMALL: TextStyle = text(theme::SMALL, theme::QUIET);
 /// The most lines of words.
 const LINES: usize = 5;
@@ -335,9 +335,9 @@ impl App {
         let best = offer.best().layers();
         let last = offer.choices.last().map_or(2, Choice::layers);
         let most = last.max(self.layers.most).max(now);
-        let mut rest = area.inset(14.0, 8.0);
-        let head = rest.cut_top(HEAD);
-        self.ui.text(head, Side::Left, "Copper layers", text(theme::BODY, theme::TEXT).semibold());
+        self.ui.head(Area { h: theme::HEAD_ROW, ..area }, "Copper layers", "");
+        let mut rest = area.inset(theme::PADDING, 0.0);
+        rest.cut_top(HEAD);
         let again = match made {
             Made::Whole(_) => "Makes the board again.",
             Made::Placed(ref o) if o.routed => "Places and routes again.",
@@ -356,24 +356,47 @@ impl App {
         let mut row = rest.cut_top(NUMBERS);
         let mut hovered = None;
         let mut taken = None;
+        // One control with a field for each, as only one of them can be true.
+        let mut fields = Vec::new();
         for n in (2..=most).step_by(2) {
             let label = if n == best { format!("{n}  best") } else { n.to_string() };
-            let style = text(theme::BODY, theme::TEXT);
+            let style = text(theme::BODY, theme::TEXT).semibold();
             let place = row.cut_left(self.ui.width(&label, style) + 20.0);
-            row.cut_left(4.0);
             // Beyond this there is no room for more.
-            if row.w < 30.0 {
+            if row.w < 26.0 {
                 break;
             }
-            // It has to look like something to click on.
-            self.ui.frame(place, theme::SMALL_RADIUS, theme::PANEL, theme::CONTROL);
-            if self.ui.button(&format!("layers {n}"), place, &label, n == now) && n != now {
+            fields.push((n, label, place));
+        }
+        let end = fields.last().map_or(0.0, |f| f.2.right());
+        if let Some((_, _, first)) = fields.first().cloned() {
+            let whole = Area { w: end - first.x, ..first };
+            self.ui.frame(whole, theme::SMALL_RADIUS, theme::FIELD, theme::CONTROL);
+        }
+        for (i, (n, label, place)) in fields.into_iter().enumerate() {
+            let r = self.ui.sense(id(&*format!("layers {n}")), place);
+            let is_now = n == now;
+            let lit = self.ui.glide(id(("layers lit", n)), r.hovered as u8 as f32);
+            let style = text(theme::BODY, theme::QUIET.mix(theme::TEXT, lit)).medium();
+            let mut style = style;
+            if is_now {
+                self.ui.fill(place, theme::SMALL_RADIUS, theme::TEXT);
+                style = text(theme::BODY, theme::INK).semibold();
+            } else {
+                self.ui.fill(place.inset(1.0, 1.0), 2.0, theme::PRESSED.fade(lit));
+                if i > 0 {
+                    self.ui.fill(Area { w: 1.0, ..place }.inset(0.0, 1.0), 0.0, theme::PANEL_EDGE);
+                }
+            }
+            self.ui.text(place, Side::Center, &label, style);
+            if r.clicked && !is_now {
                 taken = Some(n);
             }
-            if self.ui.hovers(place) {
+            if r.hovered {
                 hovered = Some(n);
             }
         }
+        row.cut_left(4.0);
         if most < MOST
             && row.w > 30.0
             && self.ui.button("more layers", row.cut_left(28.0), "+", false)

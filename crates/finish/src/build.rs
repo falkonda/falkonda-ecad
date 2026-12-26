@@ -189,6 +189,7 @@ pub fn complete(
         // Tracks of the mains need room on the other layers, too. That takes copper of areas away that other
         // pads hang on, which get tracks then.
         const ROUNDS: usize = 3;
+        let mut laid = HashSet::new();
         for _ in 0..ROUNDS {
             let is_isolated = has_areas && ecad_isolation::free_areas(&mut board)?;
             let rules = Rules::load(&board, &Places::new(&board));
@@ -197,9 +198,13 @@ pub fn complete(
             let copper = route_as_wished(&board, &rules, &wishes, compute, watch).copper;
             let is_done = copper.tracks.is_empty() && copper.vias.is_empty();
             copper.add_to(&mut board)?;
+            laid.extend(copper.nets());
             if is_done || !is_isolated {
                 break;
             }
+        }
+        if !laid.is_empty() && !watch.is_stopped() && !Wishes::of(&board).0.no_lengths {
+            ecad_tune::tune_new(&mut board, laid)?;
         }
         if gets_ground {
             let roles = Roles::of(&board);

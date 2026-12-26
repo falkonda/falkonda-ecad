@@ -4,7 +4,6 @@
 use crate::app::{App, Command, Request};
 use crate::document::{Document, Target};
 use crate::guide_view::Marks;
-use crate::icons::Icon;
 use crate::input::Key;
 use crate::line::Line;
 use crate::plot::{self, Plot};
@@ -1039,11 +1038,11 @@ impl Analyzer {
     fn show(&mut self, ui: &mut Ui, area: Area) -> Option<Pressed> {
         let mut pressed = None;
         let mut rest = area;
-        let mut top = rest.cut_top(40.0).inset(14.0, 5.0);
-        if ui.icon_button("close analyzer", top.cut_right(30.0), Icon::Close, false) {
+        let top = rest.cut_top(theme::HEAD_ROW);
+        if ui.closable(top, "Network analyzer", "", "close analyzer") {
             pressed = Some(Pressed::Close);
         }
-        ui.text(top, Side::Left, "Network analyzer", text(theme::BODY, theme::TEXT).semibold());
+        rest.cut_top(8.0);
         let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
         let mut here = None;
         self.hear(ui);
