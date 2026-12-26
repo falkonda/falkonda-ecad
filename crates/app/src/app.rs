@@ -35,7 +35,6 @@ use crate::mini::Minis;
 use crate::moving::{Moving, Step};
 use crate::neat::Tidying;
 use crate::noise::Signals;
-use crate::returns::Returns;
 use crate::number::Numbering;
 use crate::origin::{Heard, Stroke};
 use crate::pages::is_fill;
@@ -232,7 +231,6 @@ commands! {
     Live "Switch the board on and try it out" "F11",
     Analyzer "Measure antennas and lines, as a network analyzer does" "F12",
     Signals "Check fast signals and radio noise" "Shift F7",
-    Returns "Show where the current of a signal flows" "Shift F12",
     Usual "Choose the usual footprints for all parts" "Shift U",
     Tidy "Tidy up the page" "Shift T",
     Around "Draw what a chip needs, or join two" "Shift A",
@@ -281,7 +279,7 @@ impl Command {
         matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill)
-            || matches!(self, Simulate | Live | Analyzer | Wanted | Signals | Returns)
+            || matches!(self, Simulate | Live | Analyzer | Wanted | Signals)
     }
 
     pub(crate) fn is_for_schematic(self) -> bool {
@@ -317,7 +315,7 @@ impl Command {
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
-                || matches!(self, Live | Analyzer | Signals | Returns);
+                || matches!(self, Live | Analyzer | Signals);
         !looks
     }
 
@@ -337,7 +335,7 @@ impl Command {
             || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack | Panels)
             || matches!(self, OpenSheet | SheetAbove | NextSheet | PreviousSheet | SelectNet)
             || matches!(self, Loose | NextLoose | Check | Guide | Units | Pointer | Simulate)
-            || matches!(self, Live | Analyzer | Signals | Returns);
+            || matches!(self, Live | Analyzer | Signals);
         views
             || matches!(self, New | Open | Window | Start | Search | Save | Copy | Reload)
             || matches!(
@@ -496,7 +494,6 @@ pub struct App {
     pub power: Power,
     pub(crate) analyzer: Analyzer,
     pub(crate) signals: Signals,
-    pub(crate) returns: Returns,
     pub(crate) wanted: Wanted,
     pub(crate) jobs: Jobs,
     pub live: Live,
@@ -629,7 +626,6 @@ impl App {
             power: Power::default(),
             analyzer: Analyzer::default(),
             signals: Signals::default(),
-            returns: Returns::default(),
             wanted: Wanted::default(),
             jobs: Jobs::default(),
             live: Live::default(),
@@ -795,7 +791,6 @@ impl App {
         self.forget_power();
         self.forget_analyzer();
         self.forget_signals();
-        self.forget_returns();
         self.forget_wanted();
         self.forget_live();
         self.saving = None;
@@ -1126,7 +1121,6 @@ impl App {
             Command::Live => self.plug_in_or_not(),
             Command::Analyzer => self.analyzer_or_not(),
             Command::Signals => self.signals_or_not(),
-            Command::Returns => self.returns_or_not(),
             Command::Wanted => self.wanted_or_not(),
             Command::Fill => self.fill_copper(),
             Command::Route => self.route_all(),
@@ -1252,7 +1246,6 @@ impl App {
         self.look_at_power();
         self.look_at_analyzer();
         self.look_at_signals();
-        self.look_at_returns();
         self.look_at_live();
         self.look_at_new_parts();
         self.look_at_carried();
@@ -1694,7 +1687,6 @@ impl App {
             (_, Key::F9) => Command::Script,
             (_, Key::F(10)) => Command::Simulate,
             (_, Key::F(11)) => Command::Live,
-            (_, Key::F(12)) if mods.shift => Command::Returns,
             (_, Key::F(12)) => Command::Analyzer,
             (_, Key::Tab) => Command::Switch,
             (_, Key::Letter('h')) => Command::Panels,
@@ -1731,8 +1723,8 @@ impl App {
             _ => return,
         };
         // What a finished board does is asked for from its pages, too.
-        use Command::{Analyzer, Live, Returns, Signals, Simulate};
-        if self.on_schematic() && matches!(command, Simulate | Live | Analyzer | Signals | Returns) {
+        use Command::{Analyzer, Live, Signals, Simulate};
+        if self.on_schematic() && matches!(command, Simulate | Live | Analyzer | Signals) {
             return match self.what_lacks(crate::jobs::Does::Run(command)) {
                 Some(why) => self.tell(why.to_owned(), false),
                 None => self.do_next(command),
@@ -1778,7 +1770,6 @@ impl App {
         self.old_ways();
         self.mark_warmest();
         self.draw_live(window);
-        self.draw_returns(window);
         self.clash_marks();
         self.plan_lines();
         self.cross_out();
@@ -2053,9 +2044,6 @@ impl App {
         if let Some(scene) = self.new_map() {
             stage.set(Part::Map, Some(scene));
         }
-        if let Some(scene) = self.new_glow() {
-            stage.set(Part::Map, Some(&scene));
-        }
         if let Some(doc) = &self.doc {
             let trial = self.trial().map(|t| &t.scene).or(self.repaired().map(|r| r.0));
             if changed.board {
@@ -2096,7 +2084,7 @@ impl App {
                 stage.set(Part::Hover, pushed.or(shown.as_ref()));
             }
             let mut paints = self.paints();
-            let has_map = self.shows_map() || self.shows_glow();
+            let has_map = self.shows_map();
             if has_map {
                 paints = self.over_map(&paints);
             }

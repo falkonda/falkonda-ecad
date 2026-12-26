@@ -23,7 +23,6 @@ ecad-rules = { path = "crates/rules" }
 ecad-text = { path = "crates/text" }
 ecad-teardrop = { path = "crates/teardrop" }
 ecad-scene = { path = "crates/scene" }
-ecad-returns = { path = "crates/returns" }
 ecad-render = { path = "crates/render" }
 ecad-fab = { path = "crates/fab" }
 ecad-paper = { path = "crates/paper" }
@@ -111,9 +110,6 @@ opt-level = 1
 opt-level = 3
 
 [profile.dev.package.ecad-noise]
-opt-level = 3
-
-[profile.dev.package.ecad-returns]
 opt-level = 3
 
 [profile.download]
