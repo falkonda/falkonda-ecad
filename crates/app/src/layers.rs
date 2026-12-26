@@ -365,6 +365,8 @@ impl App {
             if row.w < 30.0 {
                 break;
             }
+            // It has to look like something to click on.
+            self.ui.frame(place, theme::SMALL_RADIUS, theme::PANEL, theme::CONTROL);
             if self.ui.button(&format!("layers {n}"), place, &label, n == now) && n != now {
                 taken = Some(n);
             }
