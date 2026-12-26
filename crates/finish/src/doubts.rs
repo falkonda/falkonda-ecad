@@ -83,6 +83,11 @@ fn bad_areas(board: &Board) -> [Vec<NodeId>; 2] {
 }
 
 /// The two ends of each connection that is missing, the shortest first.
+/// How many connections are missing.
+pub fn count_open(board: &Board) -> usize {
+    loose(board).len()
+}
+
 fn loose(board: &Board) -> Vec<[Anchor; 2]> {
     let nets = ecad_connect::anchors(board, CURVES, None);
     let of_net = |all: &Vec<Anchor>| {

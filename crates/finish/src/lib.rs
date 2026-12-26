@@ -18,14 +18,14 @@ mod trim;
 
 pub use build::{Built, How, Wish, build, build_with, complete};
 pub use create::create;
-pub use doubts::{About, Doubt, doubts};
+pub use doubts::{About, Doubt, count_open, doubts};
 pub use facts::{Facts, Warmth};
 pub use files::{Output, files};
 pub use ground::add_ground;
 pub use layers::stacks;
 pub use layouts::{Aim, Allowed, Ask, Layout, aims, layouts};
 pub use fine::{keep_sizes, sizes_beside};
-pub use ready::{Ready, is_open, marked, ready};
+pub use ready::{Ready, is_open, marked, ready, with_open_edge};
 pub use smaller::Swap;
 pub use trim::trim_print;
 
