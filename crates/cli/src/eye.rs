@@ -26,6 +26,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     let advisor = ecad_advice::Advisor::new(&board, &rules);
     let name = |n: NetId| &*board.nets[n.0 as usize];
     let is_named = |n: NetId| nets.iter().any(|part| name(n).contains(part));
+    crate::widths::about_stack(&advisor.lines.stack);
     let eyes = Eyes::new(&advisor, &board, |n| speed.filter(|_| nets.is_empty() || is_named(n)));
     let mut sights = eyes.sights(|all| nets.is_empty() || all.iter().any(|&n| is_named(n)));
     if sights.is_empty() {

@@ -86,7 +86,7 @@ fn sorts_fast_signals_by_their_impedance() {
         let (front, back) = (class.lines.first().unwrap(), class.lines.last().unwrap());
         assert_eq!((front.layer, back.layer), (Layer::F_CU, Layer::B_CU));
         for fit in class.lines.iter().filter_map(|l| l.fit.as_ref()) {
-            assert!((fit.ohms / class.wanted.ohms - 1.0).abs() < 0.1, "{}: {fit:?}", class.name);
+            assert!(fit.works_for(&class.wanted), "{}: {fit:?}", class.name);
         }
         // Memories need room to their neighbours, twice the height above the plane.
         let room = front.room.map(|r| f64::from(r) / f64::from(ecad_geom::MM));
@@ -141,4 +141,49 @@ fn stores_what_kicad_reads() {
     assert!(std::fs::read_to_string(&project).unwrap() == text, "the project is another one");
     assert!(std::fs::read_to_string(path.with_extension("kicad_dru")).unwrap() == rules, "the rules are others");
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A converter with four pairs and their clock to an FPGA, on a board with a plane so far below its inner tracks.
+fn converter(height: f64) -> Board {
+    let lanes = [("D1", "L16"), ("D2", "L9"), ("D3", "L18"), ("D4", "L20"), ("LCLK", "L14")];
+    let lines = |of: &dyn Fn(&str, &str, char) -> String| -> Vec<(String, String)> {
+        let both = lanes.iter().flat_map(|(lane, place)| ['P', 'N'].map(|side| (lane, place, side)));
+        let mut all: Vec<_> = both.map(|(lane, place, side)| (of(lane, place, side), format!("ADC_{lane}_{side}"))).collect();
+        all.push(("GND".to_owned(), "GND".to_owned()));
+        all
+    };
+    let parts = [
+        part("Package_DFN:QFN-48", "U1", "HMCAD1520", &lines(&|lane, _, side| format!("{lane}_{side}"))),
+        part("Package_BGA:BGA-256", "U2", "XC7A35T", &lines(&|_, place, side| format!("IO_{place}{side}_T2_DQS_15"))),
+    ];
+    let end = BLANK.rfind(')').unwrap();
+    let text = BLANK[..end].replacen("20240108", "20260206", 1);
+    let board = Board::open_as(Path::new(""), format!("{text}{})", parts.concat())).unwrap();
+    let mut stack = offer(&board, &Roles::of(&board)).with(6);
+    stack.build.between[2][0].height = height;
+    with_layers(&board, &stack)
+}
+
+#[test]
+fn a_layer_that_is_a_little_off_stays_open() {
+    let fit = |height: f64, class: usize| {
+        let mut plan = plan(&converter(height), Scope::Open);
+        assert_eq!(names(&plan), ["LVDS 100 ohm pair", "clock pair 100 ohm pair"]);
+        let line = plan.classes[class].lines.remove(1);
+        assert_eq!(&*line.layer.name(), "In2.Cu");
+        let is_barred = plan.classes[class].bad_layers().next().is_some() || line.fit.is_none();
+        (line.fit.map(|f| f.ohms.round()), line.missed.map(f64::round), is_barred)
+    };
+    // The thinnest lines have a little more than ninety per cent of what is wanted.
+    assert_eq!(fit(0.075, 0), (Some(91.0), None, false));
+    // 79 ohms are too few for LVDS, but a clock still takes them.
+    assert_eq!(fit(0.055, 0), (None, Some(79.0), true));
+    assert_eq!(fit(0.055, 1), (Some(79.0), None, false));
+}
+
+#[test]
+fn the_pairs_of_a_converter_are_equally_long() {
+    let plan = plan(&converter(0.1), Scope::Open);
+    let [group] = &plan.groups[..] else { panic!("{:?}", plan.groups) };
+    assert_eq!((group.name.as_str(), group.nets.len(), group.most), ("LVDS U1 to U2", 10, 20.0));
 }
