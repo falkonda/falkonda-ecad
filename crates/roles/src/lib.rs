@@ -173,22 +173,24 @@ impl Roles {
             }
         }
         let mut roles = Roles { parts, nets, bonds: Vec::new() };
-        roles.drop_lonely();
+        roles.drop_lonely(board);
         roles.name_nets(board);
         roles.find_regulators();
         roles.bonds = bond::find(&roles, drawn);
         roles
     }
 
-    /// Nets that join nothing are no nets.
-    fn drop_lonely(&mut self) {
-        for net in &mut self.nets {
+    /// Nets that join nothing are no nets, unless they are an area of copper, such as the ground of an antenna
+    /// with nothing but a plug.
+    fn drop_lonely(&mut self, board: &Board) {
+        for (i, net) in self.nets.iter_mut().enumerate() {
             let Some(first) = net.pads.first().copied() else {
                 net.kind = NetKind::None;
                 continue;
             };
             let number = |r: &PadRef| &self.parts[r.part as usize].pads[r.pad as usize].number;
-            if net.pads.iter().all(|r| r.part == first.part && number(r) == number(&first)) {
+            let has_area = || board.zones.iter().any(|z| z.net.0 as usize == i);
+            if net.pads.iter().all(|r| r.part == first.part && number(r) == number(&first)) && !has_area() {
                 net.kind = NetKind::None;
                 for r in net.pads.drain(..) {
                     self.parts[r.part as usize].pads[r.pad as usize].net = NetId::NONE;

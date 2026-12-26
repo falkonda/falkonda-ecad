@@ -22,6 +22,8 @@ pub(crate) struct Patches {
     pub boxes: Vec<Rect>,
     /// The plane under them.
     pub plane: usize,
+    /// Copper with these nets is part of it, too.
+    pub nets: Vec<NetId>,
 }
 
 const ERROR: i32 = 10_000;
@@ -36,12 +38,17 @@ fn is_patch(shape: &PolySet) -> bool {
     w.min(h) >= LEAST && w.max(h) <= 3.0 * w.min(h) && full > 0.7
 }
 
-/// A plug for one line: one pin, and the others are its screen.
-fn is_coaxial(advisor: &Advisor, part: usize) -> bool {
-    let p = &advisor.roles.parts[part];
-    let is_ground = |n: NetId| advisor.roles.kind(n) == NetKind::Ground;
-    let signals = p.pads.iter().filter(|p| p.net != NetId::NONE && !is_ground(p.net)).count();
-    p.kind == Kind::Connector && signals == 1 && p.pads.iter().filter(|p| is_ground(p.net)).count() >= 2
+/// The pin of a plug for one line, as a coaxial one is: all others are its screen, joined to an area of copper.
+fn pin_of(advisor: &Advisor, board: &Board, part: usize) -> Option<usize> {
+    let pads = &board.footprints[part].pads;
+    if advisor.roles.parts[part].kind != Kind::Connector || pads.len() < 3 {
+        return None;
+    }
+    (0..pads.len()).find(|&k| {
+        let mut screen = pads.iter().enumerate().filter(|p| p.0 != k).map(|p| p.1.net);
+        let one = screen.next().unwrap_or(NetId::NONE);
+        one != NetId::NONE && one != pads[k].net && screen.all(|n| n == one) && board.zones.iter().any(|z| z.net == one)
+    })
 }
 
 /// The ground on each layer, drawn once.
@@ -59,7 +66,7 @@ impl Planes<'_> {
             let mut all = PolySet::new();
             for i in outlines.on(name) {
                 if let Item::Zone(_, z) = i
-                    && matches!(advisor.roles.kind(z.net), NetKind::Ground)
+                    && advisor.roles.kind(z.net) == NetKind::Ground
                 {
                     all.append(outlines.polygons(i, name, 0, Fit::Inside));
                 }
@@ -83,6 +90,16 @@ impl Planes<'_> {
     }
 }
 
+/// Copper that touches lines without saying so.
+struct Drawn {
+    layer: usize,
+    net: NetId,
+    /// Its net joins no pads, or it has none.
+    is_loose: bool,
+    is_track: bool,
+    shape: PolySet,
+}
+
 /// All antennas made of patches. Nets in `seen` are something else already.
 pub(crate) fn patches(advisor: &Advisor, board: &Board, seen: &HashSet<NetId>) -> Vec<Antenna> {
     let layers = advisor.layers();
@@ -90,29 +107,35 @@ pub(crate) fn patches(advisor: &Advisor, board: &Board, seen: &HashSet<NetId>) -
         return Vec::new();
     }
     let known = vec![None; layers.len()];
+    let pins: Vec<Option<usize>> = (0..board.footprints.len()).map(|i| pin_of(advisor, board, i)).collect();
     let mut planes = Planes { advisor, outlines: Outlines::without_rules(board, ERROR), layers: layers.to_vec(), known };
     // Drawn copper has no net in most files, but touches something that has.
-    let mut drawn: Vec<(usize, NetId, PolySet)> = Vec::new();
+    // So do tracks of nets without any pad, as other programs leave them when a line is drawn over a patch.
+    let padded: HashSet<NetId> = board.footprints.iter().flat_map(|f| &f.pads).map(|p| p.net).collect();
+    let mut drawn: Vec<Drawn> = Vec::new();
     for l in [0, layers.len() - 1] {
         for i in planes.outlines.on(layers[l]) {
-            if let Item::Shape(_, s) = i
-                && !matches!(s.geometry, Geometry::Line(..))
-            {
-                drawn.push((l, s.net, planes.outlines.polygons(i, layers[l], 0, Fit::Inside)));
-            }
+            let (net, is_track) = match i {
+                Item::Shape(_, s) if !matches!(s.geometry, Geometry::Line(..)) => (s.net, false),
+                Item::Track(t) if !padded.contains(&t.net) => (t.net, true),
+                _ => continue,
+            };
+            let is_loose = net == NetId::NONE || !padded.contains(&net);
+            drawn.push(Drawn { layer: l, net, is_loose, is_track, shape: planes.outlines.polygons(i, layers[l], 0, Fit::Inside) });
         }
     }
     let is_held = |n: NetId| matches!(advisor.roles.kind(n), NetKind::Ground | NetKind::Supply);
     let mut out = Vec::new();
     for (i, f) in board.footprints.iter().enumerate() {
-        let is_plug = is_coaxial(advisor, i);
         for (k, pad) in f.pads.iter().enumerate() {
             let net = pad.net;
+            let is_plug = pins[i] == Some(k);
             let is_radio = || advisor.intent.net(net).bus == Bus::Radio || is_alone(board, net);
-            if net == NetId::NONE || seen.contains(&net) || is_held(net) || !(is_plug || is_radio()) {
+            // Pins that the schematic leaves open have no net, but can still touch copper that was drawn.
+            if seen.contains(&net) || is_held(net) || !is_plug && (net == NetId::NONE || !is_radio()) {
                 continue;
             }
-            let has_one = |a: &Antenna| a.net == net;
+            let has_one = |a: &Antenna| net != NetId::NONE && a.holds(net);
             if out.iter().any(has_one) {
                 continue;
             }
@@ -126,43 +149,51 @@ fn one(
     advisor: &Advisor,
     board: &Board,
     planes: &mut Planes,
-    drawn: &[(usize, NetId, PolySet)],
+    drawn: &[Drawn],
     [part, pad]: [usize; 2],
 ) -> Option<Antenna> {
-    let net = board.footprints[part].pads[pad].net;
+    let start = &board.footprints[part].pads[pad];
+    let net = start.net;
+    let is_own = |n: NetId| n != NetId::NONE && n == net;
     let layers = planes.layers.clone();
     let mut copper: Vec<(usize, PolySet)> = Vec::new();
     let mut boxes = Vec::new();
     let mut plane = None;
+    let mut nets: Vec<NetId> = Some(net).filter(|&n| n != NetId::NONE).into_iter().collect();
     for l in [0, layers.len() - 1] {
         let mut own = PolySet::new();
         let mut pieces: Vec<PolySet> = Vec::new();
         for i in planes.outlines.on(layers[l]) {
             let shape = || planes.outlines.polygons(i, layers[l], 0, Fit::Inside);
             match i {
-                Item::Track(t) if t.net == net => own.append(shape()),
-                Item::Zone(_, z) if z.net == net => pieces.push(shape()),
+                Item::Track(t) if is_own(t.net) => own.append(shape()),
+                Item::Zone(_, z) if is_own(z.net) => pieces.push(shape()),
                 // The pads of other parts, such as the plug, are not the antenna.
-                Item::Pad(f, p) if p.net == net && f.pads.len() == 1 => pieces.push(shape()),
+                Item::Pad(f, p) if is_own(p.net) && f.pads.len() == 1 => pieces.push(shape()),
+                Item::Pad(_, p) if is_own(p.net) || std::ptr::eq(p, start) => own.append(shape()),
                 _ => {}
             }
         }
         // What touches it, and what touches that.
-        let mut open: Vec<&PolySet> = drawn.iter().filter(|d| d.0 == l && (d.1 == NetId::NONE || d.1 == net)).map(|d| &d.2).collect();
+        let mut open: Vec<&Drawn> = drawn.iter().filter(|d| d.layer == l && (d.is_loose || d.net == net)).collect();
         own.simplify();
         pieces.iter().for_each(|p| own.append(p.clone()));
         loop {
             let before = open.len();
             open.retain(|&d| {
-                let is_near = d.bounds().touches(&own.bounds());
+                let is_near = d.shape.bounds().touches(&own.bounds());
                 let touches = is_near && {
                     let mut both = own.clone();
-                    both.intersect(d);
+                    both.intersect(&d.shape);
                     both.area() > 0.0
                 };
                 if touches {
-                    own.append(d.clone());
-                    pieces.push(d.clone());
+                    own.append(d.shape.clone());
+                    if d.is_track {
+                        nets.push(d.net);
+                    } else {
+                        pieces.push(d.shape.clone());
+                    }
                 }
                 !touches
             });
@@ -184,7 +215,10 @@ fn one(
         }
     }
     let plane = plane?;
-    let wiring = advisor.wiring(board, &[net]);
+    let &net = nets.first()?;
+    nets.sort_unstable_by_key(|n| n.0);
+    nets.dedup();
+    let wiring = advisor.wiring(board, &nets);
     let is_here = |p: &ecad_roles::PadRef| p.part as usize == part && p.pad as usize == pad;
     let ways = Ways::new(&wiring);
     // The only pad of its net is no joint of it.
@@ -214,15 +248,35 @@ fn one(
     };
     let own = (0..wiring.stretches.len()).collect();
     let band = Band::of(&[&board.nets[net.0 as usize]]);
-    let patches = Some(Patches { copper, boxes, plane });
+    let patches = Some(Patches { copper, boxes, plane, nets });
     let plug = Some(part as u32);
     Some(Antenna { net, part: None, plug, feed, own, wiring, band, patches })
 }
 
 impl Antenna {
+    /// Whether copper with this net is part of it.
+    pub(crate) fn holds(&self, net: NetId) -> bool {
+        self.net == net || self.patches.as_ref().is_some_and(|p| p.nets.contains(&net))
+    }
+
     /// How many patches it has. Other antennas have none.
     pub fn patches(&self) -> usize {
         self.patches.as_ref().map_or(0, |p| p.boxes.len())
+    }
+
+    /// The insulation between the patches and their ground: how thick, its permittivity, and its loss.
+    pub fn over(&self, advisor: &Advisor) -> Option<(f64, f64, f64)> {
+        let patches = self.patches.as_ref()?;
+        let at = middle(patches.boxes.first()?);
+        let layer = patches.copper.iter().find(|c| c.1.bounds().contains(at)).map_or(0, |c| c.0);
+        let (from, to) = (layer.min(patches.plane), layer.max(patches.plane));
+        let sheets = advisor.lines.stack.between[from..to].iter().flat_map(|b| &b.sheets);
+        // As capacitors one after the other.
+        let [thick, series, losses] = sheets.fold([0.0; 3], |[t, s, l], x| {
+            let one = x.height / x.permittivity;
+            [t + x.height, s + one, l + one * x.loss]
+        });
+        Some((thick, thick / series, losses / series))
     }
 
     /// About where the patches ring, in hertz, if the insulation under them is as in the stack of the board:
@@ -233,12 +287,8 @@ impl Antenna {
         let along = usize::from(self.feed.along[1].abs() > self.feed.along[0].abs());
         let sides = [mm(r.max.x - r.min.x), mm(r.max.y - r.min.y)];
         let (long, wide) = (sides[along], sides[1 - along]);
-        let layer = patches.copper.iter().find(|c| c.1.bounds().contains(middle(r))).map_or(0, |c| c.0);
-        let (from, to) = (layer.min(patches.plane), layer.max(patches.plane));
-        let sheets = advisor.lines.stack.between[from..to].iter().flat_map(|b| &b.sheets);
-        let (thick, series) = sheets.fold((0.0, 0.0), |(t, s), x| (t + x.height, s + x.height / x.permittivity));
+        let (thick, e, _) = self.over(advisor)?;
         // After Hammerstad.
-        let e = thick / series;
         let slow = (e + 1.0) / 2.0 + (e - 1.0) / 2.0 / (1.0 + 12.0 * thick / wide).sqrt();
         let more = 0.412 * thick * (slow + 0.3) * (wide / thick + 0.264) / ((slow - 0.258) * (wide / thick + 0.8));
         Some(2.997_924_58e11 / (2.0 * (long + 2.0 * more) * slow.sqrt()))

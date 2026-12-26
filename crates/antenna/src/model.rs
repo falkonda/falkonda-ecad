@@ -113,7 +113,7 @@ impl Model {
     /// The first antenna, with others beside it that end in 50 ohms each.
     pub fn among(advisor: &Advisor, board: &Board, all: &[&Antenna], options: Options) -> Result<Model, String> {
         let antenna = all[0];
-        let is_own_net = |n: NetId| all.iter().any(|a| a.net == n);
+        let is_own_net = |n: NetId| all.iter().any(|a| a.holds(n));
         let layers = advisor.layers();
         let stack = &advisor.lines.stack;
         let outlines = Outlines::without_rules(board, ERROR);
@@ -205,6 +205,15 @@ impl Model {
             has_ground |= rest.area() > 25.0 * f64::from(MM).powi(2);
             // Narrow gaps between tracks, pads and areas are none for these waves.
             let narrow = nm(0.4 * step.max(0.4));
+            // But the way that its own holes go through a plane has to stay open, however small it is.
+            let mut openings = PolySet::new();
+            for b in all.iter().flat_map(|a| &a.wiring.barrels).filter(|b| around.contains(b.at) && !rest.contains(b.at)) {
+                let on = l.checked_sub(b.layers[0]).and_then(|k| b.on.get(k));
+                let known = on.and_then(|o| o.opening).unwrap_or(0.0) / 2.0;
+                let half = nm(known.max(1.1 * step));
+                openings.append(rectangle(Rect { min: b.at, max: b.at }.grown(half)));
+            }
+            openings.simplify();
             let mut joined = rest.clone();
             joined.inflate_joined(narrow, Corners::ChamferAcute, ERROR);
             joined.inflate(-narrow, Corners::ChamferAcute, ERROR);
@@ -213,6 +222,7 @@ impl Model {
             joined.subtract(&room);
             rest.union(&joined);
             tidy(&mut rest, step);
+            rest.subtract(&openings);
             let mut all = own[l].clone();
             all.append(rest);
             all.simplify();

@@ -16,8 +16,8 @@ use std::f64::consts::TAU;
 const LIGHT: f64 = 2.997_924_58e11;
 /// Fewer than this make no beam worth steering.
 const FEWEST: usize = 4;
-/// So many neighbours on each side count. Those further away change little.
-const BESIDE: f64 = 2.2;
+/// So many neighbours on each side count, in a row and in a grid. Those further away change little.
+const BESIDE: [f64; 2] = [2.2, 1.2];
 
 /// Antennas that are alike.
 #[derive(Clone, Debug)]
@@ -34,13 +34,13 @@ pub struct Array {
 
 /// An array whose middle antenna was calculated.
 pub struct Beams {
-    run: Run,
+    /// By way.
+    cuts: Vec<Cut>,
     pub seen: Seen,
     array: Array,
     /// The neighbours in [`Seen::others`], by their place in `members`.
     near: Vec<usize>,
     hertz: f64,
-    height: f64,
     /// What was left out or is only about right.
     pub remarks: Vec<String>,
 }
@@ -159,7 +159,7 @@ impl Array {
         let is_near = |&i: &usize| {
             let s = [self.places[i][0] - here[0], self.places[i][1] - here[1]];
             let steps = self.ways.iter().enumerate().map(|(w, way)| (s[0] * way[0] + s[1] * way[1]).abs() / self.step(w).powi(2));
-            i != self.middle && steps.fold(0.0, f64::max) < BESIDE
+            i != self.middle && steps.fold(0.0, f64::max) < BESIDE[usize::from(self.ways.len() > 1)]
         };
         let near: Vec<usize> = (0..self.members.len()).filter(is_near).collect();
         let mut used = vec![all[self.members[self.middle]]];
@@ -168,7 +168,40 @@ impl Array {
         let run = model.run(goes_on);
         let seen = model.seen(&run);
         let height = model.flat.copper.iter().map(|c| c.height).fold(0.0, f64::max);
-        Ok(Beams { run, seen, array: self.clone(), near, hertz, height, remarks: model.remarks })
+        let strongest = seen.far.first().map(|f| f.towards);
+        let cut = |w: &[f64; 2]| Cut::of(&run, *w, strongest, [here[0], here[1], height]);
+        let cuts = self.ways.iter().map(cut).collect();
+        Ok(Beams { cuts, seen, array: self.clone(), near, hertz, remarks: model.remarks })
+    }
+}
+
+/// What the middle antenna sends across the board along one of the ways, with its neighbours around it.
+struct Cut {
+    angles: Vec<f64>,
+    ways: Vec<[f64; 3]>,
+    one: Vec<[Complex; 2]>,
+}
+
+impl Cut {
+    /// Along a line through the strongest place of a single antenna, which can be tilted across the way.
+    fn of(run: &Run, way: [f64; 2], strongest: Option<[f64; 2]>, middle: [f64; 3]) -> Cut {
+        let long = way[0].hypot(way[1]);
+        let unit = way.map(|v| v / long);
+        let tilt = strongest.map_or(0.0, |at| {
+            let [down, around] = at.map(f64::to_radians);
+            down.sin() * (around.cos() * -unit[1] + around.sin() * unit[0])
+        });
+        let most = (1.0 - tilt * tilt).max(0.0).sqrt();
+        let angles = (-360..=360).map(|i| f64::from(i) / 4.0).filter(|a: &f64| a.to_radians().sin().abs() < most);
+        let angles: Vec<f64> = angles.collect();
+        let towards = |a: &f64| {
+            let s = a.to_radians().sin();
+            let flat = [0, 1].map(|d| s * unit[d] + tilt * [-unit[1], unit[0]][d]);
+            [flat[0], flat[1], (1.0 - flat[0].powi(2) - flat[1].powi(2)).max(0.0).sqrt()]
+        };
+        let ways: Vec<[f64; 3]> = angles.iter().map(towards).collect();
+        let one = run.waves(0, &ways, middle);
+        Cut { angles, ways, one }
     }
 }
 
@@ -198,22 +231,9 @@ impl Beams {
         let from_here = |i: usize| [0, 1].map(|d| self.array.places[i][d] - here[d]);
         let along = |s: [f64; 2]| s[0] * unit[0] + s[1] * unit[1];
         let phase = |i: usize| -wave * to * along(from_here(i));
-        // Along a line through the strongest place of a single antenna across the way, which can be tilted.
-        let tilt = self.seen.far.first().map_or(0.0, |f| {
-            let [down, around] = f.towards.map(f64::to_radians);
-            down.sin() * (around.cos() * -unit[1] + around.sin() * unit[0])
-        });
-        // The far fields have y as on the board, where it goes down.
-        let most = (1.0 - tilt * tilt).max(0.0).sqrt();
-        let angles: Vec<f64> = (-360..=360).map(|i| f64::from(i) / 4.0).filter(|a| a.to_radians().sin().abs() < most).collect();
-        let ways: Vec<[f64; 3]> = angles.iter().map(|a| {
-            let s = a.to_radians().sin();
-            let flat = [0, 1].map(|d| s * unit[d] + tilt * [-unit[1], unit[0]][d]);
-            [flat[0], flat[1], (1.0 - flat[0].powi(2) - flat[1].powi(2)).max(0.0).sqrt()]
-        }).collect();
-        let one = self.run.waves(0, &ways, [here[0], here[1], self.height]);
+        let Cut { angles, ways, one } = &self.cuts[way];
         let count = self.array.places.len();
-        let cut: Vec<(f64, f64)> = angles.iter().zip(&ways).zip(&one).map(|((&a, w), e)| {
+        let cut: Vec<(f64, f64)> = angles.iter().zip(ways).zip(one).map(|((&a, w), e)| {
             let sum = (0..count).fold(Complex::from(0.0), |sum, i| {
                 let s = from_here(i);
                 sum + turn(phase(i) + wave * (w[0] * s[0] + w[1] * s[1]))

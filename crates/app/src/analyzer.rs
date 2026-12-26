@@ -11,7 +11,7 @@ use crate::smith::{Shown, Trace, smith};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
 use ecad_advice::Advisor;
-use ecad_antenna::{Band, Coil, Found, Model, NFC, Options, coils, find};
+use ecad_antenna::{Array, Band, Coil, Found, Model, NFC, Options, arrays, coils, find};
 use ecad_board::{Board, NetId};
 use ecad_channel::SURFACE;
 use ecad_geom::Pt;
@@ -20,7 +20,8 @@ use ecad_rules::Rules;
 use ecad_scene::{Ink, Source, Surface};
 use ecad_shape::Places;
 use ecad_vna::{
-    Advice, Load, Need, OFF, Part, Radio, Tuning, as_measured, overtones, radiates, radio, way,
+    Advice, Load, Need, OFF, Part, Radio, Row, Tuning, as_measured, band_by_size, insulation,
+    overtones, radiates, radio, way,
 };
 use ecad_wave::dense::Square;
 use ecad_wave::touchstone::{impedance, ports_by_name};
@@ -56,6 +57,8 @@ pub(crate) enum Place {
 enum What {
     Radio(Found),
     Coil(Box<Coil>),
+    /// Some that are alike and send together.
+    Row(Vec<ecad_antenna::Antenna>, Array),
 }
 
 struct Antenna {
@@ -66,6 +69,8 @@ struct Antenna {
     /// Where it is joined, and what it is for.
     at: Pt,
     band: Option<Band>,
+    /// One of many that are alike. It is not in the list, but there for who clicks it on the board.
+    is_quiet: bool,
 }
 
 /// What has to be known of a board first.
@@ -90,6 +95,7 @@ struct Answer {
     fixes: Vec<(Option<u32>, String)>,
     after: Vec<String>,
     sure: Vec<String>,
+    row: Option<Row>,
 }
 
 struct Running {
@@ -157,6 +163,8 @@ pub(crate) struct Analyzer {
     asks_maker: bool,
     /// The frequency under the pointer.
     here: Option<f64>,
+    /// Where a beam is steered to: along which way, and by how many degrees.
+    beam: (usize, f64),
 }
 
 /// What was pressed in the panel.
@@ -169,6 +177,7 @@ enum Pressed {
     Go(u32),
     File { is_maker: bool },
     NoFile { is_maker: bool },
+    Beam(usize, f64),
 }
 
 fn name_of(board: &Board, p: PadRef) -> String {
@@ -201,11 +210,40 @@ impl Known {
                 at: f.pads[start.pad as usize].position,
                 band: Some(NFC),
                 what: What::Coil(Box::new(c)),
+                is_quiet: false,
             }
         });
-        let antennas = find(&advisor, &board).into_iter().filter_map(|found| {
-            let (net, part, at, band) = match &found {
-                Found::Copper(a) => (a.net, a.part, a.start().at, a.band),
+        let found = find(&advisor, &board);
+        let copper: Vec<&ecad_antenna::Antenna> = found
+            .iter()
+            .filter_map(|f| if let Found::Copper(a) = f { Some(a) } else { None })
+            .collect();
+        // What nobody says is told by the size, if it can be.
+        let band_of = |a: &ecad_antenna::Antenna| {
+            let by_size = || {
+                let [from, to] = band_by_size(&advisor, a)?;
+                Some(Band { name: "by its size", from, to })
+            };
+            a.band.or_else(by_size)
+        };
+        let mut alike = Vec::new();
+        let mut rows = Vec::new();
+        for array in arrays(&copper) {
+            let own: Vec<_> = array.members.iter().map(|&i| copper[i].clone()).collect();
+            let names = |i: usize| ecad_vna::name(&board, &own[i]).unwrap_or_default();
+            let name = format!("{} together, {} to {}", own.len(), names(0), names(own.len() - 1));
+            let first = &own[array.middle];
+            let (at, band) = (first.start().at, band_of(first));
+            alike.extend(own.iter().map(|a| a.net));
+            // They are counted anew, as only its own ones go along.
+            let array = Array { members: (0..own.len()).collect(), ..array };
+            let what = What::Row(own, array);
+            let nets = [NetId::NONE; 2];
+            rows.push(Antenna { name, what, nets, part: None, at, band, is_quiet: false });
+        }
+        let antennas = found.iter().filter_map(|found| {
+            let (net, part, at, band) = match found {
+                Found::Copper(a) => (a.net, a.plug.or(a.part), a.start().at, band_of(a)),
                 &Found::Part { net, part } | &Found::Plug { net, part } => {
                     let f = &board.footprints[part as usize];
                     let at = f.pads.iter().find(|p| p.net == net)?.position;
@@ -222,9 +260,11 @@ impl Known {
             let on = name_of_net(net);
             let name = part_name.unwrap_or_else(|| "Antenna of tracks".to_owned());
             let name = format!("{name} on {on}");
-            Some(Antenna { name, what: What::Radio(found), nets: [net; 2], part, at, band })
+            let is_quiet = alike.contains(&net);
+            let what = What::Radio(found.clone());
+            Some(Antenna { name, what, nets: [net; 2], part, at, band, is_quiet })
         });
-        let antennas = antennas.chain(wound).collect();
+        let antennas = rows.into_iter().chain(antennas).chain(wound).collect();
         Known { board, advisor, antennas }
     }
 
@@ -282,7 +322,12 @@ impl Known {
     /// Whether it takes many seconds.
     fn is_slow(&self, place: &Place) -> bool {
         let Place::Antenna(name) = place else { return false };
-        self.antenna(name).is_some_and(|a| matches!(a.what, What::Radio(Found::Copper(_))))
+        self.antenna(name).is_some_and(|a| matches!(a.what, What::Radio(Found::Copper(_)) | What::Row(..)))
+    }
+
+    fn is_row(&self, place: &Place) -> bool {
+        let Place::Antenna(name) = place else { return false };
+        self.antenna(name).is_some_and(|a| matches!(a.what, What::Row(..)))
     }
 
     fn measure(
@@ -299,10 +344,42 @@ impl Known {
                 match &a.what {
                     What::Radio(found) => self.radiates(found, maker, band.or(a.band), stop),
                     What::Coil(c) => Ok(self.rings(c, chip)),
+                    What::Row(all, array) => self.send_together(all, array, band.or(a.band), stop),
                 }
             }
             Place::Way(from, to) => self.leads(*from, *to),
         }
+    }
+
+    fn send_together(
+        &self,
+        all: &[ecad_antenna::Antenna],
+        array: &Array,
+        band: Option<Band>,
+        stop: &AtomicBool,
+    ) -> Result<Answer, String> {
+        let band = band.map_or(USUAL, |b| [b.from, b.to]);
+        let all: Vec<&ecad_antenna::Antenna> = all.iter().collect();
+        let mut goes_on = |_| !stop.load(Ordering::Relaxed);
+        let (advisor, board) = (&self.advisor, &self.board);
+        let row = Row::of(advisor, board, &all, array, band, None, None, &mut goes_on)?;
+        if stop.load(Ordering::Relaxed) {
+            return Err("it was stopped".to_owned());
+        }
+        let seen = &row.beams.seen;
+        Ok(Answer {
+            is_coil: false,
+            band: Some(band),
+            now: Trace { hertz: seen.hertz.clone(), back: seen.back.clone() },
+            better: None,
+            through: None,
+            head: row.head(),
+            said: vec![format!("{}.", row.title())],
+            fixes: Vec::new(),
+            after: row.about(),
+            sure: Row::how_sure(),
+            row: Some(row),
+        })
     }
 
     fn rings(&self, coil: &Coil, chip: Option<f64>) -> Answer {
@@ -349,6 +426,7 @@ impl Known {
             fixes: Vec::new(),
             after,
             sure: vec![Tuning::how_sure()],
+            row: None,
         }
     }
 
@@ -375,7 +453,10 @@ impl Known {
         let (load, seen, sure) = match found {
             Found::Copper(copper) => {
                 let middle = (band[0] * band[1]).sqrt();
-                let (from, to) = (0.6 * middle, 1.5 * middle);
+                // Patches ring sharply, and by their size it is known where.
+                let ends = if copper.patches() > 0 { [0.8, 1.2] } else { [0.6, 1.5] };
+                let [from, to] = ends.map(|e| e * middle);
+                said.extend(insulation(&self.advisor, copper).map(|l| format!("{l}.")));
                 let options = Options {
                     from,
                     to,
@@ -448,7 +529,7 @@ impl Known {
         let better = (on.best != on.now && !fixes.is_empty()).then(|| with(&on.best.parts));
         let head = (head, on.now.least >= FAIR);
         let (is_coil, band) = (false, Some(band));
-        Ok(Answer { is_coil, band, now, better, through: None, head, said, fixes, after, sure })
+        Ok(Answer { is_coil, band, now, better, through: None, head, said, fixes, after, sure, row: None })
     }
 
     fn overtones(
@@ -539,7 +620,7 @@ impl Known {
         let now = Trace { hertz, back };
         let (fixes, after) = Default::default();
         let (is_coil, band, better) = (false, None, None);
-        Ok(Answer { is_coil, band, now, better, through, head, said, fixes, after, sure })
+        Ok(Answer { is_coil, band, now, better, through, head, said, fixes, after, sure, row: None })
     }
 }
 
@@ -927,6 +1008,7 @@ impl App {
                 let folder = self.doc.as_ref().and_then(|d| d.path.parent()).map(PathBuf::from);
                 self.requests.push(Request::ChooseMeasured(folder));
             }
+            Some(Pressed::Beam(way, angle)) => self.analyzer.beam = (way, angle),
             Some(Pressed::NoFile { is_maker: false }) => self.analyzer.measured = None,
             Some(Pressed::NoFile { is_maker: true }) => {
                 if let Some((place, _)) = self.analyzer.maker.take() {
@@ -1034,6 +1116,72 @@ fn curve(
     })
 }
 
+/// How strongly antennas send together by angle, with a slider that turns their beam.
+fn beam(ui: &mut Ui, at: Area, y: &mut f32, row: &Row, beam: (usize, f64)) -> Option<Pressed> {
+    /// So far a slider steers to each side.
+    const MOST: f64 = 60.0;
+    let ways = row.beams.array().ways.len();
+    let (way, angle) = (beam.0.min(ways - 1), beam.1);
+    let mut pressed = None;
+    let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
+    if ways > 1 {
+        let mut line = Area { y: *y, h: theme::BUTTON, ..at };
+        for w in 0..ways {
+            let label = row.way(w);
+            let place = line.cut_left(ui.width(label, body) + 16.0);
+            if ui.button(&format!("way {w}"), place, label, w == way) && w != way {
+                pressed = Some(Pressed::Beam(w, angle));
+            }
+        }
+        *y += theme::BUTTON + GAP;
+    }
+    let mut line = Area { y: *y, h: theme::BUTTON, ..at };
+    *y += theme::BUTTON;
+    ui.text(line.cut_left(74.0), Side::Left, "Turn beam", body);
+    ui.text(line.cut_right(40.0), Side::Right, &format!("{angle:.0}\u{b0}"), body);
+    if let Some(v) = ui.slider("beam", line, ((angle / MOST + 1.0) / 2.0) as f32) {
+        pressed = Some(Pressed::Beam(way, ((f64::from(v) * 2.0 - 1.0) * MOST).round()));
+    }
+    let now = row.beams.steer(way, angle);
+    let loud = |g: f64| 10.0 * g.max(1e-9).log10();
+    let trace = |b: &ecad_antenna::Beam| -> Vec<[f64; 2]> {
+        b.cut.iter().map(|&(a, g)| [a, loud(g)]).collect()
+    };
+    let straight = &row.steered[way][0];
+    let top = (loud(straight.gain) / 5.0).ceil() * 5.0;
+    let levels = (0..6).map(|i| top - 5.0 * f64::from(i));
+    let ticks = (-2..=2).map(|i| 30.0 * f64::from(i));
+    let plot = Plot {
+        words: "How strongly it sends, by angle",
+        trace: trace(&now),
+        more: vec![(trace(straight), theme::PANEL_EDGE)],
+        band: None,
+        along: [-90.0, 90.0],
+        up: [top - 30.0, top + 1.0],
+        ticks: ticks.map(|t| (t, format!("{t:.0}\u{b0}"))).collect(),
+        levels: levels.map(|v| (v, format!("{v:.0} dBi"), theme::PANEL_EDGE)).collect(),
+        limit: None,
+        dot: None,
+    };
+    plot.show(ui, at, y, |a, g| format!("{a:.0}\u{b0}: {g:.1} dBi"));
+    let mut words = format!(
+        "{:.1} dBi at {:.0}\u{b0}, {:.0}\u{b0} wide. Each antenna is fed {:.0}\u{b0} of phase after the one before.",
+        loud(now.gain),
+        now.at,
+        now.width,
+        now.phase.rem_euclid(360.0),
+    );
+    if let Some((part, a)) = now.side {
+        words += &format!(" The strongest other direction is {a:.0}\u{b0}, {:.0} dB weaker.", -loud(part));
+    }
+    let lost = 100.0 * now.back.powi(2);
+    words += &format!(" {lost:.0} % of the power comes back.");
+    let place = Area { y: *y, h: 1e4, ..at };
+    let color = if lost > 10.0 { text(theme::SMALL, theme::WARNING) } else { small };
+    *y += ui.paragraph(place, &words, STEP, color) + GAP;
+    pressed
+}
+
 impl Analyzer {
     fn show(&mut self, ui: &mut Ui, area: Area) -> Option<Pressed> {
         let mut pressed = None;
@@ -1058,10 +1206,13 @@ impl Analyzer {
                 return y - at.y;
             };
             // A single one needs no list.
-            let others = known.antennas.len() > 1 || !matches!(of.picked, Some(Place::Antenna(_)));
+            let others = known.antennas.iter().filter(|a| !a.is_quiet).count() > 1 || !matches!(of.picked, Some(Place::Antenna(_)));
             for a in known.antennas.iter().filter(|_| others) {
                 let place = Place::Antenna(a.name.clone());
                 let is_on = of.picked.as_ref() == Some(&place);
+                if a.is_quiet && !is_on {
+                    continue;
+                }
                 let row = Area::new(at.x, y, at.w, theme::ROW);
                 y += theme::ROW;
                 let r = ui.sense(id(("antenna", &a.name)), row);
@@ -1123,6 +1274,7 @@ impl Analyzer {
             if let Some(r) = of.running.as_ref().filter(|r| r.place == *picked) {
                 let s = r.since.elapsed().as_secs();
                 let words = match r.is_slow {
+                    true if known.is_row(picked) => format!("Following the waves through some of them side by side: {s} s. It takes a few minutes, and you can go on working."),
                     true => format!("Following the waves through the antenna: {s} s. It takes 15 to 60."),
                     false => "Measuring".to_owned(),
                 };
@@ -1158,6 +1310,11 @@ impl Analyzer {
                 let mut shown = vec![Shown { trace: &trace, color: theme::TEXT, is_dots: false }];
                 shown.extend(measured.iter().map(|trace| Shown { trace, color: theme::QUIET, is_dots: true }));
                 here = curve(ui, screen, &mut y, ("Gets through", false), &shown, None);
+            }
+            if let Some(row) = &answer.row {
+                if let Some(p) = beam(ui, screen, &mut y, row, of.beam) {
+                    pressed = Some(p);
+                }
             }
             let measured = of.measured.as_ref().map(|m| Trace::of(&m.values, 0));
             let mut shown = vec![Shown { trace: &answer.now, color: theme::TEXT, is_dots: false }];
@@ -1230,7 +1387,7 @@ impl Analyzer {
             says(ui, &mut y, &words);
             }
 
-            if known.is_slow(picked) && !seen.is_old {
+            if known.is_slow(picked) && !known.is_row(picked) && !seen.is_old {
                 ui.text(Area { h: 22.0, ..inner(y) }, Side::Left, "Overtones", body.semibold());
                 y += 24.0;
                 says(ui, &mut y, "A chip makes its frequency two and three times over, too, and the antenna sends that.");

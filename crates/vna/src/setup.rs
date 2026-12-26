@@ -244,6 +244,10 @@ pub fn radio(
         return Ok(beside());
     };
     let Some(antenna_node) = load.node(board, &channel) else { return Ok(beside()) };
+    // A plug that feeds it right where it begins.
+    if chip_node == antenna_node {
+        return Ok(beside());
+    }
     let mut nodes = vec![chip_node, antenna_node];
     let mut network: Network = channel.network.clone();
     let mut spots = Vec::new();

@@ -1,11 +1,11 @@
 use ecad_advice::Advisor;
-use ecad_antenna::{Antenna, Band, Case, Found, Model, Options, Seen, coils, find};
+use ecad_antenna::{Antenna, Band, Case, Found, Model, Options, Seen, arrays, coils, find};
 use ecad_board::{Board, NetId};
 use ecad_roles::PadRef;
 use ecad_rules::Rules;
 use ecad_shape::Places;
 use ecad_sim::Complex;
-use ecad_vna::{Advice, Curve, Load, OFF, Part, Radio, as_measured, overtones, picture, radiates, radio, ringing, way};
+use ecad_vna::{Advice, Curve, Load, OFF, Part, Radio, as_measured, overtones, picture, band_by_size, insulation, radiates, radio, ringing, way};
 use ecad_wave::dense::Square;
 use ecad_wave::touchstone::ports_by_name;
 use ecad_wave::Touchstone;
@@ -27,6 +27,8 @@ struct Wanted<'a> {
     step: Option<f64>,
     tolerances: bool,
     harmonics: bool,
+    /// Where antennas that send together shall send to, in degrees.
+    beam: Option<f64>,
     /// Inside the chip of a coil, in farads.
     chip: Option<f64>,
 }
@@ -53,6 +55,10 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
             "--step" => wanted.step = Some(number(next("a length in mm")?)?),
             "--chip" => wanted.chip = Some(number(next("the capacitor inside the chip in pF")?)? * 1e-12),
             "--tolerances" => wanted.tolerances = true,
+            "--beam" => {
+                let angle = next("an angle in degrees, such as 30")?.parse::<f64>().ok().filter(|a| a.abs() < 90.0);
+                wanted.beam = Some(angle.ok_or("--beam needs an angle from -89 to 89 degrees")?);
+            }
             "--harmonics" => wanted.harmonics = true,
             _ if o.starts_with("--") => return Err(format!("unknown option {o}").into()),
             _ => wanted.places.push(o),
@@ -213,11 +219,30 @@ fn antennas(advisor: &Advisor, board: &Board, wanted: &Wanted, over: Option<&Tou
         }
     }
     let is_coil = |net: NetId| coils.iter().any(|c| c.nets.contains(&net));
-    for found in find(advisor, board) {
+    let found = find(advisor, board);
+    let copper: Vec<&Antenna> = found.iter().filter_map(|f| if let Found::Copper(a) = f { Some(a) } else { None }).collect();
+    let mut together: Vec<NetId> = Vec::new();
+    for array in arrays(&copper).iter().filter(|_| wanted.places.is_empty()) {
+        any = true;
+        let first = copper[array.members[0]];
+        together.extend(array.members.iter().map(|&i| copper[i].net));
+        let band = wanted.band.or(first.band.map(|b| [b.from, b.to])).or_else(|| band_by_size(advisor, first));
+        let band = band.ok_or("nothing tells the band of the antennas; give it with --band")?;
+        let asked = crate::beam::Asked { band, step: wanted.step, angle: wanted.beam, picture: wanted.picture };
+        crate::beam::tell(advisor, board, &copper, array, &asked)?;
+        println!("  One of them alone: ecad vna BOARD {}", ecad_vna::name(board, first).unwrap_or_default());
+    }
+    if wanted.beam.is_some() && together.is_empty() {
+        return Err("a beam needs at least four antennas that are alike, side by side; there are none here".into());
+    }
+    for found in found.clone() {
+        if matches!(&found, Found::Copper(a) if together.contains(&a.net)) {
+            continue;
+        }
         match found {
             Found::Copper(Antenna { net, .. }) | Found::Part { net, .. } | Found::Plug { net, .. } if is_coil(net) => {}
             Found::Copper(a) => {
-                let name = a.part.map_or_else(|| "The antenna of tracks".to_owned(), name);
+                let name = ecad_vna::name(board, &a).unwrap_or_else(|| "The antenna of tracks".to_owned());
                 if is_wanted(&name) {
                     any = true;
                     antenna(advisor, board, &a, &name, wanted, over)?;
@@ -308,10 +333,12 @@ fn antenna(
 ) -> Result<()> {
     let band = wanted.band.or(a.band.map(|b| [b.from, b.to]));
     let is_guess = band.is_none();
-    let band = band.unwrap_or([2400e6, 2483.5e6]);
+    let band = band.or_else(|| band_by_size(advisor, a)).unwrap_or([2400e6, 2483.5e6]);
     let middle = (band[0] * band[1]).sqrt();
-    let mut from = 0.6 * middle;
-    let mut to = 1.5 * middle;
+    // Patches ring sharply, and by their size it is known where.
+    let [low, high] = if a.patches() > 0 { [0.8, 1.2] } else { [0.6, 1.5] };
+    let mut from = low * middle;
+    let mut to = high * middle;
     if let Some(m) = over {
         // Room for what was measured, but not so much that it takes for ever.
         from = from.min(m.hertz[0].max(0.4 * middle));
@@ -328,6 +355,7 @@ fn antenna(
     };
     let what = board.nets[a.net.0 as usize].trim_start_matches('/');
     println!("{name} on {what}, for {:.0} to {:.1} MHz{}", band[0] / 1e6, band[1] / 1e6, if is_guess { " (a guess; --band changes it)" } else { "" });
+    insulation(advisor, a).iter().for_each(|l| println!("  {l}."));
     let model = Model::new(advisor, board, a, options.clone())?;
     model.remarks.iter().for_each(|r| println!("  {r}."));
     let seen = model.solve(&mut |_| true);

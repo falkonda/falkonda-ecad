@@ -1,5 +1,6 @@
 //! What comes back, as the two pictures that every network analyzer shows.
 
+use ecad_antenna::Beam;
 use ecad_wave::Complex;
 
 /// One measurement or calculation.
@@ -10,6 +11,8 @@ pub struct Curve<'a> {
 }
 
 const COLOURS: [&str; 3] = ["#2563c9", "#d9601a", "#6b7280"];
+/// One for each angle, from the first one on.
+const STEERED: [&str; 5] = ["#2563c9", "#0e8a7d", "#8a6d00", "#d9601a", "#b0307a"];
 const GRID: &str = "#dfe3e8";
 const INK: &str = "#1f2933";
 const QUIET: &str = "#5b6672";
@@ -144,6 +147,42 @@ pub fn picture(title: &str, curves: &[Curve], band: Option<[f64; 2]>) -> String 
             out += &line(inside.map(|(_, v)| (mx + r * v.re, my - r * v.im)), colour, 5.0);
         }
         out += &named(i, c.name);
+    }
+    out + "</svg>\n"
+}
+
+/// How strongly antennas send together, by angle, for each way that their beam is steered to, as SVG.
+pub fn beams(title: &str, all: &[Beam]) -> String {
+    let [left, top, wide, high] = PLOT;
+    const DEEP: f64 = 35.0;
+    let loud = |g: f64| 10.0 * g.max(1e-9).log10();
+    let most = all.iter().map(|b| loud(b.gain)).fold(0.0, f64::max);
+    let most = (most / 5.0).ceil() * 5.0;
+    let x = |a: f64| left + (a + 90.0) / 180.0 * wide;
+    let y = |g: f64| top + (most - loud(g)).clamp(0.0, DEEP) / DEEP * high;
+    let mut out = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 500" font-family="system-ui, sans-serif"><rect width="640" height="500" fill="#ffffff"/>"##,
+    );
+    out += &text(left, 30.0, "start", INK, 15.0, title);
+    for i in 0..=7 {
+        let d = most - 5.0 * f64::from(i);
+        let h = top + 5.0 * f64::from(i) / DEEP * high;
+        out += &line([(left, h), (left + wide, h)].into_iter(), GRID, 1.0);
+        out += &text(left - 8.0, h + 4.0, "end", QUIET, 12.0, &format!("{:.0} dBi", d + 0.0));
+    }
+    for i in -3..=3 {
+        let a = 30.0 * f64::from(i);
+        out += &line([(x(a), top), (x(a), top + high)].into_iter(), GRID, 1.0);
+        out += &text(x(a), top + high + 18.0, "middle", QUIET, 12.0, &format!("{a:.0}\u{b0}"));
+    }
+    out += &text(left + wide / 2.0, top + high + 38.0, "middle", QUIET, 12.0, "Angle from straight ahead");
+    // From weak to strong colour, the first one the strongest.
+    for (i, b) in all.iter().enumerate().rev() {
+        let colour = STEERED[i % STEERED.len()];
+        out += &line(b.cut.iter().map(|&(a, g)| (x(a), y(g))), colour, if i == 0 { 2.5 } else { 1.5 });
+        let at = left + wide / all.len() as f64 * i as f64;
+        out += &format!(r#"<rect x="{at:.1}" y="476" width="16" height="4" fill="{colour}"/>"#);
+        out += &text(at + 22.0, 482.0, "start", INK, 13.0, &format!("{:.0}\u{b0}", b.wanted));
     }
     out + "</svg>\n"
 }

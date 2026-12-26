@@ -2,12 +2,14 @@
 //! shows what a real one would: how much comes back, how much gets through, and which parts would make it
 //! better.
 
+mod beam;
 mod chart;
 mod coil;
 mod fit;
 mod setup;
 mod words;
 
+pub use beam::{HEADER, Row, band_by_size, insulation, line, name};
 pub use chart::{Curve, picture, ringing};
 pub use coil::{Need, Tuning};
 pub use fit::{Fit, Fitted, Part, Spot, fit};

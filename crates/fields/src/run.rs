@@ -214,12 +214,20 @@ impl Run {
         let look = (2.0 / self.pulse.middle / self.step).ceil() as usize;
         // On a long antenna a wave is away from the feed for a while before it comes back.
         let away = look.max((self.there_and_back() / self.step).ceil() as usize);
-        self.go((2.0 * self.pulse.at / self.step) as usize + away);
+        let first = (2.0 * self.pulse.at / self.step) as usize + away;
+        while self.steps < first {
+            self.go(look.min(first - self.steps));
+            if !goes_on(self.time()) {
+                return;
+            }
+        }
         loop {
             self.go(look);
             let far = 10f64.powf(-down / 20.0);
+            let loudest = self.sources.iter().map(|s| largest(&s.volts)).fold(1e-30, f64::max);
             let is_known = |s: &Source| {
-                let most = largest(&s.volts).max(1e-30);
+                // What hardly gets anything does not have to be known better than the rest.
+                let most = largest(&s.volts).max(0.3 * loudest);
                 let left = largest(&s.volts[s.volts.len() - away..]);
                 left < far * most || self.around.is_none() && self.rest(s).is_some_and(|(_, wrong)| wrong < 0.5 * far * most)
             };

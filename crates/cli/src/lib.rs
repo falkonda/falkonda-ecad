@@ -5,6 +5,7 @@ mod around;
 mod block;
 mod arrange;
 mod convert;
+mod beam;
 mod coil;
 mod drag;
 mod draw;
@@ -241,6 +242,7 @@ ecad: tools for KiCad boards and schematics
       --chip PF                 the capacitor inside the chip of a coil
       --case MM                 a plastic lid so far above the board
       --tolerances              also with insulation that is 5 % off
+      --beam 30                antennas side by side: their beam steered by 30 degrees, and the phase for each of them
       --harmonics               how well it sends the overtones of the chip, against FCC and CE limits
   ecad update SCHEMATIC BOARD   what the board needs to match its schematic
       --write                   also change the board, or make it if there is none

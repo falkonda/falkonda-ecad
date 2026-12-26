@@ -187,3 +187,39 @@ pub fn measured() -> String {
         zone("B.Cu", &back),
     )
 }
+
+/// Patches side by side, each fed by a line from a coaxial plug: 12.45 by 16 mm on 0.794 mm of Duroid, fed off
+/// its middle, as one that was measured often. `pitch` is from one to the next, in millimetres.
+pub fn patches(count: usize, pitch: f64) -> String {
+    const LINE: f64 = 2.46;
+    let (w, h) = (pitch * (count - 1) as f64 + 40.0, 46.0);
+    let whole = points(&format!("0.2 0.2 {} 0.2 {} {} 0.2 {}", w - 0.2, w - 0.2, h - 0.2, h - 0.2));
+    let mut parts = String::new();
+    for i in 0..count {
+        let left = 14.0 + pitch * i as f64;
+        let feed = left + 2.09 + LINE / 2.0;
+        parts += &format!(
+            r#"(gr_poly (pts {}) (stroke (width 0) (type solid)) (fill yes) (layer "F.Cu"))
+            (segment (start {feed} 42) (end {feed} 25.9) (width {LINE}) (layer "F.Cu") (net "/P{i}"))
+            (footprint "Connector_Coaxial:SMA" (layer "F.Cu") (at {feed} 42)
+                (property "Reference" "J{}" (at 0 0) (layer "F.SilkS")) (property "Value" "SMA" (at 0 0) (layer "F.Fab"))
+                (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "/P{i}"))
+                (pad "2" thru_hole circle (at -4 2) (size 1.8 1.8) (drill 1.2) (layers "*.Cu") (net "GND"))
+                (pad "2" thru_hole circle (at 4 2) (size 1.8 1.8) (drill 1.2) (layers "*.Cu") (net "GND")))"#,
+            points(&format!("{left} 10 {} 10 {} 26 {left} 26", left + 12.45, left + 12.45)),
+            i + 1,
+        );
+    }
+    format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (general (thickness 0.9))
+        (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (1 "F.Mask" user) (3 "B.Mask" user) (25 "Edge.Cuts" user))
+        (setup (stackup
+            (layer "F.Cu" (type "copper") (thickness 0.035))
+            (layer "dielectric 1" (type "core") (thickness 0.794) (epsilon_r 2.2) (loss_tangent 0.0009))
+            (layer "B.Cu" (type "copper") (thickness 0.035))))
+        (gr_rect (start 0 0) (end {w} {h}) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))
+        {parts}
+        (zone (net "GND") (layer "B.Cu") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2)
+            (fill yes) (polygon (pts {whole})) (filled_polygon (layer "B.Cu") (pts {whole}))))"#,
+    )
+}
