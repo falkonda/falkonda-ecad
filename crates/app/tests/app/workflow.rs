@@ -63,6 +63,8 @@ fn from_the_schematic_to_the_board_and_back() {
 
     // Another layout, and then all anew.
     let first = places(&p);
+    // The list is drawn once more, now that the router is done.
+    p.wait(0.05);
     let at = p.app.place_of_layout(1).expect("there is a second one");
     p.clicks_there(at);
     p.wait(0.2);

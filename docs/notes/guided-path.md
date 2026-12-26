@@ -1,7 +1,7 @@
 # Guided path
 
 ## Look (agreed)
-- The rules are in the repo: `crates/app/DESIGN.md`. Read them before drawing any screen. Short: panels docked at the edges, plain grey, no colour of its own; what is active is lit in the colour of the layer one works on (`ui.light`); layers drawn as a cut through the board; one main button at most; DINish letters.
+- The rules are in the repo: `crates/app/DESIGN.md`. Read them before drawing any screen. Short: panels docked at the edges, cool graphite, no colour of its own; what is active is light with dark letters; layers drawn as a cut through the board; one main button at most; IBM Plex Sans.
 - Values in `theme.rs`, controls in `ui.rs`, division of the window in `rooms.rs`, layers in `stack.rs`.
 - Walk the whole way in the app, as a beginner and as an expert with keys only, and fix every place where one gets stuck.
 
