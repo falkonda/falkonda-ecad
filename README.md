@@ -50,9 +50,9 @@ Falkonda is young. It works from an empty page to factory files today, and there
 
 ## Measured
 
-We hold every part against the real KiCad 11 and report the numbers as they are, also the bad ones.
+What KiCad does too is compared with the real KiCad 11. We report the numbers as they are, also the bad ones.
 
-**The autorouter**, on 41 finished boards from KiCad's demos and tests. Their tracks were taken off and laid
+**The autorouter**, on 41 boards from KiCad's demos and tests. Their tracks were taken off and laid
 again; 12,088 connections, all boards together in 19 minutes:
 
 | | As people laid them | Falkonda |
@@ -62,7 +62,7 @@ again; 12,088 connections, all boards together in 19 minutes:
 | Track | 138.0 m | **110.5 m** |
 | Vias | 12,524 | **7,244** |
 
-Some of these boards were never finished, and people add ground vias and even out lengths on purpose, so
+For 9 boards the rules were worked out from the old tracks. Some were never finished, and people add ground vias and even out lengths on purpose, so
 fewer is not always better. All 6 open connections are on one board whose own pads break its rules.
 
 **The rest:**
@@ -88,12 +88,12 @@ Ubuntu or Debian these packages:
 sudo apt install build-essential pkg-config libasound2-dev
 ```
 
-Then, in about 10 minutes on 4 cores:
+Then, in about 10 minutes on 4 cores (the `export` line keeps it from taking much longer):
 
 ```sh
 git clone https://github.com/roskuttan/kicad-rust
 cd kicad-rust
-export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16   # or it takes much longer
+export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 cargo build --release -p ecad-app -p ecad-cli
 target/release/ecad-app
 ```
@@ -114,10 +114,10 @@ schematic of a blinking lamp:
 export PATH="$PWD/target/release:$PATH"
 ecad new work/blink
 ecad script work/blink/blink.kicad_sch examples/blinker.kern
-ecad make work/blink/blink.kicad_sch                 # places, routes, checks, writes the factory files
-ecad simulate work/blink/blink.kicad_pcb             # volts, amps, heat, and the jump at plugging in
-ecad live work/blink/blink.kicad_pcb --watch OUT --table blink.csv wait 3    # lets it blink
-ecad-app work/blink/blink.kicad_pro                  # look at it
+ecad make work/blink/blink.kicad_sch         # from parts to factory files
+ecad simulate work/blink/blink.kicad_pcb     # volts, amps, heat
+ecad live work/blink/blink.kicad_pcb --watch OUT --table blink.csv wait 3
+ecad-app work/blink/blink.kicad_pro             # look at it
 ```
 
 `ecad help` lists all commands.
