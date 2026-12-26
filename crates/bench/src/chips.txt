@@ -121,6 +121,9 @@ W9825 chip 60 120
 628128 chip 20 70
 62256 chip 20 60
 DS3231 chip 0.2 0.3
+MAX98357 chip 2.4 2.4
+PCM510 chip 18 34
+UDA1334 chip 5 8
 DS1307 chip 0.5 1.5
 PCF8563 chip 0.01 0.8
 RV-3028 chip 0.01 0.2

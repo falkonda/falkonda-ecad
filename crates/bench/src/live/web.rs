@@ -143,6 +143,11 @@ impl Modes {
 }
 
 impl Web {
+    /// How many seconds it takes at most until a new voltage is there to a third.
+    pub fn settles(&self) -> f64 {
+        1.0 / self.now.rates.iter().copied().fold(f64::INFINITY, f64::min)
+    }
+
     /// Capacitors to somewhere steady, by the nets of the web, and links that are always there. All
     /// starts at zero volts.
     pub fn new(farads: Vec<f64>, fixed: Vec<Link>) -> Web {
