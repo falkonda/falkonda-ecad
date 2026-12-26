@@ -156,7 +156,7 @@ pub fn read(page: &Page, number: usize) -> Option<Outline> {
     Some(out)
 }
 
-type Sizes = BTreeMap<&'static str, Vec<Size>>;
+pub(crate) type Sizes = BTreeMap<&'static str, Vec<Size>>;
 
 /// What is not alike in the table and in the drawing of the copper that SG Micro recommends.
 fn differs(form: Form, sizes: &Sizes, copper: &[f64]) -> Option<String> {
@@ -184,7 +184,7 @@ fn differs(form: Form, sizes: &Sizes, copper: &[f64]) -> Option<String> {
     (!is_wide).then(|| format!("no copper is drawn for leads that go over {tips}"))
 }
 
-fn meaning(
+pub(crate) fn meaning(
     name: &Named,
     copper: &[f64],
     letters: &BTreeMap<String, Size>,

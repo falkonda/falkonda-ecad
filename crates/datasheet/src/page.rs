@@ -1,5 +1,6 @@
 //! What is on a page of a PDF: words with their places, and straight lines.
 
+use crate::numbered::{self, Number};
 use hayro_cmap::BfString;
 use hayro_interpret::font::{Glyph, GlyphIdentifier, GlyphRun, OutlineGlyph};
 use hayro_interpret::{
@@ -110,6 +111,8 @@ struct Letter {
     size: f64,
     turns: u8,
     has_bar: bool,
+    /// The number in its font, if that is all the file tells.
+    number: Option<Number>,
 }
 
 #[derive(Default)]
@@ -181,7 +184,15 @@ impl Sheet {
     }
 
     fn done(self) -> Page {
-        let Sheet { mut page, letters, .. } = self;
+        let Sheet { mut page, mut letters, .. } = self;
+        let numbers: Vec<Number> = letters.iter().filter_map(|l| l.number).collect();
+        let meaning = numbered::meaning(&numbers);
+        for l in &mut letters {
+            if let Some(c) = l.number.and_then(&meaning) {
+                l.text = c.to_string();
+                page.unknown -= 1;
+            }
+        }
         page.across = joined(page.across);
         page.down = joined(page.down);
         let mut words = words(letters);
@@ -430,11 +441,13 @@ impl<'a> Device<'a> for Sheet {
                 Glyph::Outline(g) => g.advance_width(),
                 Glyph::Type3(g) => g.advance_width(),
             };
+            let mut number = None;
             let text = match glyph.as_unicode() {
                 Some(BfString::Char(c)) => plain(&c.to_string()),
                 Some(BfString::String(s)) => plain(&s),
                 None => {
                     self.page.unknown += 1;
+                    number = wide.map(|w| (glyph.char_code(), f64::from(w)));
                     '\u{fffd}'.to_string()
                 }
             };
@@ -456,7 +469,7 @@ impl<'a> Device<'a> for Sheet {
             };
             let size = c.hypot(d) * unit;
             let to = from + wide.map_or(0.5 * size, |w| w as f64 * along);
-            self.letters.push(Letter { text, from, to, base, size, turns, has_bar });
+            self.letters.push(Letter { text, from, to, base, size, turns, has_bar, number });
         }
     }
 

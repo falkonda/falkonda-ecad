@@ -74,8 +74,8 @@ fn in_rows(pins: u32, across: &Size, down: &Size, pitch: f64) -> (u32, u32) {
 /// The number in `5.00 BSC`, `0.20 REF`, `-`.
 pub fn number(text: &str) -> Option<f64> {
     let first = text.split_whitespace().next()?;
-    let first = ["BSC", "REF"].iter().find_map(|e| Some(first.split_once(e)?.0)).unwrap_or(first);
-    let t = first.trim_matches(|c: char| "()*".contains(c));
+    let first = ["BSC", "REF", "TYP"].iter().find_map(|e| Some(first.split_once(e)?.0)).unwrap_or(first);
+    let t = first.trim_matches(|c: char| "()*\u{fffd}".contains(c));
     let is_plain = t.bytes().all(|b| b.is_ascii_digit() || b == b'.');
     if t.is_empty() || !is_plain {
         return None;
@@ -129,7 +129,7 @@ pub fn size(name: &str, min: Option<f64>, nominal: Option<f64>, max: Option<f64>
 }
 
 /// The sizes by their letters, if this is a table of sizes.
-pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
+pub fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
     let mut cells: Vec<Vec<String>> =
         t.rows.iter().map(|r| r.iter().map(|c| text_of(c)).collect()).collect();
     // A letter and its first value can stand in one cell: `SYMBOL MIN` above `A1 0.10`.
@@ -186,7 +186,9 @@ pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
             Some(value * unit)
         };
         // Old and new value in one cell, one of them crossed out: `8.108.26`.
-        if block.iter().any(|(c, _)| text(r, *c).split(' ').any(|w| w.matches('.').count() > 1)) {
+        // The point at the end of `0.80TYP.` doesn't count.
+        let is_double = |w: &str| w.trim_end_matches('.').matches('.').count() > 1;
+        if block.iter().any(|(c, _)| text(r, *c).split(' ').any(is_double)) {
             continue;
         }
         let (min, nominal, max) = (find(Limit::Min), find(Limit::Nominal), find(Limit::Max));
@@ -535,6 +537,11 @@ pub fn meaning(
 pub fn read(pages: &[Page]) -> Vec<Outline> {
     let mut out: Vec<Outline> = crate::ecad::read(pages);
     let made_for_us: Vec<(u32, usize)> = out.iter().map(|o| (o.pins, o.page)).collect();
+    let of_jscj = pages.first().filter(|p| crate::jscj::is_mine(p));
+    if let Some(name) = of_jscj.and_then(crate::jscj::package) {
+        out.extend(pages.iter().enumerate().find_map(|(i, p)| crate::jscj::read(p, i + 1, &name)));
+        return out;
+    }
     for (i, page) in pages.iter().enumerate() {
         if made_for_us.iter().any(|m| m.1 == i + 1) {
             continue;
