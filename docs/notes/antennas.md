@@ -27,6 +27,7 @@ F12 or "Network analyzer" (`crates/app/src/analyzer.rs`, `smith.rs`). It lists t
 - Copper of other nets near the ground counts as ground, as it is joined to it by its closeness. Holes and gaps smaller than two steps of the grid are closed.
 - Edges of copper lie a third of a step beyond the last line of the grid. Without that, everything rings some percent too low.
 - Copper goes into the grid only where it covers the whole way between two lines, or gaps would be bridged.
+- Each sheet of copper and each face of the insulation has a line of its own in the grid, however close they are. Until 2026-12-26 lines closer than a third of a step became one: boards of four layers with 0.1 mm between the outer copper and the ground were a short circuit, and films were left out. Time goes in steps as short as the thinnest cell, so such a board takes about twice as long.
 
 - A coil is a way between two pads that goes around its middle more than 1.5 times, or 0.8 times if a name says NFC. Tracks and the lines and arcs of a footprint count. One drawn as a filled area is not found.
 - The copper of all layers counts as one, at the height of the layer next to the coil, because vias join it anyway.
@@ -38,7 +39,9 @@ F12 or "Network analyzer" (`crates/app/src/analyzer.rs`, `smith.rs`). It lists t
 - The patch of Sheen and others (1990), measured at 7.6 and 18.3 GHz: 7.59 and 18.35 GHz.
 - The meandered antenna of Cypress (AN91445), measured on three sizes of ground: 2.9 % and 0.4 % too low, 2.3 % too high. As a KiCad board through the whole way of `ecad vna`: 2.7 % too low.
 - The inverted F of the same note, where the size of the ground is not given: 2 to 5 % too high.
-- **Bad:** lengths that the note gives for thinner boards. 1.6 mm comes out right (0.6 %), 1.2 and 0.8 mm 2 to 3 % too low, 0.4 mm 12 % too low. Finer grids do not change that. Not explained yet.
+- Lengths that the note gives for other boards, as "a guideline", without saying whether they were measured: 1.6 mm comes out right (0.6 %), 1.2 and 0.8 mm 2 to 3 % too low, 0.4 mm 12 % too low. The last one is most likely wrong in the note: its tips are 125, 165 and then 353 mils long, and we find 195 for 2.44 GHz.
+- Thin boards, against a cut through two strips on them that knows no grid: how much slower a wave is there is 0.6 % off at 0.4 mm, 0.8 % at 0.1 mm and 1 % at 0.05 mm. Under 0.04 mm it is 3 % off.
+- A wide monopole on a film of 0.075 mm (He and others, Electronics 2021, 10, 334): its band is 2.18 to 2.85 GHz, measured 2.06 to 2.74. How its plug was joined is not given.
 - How deep the match is cannot be compared on small boards: with the analyzer's cable in the calculation, it went from -3 to -28 dB. The cable becomes part of the antenna. The command says so and calls the values a start.
 - Five windings on boards, measured by others (arXiv 2507.16982): 0.6 to 1.3 % off. A round loop within 1 % of the formula, a plane under a coil within 1 % of the coil's picture in it.
 - KiCad's own NFC antenna (demo royalblue54L_feather): 5.0 turns and 0.853 uH. The formula of Wheeler, changed by Mohan, gives 0.83 without the tracks that lead to it. Nobody published a measurement of it.

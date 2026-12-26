@@ -160,3 +160,55 @@ fn a_patch_on_a_board() {
         assert!((hertz[best] / measured - 1.0).abs() < 0.015 && back[best].magnitude() < 0.2);
     }
 }
+
+/// Two strips far from any plane, joined at both ends, on a board of `thick` with a permittivity of 4.3 or
+/// in the air: where they ring, in hertz.
+fn ring_of_strips(thick: f64, permittivity: f64) -> f64 {
+    let (step, long, inner, outer) = (0.35, 25.0, 1.5, 2.5);
+    let r = |a: f64, b: f64, c: f64, d: f64| Area::rectangle([a, b], [c, d]);
+    let areas = vec![
+        r(-outer, 0.0, -inner, long), r(inner, 0.0, outer, long), r(-outer, long - 1.0, outer, long),
+        r(-outer, 0.0, -0.5, 1.0), r(0.5, 0.0, outer, 1.0),
+    ];
+    let end = 0.5 + step / 3.0;
+    let flat = Flat {
+        layers: vec![Layer { shape: vec![r(-12.5, -10.0, 12.5, long + 10.0)], from: 0.0, to: thick, permittivity, loss: 0.0 }],
+        copper: vec![Copper { height: thick, areas }],
+        posts: vec![],
+        feeds: vec![Feed { from: [-end, 0.5, thick], to: [end, 0.5, thick], half: [0.5 - step / 3.0, 0.0], ohms: 30.0 }],
+        near: [[-outer, -0.5], [outer, long + 0.5]],
+        steps: [step, 1.5],
+        hertz: [2e9, 7e9],
+        square: 0.05,
+    };
+    let mut run = Run::new(&flat.scene(), 0, 2e9, 7e9);
+    run.settle(35.0, &mut |_| true);
+    let hertz: Vec<f64> = (0..=1000).map(|i| 3e9 + 4e6 * f64::from(i)).collect();
+    let answer = run.answer(&hertz);
+    let ohms: Vec<f64> = answer.out[0].iter().map(|&r| impedance(r, 30.0).im).collect();
+    hertz[(1..ohms.len()).find(|&i| ohms[i - 1] < 0.0 && ohms[i] >= 0.0).unwrap()]
+}
+
+/// What a wave between two strips sees of the board follows from a cut through them, which knows no grid.
+/// This board is thinner than a third of a step. At 0.05 mm it is 1 % off, at 0.4 mm 0.6 %.
+#[test]
+fn thin_boards_slow_waves_down() {
+    use ecad_signal::field::{LIGHT, Section, Sheet, Strip};
+    let thick = 0.1;
+    let sheet = |permittivity, height| Sheet { permittivity, loss: 0.0, height };
+    let strip = |left| Strip { left, right: left + 1.0, is_ground: false };
+    let cut = Section {
+        below: vec![sheet(1.0, 60.0), sheet(4.3, thick)],
+        above: vec![],
+        is_covered: false,
+        coat: None,
+        copper: 0.001,
+        strips: vec![strip(-2.5), strip(1.5)],
+    };
+    let p = cut.solve().unwrap();
+    let odd = |m: &[Vec<f64>]| m[0][0] - m[0][1];
+    let known = (odd(&p.capacitance) * odd(&p.inductance)).sqrt() * LIGHT;
+    let found = ring_of_strips(thick, 1.0) / ring_of_strips(thick, 4.3);
+    println!("{thick} mm: {found:.3} times slower, {known:.3} by the cut");
+    assert!((found / known - 1.0).abs() < 0.01);
+}

@@ -1262,6 +1262,7 @@ dependencies = [
 name = "ecad-fields"
 version = "0.1.0"
 dependencies = [
+ "ecad-signal",
  "ecad-sim",
  "rayon",
 ]
