@@ -9,7 +9,7 @@ use crate::project::new_name;
 use crate::theme::{self, Color};
 use ecad_board::{Board, Layer, NetId, PadKind};
 use ecad_geom::{Pt, Rect};
-use ecad_render::{Paint, look};
+use ecad_render::{Only, Paint, look};
 use ecad_scene::{Item, Memory, Scene, Sheet, Source, Surface};
 use ecad_schematic::{Design, Others};
 use ecad_sexpr::markup::unescape;
@@ -44,6 +44,8 @@ pub struct LayerRow {
     pub surface: Surface,
     pub name: String,
     pub visible: bool,
+    /// The net that fills most of it, as ground does.
+    pub role: String,
 }
 
 impl LayerRow {
@@ -575,7 +577,18 @@ impl Document {
         order.splice(above..above, [Surface::PlatedHoles, Surface::BareHoles]);
         order.retain(|s| self.is_visible(*s));
         let top = order.iter().rfind(|s| is_copper(s)).copied();
-        order.into_iter().map(|s| self.paint(s, top)).collect()
+        // What one solders to is bare metal, on the side that is seen.
+        let near = Surface::Layer(if flipped { Layer::B_CU } else { Layer::F_CU });
+        let bare = theme::look().pads;
+        let paints = order.into_iter().flat_map(|s| {
+            let own = self.paint(s, top);
+            let pads = bare.filter(|_| s == near).map(|[r, g, b, _]| {
+                let part = if top == Some(near) { 1.0 } else { own.color[3] };
+                Paint { surface: s, color: [r, g, b, part], only: Only::Pads }
+            });
+            [Some(own), pads].into_iter().flatten()
+        });
+        paints.collect()
     }
 
     fn paint(&self, surface: Surface, top: Option<Surface>) -> Paint {
@@ -585,9 +598,10 @@ impl Document {
             color[3] = color[3].max(0.95);
         } else if row.is_some_and(LayerRow::is_copper) && top != Some(surface) {
             // Copper further down steps back, so that the top layer can be read.
-            color[3] *= if self.active.is_some() { 0.5 } else { 0.75 };
+            let is_outer = matches!(surface, Surface::Layer(Layer::F_CU | Layer::B_CU));
+            color[3] *= if is_outer { 0.5 } else { 0.32 };
         }
-        Paint { surface, color }
+        Paint::new(surface, color)
     }
 
     pub fn is_visible(&self, s: Surface) -> bool {
@@ -916,6 +930,26 @@ fn extract(s: &Sheet, items: &[u32]) -> Sheet {
     out
 }
 
+/// The net whose copper fills more than half of a layer.
+fn role(board: &Board, scene: &Scene, layer: Layer) -> String {
+    let edge = scene.sheet(Surface::Layer(Layer::EDGE)).map_or(&[][..], |s| &s.bars);
+    let (w, h) = edge.iter().fold(Rect::EMPTY, |r, b| r.union(b.bounds())).size();
+    let whole = w as f64 * h as f64;
+    let mut areas: Vec<(NetId, f64)> = Vec::new();
+    for z in board.zones.iter().filter(|z| z.net != NetId::NONE) {
+        let own = z.fills.iter().filter(|f| f.layer == layer);
+        let own: f64 = own.map(|f| ecad_poly::ring_area(&f.outline.flat(50_000.0)).abs()).sum();
+        match areas.iter_mut().find(|a| a.0 == z.net) {
+            Some(a) => a.1 += own,
+            None => areas.push((z.net, own)),
+        }
+    }
+    let most = areas.into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
+    let most = most.filter(|(_, own)| whole > 0.0 && *own > 0.5 * whole);
+    let name = most.and_then(|(net, _)| board.nets.get(net.0 as usize));
+    name.map_or(String::new(), |n| n.rsplit('/').next().unwrap_or(n).to_owned())
+}
+
 fn rows(board: &Board, scene: &Scene, all: bool) -> Vec<LayerRow> {
     let used = |s: &Sheet| !s.bars.is_empty() || !s.indices.is_empty();
     let start = look::layers(scene, false);
@@ -929,6 +963,7 @@ fn rows(board: &Board, scene: &Scene, all: bool) -> Vec<LayerRow> {
                     surface: s.surface,
                     name: def.and_then(|d| d.user_name.clone()).unwrap_or_else(|| l.name()),
                     visible: start.iter().any(|p| p.surface == s.surface),
+                    role: role(board, scene, l),
                 })
             }
             _ => None,
@@ -939,7 +974,7 @@ fn rows(board: &Board, scene: &Scene, all: bool) -> Vec<LayerRow> {
             let surface = Surface::Layer(def.layer);
             if !rows.iter().any(|r| r.surface == surface) {
                 let name = def.user_name.clone().unwrap_or_else(|| def.layer.name());
-                rows.push(LayerRow { surface, name, visible: true });
+                rows.push(LayerRow { surface, name, visible: true, role: String::new() });
             }
         }
     }

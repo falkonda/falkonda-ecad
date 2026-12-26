@@ -2030,7 +2030,7 @@ impl App {
     pub fn draw(&mut self, stage: &mut Stage, output: &wgpu::TextureView) -> bool {
         self.wear();
         let changed = std::mem::take(&mut self.changed);
-        let mut parts: [(Vec<Paint>, f32); 4] = Default::default();
+        let mut parts: [(Vec<Paint>, f32); 5] = Default::default();
         if let Some(c) = self.chooser.as_mut().filter(|c| c.fresh) {
             c.fresh = false;
             stage.set(Part::Sample, c.sample().map(|s| &s.scene));
@@ -2047,6 +2047,7 @@ impl App {
         if let Some(doc) = &self.doc {
             let trial = self.trial().map(|t| &t.scene).or(self.repaired().map(|r| r.0));
             if changed.board {
+                stage.set(Part::Body, crate::body::scene(&doc.board).as_ref().filter(|_| !doc.is_schematic()));
                 stage.set(Part::Board, Some(trial.unwrap_or(&doc.scene)));
             }
             if (changed.board || changed.hidden) && trial.is_none() {
@@ -2097,7 +2098,7 @@ impl App {
                     if is_fill(p.surface) {
                         // Only a little, so that what is drawn on it can still be read.
                         let up = |v: f32| v + (end - v) * by * 0.2;
-                        return Paint { surface: p.surface, color: [up(r), up(g), up(b), a] };
+                        return Paint { color: [up(r), up(g), up(b), a], ..*p };
                     }
                     let up = |v: f32| v + (end - v) * by;
                     // Holes only get light enough for dark letters across them.
@@ -2108,7 +2109,7 @@ impl App {
                     } else {
                         [up(r), up(g), up(b), alpha]
                     };
-                    Paint { surface: p.surface, color }
+                    Paint { color, ..*p }
                 };
                 paints.iter().map(light).collect()
             };
@@ -2131,7 +2132,10 @@ impl App {
             } else {
                 1.0
             };
+            let body = theme::look().body.filter(|_| !doc.is_schematic());
+            let body = body.map(|c| Paint::new(crate::body::BODY, c)).into_iter().collect();
             parts = [
+                (body, 1.0),
                 (App::map_paints(), if has_map { 1.0 } else { 0.0 }),
                 (paints, board),
                 (selected, if doc.has_zone() { 0.45 } else { 1.0 }),

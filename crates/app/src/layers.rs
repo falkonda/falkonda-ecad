@@ -14,7 +14,7 @@ use ecad_stackup::{Choice, MOST, Offer, offer, with_layers};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 
-const HEAD: f32 = 24.0;
+const HEAD: f32 = theme::HEAD_ROW + 8.0;
 const NUMBERS: f32 = 30.0;
 const STEP: f32 = 17.0;
 const SMALL: TextStyle = text(theme::SMALL, theme::QUIET);
@@ -335,9 +335,9 @@ impl App {
         let best = offer.best().layers();
         let last = offer.choices.last().map_or(2, Choice::layers);
         let most = last.max(self.layers.most).max(now);
-        let mut rest = area.inset(14.0, 8.0);
-        let head = rest.cut_top(HEAD);
-        self.ui.text(head, Side::Left, "Copper layers", text(theme::BODY, theme::TEXT).semibold());
+        self.ui.head(Area { h: theme::HEAD_ROW, ..area }, "Copper layers", "");
+        let mut rest = area.inset(theme::PADDING, 0.0);
+        rest.cut_top(HEAD);
         let again = match made {
             Made::Whole(_) => "Makes the board again.",
             Made::Placed(ref o) if o.routed => "Places and routes again.",

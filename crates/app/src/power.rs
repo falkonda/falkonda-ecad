@@ -15,7 +15,7 @@ use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Story, 
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, pt};
 use ecad_project::Picture;
-use ecad_render::Paint;
+use ecad_render::{Only, Paint};
 use ecad_scene::{Ink, Item, Scene, Sheet, Source, Surface, Tile};
 use ecad_schematic::Design;
 use std::path::PathBuf;
@@ -362,7 +362,7 @@ impl App {
     }
 
     pub(crate) fn map_paints() -> Vec<Paint> {
-        vec![Paint { surface: MAP, color: [1.0; 4] }]
+        vec![Paint::new(MAP, [1.0; 4])]
     }
 
     /// The board as it is drawn over the warmth, which needs all colours for itself.
@@ -379,11 +379,11 @@ impl App {
                 Surface::Layer(l) if l == Layer::EDGE => 1.0,
                 Surface::PlatedHoles | Surface::BareHoles => {
                     let [r, g, b, _] = theme::GROUND.rgba();
-                    return Some(Paint { surface: p.surface, color: [r, g, b, 0.7] });
+                    return Some(Paint { color: [r, g, b, 0.7], ..*p });
                 }
                 _ => return None,
             };
-            Some(Paint { surface: p.surface, color: [r, g, b, part] })
+            (p.only == Only::All).then_some(Paint { color: [r, g, b, part], ..*p })
         };
         paints.iter().filter_map(paint).collect()
     }

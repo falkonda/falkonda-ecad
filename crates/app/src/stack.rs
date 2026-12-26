@@ -9,16 +9,16 @@ use ecad_scene::Surface;
 
 /// The solder mask on both sides.
 const MASK: f32 = 3.0;
-const ROW: f32 = 25.0;
-const TABS: f32 = 36.0;
+const ROW: f32 = 23.0;
+const TABS: f32 = 30.0;
 
 /// Heights of a copper layer and of what is between two, for so many layers.
 fn heights(copper: usize) -> (f32, f32) {
     match copper {
-        0..=2 => (30.0, 30.0),
-        3..=4 => (28.0, 18.0),
-        5..=8 => (25.0, 8.0),
-        _ => (23.0, 4.0),
+        0..=2 => (26.0, 26.0),
+        3..=4 => (26.0, 18.0),
+        5..=8 => (24.0, 8.0),
+        _ => (22.0, 4.0),
     }
 }
 
@@ -39,7 +39,7 @@ fn height(rows: &[LayerRow]) -> f32 {
 impl App {
     pub(crate) fn stack_height(&self) -> f32 {
         let numbers = self.layers_height().unwrap_or(0.0);
-        self.doc.as_ref().map_or(0.0, |d| height(&d.layers) + TABS + numbers)
+        self.doc.as_ref().map_or(0.0, |d| height(&d.layers) + theme::HEAD_ROW + TABS + numbers)
     }
 
     pub(crate) fn stack(&mut self, area: Area) {
@@ -47,13 +47,10 @@ impl App {
         // On top, so that they stay where they are when layers come and go.
         if let Some(h) = self.layers_height() {
             let numbers = rest.cut_top(h);
-            self.ui.fill(
-                Area { y: numbers.bottom() - 1.0, h: 1.0, ..numbers },
-                0.0,
-                theme::PANEL_EDGE,
-            );
             self.layer_numbers(numbers);
         }
+        let hint = "Click to work on it";
+        self.ui.head(rest.cut_top(theme::HEAD_ROW), "Layers", hint);
         self.presets(rest.cut_top(TABS));
         let Some(doc) = &self.doc else { return };
         let rows = doc.layers.clone();
@@ -97,7 +94,7 @@ impl App {
 
     /// Which layers to see at once.
     fn presets(&mut self, area: Area) {
-        let mut row = area.inset(6.0, 4.0);
+        let mut row = area.inset(6.0, 2.0);
         let width = row.w / 4.0;
         let all = [
             (Command::Front, "Front"),
@@ -113,6 +110,55 @@ impl App {
             if self.ui.hovers(place) {
                 self.tip = Some((place, command));
             }
+        }
+    }
+}
+
+impl App {
+    /// The copper layers in a row below the board: the one that is worked on is always in sight.
+    pub(crate) fn layer_tabs(&mut self, area: Area) {
+        if area.w <= 0.0 {
+            return;
+        }
+        self.dock(area);
+        let Some(doc) = &self.doc else { return };
+        let rows: Vec<LayerRow> = doc.layers.iter().filter(|r| r.is_copper()).cloned().collect();
+        let near = if self.camera.flipped() { rows.last() } else { rows.first() };
+        let at = doc.active.or(near.map(|r| r.surface));
+        let is_chosen = doc.active.is_some();
+        let mut rest = area;
+        let mut work = None;
+        let tight = rows.len() as f32 * 92.0 > area.w;
+        for row in &rows {
+            let on = at == Some(row.surface);
+            let style = text(theme::BODY, if on { theme::TEXT } else { theme::QUIET });
+            let style = if on { style.semibold() } else { style };
+            let name = if tight && !on { "" } else { row.name.as_str() };
+            let w = self.ui.width(name, style) + if name.is_empty() { 26.0 } else { 40.0 };
+            if rest.w < w {
+                break;
+            }
+            let own = rest.cut_left(w);
+            let r = self.ui.sense(id(("layer tab", &row.name)), own);
+            if on {
+                self.ui.fill(own, 0.0, theme::BOARD);
+            } else if r.hovered {
+                self.ui.fill(own, 0.0, theme::HOVER);
+            }
+            let color = row.color();
+            let color = if row.visible { color } else { color.fade(0.35) };
+            let mut inner = own.inset(12.0, 0.0);
+            let chip = inner.cut_left(9.0);
+            self.ui.fill(Area { y: chip.y + chip.h / 2.0 - 4.5, h: 9.0, ..chip }, 1.5, color);
+            inner.cut_left(7.0);
+            self.ui.text(inner, Side::Left, name, style);
+            if r.clicked && !(on && is_chosen) {
+                work = Some(row.surface);
+            }
+        }
+        if let (Some(s), Some(doc)) = (work, &mut self.doc) {
+            doc.activate(s);
+            self.keep_sketch_layer(true);
         }
     }
 }
@@ -152,21 +198,16 @@ fn copper_row(ui: &mut Ui, area: Area, row: &LayerRow, active: bool) -> Option<C
     let near = ui.glide(eye, (r.hovered || e.hovered) as u8 as f32);
     let on = ui.glide(eye ^ 1, active as u8 as f32);
     let own = row.color();
-    let still = if row.visible { 0.34 } else { 0.0 };
-    let back = theme::PANEL.mix(own, (still + 0.1 * near).max(on));
-    ui.fill(area, 0.0, back);
-    if !active {
-        ui.fill(Area { w: 5.0, ..area }, 0.0, if row.visible { own } else { own.fade(0.4) });
-    }
-    let ink = match (active, row.visible) {
-        (true, _) => own.ink(),
-        (_, true) => theme::TEXT,
-        _ => theme::FAINT,
-    };
-    left.cut_left(14.0);
+    ui.fill(area, 0.0, theme::PANEL.mix(theme::PRESSED, (0.6 * near).max(on)));
+    let edge = Area { w: 4.0 + 2.0 * on, ..area };
+    ui.fill(edge, 0.0, if row.visible { own } else { own.fade(0.4) });
+    let ink = if row.visible { theme::TEXT } else { theme::FAINT };
+    left.cut_left(theme::PADDING + 2.0);
     let style = text(theme::BODY, ink);
     ui.text(left, Side::Left, &row.name, if active { style.semibold() } else { style });
-    ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 16.0, ink);
+    ui.text(left, Side::Right, &row.role, text(theme::SMALL, theme::FAINT));
+    let ink = theme::FAINT.mix(theme::TEXT, near);
+    ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, ink);
     clicked(row, r.clicked, e.clicked)
 }
 
@@ -177,25 +218,18 @@ fn plain_row(ui: &mut Ui, area: Area, row: &LayerRow, active: bool) -> Option<Cl
     let e = ui.sense(eye, end);
     let own = row.color();
     let near = r.hovered || e.hovered;
-    if active {
-        ui.fill(area, 0.0, own);
-    } else if near {
-        ui.fill(area, 0.0, theme::HOVER);
+    if active || near {
+        ui.fill(area, 0.0, if active { theme::PRESSED } else { theme::HOVER });
     }
-    let ink = match (active, row.visible) {
-        (true, _) => own.ink(),
-        (_, true) => theme::TEXT,
-        _ => theme::FAINT,
-    };
-    let sign = Area::new(area.x + 14.0, area.y + area.h / 2.0 - 1.5, 14.0, 3.0);
-    let color = if active { ink } else { own.fade(if row.visible { 1.0 } else { 0.4 }) };
-    ui.fill(sign, 0.0, color);
-    left.cut_left(38.0);
+    let ink = if row.visible { theme::TEXT } else { theme::FAINT };
+    let sign = Area { w: 4.0, ..area }.inset(0.0, 3.0);
+    ui.fill(sign, 0.0, own.fade(if row.visible { 1.0 } else { 0.4 }));
+    left.cut_left(theme::PADDING + 2.0);
     let style = text(theme::BODY, ink);
     ui.text(left, Side::Left, &row.name, if active { style.semibold() } else { style });
     // The sign for shown layers only where one points, so that hidden ones stand out.
     if !row.visible || near || active {
-        ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 16.0, ink);
+        ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, theme::FAINT);
     }
     clicked(row, r.clicked, e.clicked)
 }
