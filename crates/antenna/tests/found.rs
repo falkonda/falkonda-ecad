@@ -25,9 +25,9 @@ fn copper(found: Vec<Found>) -> Antenna {
 }
 
 /// The frequency of the best match in gigahertz, and what comes back there as a part of the wave.
-fn rings(board: &Board, advisor: &Advisor, antenna: &Antenna, step: f64, case: Option<Case>) -> (f64, f64) {
+fn rings(board: &Board, advisor: &Advisor, antenna: &Antenna, step: Option<f64>, case: Option<Case>) -> (f64, f64) {
     let surface = Default::default();
-    let options = Options { from: 1.6e9, to: 3.2e9, step: Some(step), case: [case, None], surface, listen: vec![] };
+    let options = Options { from: 1.6e9, to: 3.2e9, step, case: [case, None], surface, listen: vec![] };
     let model = Model::new(advisor, board, antenna, options).unwrap();
     let seen = model.solve(&mut |_| true);
     let all = seen.hertz.iter().zip(&seen.back).map(|(f, b)| (f / 1e9, b.magnitude()));
@@ -56,10 +56,10 @@ fn finds_what_is_there() {
 fn rings_where_a_measured_one_did() {
     let (board, advisor) = open(&boards::measured());
     let a = copper(find(&advisor, &board));
-    let (at, _) = rings(&board, &advisor, &a, 0.4, None);
+    let (at, _) = rings(&board, &advisor, &a, Some(0.4), None);
     assert!((at / 2.335 - 1.0).abs() < 0.04, "{at}");
     // A lid close to it makes it ring lower.
-    let (lid, _) = rings(&board, &advisor, &a, 0.4, Some(Case::plastic(0.5, 2.0)));
+    let (lid, _) = rings(&board, &advisor, &a, Some(0.4), Some(Case::plastic(0.5, 2.0)));
     assert!(lid < at - 0.05, "{lid}");
 }
 
@@ -69,10 +69,9 @@ fn rings_where_a_measured_one_did() {
 fn ground_close_below_is_no_short() {
     let text = boards::board([40.0, 40.0], Kind::Part, "");
     let thin = text.replace("(thickness 0.2)", "(thickness 0.1)").replace("(thickness 1.1)", "(thickness 1.3)");
-    let [usual, thin] = [text, thin].map(|t| {
-        let (board, advisor) = open(&t);
-        let a = copper(find(&advisor, &board));
-        rings(&board, &advisor, &a, 0.4, None)
-    });
-    assert!((thin.0 / usual.0 - 1.0).abs() < 0.01 && thin.1 < 0.6, "{usual:?} {thin:?}");
+    let (board, advisor) = open(&thin);
+    let a = copper(find(&advisor, &board));
+    let (at, back) = rings(&board, &advisor, &a, None, None);
+    // Where it rings with 0.21 mm, which is more than a third of a step.
+    assert!((at / 2.104 - 1.0).abs() < 0.01 && back < 0.5, "{at} {back}");
 }
