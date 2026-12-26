@@ -87,15 +87,8 @@ board whose own pads break its rules. [How it was measured](docs/notes/autoroute
 
 ## Quick start
 
-[**Download Falkonda for Linux**](https://github.com/roskuttan/kicad-rust/releases/latest/download/ecad-linux.tar.xz)
-(47 MB), unpack it, and double-click **Install Falkonda**. It asks for no password.
-
-The start screen has two courses that go from an empty page to a finished board: an LED (15 minutes) and a
-lamp that blinks (45 minutes). Or open a KiCad project you already have. The [user guide](docs/README.md) shows the rest.
-
-### Build it yourself
-
-You need [Rust](https://rustup.rs) 1.92 or newer, and on Ubuntu or Debian these packages:
+There is no ready download yet, so you build it. You need [Rust](https://rustup.rs) 1.92 or newer, and on
+Ubuntu or Debian these packages:
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev
@@ -110,6 +103,10 @@ export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 cargo build --release -p ecad-app -p ecad-cli
 target/release/ecad-app
 ```
+
+The start screen has two courses that go from an empty page to a finished board: an LED (15 minutes) and a
+lamp that blinks (45 minutes). Or open a KiCad project you already have. The [user guide](docs/README.md) shows
+the rest.
 
 ### A board in ten seconds, without a window
 
