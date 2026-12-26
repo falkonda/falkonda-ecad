@@ -41,6 +41,7 @@ ecad-channel = { path = "crates/channel" }
 ecad-cli = { path = "crates/cli" }
 ecad-fields = { path = "crates/fields" }
 ecad-air = { path = "crates/air" }
+ecad-player = { path = "crates/player" }
 ecad-antenna = { path = "crates/antenna" }
 ecad-vna = { path = "crates/vna" }
 ecad-noise = { path = "crates/noise" }

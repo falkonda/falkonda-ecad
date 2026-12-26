@@ -24,6 +24,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     let advisor = Advisor::new(&board, &rules);
     let plan = plan_with(&board, &rules, &advisor, scope);
     let height = |from: Layer, to: Layer| advisor.lines.stack.distance(from, to);
+    crate::widths::about_stack(&advisor.lines.stack);
     plan.classes.iter().for_each(|c| list(&board, c, &height));
     groups(&plan);
     chains(&advisor);
@@ -53,7 +54,7 @@ fn list(board: &Board, class: &Class, height: &dyn Fn(Layer, Layer) -> Option<f6
             let def = board.layers.iter().find(|d| d.layer == l);
             def.and_then(|d| d.user_name.clone()).unwrap_or_else(|| l.name().to_string())
         };
-        println!("  {:<7} {}", name(line.layer), line.why(|over| height(line.layer, over), name));
+        println!("  {:<7} {}", name(line.layer), line.why(&class.wanted, |over| height(line.layer, over), name));
     }
     println!();
 }

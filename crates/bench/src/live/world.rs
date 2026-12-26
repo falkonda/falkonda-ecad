@@ -6,8 +6,8 @@
 use super::brain::Brain;
 use super::ports::{Chip, Drive, Input, OFF, Output, Place, Scale, Sense};
 use super::web::{Far, Link, Web};
-use ecad_chips::{Act, Change, Drive as Does, Talk};
-use ecad_mcu::{Kept, Message};
+use ecad_chips::{Act, Change, Drive as Does, Frames, Talk};
+use ecad_mcu::{Kept, Message, Tones};
 use ecad_sim::{Failure, Live as Circuit};
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -425,6 +425,11 @@ impl World {
             {
                 self.brains[i].reply(&answers);
             }
+            if let Some(tones) = self.brains[i].tones(self.time)
+                && self.play(i, &tones).is_some()
+            {
+                self.brains[i].tones_are_taken();
+            }
             let World { brains, around, webs, spots, nodes, time, .. } = self;
             let volts = |node: usize| match node.checked_sub(*nodes) {
                 None => around[node],
@@ -437,38 +442,84 @@ impl World {
         true
     }
 
+    /// The web of a pin of a processor, if nobody probes it.
+    fn web_of(&self, brain: usize, pin: usize) -> Option<usize> {
+        let joint = self.brains[brain].joints.iter().find(|j| j.pin == pin)?;
+        let web = self.spots[joint.sense.node.checked_sub(self.nodes)?].0;
+        let is_probed = |n: &usize| self.spots[n - self.nodes].0 == web;
+        (!self.probed.iter().any(is_probed)).then_some(web)
+    }
+
+    /// Gives sound to the chips on the wires of a processor without the edges, as [`World::hand_over`]
+    /// does with bytes. None if there have to be edges.
+    fn play(&mut self, brain: usize, tones: &Tones) -> Option<()> {
+        if tones.slots != 2 {
+            return None;
+        }
+        let bit = tones.frame / f64::from(2 * tones.room);
+        // The data wire may be silent from the start, so that nobody knows yet how fast it is.
+        let at = |pin: usize| self.at_wire(brain, pin, QUICK * bit, true);
+        let (clocks, sides, datas) = (at(tones.clock)?, at(tones.side)?, at(tones.data)?);
+        let mut takers = Vec::new();
+        for &(device, clock) in &clocks {
+            let own = &self.devices[device];
+            if own.power.is_some_and(|p| !p.is_high) {
+                continue;
+            }
+            let pin = |all: &[(usize, usize)]| all.iter().find(|d| d.0 == device).map(|d| d.1);
+            match own.act.listens(clock, pin(&sides)?, pin(&datas)?) {
+                Talk::Edges => return None,
+                Talk::Deaf => {}
+                Talk::Listens | Talk::Answers => takers.push(device),
+            }
+        }
+        let frames = Frames {
+            words: &tones.words,
+            slots: tones.slots,
+            room: tones.room,
+            is_late: tones.is_late,
+            is_left_first: tones.is_left_first,
+            frame: tones.frame,
+        };
+        let mut out = Vec::new();
+        for device in takers {
+            self.devices[device].act.frames(self.time, &frames, &mut out);
+            self.answer(device, &mut out);
+        }
+        Some(())
+    }
+
+    /// The pins of chips at a wire of a processor, if nothing else is there that sees it and each edge
+    /// gets to all of them within `most` seconds. `is_new`: whether it may have had no edge yet.
+    fn at_wire(&self, brain: usize, pin: usize, most: f64, is_new: bool) -> Option<Vec<(usize, usize)>> {
+        let mut all: Vec<(usize, usize)> = Vec::new();
+        let web = self.web_of(brain, pin)?;
+        for &i in &self.seen_by[web] {
+            let w = &self.watchers[i];
+            match w.who {
+                Who::Brain(b, k) if b == brain && self.brains[b].joints[k].pin == pin => {}
+                Who::Device(d, k) => {
+                    let is_near = w.at <= self.time + most;
+                    let is_slow = |late: &f64| match late.is_infinite() && is_new {
+                        true => self.webs[web].settles() > most,
+                        false => *late > most,
+                    };
+                    if w.late.iter().any(is_slow) || is_near || all.iter().any(|a| a.0 == d) {
+                        return None;
+                    }
+                    all.push((d, k));
+                }
+                _ => return None,
+            }
+        }
+        Some(all)
+    }
+
     /// Gives bytes to the chips on the wires of a processor without the edges, if they all can do with
     /// them and nobody else looks at the wires. What came back, or None if there have to be edges.
     fn hand_over(&mut self, brain: usize, message: &Message) -> Option<Vec<Option<u8>>> {
         let most = QUICK * message.bit;
-        let web_of = |pin: usize| {
-            let joint = self.brains[brain].joints.iter().find(|j| j.pin == pin)?;
-            let web = self.spots[joint.sense.node.checked_sub(self.nodes)?].0;
-            let is_probed = |n: &usize| self.spots[n - self.nodes].0 == web;
-            (!self.probed.iter().any(is_probed)).then_some(web)
-        };
-        // The pins of chips at a wire, if nothing else is there that sees it.
-        let at_wire = |pin: usize| {
-            let mut all: Vec<(usize, usize)> = Vec::new();
-            for &i in &self.seen_by[web_of(pin)?] {
-                let w = &self.watchers[i];
-                match w.who {
-                    Who::Brain(b, k) if b == brain && self.brains[b].joints[k].pin == pin => {}
-                    Who::Device(d, k) => {
-                        let is_near = w.at <= self.time + most;
-                        if w.late.iter().any(|l| *l > most)
-                            || is_near
-                            || all.iter().any(|a| a.0 == d)
-                        {
-                            return None;
-                        }
-                        all.push((d, k));
-                    }
-                    _ => return None,
-                }
-            }
-            Some(all)
-        };
+        let at_wire = |pin: usize| self.at_wire(brain, pin, most, false);
         let (clocks, datas) = (at_wire(message.clock)?, at_wire(message.data)?);
         let mut takers = Vec::new();
         let mut answers_come = false;
@@ -487,7 +538,7 @@ impl World {
             takers.push(device);
         }
         if let Some(pin) = message.answers.filter(|_| answers_come) {
-            let web = web_of(pin)?;
+            let web = self.web_of(brain, pin)?;
             let is_own = |w: &&Watcher| matches!(w.who, Who::Brain(b, _) if b == brain);
             let own = self.seen_by[web].iter().map(|i| &self.watchers[*i]).find(is_own)?;
             if own.late.iter().any(|l| *l + ANSWERS > most) {
