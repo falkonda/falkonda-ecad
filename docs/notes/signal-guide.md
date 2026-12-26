@@ -5,7 +5,7 @@ Goal: warnings and fixes while drawing, no setup, full ambition.
 ## State
 - 2026-12-25: on main: `ecad-signal` (PR 40: field solver, crosstalk, IPC-2152 currents), `ecad-intent` (PR 49: what each net carries; PR 92: amps of regulators, `Net::feeds`), `ecad-advice` (PR 63, 77, 82, 86, 92, 96, 102). Tips show in the window at the Placement and Tracks steps.
 - `Advisor::new(&board, &rules)`, `.tracks(&board)`, `.places(&board)` (parts), `.drawn(&tracks, &vias)` while drawing, `.sizes(net, layer)`, `.again(..)` after a change. Commands: `ecad advice|intent|widths BOARD`.
-- Tips: plane-gap, no-ground, return-via, impedance, pair-skew, layer-stack, noise, thin-supply (tracks); far-capacitor, no-capacitor, far-crystal (parts).
+- Tips: plane-gap, no-ground, return-via, impedance, pair-skew, layer-stack, noise, thin-supply (tracks); far-capacitor, no-capacitor, far-crystal, turned-chip (parts).
 - One-click fixes: layer stack of a maker, ground via, width and gap, capacitor, crystal with its capacitors, supply width, ground area.
 - `why.rs`: `Advisor::reasons` says why a track or via is as it is (what it joins, why this way, this wide, this layer), `judge` looks at a whole board. Each reason is a `Verdict`: fact, good, flaw, or unknown. What the board does not tell is said, never guessed. Currents come from `ecad_bench::Bench::at_pads`. Commands: `ecad why BOARD [PLACE...]`.
 - `part.rs` does the same for the place of a part (`Advisor::parts(..).why(i)`): what it steadies, filters, protects or clocks and from how far, its opening or antenna at the edge, warmth from others (`ecad_arrange::heat`), and whether it is the wrong way round. A distance is a flaw only where there is a measure: the inductance of a capacitor's loop, or 10 mm for helpers of a pin (5 for weak signals, 15 for crystals), which is what 10 finished boards keep to. A capacitor is judged by the pin it is nearest to, as `Bond` may name another one. `ecad why BOARD R5`.
@@ -20,6 +20,7 @@ Goal: warnings and fixes while drawing, no setup, full ambition.
 - Supply tracks: the copper of a net is solved as a web of resistors; told from 20 °C warmer on, fixed to 10 °C. Load switches are left out: their rating says nothing about the load.
 - Crystal: from 15 mm on (rule of thumb). Noise: from 50 mV on, only on crystal and feedback nets, only on the same layer.
 - Commands of memories that branch off (`memory-branch`): from half of an edge on, see [fast-signals](fast-signals.md).
+- Turned chip (`turned.rs`): half round, or by a quarter if it is square, its lines would be shorter by 12 mm and by 0.4 of what is possible (width of the chip for each line). Example `turned`: on 13 finished boards taken bare it tells of 2 chips of 3,900 parts; with every other chip turned round, of 47 of 132. The rest have lines on all sides and lose little.
 - No ground: rule of thumb, 1 nH more per mm. The button only shows if a layer would reach 80 % of the bare places; the window fills the new area by itself.
 - `Basis` of a tip says calculated, standard or rule of thumb. Never promise that a board passes an EMC test.
 - Titles name the net or part, up to about 60 letters; `says` up to about 200.
