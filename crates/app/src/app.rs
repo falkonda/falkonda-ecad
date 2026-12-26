@@ -17,6 +17,7 @@ use crate::compare::{Along, Compared};
 use crate::document::{Document, Goal, Preset, Target, is_zone};
 use crate::drawing::{Drawing, Habits, Tool};
 use crate::facts::Unit;
+use crate::fanout::Fanout;
 use crate::film::Watched;
 use crate::gpu::{Frame, Grid, Part, Sample, Stage};
 use crate::guide::Guide;
@@ -29,7 +30,6 @@ use crate::live::{DUSK, Live};
 use crate::looking::Looking;
 use crate::make::Making;
 use crate::make_part::NewPart;
-use crate::fanout::Fanout;
 use crate::matching::Matching;
 use crate::mini::Minis;
 use crate::moving::{Moving, Step};
@@ -278,7 +278,10 @@ impl Command {
         use Command::*;
         matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
-            || matches!(self, Track | Pair | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill)
+            || matches!(
+                self,
+                Track | Pair | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill
+            )
             || matches!(self, Simulate | Live | Analyzer | Wanted | Signals)
     }
 
@@ -307,15 +310,16 @@ impl Command {
     /// Whether it changes the board or the selection, and so ends a move.
     fn edits(self) -> bool {
         use Command::*;
-        let looks =
-            matches!(
-                self,
-                New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
-            ) || matches!(self, Units | Colors | Preferences | About | Panels | Loose | Follow | Start)
-                || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
-                || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
-                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
-                || matches!(self, Live | Analyzer | Signals);
+        let looks = matches!(
+            self,
+            New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
+        ) || matches!(
+            self,
+            Units | Colors | Preferences | About | Panels | Loose | Follow | Start
+        ) || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
+            || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
+            || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
+            || matches!(self, Live | Analyzer | Signals);
         !looks
     }
 
@@ -324,7 +328,17 @@ impl Command {
         use Command::*;
         matches!(
             self,
-            Compare | Undo | Redo | Units | Search | Save | Colors | Preferences | About | Window | What
+            Compare
+                | Undo
+                | Redo
+                | Units
+                | Search
+                | Save
+                | Colors
+                | Preferences
+                | About
+                | Window
+                | What
         ) || matches!(self, New | Open | Start | Look | Guide)
     }
 
@@ -2051,7 +2065,10 @@ impl App {
         if let Some(doc) = &self.doc {
             let trial = self.trial().map(|t| &t.scene).or(self.repaired().map(|r| r.0));
             if changed.board {
-                stage.set(Part::Body, crate::body::scene(&doc.board).as_ref().filter(|_| !doc.is_schematic()));
+                stage.set(
+                    Part::Body,
+                    crate::body::scene(&doc.board).as_ref().filter(|_| !doc.is_schematic()),
+                );
                 stage.set(Part::Board, Some(trial.unwrap_or(&doc.scene)));
             }
             if (changed.board || changed.hidden) && trial.is_none() {

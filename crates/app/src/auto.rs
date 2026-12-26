@@ -221,7 +221,10 @@ impl App {
         if self.auto.is_busy() {
             // A second click is impatience, and no reason to leave the board half done.
             self.panels = true;
-            self.tell("The tracks are being laid already. The panel at the right can stop it".into(), false);
+            self.tell(
+                "The tracks are being laid already. The panel at the right can stop it".into(),
+                false,
+            );
         } else if self.layouts.route_later() {
             let text = "The tracks come as soon as the parts have their places";
             self.tell(text.to_owned(), false);

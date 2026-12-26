@@ -266,7 +266,8 @@ impl App {
     pub(crate) fn settle_move(&mut self) {
         let until = Instant::now() + 2 * THOROUGH;
         while let Some(mut m) = self.moving.take_if(|m| m.lands) {
-            let has_answer = |m: &Moving| m.aside.as_ref().is_none_or(|a| a.at(&m.stand()).is_some());
+            let has_answer =
+                |m: &Moving| m.aside.as_ref().is_none_or(|a| a.at(&m.stand()).is_some());
             if !has_answer(&m) && Instant::now() >= until {
                 m.aside = None;
             } else if !has_answer(&m) {

@@ -8,8 +8,8 @@ use ecad_geom::{Pt, Rect, pt};
 use ecad_scene::{Bar, Ink, Scene, Source, Surface};
 use ecad_schematic::{Classes, Design, Nets};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 /// More than this cannot be told apart at such a size.
@@ -140,12 +140,7 @@ impl Mini {
         Mini::new(bounds, &all, Some(edge), 0.0)
     }
 
-    fn new(
-        bounds: Rect,
-        all: &[(&[Bar], What)],
-        edge: Option<&[Bar]>,
-        least: f32,
-    ) -> Option<Mini> {
+    fn new(bounds: Rect, all: &[(&[Bar], What)], edge: Option<&[Bar]>, least: f32) -> Option<Mini> {
         if bounds.is_empty() {
             return None;
         }

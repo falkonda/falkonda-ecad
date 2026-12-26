@@ -673,7 +673,9 @@ impl App {
         if let Some(lands) = self.moving.as_ref().map(|m| m.lands) {
             self.step_moving(step);
             // Turned again before it was down.
-            return if lands { self.begin_landing() };
+            return if lands {
+                self.begin_landing()
+            };
         }
         let Some(found) = self.subject(false) else { return };
         let Some(doc) = &self.doc else { return };
@@ -855,7 +857,10 @@ impl App {
     pub(crate) fn moving_note(&self) -> Option<String> {
         let m = self.moving.as_ref()?;
         if m.lands {
-            return Some(format!("{}   Finding room for the tracks… Esc takes them as they are", m.title));
+            return Some(format!(
+                "{}   Finding room for the tracks… Esc takes them as they are",
+                m.title
+            ));
         }
         let [x, y] = [m.by.x, m.by.y].map(|v| self.unit.place(v as f64));
         let what = if m.copy { "Copy of " } else { "" };

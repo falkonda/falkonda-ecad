@@ -83,7 +83,17 @@ impl Clashes {
             }
         });
         let (asked, marks) = (Stand::default(), Vec::new());
-        Clashes { asks, news, asked, is_open: false, own, found: None, told: None, marks, words: None }
+        Clashes {
+            asks,
+            news,
+            asked,
+            is_open: false,
+            own,
+            found: None,
+            told: None,
+            marks,
+            words: None,
+        }
     }
 }
 

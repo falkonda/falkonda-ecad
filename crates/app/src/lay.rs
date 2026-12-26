@@ -10,10 +10,14 @@ use crate::layers::chosen;
 use crate::mini::Mini;
 use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
-use ecad_arrange::{Form, Options, Proposal, arrange, old_tracks, place_and_route_from, try_out_with};
+use ecad_arrange::{
+    Form, Options, Proposal, arrange, old_tracks, place_and_route_from, try_out_with,
+};
 use ecad_board::{Board, EditError};
 use ecad_compute::Compute;
-use ecad_finish::{About, Doubt, Ready, complete, count_open, doubts, marked, ready, trim_print, with_open_edge};
+use ecad_finish::{
+    About, Doubt, Ready, complete, count_open, doubts, marked, ready, trim_print, with_open_edge,
+};
 use ecad_roles::Drawn;
 use ecad_sexpr::NodeId;
 use rayon::prelude::*;
@@ -215,7 +219,11 @@ impl Choice {
         }
         // Those that keep to the edge come first.
         let (first, last) = if has_new_edge { (others, found) } else { (found, others) };
-        let [same, chosen] = if has_new_edge { [same.map(|i| i + first.len()), chosen] } else { [same, chosen.map(|i| i + first.len())] };
+        let [same, chosen] = if has_new_edge {
+            [same.map(|i| i + first.len()), chosen]
+        } else {
+            [same, chosen.map(|i| i + first.len())]
+        };
         self.all = first.into_iter().chain(last).collect();
         chosen.or(same)
     }
@@ -322,7 +330,10 @@ fn work(own: &Start, options: &Options, watch: &Watch) -> Result<Vec<Layout>, Ed
     };
     let ready = &own.ready;
     let all = arrange(&ready.board, ready.roles.clone(), options, &goes_on);
-    all.into_iter().map(|proposal| layout(own, proposal, None)).collect::<Result<_, _>>().map(others)
+    all.into_iter()
+        .map(|proposal| layout(own, proposal, None))
+        .collect::<Result<_, _>>()
+        .map(others)
 }
 
 fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Layout, EditError> {
@@ -338,7 +349,16 @@ fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Lay
     };
     let is_as_before = proposal.outline.is_none() && places(was) == places(&placed.board);
     let size = size_of(&placed.board);
-    Ok(Layout { size, placed, proposal, routed, doubts: None, lost, is_as_before, has_new_edge: own.was.is_some() })
+    Ok(Layout {
+        size,
+        placed,
+        proposal,
+        routed,
+        doubts: None,
+        lost,
+        is_as_before,
+        has_new_edge: own.was.is_some(),
+    })
 }
 
 /// Leaves out what is already on the board, unless there is nothing else.
@@ -408,7 +428,13 @@ fn try_all(
     };
     let mut last = Vec::new();
     let found = place_and_route_from(
-        board, roles, options, all, compute, watch, &with_ground,
+        board,
+        roles,
+        options,
+        all,
+        compute,
+        watch,
+        &with_ground,
         &mut |all| {
             let seen = known(all);
             if let Ok(all) = all_finished(all) {
@@ -611,7 +637,12 @@ impl App {
                 let all = made.iter().flatten().map(|l| l.proposal.clone());
                 let all: Vec<Proposal> = all.collect();
                 let layers = own.ready.layers.clone();
-                let found = |all, goes_on, has_new_edge| Found { all, layers: layers.clone(), goes_on, has_new_edge };
+                let found = |all, goes_on, has_new_edge| Found {
+                    all,
+                    layers: layers.clone(),
+                    goes_on,
+                    has_new_edge,
+                };
                 if send.send(made.map(|all| found(all, true, false))).is_err() {
                     return;
                 }
@@ -909,7 +940,8 @@ impl App {
     pub fn layout_words(&self) -> Vec<String> {
         let word = |l: &Layout| {
             let r = l.routed.as_ref();
-            let tracks = r.map(|r| format!(", {} open, {:.0} mm, {} vias", r.open, r.length, r.vias));
+            let tracks =
+                r.map(|r| format!(", {} open, {:.0} mm, {} vias", r.open, r.length, r.vias));
             let wrong = l.doubts.iter().flatten().map(|d| d.text.as_str()).collect::<Vec<_>>();
             let [w, h] = l.size;
             format!("{w:.0} × {h:.0} mm{} [{}]", tracks.unwrap_or_default(), wrong.join("; "))
@@ -978,8 +1010,12 @@ impl App {
                 let (mm, vias) = l.lost;
                 let vias = count(vias, "via", "vias");
                 plain = match (own.is_some() && mm > 0.0, l.has_new_edge) {
-                    (true, true) => Some(format!("Your edge, {mm:.0} mm of track and {vias} go for this one")),
-                    (true, false) => Some(format!("Your {mm:.0} mm of track and {vias} go for this one")),
+                    (true, true) => {
+                        Some(format!("Your edge, {mm:.0} mm of track and {vias} go for this one"))
+                    }
+                    (true, false) => {
+                        Some(format!("Your {mm:.0} mm of track and {vias} go for this one"))
+                    }
                     (false, true) => Some("The edge of your board changes for this one".to_owned()),
                     (false, false) => None,
                 };
@@ -1031,7 +1067,8 @@ impl App {
             self.ui.fill(Area { w: line.w * part.min(1.0), ..line }, 2.0, self.ui.light);
             rest.cut_top(8.0);
             if l.routed.is_some() {
-                let words = "Take one of these whenever you like. The best one so far is at the top.";
+                let words =
+                    "Take one of these whenever you like. The best one so far is at the top.";
                 for line in self.ui.wrapped(words, rest.w, 3, quiet) {
                     self.ui.text(rest.cut_top(STEP), Side::Left, &line, quiet);
                 }

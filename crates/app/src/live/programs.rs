@@ -1,8 +1,8 @@
 //! The processors of a running board: their programs, and the text that they write and read.
 
-use super::{Live, Typed};
 use super::list::{GAP, STEP, head, hertz, note};
 use super::run::{Order, Worker};
+use super::{Live, Typed};
 use crate::app::{App, Request};
 use crate::document::Document;
 use crate::input::Key;
@@ -62,7 +62,9 @@ impl Live {
         for key in std::mem::take(&mut ui.input.keys) {
             match key {
                 Key::Escape => return self.typing = None,
-                Key::Letter(k @ ('c' | 'd')) if ui.input.mods.command && self.shown.takes_python(what) => {
+                Key::Letter(k @ ('c' | 'd'))
+                    if ui.input.mods.command && self.shown.takes_python(what) =>
+                {
                     // What a terminal sends for them: stop, and begin anew.
                     let (Typed::Say(part), Some(table)) = (what, &self.table) else { return };
                     table.send(Order::Say(part, if k == 'c' { "\x03" } else { "\x04" }.into()));
