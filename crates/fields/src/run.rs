@@ -376,32 +376,63 @@ fn soft(axis: &Axis, step: f64, slowest: f64) -> Soft {
     Soft { volts, amps }
 }
 
+/// What a cell is made of, for a field along the board and for one that goes through it: permittivity, and
+/// conductance in siemens per metre.
+type Cell = [[f32; 2]; 2];
+
+/// A film can be far thinner than a cell. Along the board its layers are like capacitors side by side, and
+/// through it like some in a row.
+fn cells(scene: &Scene) -> Vec<Cell> {
+    let [nx, ny, nz] = [0, 1, 2].map(|d| scene.axes[d].len());
+    let flat = nx * ny;
+    let middle = |d: usize, i: usize| (scene.axes[d].0[i] + scene.axes[d].0[i + 1]) / 2.0;
+    let masks: Vec<Vec<bool>> = scene.solids.iter().map(|s| {
+        let row = |j: usize| {
+            let parts = if j + 1 < ny { inside(&s.shape, 0, middle(1, j)) } else { Vec::new() };
+            (0..nx).map(|i| i + 1 < nx && is_within(&parts, middle(0, i), middle(0, i))).collect::<Vec<_>>()
+        };
+        (0..ny).into_par_iter().flat_map_iter(row).collect()
+    }).collect();
+    let mut out: Vec<Cell> = vec![[[1.0, 0.0]; 2]; flat * nz];
+    out.par_chunks_mut(flat).enumerate().take(nz - 1).for_each(|(k, layer)| {
+        let (low, high) = (scene.axes[2].0[k], scene.axes[2].0[k + 1]);
+        // Where something starts or ends within the cell.
+        let ends = scene.solids.iter().flat_map(|s| [s.from, s.to]).filter(|z| (low..high).contains(z));
+        let mut cuts: Vec<f64> = ends.chain([low, high]).collect();
+        cuts.sort_by(f64::total_cmp);
+        let slices: Vec<(f64, Vec<usize>)> = cuts.windows(2).filter(|w| w[1] > w[0]).map(|w| {
+            let at = (w[0] + w[1]) / 2.0;
+            // Later ones take the place of earlier ones.
+            let here = (0..scene.solids.len()).rev().filter(|&i| (scene.solids[i].from..scene.solids[i].to).contains(&at));
+            ((w[1] - w[0]) / (high - low), here.collect())
+        }).collect();
+        if slices.iter().all(|s| s.1.is_empty()) {
+            return;
+        }
+        for (n, cell) in layer.iter_mut().enumerate() {
+            let (mut along, mut lost, mut through, mut lost_through) = (0.0, 0.0, 0.0, 0.0);
+            for (part, solids) in &slices {
+                let solid = solids.iter().find(|&&i| masks[i][n]).map(|&i| &scene.solids[i]);
+                let (holds, loss) = solid.map_or((1.0, 0.0), |s| (s.permittivity, s.loss));
+                along += part * holds;
+                lost += part * holds * loss;
+                through += part / holds;
+                lost_through += part / holds * loss;
+            }
+            // The loss tangent stands for a conductance at the frequency of the sheets.
+            let conducts = EPSILON_0 * TAU * scene.hertz;
+            let through = [1.0 / through, lost_through / (through * through)];
+            *cell = [[along as f32, (lost * conducts) as f32], [through[0] as f32, (through[1] * conducts) as f32]];
+        }
+    });
+    out
+}
+
 /// By direction, for the whole grid: what stays of each voltage in a step, and what currents add to it.
 fn coefficients(scene: &Scene, steps: &[Vec<f64>; 3], spans: &[Vec<f64>; 3], step: f64) -> (Three, Three) {
     let [nx, ny, nz] = [0, 1, 2].map(|d| scene.axes[d].len());
     let flat = nx * ny;
-    let middle = |d: usize, i: usize| {
-        let x = &scene.axes[d].0;
-        (x[i] + x[(i + 1).min(x.len() - 1)]) / 2.0
-    };
-    // Each cell: permittivity, and conductance in siemens per metre.
-    let mut cells: Vec<[f32; 2]> = vec![[1.0, 0.0]; flat * nz];
-    for s in &scene.solids {
-        let layers: Vec<usize> = (0..nz - 1).filter(|&k| (s.from..s.to).contains(&middle(2, k))).collect();
-        let rows: Vec<(usize, Vec<bool>)> = (0..ny - 1).into_par_iter().map(|j| {
-            let parts = inside(&s.shape, 0, middle(1, j));
-            (j, (0..nx - 1).map(|i| is_within(&parts, middle(0, i), middle(0, i))).collect())
-        }).collect();
-        // The loss tangent stands for a conductance at the frequency of the sheets.
-        let value = [s.permittivity as f32, (s.permittivity * s.loss * EPSILON_0 * TAU * scene.hertz) as f32];
-        for &k in &layers {
-            for (j, row) in &rows {
-                for (i, _) in row.iter().enumerate().filter(|r| *r.1) {
-                    cells[k * flat + j * nx + i] = value;
-                }
-            }
-        }
-    }
+    let cells = cells(scene);
     let mut stays: Three = [0, 1, 2].map(|_| vec![0.0; flat * nz]);
     let mut gains: Three = [0, 1, 2].map(|_| vec![0.0; flat * nz]);
     let strides = [1, nx, flat];
@@ -439,7 +470,7 @@ fn coefficients(scene: &Scene, steps: &[Vec<f64>; 3], spans: &[Vec<f64>; 3], ste
                 let here = k * flat + n;
                 let (mut holds, mut conducts) = (0.0, 0.0);
                 for (da, db) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let cell = cells[here - da * strides[a] - db * strides[b]];
+                    let cell = &cells[here - da * strides[a] - db * strides[b]][if d == 2 { 1 } else { 0 }];
                     let area = steps[a][at[a] - da] * steps[b][at[b] - db] / 4.0;
                     holds += f64::from(cell[0]) * EPSILON_0 * area / steps[d][at[d]];
                     conducts += f64::from(cell[1]) * area / steps[d][at[d]];

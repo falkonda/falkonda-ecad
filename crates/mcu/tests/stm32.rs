@@ -98,6 +98,7 @@ impl Table {
                     assert_eq!((source, reference), (Source::Pin(4), Reference::Supply));
                     self.arm.give(self.volts / 3.3);
                 }
+                Stop::Bytes => {}
                 Stop::Pins => {
                     for (k, old) in pins.iter_mut().enumerate() {
                         let new = self.arm.pin(k);

@@ -1,6 +1,6 @@
 //! Displays in colour on SPI: ILI9341, ST7789, ST7735, GC9A01 and larger ones of their kind.
 
-use crate::{Act, Bus, Change, Drive, Edge, Model, PLAIN, Screen, Swaps};
+use crate::{Act, Bus, Change, Drive, Edge, Model, PLAIN, Screen, Swaps, Talk};
 use crate::glow::Glow;
 use std::sync::Arc;
 
@@ -435,6 +435,17 @@ impl Act for Panel {
             }
             _ => {}
         }
+    }
+
+    fn talk(&self, clock: usize, data: usize) -> Talk {
+        if (clock, data) != (CLOCK, DATA) {
+            return Talk::Edges;
+        }
+        self.bus.talk(!self.own.is_data)
+    }
+
+    fn bytes(&mut self, now: f64, bit: f64, bytes: &[u8], answers: &mut [Option<u8>], out: &mut Vec<Change>) {
+        self.bus.bytes(now, bit, bytes, answers, Some(GIVES), &mut self.own, out);
     }
 
     fn screen(&self, now: f64) -> Option<Screen> {

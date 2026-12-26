@@ -101,6 +101,9 @@ struct Running {
     result: Answer,
     /// What comes after that.
     trial: Option<Trial>,
+    origin: Origin,
+    /// All that is on the board is our work, so nothing is lost if another layout takes its place.
+    is_ours: bool,
 }
 
 impl Drop for Running {
@@ -143,6 +146,9 @@ struct Choice {
     with_tracks: bool,
     trial: Option<Trial>,
     checks: Option<Checks>,
+    origin: Origin,
+    /// It had tracks before it was placed again, so it gets them again.
+    then_routes: bool,
 }
 
 impl Choice {
@@ -164,10 +170,12 @@ impl Choice {
 #[derive(Default)]
 pub(crate) struct Layouts {
     /// It begins once the copper areas are as they will be. These parts move, or all.
-    due: Option<Option<HashSet<NodeId>>>,
+    due: Option<Due>,
     running: Option<Running>,
     /// Whether all parts move.
     is_all: bool,
+    /// The tracks were asked for already, and come after that.
+    then_routes: bool,
     choice: Option<Choice>,
 }
 
@@ -176,15 +184,42 @@ impl Layouts {
         self.due.is_some() || self.running.is_some()
     }
 
+    /// Whether the tracks have to wait until the parts have their places. Then they come after that.
+    pub(crate) fn route_later(&mut self) -> bool {
+        self.then_routes |= self.is_placing();
+        self.is_placing()
+    }
+
     /// Whether it works, or waits for a choice, so that nothing else is to be done now.
     pub(crate) fn has_the_word(&self) -> bool {
         self.is_placing() || self.choice.as_ref().is_some_and(|c| !c.with_tracks)
     }
 
-    /// Whether the board of this version has its parts where we put all of them.
-    pub(crate) fn made(&self, version: usize) -> bool {
-        self.is_all && self.choice.as_ref().is_some_and(|c| c.version == version && !c.is_own())
+    /// What all parts are being placed from right now, if anything.
+    pub(crate) fn origin(&self) -> Option<&Origin> {
+        let due = self.due.as_ref().and_then(|d| d.from.as_ref());
+        due.or(self.running.as_ref().map(|r| &r.origin)).filter(|_| self.is_all)
     }
+}
+
+/// What a board was placed from, to place it again another way. Undo and redo are not needed for that, so
+/// that each layout is a step of its own to go back to.
+#[derive(Clone)]
+pub(crate) struct Origin {
+    version: usize,
+    /// The board as it was before its parts had places.
+    pub base: Arc<Board>,
+    /// How many times it was placed. Each time finds other layouts.
+    turn: u64,
+    /// We laid its tracks as well.
+    pub routed: bool,
+}
+
+/// The next search.
+struct Due {
+    only: Option<HashSet<NodeId>>,
+    /// `None` for the board as it is.
+    from: Option<Origin>,
 }
 
 /// The board to begin with.
@@ -319,10 +354,10 @@ fn verdict(ui: &mut Ui, mut at: Area, doubts: &Option<Vec<Doubt>>) {
 }
 
 impl App {
-    /// Begins to place the parts that are selected, or all, or stops that.
+    /// Begins to place the parts that are selected, or all. What we placed already is placed anew, in
+    /// another way than before.
     pub(crate) fn place_all(&mut self) {
-        if self.shows_layouts() && self.layouts.choice.is_none() {
-            self.layouts = Layouts::default();
+        if self.refuses() || self.whole_is_in_the_way() {
             return;
         }
         let Some(doc) = self.doc.as_ref().filter(|d| !d.is_schematic()) else { return };
@@ -332,9 +367,62 @@ impl App {
         };
         let some: HashSet<NodeId> = doc.selection.iter().filter_map(part).collect();
         let is_all = some.is_empty() || some.len() == doc.board.footprints.len();
+        // A search that is not done yet begins again with the same.
+        let from = self.layouts.origin().cloned();
+        let again = || self.placed().map(|o| Origin { turn: o.turn + 1, ..o.clone() });
+        let from = from.or_else(again).filter(|_| is_all);
+        self.place_from(Due { only: (!is_all).then_some(some), from }, is_all);
+    }
+
+    /// The work on the board that one waits for, if there is any.
+    pub fn works_on(&self) -> Option<&'static str> {
+        let tries = self.layouts.choice.as_ref().is_some_and(|c| c.trial.is_some());
+        [
+            (self.is_making_whole(), "making the board"),
+            (self.layouts.is_placing(), "placing"),
+            (self.auto.is_busy(), "routing"),
+            (tries, "trying the layouts"),
+        ]
+        .into_iter()
+        .find_map(|(is, what)| is.then_some(what))
+    }
+
+    /// How many layouts there are to choose from, and which one is on the board.
+    pub fn layouts_there(&self) -> Option<(usize, usize)> {
+        self.layouts.choice.as_ref().map(|c| (c.all.len(), c.chosen))
+    }
+
+    /// The middle of a layout in the list, on the screen.
+    pub fn place_of_layout(&self, i: usize) -> Option<[f64; 2]> {
+        let r = self.ui.place(id(("layout", i)))?;
+        Some([r.x + r.w / 2.0, r.y + r.h / 2.0].map(|v| f64::from(v * self.ui.scale)))
+    }
+
+    /// What the board was placed from, if nobody changed it since.
+    pub(crate) fn placed(&self) -> Option<&Origin> {
+        let doc = self.doc.as_ref().filter(|d| !d.is_schematic())?;
+        self.placed.last().filter(|o| o.version == doc.versions.now())
+    }
+
+    /// The board has changed by our own work since it was placed.
+    pub(crate) fn note_placed(&mut self, origin: Origin) {
+        let Some(doc) = self.doc.as_ref().filter(|d| !d.is_schematic()) else { return };
+        let version = doc.versions.now();
+        self.placed.retain(|o| o.version < version);
+        self.placed.push(Origin { version, ..origin });
+    }
+
+    /// Places all parts anew on another board: one with other layers, or another edge.
+    pub(crate) fn place_on(&mut self, base: Board, origin: Origin) {
+        let routed = origin.routed || self.auto.is_busy();
+        self.auto = Default::default();
+        let from = Some(Origin { base: Arc::new(base), routed, ..origin });
+        self.place_from(Due { only: None, from }, true);
+    }
+
+    fn place_from(&mut self, due: Due, is_all: bool) {
         self.cancel_move();
-        let due = Some((!is_all).then_some(some));
-        self.layouts = Layouts { due, is_all, ..Layouts::default() };
+        self.layouts = Layouts { due: Some(due), is_all, ..Layouts::default() };
         self.select(Vec::new());
         self.panels = true;
         self.leave_space();
@@ -355,20 +443,29 @@ impl App {
 
     pub(crate) fn look_at_layouts(&mut self) {
         let Some(doc) = self.doc.as_ref().filter(|d| !d.is_schematic()) else { return };
-        if self.layouts.due.is_some() && !doc.filling.is_busy() {
-            let only = self.layouts.due.take().flatten();
+        // Another change may follow on an undo, with the number of the one that is gone.
+        let last = doc.versions.now();
+        self.placed.retain(|o| o.version <= last);
+        if !doc.filling.is_busy()
+            && let Some(Due { only, from }) = self.layouts.due.take()
+        {
             let (send, result) = channel();
-            let (board, watch) = (doc.board.clone(), Arc::new(Watch::default()));
+            let shown = Arc::downgrade(&doc.board);
+            let is_ours = from.is_some();
+            let new = || Origin { version: 0, base: doc.board.clone(), turn: 0, routed: false };
+            let origin = from.unwrap_or_else(new);
+            let (board, watch) = (origin.base.clone(), Arc::new(Watch::default()));
+            let seed = origin.turn;
             let (send_tried, tried) = channel();
             let routing = Arc::new(ecad_compute::Watch::default());
             let (send_checked, checks) = channel();
             let trial = Some(Trial { watch: routing.clone(), result: tried, checks: Some(checks) });
-            let running =
-                Running { board: Arc::downgrade(&board), watch: watch.clone(), result, trial };
+            let watched = watch.clone();
+            let running = Running { board: shown, watch: watched, result, trial, origin, is_ours };
             let design = self.halves().find_map(|d| d.pages.as_ref()).map(|p| p.design.clone());
             let (compute, wake) = (self.compute.clone(), self.wake.clone());
             let is_new = only.is_none();
-            let is_missed = is_new && !board.tracks.is_empty();
+            let is_missed = is_new && !is_ours && !board.tracks.is_empty();
             // Its own thread, as the work itself spreads over the pool.
             std::thread::spawn(move || {
                 let drawn = design.map_or_else(Drawn::default, |d| Drawn::of(&d));
@@ -386,7 +483,7 @@ impl App {
                         return wake();
                     }
                 };
-                let options = Options { only, ..Options::default() };
+                let options = Options { only, seed, ..Options::default() };
                 let made = compute.pool.install(|| work(&own, &options, &watch));
                 let all = made.iter().flatten().map(|l| l.proposal.clone());
                 let all: Vec<Proposal> = all.collect();
@@ -445,14 +542,17 @@ impl App {
             Err(TryRecvError::Disconnected) => Err("this program has a fault there".to_owned()),
             Ok(made) => made.map_err(|e| e.to_string()),
         };
-        let trial = self.layouts.running.take().and_then(|mut r| r.trial.take());
+        let Some(mut running) = self.layouts.running.take() else { return };
+        let (trial, is_ours) = (running.trial.take(), running.is_ours);
+        let origin = running.origin.clone();
+        drop(running);
         match made {
             Err(e) => self.tell(format!("The parts could not be placed: {e}"), true),
             Ok(found) if found.all.is_empty() => {
                 self.tell("There is nothing that may move".to_owned(), false);
             }
             Ok(Found { all, layers }) => {
-                let own = Own::of(&doc.board).filter(|_| self.layouts.is_all);
+                let own = Own::of(&doc.board).filter(|_| self.layouts.is_all && !is_ours);
                 let choice = Choice {
                     version: doc.versions.now(),
                     own,
@@ -465,6 +565,8 @@ impl App {
                     with_tracks: false,
                     trial,
                     checks: None,
+                    then_routes: origin.routed || self.layouts.then_routes,
+                    origin,
                 };
                 if choice.is_own() {
                     self.layouts.choice = Some(choice);
@@ -514,14 +616,22 @@ impl App {
         let same = all.iter().position(|l| is_same(&l.proposal, before)).unwrap_or(0);
         choice.chosen = if choice.is_picked { same } else { 0 };
         choice.all = all;
+        let routes = std::mem::take(&mut choice.then_routes);
+        let routes = routes && !choice.with_tracks && !choice.is_own();
         if choice.is_own() || (!choice.with_tracks && choice.chosen == same) {
             self.layouts.choice = Some(choice);
+            if routes {
+                self.run(Command::Route);
+            }
             return;
         }
         let is_other = choice.chosen != same;
         self.take_layout(choice, true);
         if is_other {
             self.run(Command::Fit);
+        }
+        if routes {
+            self.run(Command::Route);
         }
     }
 
@@ -561,7 +671,12 @@ impl App {
         choice.unmet = names.map(|f| f.reference().to_owned()).collect();
         let names = choice.proposal().on_others.iter().filter_map(|n| name(*n));
         choice.on_others = names.map(|f| f.reference().to_owned()).collect();
+        let with_tracks = choice.with_tracks && choice.all[choice.chosen].routed.is_some();
+        let origin = Origin { routed: with_tracks || choice.then_routes, ..choice.origin.clone() };
         self.layouts.choice = Some(choice);
+        if self.layouts.is_all {
+            self.note_placed(origin);
+        }
         self.after_change();
         self.notice = None;
     }

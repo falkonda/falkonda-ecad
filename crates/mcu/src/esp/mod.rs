@@ -13,7 +13,7 @@ mod parts;
 mod space;
 
 use self::core::{Code, Cpu};
-use crate::{Firmware, Pin, Stop};
+use crate::{Firmware, Message, Pin, Stop};
 pub use legs::{Pad, numbered, pad_of};
 use memory::Memory;
 pub use parts::air::Frame;
@@ -260,8 +260,9 @@ impl Esp {
                 self.parts.pass(left.min(self.parts.until_ring(self.cpu.now)), self.cpu.now);
                 continue;
             }
-            if self.cpu.now >= self.parts.next {
-                // At its own moment, also if an instruction ran a little past it.
+            if self.parts.next <= self.cpu.now.min(last) {
+                // At its own moment, also if an instruction ran a little past it. What comes only after
+                // the end waits, as others may change a level before.
                 self.parts.look(self.parts.next, &mut self.space);
                 continue;
             }
@@ -306,6 +307,16 @@ impl Esp {
         self.parts.give(part, self.cpu.now, &mut self.space);
     }
 
+    /// What [`Stop::Bytes`] is about.
+    pub fn message(&self) -> Option<Message> {
+        self.parts.message(self.speed())
+    }
+
+    /// Those on the wires took it at once, and gave this back.
+    pub fn reply(&mut self, answers: &[Option<u8>]) {
+        self.parts.reply(answers, self.cpu.now);
+    }
+
     pub fn pin(&self, pin: usize) -> Pin {
         self.parts.pin(pin)
     }
@@ -323,7 +334,8 @@ impl Esp {
     pub fn sent(&mut self) -> Vec<Frame> {
         let mut all = self.parts.take_sent();
         for frame in &mut all {
-            frame.at = frame.at * HZ as f64 / self.speed() + self.parts.rest.slept as f64 / self.speed();
+            frame.at =
+                frame.at * HZ as f64 / self.speed() + self.parts.rest.slept as f64 / self.speed();
         }
         all
     }

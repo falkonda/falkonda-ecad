@@ -3,6 +3,7 @@
 
 use super::{Parts, base, carrier, due, source};
 use crate::esp::space::Space;
+use crate::{Message, Stop};
 
 const CLOCK: u8 = 63;
 /// The four wires for data: out to the others, in from them, and two more.
@@ -44,6 +45,8 @@ pub struct Bus {
     idle: bool,
     out: Vec<u8>,
     into: Vec<u8>,
+    /// Somebody was asked whether the bytes will do.
+    has_asked: bool,
 }
 
 impl Bus {
@@ -137,6 +140,7 @@ impl Parts {
             idle,
             out,
             into: vec![0; if is(28) { bytes } else { 0 }],
+            has_asked: false,
         };
         self.bus = bus;
         self.skip_empty();
@@ -144,15 +148,91 @@ impl Parts {
             self.put_data(now);
         }
         if !seen {
+            let level = self.input(LINES[1]);
+            self.bus.into.fill(if level { 0xFF } else { 0 });
             self.bus_unseen();
         }
         self.set_due(due::BUS, (self.bus.next as u64).max(now + 1));
     }
 
-    /// Nothing sees the wires, so only the time and what the input shows all along matter.
+    /// Whether bytes will do for all that comes now: one wire each way, and a clock whose rising edge
+    /// takes the data.
+    fn is_plain(&self) -> bool {
+        let bus = &self.bus;
+        let bits: u32 = bus.pieces.iter().map(|p| p.bits).sum();
+        let is_low_first = self.has_bus(0x08, 25) || self.has_bus(0x08, 23);
+        let is_one_wire = self.has_bus(0x10, 17);
+        let is_known =
+            |p: &Piece| p.lanes == 1 && matches!(p.part, Part::Out | Part::Command | Part::Address);
+        // A fast one alone, or with what it needs to know before.
+        let reads = bus.pieces.last().is_some_and(|p| p.part == Part::Into && p.lanes == 1);
+        let sends = bus.pieces.len() - usize::from(reads);
+        bus.idle == bus.is_second
+            && bits % 8 == 0
+            && !is_low_first
+            && !is_one_wire
+            && bus.pieces[..sends].iter().all(is_known)
+            && self.only_pin(CLOCK).is_some()
+            && self.only_pin(LINES[0]).is_some()
+    }
+
+    /// The bytes on the wire for data, and the first that is wanted back.
+    fn on_wire(&self) -> (Vec<u8>, Option<usize>) {
+        let bus = &self.bus;
+        if let [Piece { part: Part::Out, .. }] = bus.pieces[..] {
+            return (bus.out.clone(), (!bus.into.is_empty()).then_some(0));
+        }
+        let mut bits: Vec<bool> = Vec::new();
+        let mut from = (!bus.into.is_empty()).then_some(0);
+        for piece in &bus.pieces {
+            let value = match piece.part {
+                Part::Command => (self.get(base::BUS + 0x18) as u16).to_le_bytes().to_vec(),
+                Part::Address => self.get(base::BUS + 0x04).to_be_bytes().to_vec(),
+                Part::Out => bus.out.clone(),
+                Part::Into | Part::Nothing => {
+                    from = Some(bits.len() / 8);
+                    vec![if bits.last() == Some(&true) { 0xFF } else { 0 }; bus.into.len()]
+                }
+            };
+            if piece.part == Part::Out && from.is_some() {
+                from = Some(bits.len() / 8);
+            }
+            bits.extend((0..piece.bits).map(|k| self.bit_of(&value, k, false)));
+        }
+        (bits.chunks(8).map(|b| b.iter().fold(0, |sum, b| sum << 1 | u8::from(*b))).collect(), from)
+    }
+
+    pub fn message(&self, speed: f64) -> Option<Message> {
+        if !self.bus.has_asked || !self.bus.is_busy() {
+            return None;
+        }
+        let (bytes, from) = self.on_wire();
+        Some(Message {
+            clock: self.only_pin(CLOCK)?,
+            data: self.only_pin(LINES[0])?,
+            answers: from.map(|_| self.pin_into(LINES[1])).unwrap_or_default(),
+            bytes,
+            bit: self.bus.period / speed,
+        })
+    }
+
+    /// Whoever is on the wires has all bytes.
+    pub fn reply(&mut self, answers: &[Option<u8>], now: u64) {
+        let (bytes, from) = self.on_wire();
+        let level = if self.input(LINES[1]) { 0xFF } else { 0 };
+        if let Some(from) = from {
+            for (into, answer) in self.bus.into.iter_mut().zip(&answers[from..]) {
+                *into = answer.unwrap_or(level);
+            }
+        }
+        let last = bytes.last().is_some_and(|b| b & 1 != 0);
+        self.put_signal(LINES[0], last, now);
+        self.bus_unseen();
+        self.set_due(due::BUS, (self.bus.next as u64).max(now + 1));
+    }
+
+    /// Nothing sees the wires, so only the time matters.
     fn bus_unseen(&mut self) {
-        let level = self.input(LINES[1]);
-        self.bus.into.fill(if level { 0xFF } else { 0 });
         let cycles: f64 = self.bus.pieces.iter().map(|p| f64::from(p.bits.div_ceil(p.lanes))).sum();
         self.bus.next += cycles * self.bus.period;
         self.bus.phase = 3;
@@ -253,6 +333,17 @@ impl Parts {
     pub(super) fn bus_moves(&mut self, now: u64, space: &mut Space) {
         let at = self.bus.next;
         match self.bus.phase {
+            1 if !self.bus.has_asked && self.stop.is_some() => {
+                // First what else has just happened has to be seen.
+                self.set_due(due::BUS, now + 1);
+                return;
+            }
+            1 if !self.bus.has_asked && self.is_plain() => {
+                self.bus.has_asked = true;
+                self.stop = Some(Stop::Bytes);
+                self.is_urgent = true;
+                // Without a reply it goes on by itself.
+            }
             1 => {
                 self.put_signal(CLOCK, !self.bus.idle, now);
                 if self.bus.is_second {

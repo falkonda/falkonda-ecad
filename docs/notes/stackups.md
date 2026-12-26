@@ -11,7 +11,9 @@ Crate `ecad-stackup`. It chooses the copper layers of a new board from its parts
 ## In the window (`crates/app/src/layers.rs`)
 - F8 on an untouched board (no parts, edge, copper or stack) brings the parts and gives it the best number of layers, as one step to undo. Shift F8 does the same on its way.
 - The numbers stand above the cut through the board, the best one marked, with one line why. Pointing at another says what it costs, a click takes it. Nothing is asked, nothing refused.
-- They are shown while there is no copper, or while the board is just as we made it. Then a click makes it again from what it was before, and one undo brings the last one back. A board that somebody drew does not show them.
+- They are always there on a board with parts, also while something is still working. What a click does depends on how the board came to be (`Made`): one that we made is made again; one that we placed is placed again, and routed if it had our tracks; on any other, parts and tracks stay, only what is on layers that go is lost, and a line says how much. The number that was clicked is lit at once (`layers_now`).
+- `App::placed` keeps what each placed board was placed from (`lay::Origin`), so that placing again starts from there with another `seed`, not from the layout that is shown. Each layout is a step of its own to undo.
+- `tests/app/workflow.rs` goes the whole way by clicks, and also clicks at random. `ECAD_WANDER="board.kicad_pcb SEED STEPS"` with the ignored test `on_any_board` does so on any board. A new job on a board belongs in there: each click has to be answered, by a change, by work that one sees, or by words.
 - A chosen 2 is written as a stack of 2 layers, so that Shift F8 and Shift M keep it (`chosen`).
 - `Whole::made` keeps what each made board was made of. Versions are counted by the depth of undo, so entries above the present one are dropped at once.
 
