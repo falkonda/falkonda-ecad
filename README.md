@@ -1,14 +1,10 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/falkonda-logo-on-dark.svg">
-    <img src="docs/logo/falkonda-logo-on-light.svg" alt="Falkonda" height="64">
-  </picture>
+  <img src="docs/pictures/banner.webp" alt="Falkonda. Draw the schematic. Falkonda makes the board. One board in four views: placed, routed, built in 3D, switched on">
 </p>
 
 <p align="center">
-  <b>Circuit boards from the schematic to the factory, in one program.</b><br>
-  It places the parts, lays the tracks, checks the board, and switches it on before you order it.<br>
-  Native, fast, open source, written in Rust. Opens and saves KiCad's own files.
+  <b>Circuit boards from the schematic to the factory, in one fast, native program written in Rust.</b><br>
+  No cloud, no setup, no language model needed. Opens and saves KiCad's own files.
 </p>
 
 <p align="center">
@@ -17,67 +13,77 @@
   <img alt="Runs on Linux" src="https://img.shields.io/badge/runs%20on-Linux-F24A1D">
 </p>
 
-![A weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows on the board, and sliders set what the sensors feel](docs/pictures/running-board.webp)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#measured-not-promised">Numbers</a> ·
+  <a href="#what-is-missing">What is missing</a> ·
+  <a href="#how-to-help">How to help</a>
+</p>
 
-<p align="center"><i>This board has never been built. Falkonda placed and routed it, and here it runs its real STM32
-program: the display shows what the sensors measure, and the sliders are the weather.</i></p>
+![Falkonda places the parts of a weather station, makes the board smaller, lays its tracks, shows it in 3D and switches it on](docs/pictures/from-parts-to-board.gif)
 
-## What is Falkonda?
+<p align="center"><i>A weather station with 35 parts. Falkonda placed and routed it by itself in 100 seconds: 42 × 30 mm, two layers.</i></p>
 
-You draw a schematic. Falkonda does the rest, or as much of it as you want:
+## What it does
 
-- **It makes the board.** It picks the number of layers, finds a place for each part, lays all tracks and
-  pours the copper. No setup, no cloud, no language model. Everything it chose can be changed.
-- **It tries the board out.** Press its buttons, turn its knobs, watch its lamps and displays. An
-  ATmega328P, STM32F103 or ESP32-C6 runs the same program that you would flash.
-- **It says why.** Point at a part, a track or a via, press `?`, and it tells you why it is there, why this
-  wide, and what would be better.
-- **It keeps your files.** Designs are KiCad files. What Falkonda doesn't understand, it keeps and writes back.
+### It runs your board before you order it
 
-Falkonda is young. It works from an empty page to factory files today, and there is much left to do: see
-[what is missing](#what-is-missing).
+![The weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows, and sliders set what the sensors feel](docs/pictures/running-board.webp)
 
-## From parts to a running board
+This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
+measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
+ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
-![Falkonda places the parts of the weather station, makes the board smaller, lays its tracks, shows it in 3D and switches it on](docs/pictures/from-parts-to-board.gif)
+### It makes the board, and tells you why
 
-| | |
-| --- | --- |
-| ![The board in 3D with all its parts](docs/pictures/board-3d.webp) | ![The warmth of the board in colours, with the warmest chips listed](docs/pictures/warmth.webp) |
-| **In 3D**, with the real shapes of its parts | **Under power**: how warm it gets, and what happens when you plug it in |
-| ![The finished tracks on two layers](docs/pictures/tracks.webp) | ![A note at a chip that says what it does here and why its capacitor is close enough](docs/pictures/why.webp) |
-| **Placed and routed** by itself, 42 × 30 mm on two layers | **"Why?"** on any part, track or via |
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/pictures/layouts.webp" alt="Several finished boards side by side to choose from"><br>
+<b>Placing.</b> Several finished boards to choose from, each at its true size: smallest, cheapest, coolest. In any shape, also from a drawing of your case.</td>
+<td width="50%" valign="top"><img src="docs/pictures/tracks.webp" alt="Tracks around a chip, laid by the autorouter"><br>
+<b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses and length tuning.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/pictures/why.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>
+<b>"Why?"</b> Point at a part, a track or a via and press <kbd>?</kbd>. It says why it is there, and what would be better.</td>
+<td valign="top"><img src="docs/pictures/warmth.webp" alt="The board in the colours of its warmth, with the warmest chips listed"><br>
+<b>Power and heat.</b> How warm each chip gets, and what happens in the first microseconds after you plug it in.</td>
+</tr>
+</table>
 
-## Measured
+### It shows what you will hold
 
-What KiCad does too is compared with the real KiCad 11. We report the numbers as they are, also the bad ones.
+![The finished board in 3D with all its parts](docs/pictures/board-3d.webp)
 
-**The autorouter**, on 41 boards from KiCad's demos and tests. Their tracks were taken off and laid
-again; 12,088 connections, all boards together in 19 minutes:
+Real part shapes, in any colour of solder mask. Then one click makes the files for the factory.
 
-| | As people laid them | Falkonda |
-| --- | --- | --- |
-| Connections still open | 381 | **6** |
-| Rule violations, found by KiCad | 1,650 | **4** |
-| Track | 138.0 m | **110.5 m** |
-| Vias | 12,524 | **7,244** |
+**Everything it chose can be changed**, and everything the window does is also a command. It also brings over
+designs from Altium, Eagle, EasyEDA, Allegro, OrCAD and PADS. [The whole list](docs/what-works.md).
 
-For 9 boards the rules were worked out from the old tracks. Some were never finished, and people add ground vias and even out lengths on purpose, so
-fewer is not always better. All 6 open connections are on one board whose own pads break its rules.
+> [!WARNING]
+> A clean check is not a tested board. Look through every design before you order it. A board with mains
+> voltage must be checked by someone qualified, whatever Falkonda says.
 
-**The rest:**
+## Measured, not promised
 
-| | |
-| --- | --- |
-| Design check | 77 of KiCad's 78 kinds; about 562,000 findings on 471 boards are the same as KiCad's |
-| Nets | all 230 test schematics connect as in KiCad |
-| Simulation at rest | 25 boards within 0.14 % of ngspice |
-| Library, inside the program | 22,946 symbols, 15,476 footprints and 7,255 3D models by KiCad's library team, and 2,986 parts of our own |
+We took the tracks off 41 boards from KiCad's demos and tests and let the autorouter lay them again: 12,088
+connections, all boards together in 19 minutes.
 
-How each was measured is in the notes: [autorouter](docs/notes/autorouter-tests.md),
-[design check](docs/notes/design-checks.md), [nets](docs/notes/port-architecture.md),
-[simulation](docs/notes/board-simulation.md), [library](docs/notes/part-library.md),
-and [whole boards against those of professionals](docs/notes/whole-boards.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/router-on-dark.svg">
+  <img src="docs/pictures/router-on-light.svg" alt="Connections left open: 381 as people laid them, 6 with Falkonda. Rule violations: 1,650 and 4. Track: 138.0 m and 110.5 m. Vias: 12,524 and 7,244.">
+</picture>
+
+Some of these boards were never finished, and people add ground vias and even out lengths on purpose, so fewer is
+not always better. For 9 boards the rules were worked out from the old tracks. All 6 open connections are on one
+board whose own pads break its rules. [How it was measured](docs/notes/autorouter-tests.md)
+
+- **Design check:** 77 of KiCad's 78 kinds; about 562,000 findings on 471 boards are the same as KiCad's.
+  [More](docs/notes/design-checks.md)
+- **Simulation:** 25 boards at rest within 0.14 % of ngspice. [More](docs/notes/board-simulation.md)
+- **Library, built in:** 22,946 symbols, 15,476 footprints and 7,255 3D models by KiCad's library team, and 2,986
+  parts of our own. [More](docs/notes/part-library.md)
 
 ## Quick start
 
@@ -121,26 +127,6 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 ```
 
 `ecad help` lists all commands.
-
-## What works today
-
-| | |
-| --- | --- |
-| **Schematics** | Several sheets, blocks to use again, variants, electrical check, the parts a chip needs around it drawn for you, tidying up |
-| **Parts** | KiCad's whole library built in; search by value or order number; parts made from a data sheet (PDF); downloads from part sites |
-| **Placing** | All parts at once, with a reason for each; any board shape, also from a DXF of the case; several finished boards to choose from: smallest, cheapest, coolest |
-| **Routing** | Whole boards by themselves; by hand with push and shove, pairs, buses, length tuning, and all pads of a chip led out at once |
-| **Fast signals** | Layer stack chosen with its reason; widths for each impedance; eye diagrams; a network analyzer for antennas; an estimate of radio noise against FCC and CE limits (never a pass) |
-| **Checks** | KiCad's design rules and more, repairs with a preview, gaps for mains voltage |
-| **Simulation** | Whole boards without setup: supplies, heat, start-up, buttons, lamps, displays, sensors, motors and sound; programs for ATmega328P, STM32F103 and ESP32-C6, with MicroPython and Wi-Fi on the last one; SPICE |
-| **3D** | Real bodies with colours, in any colour of solder mask |
-| **Import** | Altium, Eagle, EasyEDA (Standard and Pro), Allegro, OrCAD, PADS boards, and KiCad back to version 4 |
-| **Factory** | Gerbers, drill files, part positions, parts list, electrical test, PDF |
-| **Automation** | Scripts in [PartScript](https://github.com/roskuttan/PartScript), and a server (MCP) and a [skill](.claude/skills/ecad/SKILL.md) for language models |
-
-> [!WARNING]
-> A clean check is not a tested board. Look through every design before you order it. A board with mains
-> voltage must be checked by someone qualified, whatever Falkonda says.
 
 ## What is missing
 
