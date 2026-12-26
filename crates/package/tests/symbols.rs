@@ -215,3 +215,65 @@ fn the_metal_area_below_goes_with_the_grounds() {
         assert_eq!(Pin::new("9", name).side, Some(Side::Bottom), "{name}");
     }
 }
+
+/// The same table with any order of columns and any number of blanks between them.
+#[test]
+fn blanks_between_the_columns_are_enough() {
+    const PINS: [[&str; 3]; 14] = [
+        ["1", "OUT_P", "Output"],
+        ["2", "OUT_N", "Output"],
+        ["3", "VCC", "Power"],
+        ["4", "GND", "Ground"],
+        ["5", "IN_P", "Input"],
+        ["6", "IN_N", "Input"],
+        ["7", "NC", "NC"],
+        ["8", "CS_N", "Digital input"],
+        ["9", "SDIO", "I/O"],
+        ["10", "SCLK", "Input"],
+        ["11", "VREG_1V8", "Power output"],
+        ["12", "A0", "Input"],
+        ["100", "ETHERNET_SYNC_OUT", "I/O"],
+        ["101", "GND", "Ground"],
+    ];
+    let head = ["Pin", "Name", "Type"];
+    let all = || std::iter::once(&head).chain(&PINS);
+    let tabs: String = all().map(|r| r.join("\t") + "\n").collect();
+    let want = PinTable::read(&tabs, 0).pins;
+    assert_eq!(want.len(), PINS.len());
+    let wide = [0, 1, 2].map(|c| all().map(|r| r[c].len()).max().unwrap());
+    for order in [[0, 1, 2], [1, 0, 2], [0, 2, 1], [1, 2, 0]] {
+        for gap in [0, 1, 2, 4] {
+            for skip in [0, 1] {
+                let line = |r: &[&str; 3]| {
+                    let cells = order.map(|c| match gap {
+                        0 => r[c].to_owned(),
+                        _ => format!("{:<w$}", r[c], w = wide[c]),
+                    });
+                    format!("  {}\n", cells.join(&" ".repeat(gap.max(1))).trim_end())
+                };
+                let text: String = all().skip(skip).map(line).collect();
+                let got = PinTable::read(&text, 0);
+                assert_eq!(got.pins, want, "{order:?}, {gap} blanks:\n{text}");
+                assert!(got.left_out.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn headings_with_blanks_name_the_packages() {
+    let text = "SOIC DFN Name Type Description\n1 3 IN Input What comes in\n\
+                2 1 GND Ground The return\n3 2 OUT Output What goes out\n";
+    let table = PinTable::read(text, 1);
+    assert_eq!(table.packages, ["SOIC", "DFN"]);
+    assert!(table.left_out.is_empty());
+    let pins: Vec<_> = table.pins.iter().map(|p| (&*p.number, &*p.name)).collect();
+    assert_eq!(pins, [("3", "IN"), ("1", "GND"), ("2", "OUT")]);
+    assert_eq!(table.pins[2].description, "What goes out");
+    // The function is the name where nothing else is.
+    let table = PinTable::read("Pin Function\n1 IN\n2 GND\n3 OUT\n", 0);
+    assert_eq!(table.pins.len(), 3);
+    // Numbers under `Pin No.` beside `Pin Name`.
+    let table = PinTable::read("Pin Name Pin No. I/O\nVIN 1 I\nGND 2 G\nVOUT 3 O\n", 0);
+    assert_eq!(table.pins.iter().map(|p| &*p.name).collect::<Vec<_>>(), ["VIN", "GND", "VOUT"]);
+}
