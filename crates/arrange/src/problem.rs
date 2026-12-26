@@ -7,6 +7,7 @@ use crate::alike::Alike;
 use crate::cover::cover;
 use crate::edge::{EdgeWish, Facing, facing, notch};
 use crate::heat::{Warming, warmings};
+use crate::held;
 use crate::shield::{Cover, covers};
 use crate::frame::{Outline, frame, holes_to_corners, heaped};
 use crate::labels::names_of;
@@ -88,6 +89,8 @@ pub struct Part {
     /// Where it stays if it is fixed, and otherwise the same as `start`.
     pub home: Place,
     pub is_fixed: bool,
+    /// Locked tracks lead from it to other parts, so it stays.
+    pub is_held: bool,
     /// Where a person wants it.
     pub wish: Option<Wish>,
     /// How many of the limits of height it is too tall for, the lowest ones, on its own side and on the
@@ -129,6 +132,8 @@ pub struct Pull {
 
 #[derive(Clone, Debug)]
 pub struct Problem {
+    /// The front is nearly full, so small parts may go to the back if it does not do.
+    pub could_spill: bool,
     pub parts: Vec<Part>,
     pub region: Region,
     /// The same for parts that are too tall for some places: without the areas of the lowest limit, of
@@ -670,7 +675,9 @@ impl Problem {
         };
         let via = class(0).get(Size::ViaDiameter).unwrap_or(600_000).max(setup.via_diameter) + clearance;
 
-        let mut stays = what_stays(board, &roles, options, (!has_no_outline).then_some(&closed.area));
+        let pieces = held::pieces(board);
+        let held: HashSet<NodeId> = pieces.iter().filter(|p| p.holds()).flat_map(|p| p.parts.iter().copied()).collect();
+        let mut stays = what_stays(board, &roles, options, (!has_no_outline).then_some(&closed.area), &held);
         let cuts = |f: &Footprint| f.shapes.iter().any(|s| s.layers.contains(Layer::EDGE));
         let loose: Vec<usize> = (0..stays.len()).filter(|&i| !stays[i] && cuts(&board.footprints[i])).collect();
         if !loose.is_empty() && !has_no_outline {
@@ -694,10 +701,13 @@ impl Problem {
             let on = |side: usize| parts.iter().filter(|p| p.stands_on() == side).map(|p| p.area).sum::<f64>();
             on(FRONT).max(on(BACK)) / (size / f64::from(MM).powi(2))
         };
+        let mut could_spill = false;
         if covered(&parts) > CROWDED {
             parts = parts_of(board, &roles, options, &stays, &builder, has_no_outline);
             heights.choose_sides(&mut parts);
-            if options.only.is_none() && covered(&parts) > FULL {
+            let is_full = options.only.is_none() && covered(&parts) > FULL;
+            could_spill = is_full && !options.spills && covered(&parts) < 1.0;
+            if is_full && !could_spill {
                 let may = |p: &&mut Part| !p.is_fixed && p.may_flip() && p.area < LIGHT && !matches!(p.kind, Kind::Connector | Kind::Switch | Kind::Battery | Kind::TestPoint | Kind::Led);
                 parts.iter_mut().filter(may).for_each(|p| p.flip = Some(FLIPPED));
             }
@@ -749,7 +759,14 @@ impl Problem {
         };
         let fixed = board.footprints.iter().zip(&parts).filter(|(_, p)| p.is_fixed);
         let zones = board.zones.iter().chain(fixed.flat_map(|(f, _)| &f.zones));
-        let blocked: Vec<_> = zones.filter_map(keep_out).collect();
+        let mut blocked: Vec<_> = zones.filter_map(keep_out).collect();
+        // Locked copper of parts that move goes with them. Parts keep off all other.
+        let moving: HashSet<NodeId> = parts.iter().filter(|p| !p.is_fixed).map(|p| p.node).collect();
+        let stay = pieces.iter().filter(|p| p.parts.is_disjoint(&moving));
+        blocked.extend(stay.flat_map(|p| p.keep_out(clearance)));
+        for (p, stays) in parts.iter_mut().zip(&stays) {
+            p.is_held = *stays && held.contains(&p.node);
+        }
         let region = Region::new(&area, &blocked);
         let low = heights.regions(&area, &blocked);
         crate::wish::settle(&mut parts, &region);
@@ -796,6 +813,7 @@ impl Problem {
             pulls: Vec::new(),
             roles,
             buses,
+            could_spill,
             staying: 0.0,
             apart,
             has_no_outline,
@@ -941,6 +959,7 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
             too_tall: None,
             edge,
             notch: notch(f).filter(|_| base == 0.0),
+            is_held: false,
             is_fixed: is_fixed || pads.is_empty() && first_is_empty(&shapes[0]),
             ride: None,
             flip: (options.both_sides && !is_fixed && wish.is_none_or(|w| w.side.is_none())).then_some(FLIPPED),
@@ -1042,7 +1061,7 @@ fn join_units(board: &Board, parts: &mut [Part], is_new: bool) {
 }
 
 /// Which parts are not to be moved.
-fn what_stays(board: &Board, roles: &Roles, options: &Options, area: Option<&PolySet>) -> Vec<bool> {
+fn what_stays(board: &Board, roles: &Roles, options: &Options, area: Option<&PolySet>, held: &HashSet<NodeId>) -> Vec<bool> {
     let heaped = heaped(board);
     let is_on_board = |f: &Footprint| {
         let middle = |p: &Pad| p.position;
@@ -1061,13 +1080,23 @@ fn what_stays(board: &Board, roles: &Roles, options: &Options, area: Option<&Pol
         if matches!(wish(f), Some(Ok(_))) {
             return false;
         }
-        if role.kind == Kind::Graphic {
+        if role.kind == Kind::Graphic || held.contains(&f.node) && !heaped {
+            return true;
+        }
+        // An antenna or a socket that somebody let stand out over the edge.
+        if !heaped && !options.move_connectors && is_on_board(f) && area.is_some_and(|a| stands_out(f, a)) {
             return true;
         }
         let is_for_hands = matches!(role.kind, Kind::Connector | Kind::Switch | Kind::Battery);
         (role.kind.is_mechanical() || (is_for_hands && !options.move_connectors)) && !heaped && is_on_board(f)
     };
     board.footprints.iter().zip(&roles.parts).zip(heaped).map(stays).collect()
+}
+
+/// Whether the body of a part reaches over the edge of the board.
+fn stands_out(f: &Footprint, area: &PolySet) -> bool {
+    let r = crate::labels::body(f).into_iter().fold(Rect::EMPTY, Rect::union).grown(-MM);
+    !r.is_empty() && [r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)].iter().any(|&p| !area.contains(p))
 }
 
 fn first_is_empty(s: &Shape) -> bool {
