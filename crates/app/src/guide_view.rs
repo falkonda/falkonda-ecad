@@ -213,7 +213,7 @@ impl App {
             self.ui.fill(ring(14.0), 7.0, color);
             self.ui.fill(ring(5.0), 2.5, theme::PANEL);
         } else {
-            self.ui.frame(ring(12.0), 6.0, Color::CLEAR, color);
+            self.ui.frame(ring(12.0), 6.0, theme::PANEL, color);
         }
     }
 

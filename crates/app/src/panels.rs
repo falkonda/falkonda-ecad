@@ -380,6 +380,10 @@ impl App {
             None if self.in_space() => self.space_panel(rest),
             None => self.stack(rest),
             Some(n) => {
+                // They stay in one place, whatever is selected.
+                if self.on_schematic() && !self.looks_only() && rest.h > 2.0 * App::FIRST_PARTS {
+                    self.first_parts(rest.cut_top(App::FIRST_PARTS));
+                }
                 if n > 1 {
                     self.ui.head(rest.cut_top(theme::HEAD_ROW), "Sheets", &n.to_string());
                     let tall = n as f32 * theme::ROW + 8.0;
@@ -455,15 +459,14 @@ impl App {
         } else if self.guide.is_open() && self.guide.run().is_some() {
             self.tasks(rest);
         } else if sheets.is_some() {
+            if is_split {
+                return self.summary(rest);
+            }
             if self.on_schematic() && !self.looks_only() && rest.h > 2.0 * App::FIRST_PARTS {
                 let first = rest.cut_top(App::FIRST_PARTS);
                 self.first_parts(first);
             }
-            if is_split {
-                self.summary(rest);
-            } else {
-                self.parts_list(rest);
-            }
+            self.parts_list(rest);
         } else if is_split {
             self.summary(rest);
         }
@@ -515,15 +518,16 @@ impl App {
     /// The tasks of a course, joined by a track as far as they are done.
     fn tasks(&mut self, area: Area) {
         let Some(run) = self.guide.run().cloned() else { return };
-        let mut rest = area.inset(0.0, 8.0);
-        let head = rest.cut_top(theme::ROW + 4.0).inset(14.0, 0.0);
-        let style = text(theme::BODY, theme::TEXT).semibold();
-        self.ui.text(head, Side::Left, &run.course.title, style);
+        let mut rest = area;
         let current = run.task().map(|t| t.0);
         let mut read = None;
         let light = self.ui.light;
         let own = run.tasks(self.guide.path());
         let count = own.len();
+        let done = own.iter().filter(|&&i| run.done.get(i).is_some_and(|d| *d)).count();
+        let head = rest.cut_top(theme::HEAD_ROW);
+        self.ui.head(head, &run.course.title, &format!("{done} of {count} done"));
+        rest.cut_top(6.0);
         // The pads are drawn with the panel's own colour in them, so the track goes first.
         let mut pads = Vec::new();
         let clip = rest;
