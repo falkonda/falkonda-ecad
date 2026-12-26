@@ -13,7 +13,7 @@ mod parts;
 mod space;
 
 use self::core::{Code, Cpu};
-use crate::{Firmware, Message, Pin, Stop};
+use crate::{Firmware, Message, Pin, Stop, Tones};
 pub use legs::{Pad, numbered, pad_of};
 use memory::Memory;
 pub use parts::air::Frame;
@@ -315,6 +315,15 @@ impl Esp {
     /// Those on the wires took it at once, and gave this back.
     pub fn reply(&mut self, answers: &[Option<u8>]) {
         self.parts.reply(answers, self.cpu.now);
+    }
+
+    /// What [`Stop::Tones`] is about.
+    pub fn tones(&self) -> Option<Tones> {
+        self.parts.tones(self.speed())
+    }
+
+    pub fn tones_are_taken(&mut self) {
+        self.parts.tones_are_taken(self.cpu.now);
     }
 
     pub fn pin(&self, pin: usize) -> Pin {

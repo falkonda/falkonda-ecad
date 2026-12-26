@@ -7,6 +7,7 @@ use crate::Grade;
 use crate::checked::checked;
 use crate::known::{self, ChipKind, Way};
 use crate::relay;
+use crate::sounder;
 use crate::stand::RESISTORS;
 use crate::triangle;
 use ecad_roles::Kind;
@@ -62,6 +63,10 @@ pub(super) fn marks(plan: &Plan) -> Vec<Mark> {
                 let board = "with resistors of 10 kΩ at its bus, as such small boards have";
                 let all = [d.lacks, if d.is_board { board } else { "" }];
                 (like, all.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "))
+            }
+            _ if let Some(own) = sounder::of(view, part) => {
+                let says = if own.says.is_empty() { "with a usual sound".to_owned() } else { own.says };
+                (Likeness::Near, says)
             }
             _ if plan.works.contains(&part) => match kind {
                 Kind::Relay => {

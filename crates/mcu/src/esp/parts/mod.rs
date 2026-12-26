@@ -19,6 +19,7 @@ mod pulses;
 mod radio;
 mod serial;
 pub mod sleep;
+mod sound;
 mod ticks;
 mod usb;
 mod volts;
@@ -39,6 +40,7 @@ use lines::Lines;
 use pins::Pins;
 use pulses::Pulses;
 use serial::Serial;
+use sound::Sound;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use ticks::{General, Ticks};
@@ -68,6 +70,7 @@ mod base {
     pub const LIGHT: u32 = 0x6000_7000;
     pub const TIMERS: u32 = 0x6000_8000;
     pub const TICKS: u32 = 0x6000_A000;
+    pub const SOUND: u32 = 0x6000_C000;
     pub const VOLTS: u32 = 0x6000_E000;
     pub const USB: u32 = 0x6000_F000;
     pub const COUNTS: u32 = 0x6001_2000;
@@ -142,7 +145,8 @@ mod due {
     pub const BRIDGE: usize = 17;
     pub const AIR: usize = 18;
     pub const BEAT: usize = 19;
-    pub const COUNT: usize = 20;
+    pub const SOUND: usize = 20;
+    pub const COUNT: usize = 21;
 }
 
 /// Why it begins again, as the program can read it.
@@ -186,6 +190,7 @@ pub struct Parts {
     volts: Volts,
     counts: Counts,
     bridge: Bridge,
+    sound: Sound,
     air: air::Air,
     beats: [beat::Clock; 4],
     /// Degrees of the chip.
@@ -251,6 +256,7 @@ impl Parts {
             volts: Volts::default(),
             counts: Counts::default(),
             bridge: Bridge::default(),
+            sound: Sound::default(),
             air: Default::default(),
             beats: Default::default(),
             warmth: 25.0,
@@ -348,6 +354,7 @@ impl Parts {
                 due::VOLTS => self.volts_move(now),
                 due::AIR => self.air_moves(now, space),
                 due::BEAT => self.beat(now),
+                due::SOUND => self.sound_moves(now, space),
                 _ => self.bridge_moves(now),
             }
         }
@@ -409,6 +416,7 @@ impl Parts {
             base::COUNTS => self.read_counts(k),
             base::BRIDGE => self.read_bridge(k, now),
             base::BUS => self.read_bus(k),
+            base::SOUND => self.read_sound(k),
             base::CARRIER => self.read_carrier(k),
             // It is ready at once.
             base::LONG if k == 0x818 || k == 0x808 => 1,
@@ -464,6 +472,7 @@ impl Parts {
             base::COUNTS => self.write_counts(k, value),
             base::BRIDGE => self.write_bridge(k, value, now),
             base::BUS => self.write_bus(k, value, now, space),
+            base::SOUND => self.write_sound(k, value, now, space),
             base::CARRIER => self.write_carrier(k, value, space),
             base::CIPHER => self.write_cipher(k, value, space),
             base::DIGEST => self.write_digest(k, value, space),
@@ -603,6 +612,7 @@ impl Parts {
         self.volts = Volts::default();
         self.counts = Counts::default();
         self.bridge = Bridge::default();
+        self.stop_sound();
         self.air = Default::default();
         self.beats = Default::default();
         self.measured = [(0, 0); 2];
