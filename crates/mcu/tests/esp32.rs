@@ -3,7 +3,7 @@
 use ecad_mcu::{Chip, Core, Pin, Stop, read};
 
 mod flash;
-use flash::{SLEEPER, flash, flash_with};
+use flash::{READER, SLEEPER, flash, flash_with};
 
 fn start(chip: &str) -> Core {
     start_with(chip, &flash())
@@ -67,6 +67,33 @@ fn it_sleeps_and_its_clock_wakes_it() {
     let (_, said) = run(&mut core, 0.15, Core::run);
     assert!(said.contains("rst:0x5 (SLEEP_WAKEUP)") && said.contains("woke"), "{said}");
     assert!(!core.sleeps());
+}
+
+/// It asks whether whole bytes will do, and takes the answer to them.
+#[test]
+fn a_bus_hands_over_whole_bytes() {
+    let mut core = start_with("ESP32-C6", &flash_with(&READER));
+    core.watch(1 << 6 | 1 << 7 | 1 << 18);
+    let mut messages = Vec::new();
+    let (_, said) = run(&mut core, 0.04, |core, until| {
+        let stop = core.run(until);
+        if stop == Stop::Bytes {
+            let message = core.message().unwrap();
+            assert_eq!((message.clock, message.data), (6, 7));
+            // The two in the middle only send.
+            let reads = !matches!(message.bytes[0], 2 | 6);
+            assert_eq!(message.answers, reads.then_some(2));
+            assert!((message.bit - 100e-9).abs() < 1e-12, "{}", message.bit);
+            let answers: Vec<_> = (0..message.bytes.len()).map(|k| Some(0x10 + k as u8)).collect();
+            core.reply(&answers);
+            messages.push(message.bytes);
+        }
+        stop
+    });
+    assert_eq!(messages[0][0], 0x9F);
+    assert_eq!(messages[1..3], [vec![6], vec![2, 0, 0, 1, 0x11, 0x22, 0x33, 0x44]]);
+    assert_eq!(messages[3][..4], [3, 0, 0, 1]);
+    assert!(said.contains("131211\r\n") && said.contains("17161514\r\n"), "{said}");
 }
 
 #[test]

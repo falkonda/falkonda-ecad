@@ -16,6 +16,7 @@ Goal: a board with an ESP32 runs the program that would be flashed, unchanged, f
 - The processor runs ahead of the circuit and goes back if an input changed before. Memory is too big for copies, so `memory.rs` keeps a list of what was overwritten since a moment. Moments nest. `keep`, `go_back`, `forget`.
 - The core stays outside the copies of the board: `World::keep` takes the processors out while it copies. Copying them made the board 14 times slower.
 - Its pins 8 and 9 are looked at when the start program first asks, so that weak resistors have pulled by then. If GPIO9 is low, it waits for a download and the list says so (`Doing::Waits`).
+- An instruction that asks a part can last longer than a bit of a fast bus. What the parts do beyond the end of a run waits for the next one (`Esp::run`), as the board may change a level before. Without that, a program that polled while it read a memory at 10 MHz got every bit one late.
 - After a restart the board is told every pin again (`Stop::Pins`).
 - A reset of a single part (its bit in the clock registers) gives its registers and wires their rest again (`renew`). Drivers count on that.
 - Questions to registers of the radio that repeat are answered the other way round after six times (`Asked`), as they wait for something that always comes. That is a trick and not the radio.
@@ -33,6 +34,7 @@ Goal: a board with an ESP32 runs the program that would be flashed, unchanged, f
 - Tasmota 16.1.0 for the ESP32-C6, as it is downloaded: starts, mounts its files, and opens its set-up. After that it polls all the time and is slower than real. Why isn't known.
 - A board with an ESP32-C6-MINI-1, an SHT31, an SSD1306, four WS2812B, a lamp, a knob and a button: the program shows 25.0 °C, 45 % and the voltage of the knob. It runs at 1.2 times real time (example `pace` of `ecad-bench`).
 - `crates/mcu/tests/esp32.rs`, with a program of 100 bytes: starts from the flash, waves right to 2 µs, going back in nested steps changes nothing. Another one sleeps lightly for 20 ms and deeply for 50 ms, right to 20 µs. `crates/bench/tests/live.rs`: the same on a board, with its button.
+- Doom (the engine GBADoom, built with ESP-IDF for a C6 with 8 MB of flash, not in the repository) on a board with an ILI9341 and ten buttons: title, menu, first level, walking and shooting by clicking the buttons, 35 pictures a second as it is made for, 1.7 times as fast as real.
 - Cycles of the core are not measured on a chip. Loops that wait by the clock are right, code from the flash can be some percent off.
 
 ## Known gaps
@@ -41,4 +43,4 @@ Goal: a board with an ESP32 runs the program that would be flashed, unchanged, f
 - Boards that carry a ready module (DevKit, XIAO).
 
 ## Next
-Large programs by others (Doom). Then Bluetooth and the gaps, then the C3, H2, S3 and the first ESP32.
+Sound (I2S), then Bluetooth and the gaps, then the C3, H2, S3 and the first ESP32.

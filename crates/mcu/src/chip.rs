@@ -2,7 +2,7 @@
 
 use crate::arm::{name_of, pin_of};
 use crate::esp::{Pad, numbered, pad_of};
-use crate::{Arm, Avr, Esp, EspKind, EspKept, Firmware, Frame, Model, Pin, Place, Stm32, Stop};
+use crate::{Arm, Avr, Esp, EspKind, EspKept, Firmware, Frame, Message, Model, Pin, Place, Stm32, Stop};
 use std::sync::Arc;
 
 /// A processor that can run its program here.
@@ -401,6 +401,21 @@ impl Core {
     /// Answers [`Stop::Sample`]: the voltage as a part of the reference.
     pub fn give(&mut self, part: f64) {
         each!(self, a => a.give(part));
+    }
+
+    /// What [`Stop::Bytes`] is about.
+    pub fn message(&self) -> Option<Message> {
+        match self {
+            Core::Esp(a) => a.message(),
+            _ => None,
+        }
+    }
+
+    /// Those on the wires took these bytes at once, and gave this back.
+    pub fn reply(&mut self, answers: &[Option<u8>]) {
+        if let Core::Esp(a) = self {
+            a.reply(answers);
+        }
     }
 
     pub fn said(&mut self) -> Vec<u8> {
