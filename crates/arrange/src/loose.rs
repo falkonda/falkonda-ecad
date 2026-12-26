@@ -68,6 +68,8 @@ pub(crate) struct Label {
     pub pad: Option<NodeId>,
     /// How far the pin is from it.
     pub away: f64,
+    /// People could take it for another pin before anything moved.
+    pub was_wrong: bool,
 }
 
 /// What is printed on the board itself, as it was before parts moved.
@@ -152,7 +154,7 @@ fn frames(drawing: &Rect, text: &Rect) -> bool {
 }
 
 /// Whether a text names a net, such as "5V" for `+5V` or "SIG" for `/Sensor/SIG`.
-fn names_net(text: &str, net: &str) -> bool {
+pub(crate) fn names_net(text: &str, net: &str) -> bool {
     let plain = |s: &str| s.trim().trim_start_matches(['+', '/', '~']).to_ascii_uppercase();
     let last = net.rsplit('/').next().unwrap_or(net);
     !text.trim().is_empty() && plain(text) == plain(last)
@@ -341,7 +343,11 @@ impl Loose {
         let mut out = Loose { labels: Vec::new(), others: Vec::new() };
         for piece in pieces(board) {
             match owner(board, &piece) {
-                Some((part, pad, away)) => out.labels.push(Label { piece, part, pad, away }),
+                Some((part, pad, away)) => {
+                    let mut label = Label { piece, part, pad, away, was_wrong: false };
+                    label.was_wrong = label.is_mistaken(board, label.piece.side, &label.piece.room);
+                    out.labels.push(label);
+                }
                 None => out.others.push(piece),
             }
         }
@@ -364,7 +370,7 @@ impl Loose {
         let mut taken = Taken::new(e.refresh(), &moving, &moves.keys().copied().collect());
         let mut lost = Vec::new();
         let (own, others): (Vec<&Label>, Vec<&Label>) = self.labels.iter().partition(|l| moves.contains_key(&l.part));
-        let is_good = |e: &Edit, l: &Label| !l.is_mistaken(e.board(), l.piece.side, &l.piece.room);
+        let is_good = |e: &Edit, l: &Label| l.was_wrong || !l.is_mistaken(e.board(), l.piece.side, &l.piece.room);
         let was_good = |e: &Edit, l: &&Label| taken.is_free(&l.piece.room, l.piece.side) && is_good(e, l);
         let (free, hit): (Vec<&Label>, Vec<&Label>) = others.into_iter().partition(|l| was_good(e, l));
         free.iter().for_each(|l| taken.things[l.piece.side].push((l.piece.room, ON_PRINT)));
@@ -447,31 +453,36 @@ pub(crate) fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
     pt((w as f64 * times / 2.0) as Nm, (h as f64 * times / 2.0) as Nm)
 }
 
+/// The rooms of a pad and of others of the part that are connected to the same.
+fn own_rooms(f: &Footprint, pad: NodeId, side: usize) -> Vec<Rect> {
+    let net = f.pads.iter().find(|p| p.node == pad).map(|p| p.net).filter(|n| *n != NetId::NONE);
+    f.pads.iter().filter(|p| p.node == pad || Some(p.net) == net).map(|p| pad_room(f, p.node, side)).collect()
+}
+
+fn nearest(pins: &[Rect], label: &Rect) -> f64 {
+    pins.iter().map(|p| from_middle(label, p)).fold(f64::INFINITY, f64::min)
+}
+
 impl Label {
     /// Where people would take it for another pin than its own.
     fn is_mistaken(&self, board: &Board, side: usize, room: &Rect) -> bool {
         let part = board.footprints.iter().find(|f| f.node == self.part);
         let Some((f, pad)) = part.zip(self.pad).filter(|_| self.piece.text.is_some()) else { return false };
-        let own = self.away_from(f, pad, side, room);
+        let own = nearest(&own_rooms(f, pad, side), room);
         let near = Rect::of([middle(room)]).grown((own * f64::from(MM)) as Nm + MM);
         mistakes(board, self, side, &near).iter().any(|m| m.is_for_people && from_middle(room, &m.room) < own + CLEAR)
     }
 
-    /// How far it is from its pin, or from another one of the part that is connected to the same.
-    fn away_from(&self, f: &Footprint, pad: NodeId, side: usize, room: &Rect) -> f64 {
-        let net = f.pads.iter().find(|p| p.node == pad).map(|p| p.net).filter(|n| *n != NetId::NONE);
-        let own = f.pads.iter().filter(|p| p.node == pad || Some(p.net) == net);
-        own.map(|p| from_middle(room, &pad_room(f, p.node, side))).fold(f64::INFINITY, f64::min)
-    }
-
     /// Puts it at a place, or on the list of those that are left out if it would mislead there.
-    fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place, lost: &mut Vec<NodeId>) -> Result<(), EditError> {
-        let at = to.at;
+    pub fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place, lost: &mut Vec<NodeId>) -> Result<(), EditError> {
         self.piece.put(e, taken, center, side, to)?;
-        let now = room_of(e.refresh(), &self.piece.nodes, side);
-        if self.is_mistaken(e.board(), side, &shifted(&now, at - middle(&now))) {
+        let Some((room, _)) = taken.things[side].pop() else { return Ok(()) };
+        let is_sign = self.piece.text.as_ref().is_some_and(|t| is_sign(&t.text));
+        // Half a plus, cut off by a pad, could be a minus.
+        if (is_sign || !self.was_wrong) && self.is_mistaken(e.board(), side, &room) || is_sign && !taken.is_clear(&room, side) {
             lost.extend(&self.piece.nodes);
-            taken.things[side].pop();
+        } else {
+            taken.things[side].push((room, ON_PRINT));
         }
         Ok(())
     }
@@ -481,6 +492,7 @@ impl Label {
         let part = board.footprints.iter().find(|f| f.node == self.part);
         let reach = Rect::of([wanted]).grown(2 * FAR);
         let others = mistakes(board, self, side, &reach);
+        let pins = part.zip(self.pad).map(|(f, pad)| own_rooms(f, pad, side));
         // A mark turns with its part. Letters stay level, as they were, if there is room for it.
         let turns = self.piece.text.is_none();
         let quarter = (by.0 / 90.0).round().rem_euclid(2.0) == 1.0;
@@ -512,10 +524,8 @@ impl Label {
                 let at = wanted + off;
                 let room = Rect { min: at - half, max: at + half };
                 let mut cost = far + extra + here.cost(&room, side);
-                if let Some((f, pad)) = part.zip(self.pad)
-                    && cost < best.0
-                {
-                    let own = self.away_from(f, pad, side, &room);
+                if let Some(pins) = pins.as_ref().filter(|_| cost < best.0) {
+                    let own = nearest(pins, &room);
                     let is_nearer = |sure: bool| others.iter().any(|m| m.is_for_people == sure && from_middle(&room, &m.room) < own + CLEAR);
                     cost += (own - self.away).max(0.0) + if is_nearer(true) { WRONG_PIN } else { 0.0 }
                         + if is_nearer(false) { OTHER_PIN } else { 0.0 };

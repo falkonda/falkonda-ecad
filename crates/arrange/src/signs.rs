@@ -5,8 +5,10 @@
 //! The words come from the schematic: the nets at the pins and the value of the part. Where these say
 //! nothing, nothing is printed, as a guess is worse than no label.
 
+mod check;
 mod place;
 
+pub use check::{Stray, straighten, strays};
 pub use place::{Printed, print};
 
 use crate::labels::letters;
@@ -355,6 +357,15 @@ pub(crate) fn room(row: &Rect, yard: &Rect, front: Option<u8>) -> Rect {
         (true, _) => Rect { min: pt(row.min.x, yard.max.y), max: pt(row.max.x, yard.max.y + HIGH) },
         (false, Some(0)) => Rect { min: pt(yard.min.x - HIGH, row.min.y), max: pt(yard.min.x, row.max.y) },
         (false, _) => Rect { min: pt(yard.max.x, row.min.y), max: pt(yard.max.x + HIGH, row.max.y) },
+    }
+}
+
+/// Whether people connect, press or measure something there. Stitching vias count as test points elsewhere.
+pub(crate) fn is_for_people(f: &Footprint, kind: Kind) -> bool {
+    match kind {
+        Kind::Connector | Kind::Battery | Kind::Switch | Kind::Jumper => true,
+        Kind::TestPoint => letters(f.reference()) == Some("TP") || f.lib_id.to_uppercase().contains("TESTPOINT"),
+        _ => false,
     }
 }
 

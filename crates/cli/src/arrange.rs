@@ -158,6 +158,7 @@ fn routed(board: &Board, all: &[Trial], is_stopped: bool, out: &str, tells: bool
     let moved: HashSet<_> = best.proposal.moves.iter().map(|m| m.node).collect();
     let (mut finished, homeless) = ecad_finish::complete(best.finished()?, &moved, gets_ground, compute, &Watch::default())?;
     let mut doubts: Vec<_> = homeless.into_iter().collect();
+    doubts.extend(ecad_finish::left_out(board, &finished));
     doubts.extend(ecad_finish::doubts(&finished, false));
     std::fs::write(out, finished.doc.write(Default::default()))?;
     ecad_finish::keep(&mut finished, Path::new(out))?;

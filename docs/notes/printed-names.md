@@ -9,15 +9,26 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 | `wrong-name` | error | Text of a footprint, or loose text, that reads like a reference but is that of another part | Prints the true one, or takes it away |
 | `same-name` | error | Two parts with one name | none, it is the schematic's |
 | `mark-at-wrong-pin` | error | `+`, `-`, `K`, `A`, the bar of a diode or the dot of a chip at the other end | none, look at the datasheet |
+| `word-at-wrong-pin` | error for + and -, else tip | A loose text that is read for another pin than it means: `+` at a ground test point, `5V` at one with 3.3 V | Moves it to its pin, or takes it away |
+| `no-words` | tip | Connectors and buttons at which nothing is printed | Prints + and -, BAT, GND, TX, RESET and so on |
 | `name-beside-other` | tip | A name nearer to another part with the same letters than to its own | Moves it with `ecad_arrange`'s names |
 | `no-name` | tip | Parts without a printed name, on boards where most have one | none |
 
 - Few false alarms count more than every odd case. So left out: names beside parts with other letters, plus signs drawn as two lines, dots of packages whose pin 1 is in the middle of a side.
 - How near counts as misleading is in `crates/arrange/src/labels.rs` (`seems_of`). The placement uses the same measure as a cost (`MISTAKEN`), so our own boards rarely have it.
 
-- Not told yet: a loose text at the wrong pin or part, and a name that stands behind another part than its own.
+- Not told yet: a name that stands behind another part than its own.
+
+## Words at connectors, buttons, test points and LEDs (`crates/arrange/src/signs.rs`)
+- `signs` finds the words: names of nets (without what the pins of a part have in common), behind a fuse, diode or resistor if the net has no name, the pin of the chip there, and the value of the part ("SOLAR 5V 1W" gives "SOLAR 5V"). Order numbers and names of symbols say nothing, and then nothing is printed.
+- Two pins get + and - only if one is a ground or a minus by name and the other one a supply, or the part a battery or another source.
+- `signs/place.rs` puts them in one line beside the part, each at its pin; one by one if there is no room for a line. Names of parts make way, but not for words at LEDs and test points. `problem.rs` keeps 0.8 mm beside the courtyard free for them (`signs::rows`, `signs::room`).
+- `ecad_finish::complete` prints them on new boards. Where somebody printed such words, the rest stays blank and only the tip `no-words` offers them.
+- `signs/check.rs` finds words at the wrong pin. Stitching vias count as test points in `ecad_roles`, but nobody measures there.
+- When parts move, a label that people could take for another pin at every free place is left out, and `left_out` in `ecad-finish` says so. A wrong + is worse than none.
 
 ## How to check
-- `cargo run --release -p ecad-advice --example names -- [--fix] BOARDS`. On 81 finished boards: 3 marks at the wrong end, all in KiCad's demos and true (sonde xilinx D1 and D2, video D6), 15 boards with names beside others, 17 with missing names, 3 with names twice, no wrong name.
+- `cargo run --release -p ecad-arrange --example signs -- [--print FOLDER] BOARDS` lists the words and compares them with what people printed. On 104 boards 2,099 words, 1,280 of them have room (most of the others are test points and LEDs on full boards), and no plus or minus without a place.
+- `cargo run --release -p ecad-advice --example names -- [--fix] BOARDS`. On 81 finished boards: 3 marks at the wrong end, all in KiCad's demos and true (sonde xilinx D1 and D2, video D6), 15 boards with names beside others, 17 with missing names, 3 with names twice, no wrong name. No word at a wrong pin on 104 boards.
 - After `--fix` 4 boards still have one or two strayed names, where there is no room.
 - Never seen on a real board so far: `wrong-name`. Only the unit tests have it.

@@ -101,6 +101,7 @@ pub fn names(board: &Board, roles: &Roles) -> Vec<Tip> {
     tips.extend(strayed(board, &picture));
     tips.extend(missing(&picture));
     tips.extend(marks(board, roles, &picture));
+    tips.extend(crate::words::words(board, roles));
     tips
 }
 
@@ -412,6 +413,24 @@ mod tests {
         // Beside a part that has no other name, and of a part that is not there.
         let (_, tips) = look(&[one, part(C, "C5", (30.0, 10.0), ABOVE, true, ""), typed_in("gr_text", "C7", (30.0, 12.0))]);
         assert_eq!(titles(&tips), ["C5 is printed as C7"]);
+    }
+
+    #[test]
+    fn a_plus_at_the_ground_of_a_test_point() {
+        let pads = |a: &str, b: &str| format!(r#"(pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net "{a}")) (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net "{b}"))"#);
+        let part = |lib: &str, name: &str, value: &str, x: f64, pads: String| format!(
+            r#"(footprint "{lib}" (layer "F.Cu") (at {x} 10) (property "Reference" "{name}" (at 0 -3) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+            (property "Value" "{value}" (at 0 0) (layer "F.Fab")) {pads})"#);
+        let battery = part("Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "J1", "Battery", 10.0, pads("+BATT", "GND"));
+        let point = part("TestPoint:TestPoint_Pad_D1.5mm", "TP1", "GND", 16.0, r#"(pad "1" smd circle (at 0 0) (size 1.5 1.5) (layers "F.Cu") (net "GND"))"#.into());
+        let (board, tips) = look(&[battery.clone(), point.clone(), typed_in("gr_text", "+", (16.0, 12.0)), typed_in("gr_text", "-", (11.0, 12.0))]);
+        assert_eq!(titles(&tips), ["\"+\" stands at TP1"]);
+        assert_eq!(tips[0].level, Level::Problem);
+        assert_eq!(titles(&fixed(board, &tips[0])), [""; 0]);
+        // Nothing at all.
+        let (board, tips) = look(&[battery, point]);
+        assert_eq!(titles(&tips), ["Nothing printed says which pin of J1 is plus"]);
+        assert_eq!(titles(&fixed(board, &tips[0])), [""; 0]);
     }
 
     #[test]

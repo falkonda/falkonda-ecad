@@ -164,6 +164,10 @@ pub fn build_with(
         }
         (wish.show)(&board);
     }
+    // These are new, so nobody left them without words on purpose.
+    if !printed.is_empty() && !signs::labelled(&board).is_empty() {
+        print_words(&mut board, &printed)?;
+    }
     let (board, homeless) = complete(board, &printed, gets_ground, compute, watch)?;
 
     watch.begin("checking the board");
@@ -222,7 +226,10 @@ pub fn complete(
     if !board.zones.is_empty() {
         crate::spokes::mend(&mut board)?;
     }
-    print_words(&mut board, placed)?;
+    // Where somebody printed such words, the rest is left blank on purpose.
+    if signs::labelled(&board).is_empty() {
+        print_words(&mut board, placed)?;
+    }
     let homeless = place_art(&mut board, placed)?;
     trim_print(&mut board, placed)?;
     let of = |n: &NodeId| board.footprints.iter().find(|f| f.node == *n).map(|f| f.reference().to_owned());
@@ -232,15 +239,10 @@ pub fn complete(
     Ok((board, doubt))
 }
 
-/// Prints what to plug in where. But if somebody did that at any of these parts already, the rest is left
-/// blank on purpose.
+/// Prints at some parts what to plug in where.
 fn print_words(board: &mut Board, placed: &HashSet<NodeId>) -> Result<(), EditError> {
-    let is_ours = |part: &NodeId| placed.contains(part);
-    if signs::labelled(board).iter().any(is_ours) {
-        return Ok(());
-    }
     let roles = Roles::of(board);
-    let words: Vec<signs::Sign> = signs::signs(board, &roles).into_iter().filter(|s| is_ours(&s.part)).collect();
+    let words: Vec<signs::Sign> = signs::signs(board, &roles).into_iter().filter(|s| placed.contains(&s.part)).collect();
     if words.is_empty() {
         return Ok(());
     }

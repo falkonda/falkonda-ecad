@@ -1139,3 +1139,97 @@ fn parts_stay_on_the_front_while_they_fit() {
     assert_eq!(on_back("(end 40 30)"), (0, 0));
     assert_eq!(on_back("(end 14 13)"), (0, 0));
 }
+
+/// A battery socket `J1`, a test point `TP1` on ground, a button and a header, all with room around them.
+fn sockets(more: &str) -> Board {
+    let body = |w: f64, h: f64| format!(r#"(fp_rect (start -{w} -{h}) (end {w} {h}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))"#);
+    let hole = |number: &str, x: f64, net: &str| format!(r#"(pad "{number}" thru_hole circle (at {x} 0) (size 1.4 1.4) (drill 0.8) (layers "*.Cu" "*.Mask") (net "{net}"))"#);
+    let part = |name: &str, lib: &str, value: &str, at: &str, inside: String| format!(
+        r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 -5 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+        (property "Value" "{value}" (at 0 0 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15)))) {inside})"#);
+    let all = [
+        part("J1", "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "18650 Li-ion", "10 10", body(3.0, 2.0) + &hole("1", -1.0, "+BATT") + &hole("2", 1.0, "BAT_N")),
+        part("J2", "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical", "Conn_01x04", "30 10",
+            body(5.2, 1.3) + &hole("1", -3.81, "/MCU/U0TXD") + &hole("2", -1.27, "/MCU/U0RXD") + &hole("3", 1.27, "+3V3") + &hole("4", 3.81, "GND")),
+        part("TP1", "TestPoint:TestPoint_Pad_D1.5mm", "TestPoint", "20 25", r#"(pad "1" smd circle (at 0 0) (size 1.5 1.5) (layers "F.Cu") (net "GND"))"#.into()),
+        part("SW1", "Button_Switch_SMD:SW_SPST_TL3342", "SW_Push", "35 25", body(3.0, 3.0) + &hole("1", -3.0, "CHIP_PU") + &hole("2", 3.0, "GND")),
+        part("R1", "Resistor_SMD:R_0603", "10k", "10 25", hole("1", -1.0, "CHIP_PU") + &hole("2", 1.0, "+3V3")),
+    ];
+    Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 45 35) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {} {more})"#, all.concat()
+    )).unwrap()
+}
+
+fn print_words(board: &mut Board) {
+    let roles = Roles::of(board);
+    let all = signs::signs(board, &roles);
+    board.edit("Words", |e| signs::print(e, &roles, &all).map(|_| ())).unwrap();
+}
+
+#[test]
+fn a_new_board_says_what_to_connect_where() {
+    let mut board = sockets("");
+    print_words(&mut board);
+    let mut words: Vec<&str> = board.texts.iter().map(|t| t.text.as_str()).collect();
+    words.sort_unstable();
+    assert_eq!(words, ["+", "-", "3V3", "BAT", "GND", "GND", "RESET", "RX", "TX"]);
+    // Each stands at its own pin.
+    for (word, part, own, other) in [("+", "J1", "1", "2"), ("-", "J1", "2", "1"), ("TX", "J2", "1", "2"), ("RX", "J2", "2", "1"), ("RX", "J2", "2", "3"), ("3V3", "J2", "3", "4")] {
+        assert!(from_text(&board, word, part, own) < from_text(&board, word, part, other), "{word} is nearer to pin {other}");
+    }
+    let roles = Roles::of(&board);
+    assert_eq!(signs::strays(&board, &roles), []);
+    // What is there already is not printed twice.
+    assert_eq!(signs::signs(&board, &roles).iter().filter(|s| !s.pins.is_empty()).count(), 0);
+}
+
+#[test]
+fn nothing_is_printed_where_the_schematic_says_nothing() {
+    let named = sockets("").doc.write(Default::default());
+    let plain = named.replace("+BATT", "Net-(J1-Pin_1)").replace("BAT_N", "Net-(J1-Pin_2)").replace("18650 Li-ion", "Conn_01x02");
+    let board = Board::parse(plain).unwrap();
+    let j1 = node(&board, "J1");
+    assert!(signs::signs(&board, &Roles::of(&board)).iter().all(|s| s.part != j1));
+}
+
+#[test]
+fn a_plus_beside_a_ground_test_point_is_a_mistake() {
+    let mut board = sockets("");
+    // Two millimetres from the test point, six from the battery.
+    board.edit("Move", |e| e.translate(&[node(&sockets(""), "TP1")], pt(-10 * MM, -8 * MM))).unwrap();
+    with_texts(&mut board, &[("+", "10 15.5"), ("-", "11 12.6")]);
+    let found = signs::strays(&board, &Roles::of(&board));
+    assert_eq!(found.iter().map(|s| (s.word.as_str(), s.is_sign)).collect::<Vec<_>>(), [("+", true)]);
+    assert_eq!(found[0].means.map(|m| m[0]), Some(node(&board, "J1")));
+    let mut is_good = false;
+    board.edit("Move", |e| {
+        is_good = signs::straighten(e, &found[0])?;
+        Ok(())
+    }).unwrap();
+    assert!(is_good);
+    assert_eq!(signs::strays(&board, &Roles::of(&board)), []);
+    assert!(from_text(&board, "+", "J1", "1") < from_text(&board, "+", "J1", "2"));
+}
+
+#[test]
+fn a_plus_is_left_out_sooner_than_at_the_wrong_pin() {
+    let mut board = sockets("");
+    with_texts(&mut board, &[("+", "9 13"), ("-", "11 13")]);
+    let before = board.clone();
+    // Test points on ground all around the battery's plus leave no place that is clear.
+    let ring = (0..12).map(|i| {
+        let a = f64::from(i) * std::f64::consts::PI / 6.0;
+        format!(r#"(footprint "TestPoint:TestPoint_Pad_D1.0mm" (layer "F.Cu") (at {:.2} {:.2}) (property "Reference" "TP{}" (at 0 0 0) (layer "F.Fab"))
+            (pad "1" smd circle (at 0 0) (size 1 1) (layers "F.Cu") (net "GND")))"#, 29.0 + 1.6 * a.cos(), 24.0 + 1.6 * a.sin(), 10 + i)
+    });
+    let ring: Vec<String> = ring.collect();
+    board.edit("Ring", |e| ring.iter().try_for_each(|r| e.add(r).map(|_| ()))).unwrap();
+    let j1 = node(&board, "J1");
+    let options = Options { only: Some([j1].into()), ..Options::default() };
+    let mut plan = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+    let m = plan.moves.iter_mut().find(|m| m.node == j1).unwrap();
+    (m.to, m.angle) = (pt(30 * MM, 24 * MM), ecad_geom::Angle(0.0));
+    board.edit("Place", |e| plan.apply(e)).unwrap();
+    assert_eq!(crate::left_out(&before, &board), [("+".to_owned(), "J1".to_owned())]);
+}

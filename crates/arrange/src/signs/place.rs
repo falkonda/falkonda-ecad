@@ -1,10 +1,10 @@
 //! Finds places for the words: those at pins in one line beside the part, each at its own pin.
 
-use super::Sign;
+use super::{Sign, is_for_people};
 use crate::labels::{self, GAP, LINES, body, gap, names_of};
 use crate::loose::{Label, ON_PRINT, Piece, Place, Taken, around, from_middle, half_of, overlap, pad_room, side_of, smaller};
 use crate::state::middle;
-use ecad_board::{Board, Edit, EditError, Footprint, Layer, Text};
+use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
 use ecad_edit::values::quoted;
 use ecad_geom::{Angle, MM, Nm, Pt, Rect, format_mm, pt};
 use ecad_roles::{Kind, Roles};
@@ -14,6 +14,7 @@ use std::collections::HashSet;
 /// How large the letters are at first, and the signs for plus and minus, which matter most.
 const SIZE: Nm = 1_000_000;
 const SIGN: Nm = 1_500_000;
+const SMALL_SIGN: f64 = 0.75;
 
 /// How far from the pins a line of words is looked for, and in what steps.
 const FAR: Nm = 14 * MM;
@@ -27,12 +28,16 @@ const REACH: Nm = 3 * MM;
 /// Over the part, where the words are hidden once it is there.
 const OVER: f64 = 0.2;
 const AWAY: f64 = 1.5;
+/// Hidden by its own part, for each word.
+const COVERED: f64 = 5.0;
 /// On the name of a part that can find another place.
 const ON_NAME: f64 = 2.0;
 const UPRIGHT: f64 = 1.0;
 const SMALLER: f64 = 0.6;
 /// Where people take it for the pin or the part beside it.
 const WRONG: f64 = 40.0;
+/// A plus or minus that seems to belong to a capacitor.
+const MARK: f64 = 6.0;
 /// Nearer to a part that nobody would take it for, which still looks careless.
 const CARELESS: f64 = 2.0;
 
@@ -53,12 +58,22 @@ struct Word {
     pad: Option<NodeId>,
 }
 
+impl Word {
+    /// The size that it may shrink to. Plus and minus stay larger, as they matter most.
+    fn small(&self, board: &Board) -> Option<(Pt, Nm)> {
+        let t = self.piece.text.as_ref()?;
+        smaller(board, t, if crate::loose::is_sign(&t.text) { SMALL_SIGN } else { 0.0 })
+    }
+}
+
 /// What is around, and where names of parts are that would have to go.
 struct Around {
     taken: Taken,
     names: [Vec<(NodeId, Rect)>; 2],
-    /// The parts that people connect or press: whose, what pad and where, on the front and on the back.
-    pads: [Vec<(NodeId, NodeId, Rect)>; 2],
+    /// Pins that people connect or measure at, with their nets, on the front and on the back.
+    pads: [Vec<(NodeId, NetId, Rect)>; 2],
+    /// Those of all others, which plus and minus can seem to belong to.
+    small: [Vec<(NetId, Rect)>; 2],
     bodies: [Vec<(NodeId, Rect)>; 2],
     others: [Vec<Rect>; 2],
 }
@@ -70,8 +85,20 @@ impl Around {
 
     /// Whether another pin is as near as its own.
     fn is_mistaken(&self, room: &Rect, side: usize, pad: NodeId) -> bool {
-        let least = |own: bool| self.pads[side].iter().filter(|p| (p.1 == pad) == own).map(|p| from_middle(room, &p.2)).fold(f64::INFINITY, f64::min);
-        least(false) < least(true) + 0.1
+        let Some((own, net)) = self.own(room, side, pad) else { return false };
+        self.pads[side].iter().any(|p| p.0 != pad && p.1 != net && from_middle(room, &p.2) < own + 0.1)
+    }
+
+    /// How far its pin is, and the net there.
+    fn own(&self, room: &Rect, side: usize, pad: NodeId) -> Option<(f64, NetId)> {
+        self.pads[side].iter().find(|p| p.0 == pad).map(|p| (from_middle(room, &p.2), p.1))
+    }
+
+    /// Whether a plus or minus seems to be a mark at a capacitor or the like.
+    fn is_mark(&self, room: &Rect, side: usize, w: &Word) -> bool {
+        let is_sign = w.piece.text.as_ref().is_some_and(|t| crate::loose::is_sign(&t.text));
+        let Some((own, net)) = w.pad.filter(|_| is_sign).and_then(|p| self.own(room, side, p)) else { return false };
+        self.small[side].iter().any(|p| p.0 != net && from_middle(room, &p.1) < own + 0.1)
     }
 
     /// Whether another part that could be meant is as near as its own.
@@ -122,7 +149,7 @@ fn find_line(board: &Board, around: &Around, f: &Footprint, words: &[&Word]) -> 
         return None;
     }
     let outline = body(f)[side].union(all);
-    let small: Vec<Option<(Pt, Nm)>> = words.iter().map(|w| w.piece.text.as_ref().and_then(|t| smaller(board, t, 0.0))).collect();
+    let small: Vec<Option<(Pt, Nm)>> = words.iter().map(|w| w.small(board)).collect();
     let mut best: Option<Line> = None;
     for (is_small, is_upright) in [(false, false), (false, true), (true, false), (true, true)] {
         if is_small && small.iter().all(Option::is_none) {
@@ -151,8 +178,10 @@ fn find_line(board: &Board, around: &Around, f: &Footprint, words: &[&Word]) -> 
                 let half = halves[i];
                 let at = make(pick(middle(&rooms[i])).0, if up { edge - high } else { edge + high });
                 let room = Rect { min: at - half, max: at + half };
-                cost += around.taken.cost(&room, side) + around.on_names(&room, side)
-                    + if w.pad.is_some_and(|p| around.is_mistaken(&room, side, p)) { WRONG } else { 0.0 };
+                cost += around.taken.cost(&room, side) + around.on_names(&apart(room, is_upright), side)
+                    + if w.pad.is_some_and(|p| around.is_mistaken(&room, side, p)) { WRONG } else { 0.0 }
+                    + if body(f)[side].contains(at) { COVERED } else { 0.0 }
+                    + if around.is_mark(&room, side, w) { MARK } else { 0.0 };
                 if best.as_ref().is_some_and(|b| cost >= b.cost) {
                     break;
                 }
@@ -164,6 +193,12 @@ fn find_line(board: &Board, around: &Around, f: &Footprint, words: &[&Word]) -> 
         }
     }
     best
+}
+
+/// With the room that keeps it apart from other words in its line.
+fn apart(room: Rect, is_upright: bool) -> Rect {
+    let by = if is_upright { pt(0, WORD) } else { pt(WORD, 0) };
+    Rect { min: room.min - by, max: room.max + by }
 }
 
 /// The room that a word has at a place.
@@ -179,7 +214,7 @@ fn find_title(board: &Board, around: &Around, f: &Footprint, w: &Word, beyond: R
     let side = side_at(f);
     let outline = body(f)[side].union(beyond);
     let center = middle(&outline);
-    let small = w.piece.text.as_ref().and_then(|t| smaller(board, t, 0.0));
+    let small = w.small(board);
     let mut best: Option<(f64, Place)> = None;
     for (is_small, is_upright) in [(false, false), (false, true), (true, false), (true, true)] {
         let extra = if is_upright { UPRIGHT } else { 0.0 } + if is_small { SMALLER } else { 0.0 };
@@ -207,7 +242,7 @@ fn find_title(board: &Board, around: &Around, f: &Footprint, w: &Word, beyond: R
                     continue;
                 }
                 let room = Rect { min: at - half, max: at + half };
-                cost += around.taken.cost(&room, side) + around.on_names(&room, side)
+                cost += around.taken.cost(&room, side) + around.on_names(&apart(room, is_upright), side)
                     + if around.is_strayed(&room, side, f.node) { WRONG } else { 0.0 }
                     + if around.is_careless(&room, side, &body(f)[side]) { CARELESS } else { 0.0 };
                 if best.as_ref().is_none_or(|b| cost < b.0) {
@@ -252,7 +287,7 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     }
 
     let free: HashSet<NodeId> = old.footprints.iter().filter(|f| !f.locked).map(|f| f.node).collect();
-    let mut around = Around { taken: Taken::new(&old, &HashSet::new(), &free), names: Default::default(), pads: Default::default(), bodies: Default::default(), others: Default::default() };
+    let mut around = Around { taken: Taken::new(&old, &HashSet::new(), &free), names: Default::default(), pads: Default::default(), small: Default::default(), bodies: Default::default(), others: Default::default() };
     for (f, role) in old.footprints.iter().zip(&roles.parts) {
         for t in names_of(f).filter(|_| free.contains(&f.node)) {
             around.names[side_of(t.layer).unwrap_or(0)].push((f.node, self::around(t)));
@@ -260,15 +295,25 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         for (others, body) in around.others.iter_mut().zip(body(f)) {
             others.extend(Some(body).filter(|b| !b.is_empty()));
         }
-        if matches!(role.kind, Kind::Connector | Kind::Battery | Kind::Switch | Kind::TestPoint | Kind::Led) {
+        let pads = |side: usize| f.pads.iter().map(move |p| (p.node, p.net, pad_room(f, p.node, side))).filter(|p| !p.2.is_empty());
+        if !is_for_people(f, role.kind) && role.kind != Kind::Led {
             for side in 0..2 {
-                around.pads[side].extend(f.pads.iter().map(|p| (f.node, p.node, pad_room(f, p.node, side))).filter(|p| !p.2.is_empty()));
+                around.small[side].extend(pads(side).map(|p| (p.1, p.2)));
+            }
+        } else {
+            for side in 0..2 {
+                around.pads[side].extend(pads(side));
+            }
+        }
+        if role.kind == Kind::Led || is_for_people(f, role.kind) && role.kind != Kind::Jumper {
+            for side in 0..2 {
                 around.bodies[side].push((f.node, body(f)[side]));
             }
         }
     }
     // Several pads of one net at one part are one pin for people.
     let mut placed: HashSet<NodeId> = HashSet::new();
+    let mut lines: Vec<(usize, Rect)> = Vec::new();
     let is_free = |around: &Around, w: &Word, p: &Place| {
         let room = room_at(w, p);
         let is_wrong = w.pad.map_or_else(|| around.is_strayed(&room, w.piece.side, w.part), |pad| around.is_mistaken(&room, w.piece.side, pad));
@@ -283,6 +328,9 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         for row in rows(f, &words[i]) {
             let row: Vec<&Word> = row.into_iter().map(|w| &words[i][w]).collect();
             if let Some(line) = find_line(&old, &around, f, &row).filter(|l| row.iter().zip(&l.places).all(|(w, p)| is_free(&around, w, p))) {
+                // Nothing goes between the words of a line.
+                let whole = row.iter().zip(&line.places).map(|(w, p)| apart(room_at(w, p), p.turn.0 != 0.0)).fold(Rect::EMPTY, Rect::union);
+                lines.push((side, whole));
                 for (w, p) in row.iter().zip(line.places) {
                     put(e, &mut around, w, p)?;
                     placed.insert(w.piece.nodes[0]);
@@ -332,7 +380,7 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         let own = now.texts.iter().filter(|t| placed.contains(&t.node) && words[i].iter().any(|w| w.piece.nodes[0] == t.node));
         let beyond = own.map(self::around).fold(Rect::EMPTY, Rect::union);
         let Some(place) = find_title(&old, &around, f, w, beyond).filter(|p| is_free(&around, w, p)) else { continue };
-        if is_extra && around.on_names(&room_at(w, &place), w.piece.side) > 0.0 {
+        if is_extra && around.on_names(&apart(room_at(w, &place), place.turn.0 != 0.0), w.piece.side) > 0.0 {
             continue;
         }
         put(e, &mut around, w, place)?;
@@ -346,10 +394,11 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     out.texts = new.iter().map(|n| n.1).filter(|n| placed.contains(n)).collect();
     // Names under the new words find another place.
     let now = e.refresh();
-    let rooms: Vec<(usize, Rect)> = now.texts.iter().filter(|t| placed.contains(&t.node)).map(|t| (side_of(t.layer).unwrap_or(0), self::around(t))).collect();
-    let is_hit = |side: usize, r: &Rect| rooms.iter().any(|(s, room)| *s == side && overlap(room, r) > 0.0);
+    let new = now.texts.iter().filter(|t| placed.contains(&t.node));
+    lines.extend(new.map(|t| (side_of(t.layer).unwrap_or(0), apart(self::around(t), t.angle.0.rem_euclid(180.0) == 90.0))));
+    let is_hit = |side: usize, r: &Rect| lines.iter().any(|(s, room)| *s == side && overlap(room, r) > 0.0);
     let hit: HashSet<NodeId> = (0..2).flat_map(|side| around.names[side].iter().filter(move |n| is_hit(side, &n.1)).map(|n| n.0)).collect();
-    let moved = labels::labels(now, &hit);
+    let moved = labels::labels_beside(now, &hit, &lines);
     labels::apply(&moved, e)?;
     Ok(out)
 }
@@ -396,7 +445,7 @@ fn alone(board: &Board, around: &Around, f: &Footprint, w: &Word, side: usize) -
     ];
     let label = |to: Pt| Label {
         piece: Piece { nodes: w.piece.nodes.clone(), text: w.piece.text.clone(), ..w.piece },
-        part: w.part, pad: w.pad, away: from_middle(&Rect::of([to]), &pin),
+        part: w.part, pad: w.pad, away: from_middle(&Rect::of([to]), &pin), was_wrong: false,
     };
     let found = wanted.into_iter().map(|to| {
         let l = label(to);
