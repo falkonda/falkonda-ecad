@@ -269,6 +269,9 @@ fn wrong<T>(why: impl Into<String>) -> Result<T, Wrong> {
 /// Between metal that is turned and the contacts around it.
 const TURNED: f64 = 0.15;
 
+/// The least room between the contacts of two sides at a corner, as in KiCad.
+const CORNER: f64 = 0.2;
+
 /// The usual width of the leads.
 fn lead_width(package: &Package) -> f64 {
     match package {
@@ -586,6 +589,27 @@ impl Package {
                     return wrong("The metal in the middle leaves no room for the contacts.");
                 }
                 p.shape = Shape::Cut(cut);
+            }
+        }
+        if !turned && pins.rows > 0 && pins.columns > 0 {
+            // The last contact of a side and the first of the next can come too close at the corner.
+            let edge = |count: u32, width: f64| (count - 1) as f64 / 2.0 * pitch + width / 2.0;
+            let ends = [edge(pins.columns, down.width), edge(pins.rows, across.width)];
+            let apart = [across.inside / 2.0 - ends[0], down.inside / 2.0 - ends[1]];
+            let is_close = apart[0].max(0.0).hypot(apart[1].max(0.0)) < CORNER - 1e-6;
+            let cut = (CORNER * 2f64.sqrt() - apart[0] - apart[1]) / 2.0;
+            if is_close && cut > 0.8 * across.width.min(down.width) {
+                return wrong("The contacts at the corners touch those of the next side.");
+            }
+            let is_end = |p: &&mut Pad| {
+                let (at, size) = (p.area.at, p.area.size);
+                let is_upright = (at.0.abs() - across.at()).abs() < 1e-6;
+                let (along, wide, end) =
+                    if is_upright { (at.1, size.1, ends[1]) } else { (at.0, size.0, ends[0]) };
+                along.abs() + wide / 2.0 > end - 1e-6
+            };
+            if is_close {
+                pads.iter_mut().filter(is_end).for_each(|p| p.shape = Shape::CutBeside(cut));
             }
         }
         let count = pads.len();

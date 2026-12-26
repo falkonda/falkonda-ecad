@@ -47,6 +47,35 @@ fn keep(words: &[&str]) -> Outcome {
 }
 
 /// The same for a schematic that is open, and tells what was done.
+/// Lets the board beside a schematic stand in for libraries that are not there, and says so.
+pub fn lend_beside(libraries: &mut Libraries, schematic: &Path) -> Result<(), Box<dyn Error>> {
+    let path = schematic.with_extension("kicad_pcb");
+    if path.exists() {
+        let lent = ecad_update::lend(libraries, &ecad_board::Board::open(&path)?);
+        if !lent.is_empty() {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            println!("No library has these footprints, so they are copied from {name}: {}", lent.join(", "));
+        }
+    }
+    Ok(())
+}
+
+/// Says for which parts there is no footprint, and why. Gives their number.
+pub fn tell_missing(design: &Design, libraries: &Libraries) -> usize {
+    let components = design.components(&ecad_schematic::Nets::new(design), ecad_schematic::Audience::Board);
+    let mut why: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for c in components {
+        let text = match libraries.footprint(&c.footprint) {
+            Ok(_) => continue,
+            Err(_) if c.footprint.is_empty() => "no footprint is chosen".to_owned(),
+            Err(e) => format!("{}: {e}", c.footprint),
+        };
+        why.entry(text).or_default().push(c.reference);
+    }
+    why.iter().for_each(|(why, names)| eprintln!("Missing on the boards: {} ({why})", names.join(", ")));
+    why.values().map(Vec::len).sum()
+}
+
 pub fn keep_with(design: &Design, schematic: &Path) -> Result<ecad_parts::Kept, Box<dyn Error>> {
     let places = Places::of_user(schematic.parent().unwrap_or(Path::new("")));
     let kept = ecad_parts::keep(&places, &design.from_libraries(), true)?;

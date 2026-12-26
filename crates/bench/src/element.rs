@@ -52,8 +52,8 @@ impl End {
 pub enum Curve {
     Silicon,
     Schottky,
-    /// A diode inside of a chip that hardly loses anything.
-    Ideal,
+    /// A transistor that is led like a diode, with what it resists in ohms.
+    Ideal(f64),
     /// Light, with the voltage at 10 mA.
     Light(f64),
     /// Holds this voltage backwards.
@@ -145,10 +145,11 @@ impl Element {
                 vec![at("l", 0), at("r", 1)]
             }
             // A curve as steep as that of a real diode would be hard to solve.
-            Does::Diode(Curve::Ideal) => {
+            Does::Diode(Curve::Ideal(ohms)) => {
                 let _ = writeln!(
                     out,
-                    "B{i} {a} {b} I=10*(v({a},{b})+sqrt(v({a},{b})*v({a},{b})+1e-8))",
+                    "B{i} {a} {b} I={:e}*(v({a},{b})+sqrt(v({a},{b})*v({a},{b})+1e-8))",
+                    0.5 / ohms,
                     a = n[0],
                     b = n[1]
                 );
@@ -230,14 +231,17 @@ impl Element {
                     }
                     // Works from about a volt on.
                     true => format!("{set}*(0.5+0.5*tanh(5*(v({input},{back})-1)))"),
-                    false => format!("min({set},{most}*v({input},{g}))"),
+                    false if volts < 0.0 => format!("min({set},{most}*v({input},{g}))"),
+                    // Never below zero, even if its supply is the wrong way round.
+                    false => format!("max(0,min({set},{most}*v({input},{g})))"),
                 };
+                // Below half a volt it takes less and less, or a supply that broke down would hold itself there.
                 let mut ends = vec![at("bi", 0), at("v", 1), Vec::new(), Vec::new()];
                 ends.resize(n.len(), Vec::new());
                 let _ = writeln!(
                     out,
                     "B{i} x{i} {g} V={made}\nR{i} x{i} y{i} {:e}\nV{i} y{i} {output} 0\n\
-                     Bi{i} {input} {back} I=(max(0,v({output},{g})*i(V{i}))/{efficiency}+{ohms:e}*i(V{i})^2)/max(0.5,v({input},{back}))+{idle:e}*tanh(v({input},{back}))",
+                     Bi{i} {input} {back} I=(max(0,v({output},{g})*i(V{i}))/{efficiency}+{ohms:e}*i(V{i})^2)/max(0.5,v({input},{back}))*min(1,max(0,2*v({input},{back})))+{idle:e}*tanh(v({input},{back}))",
                     HOLDS + holds
                 );
                 ends
@@ -299,7 +303,7 @@ impl Curve {
             Curve::Silicon => "Is=4e-9 N=1.8 Rs=0.05".to_owned(),
             Curve::Schottky => "Is=1e-6 N=1.05 Rs=0.05".to_owned(),
             // Written as a formula instead.
-            Curve::Ideal => String::new(),
+            Curve::Ideal(_) => String::new(),
             Curve::Light(volts) => {
                 // Two times the voltage of heat, and 5 ohms.
                 let start = 0.01 / ((volts - 0.05) / 0.0517).exp();

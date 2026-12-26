@@ -1212,6 +1212,10 @@ impl App {
                 self.pass(0.0);
             }
         }
+        // Before anything is laid out, or it would stay until the next event.
+        if self.notice.as_ref().is_some_and(|n| n.until <= now) {
+            self.notice = None;
+        }
         self.advance_space(dt as f32);
         let before = self.moved_by();
         self.pass(dt as f32);
@@ -1250,9 +1254,6 @@ impl App {
         self.look_at_new_parts();
         self.look_at_carried();
         self.look_at_bringing();
-        if self.notice.as_ref().is_some_and(|n| n.until <= now) {
-            self.notice = None;
-        }
     }
 
     fn take(&mut self, e: Event) {
@@ -1317,8 +1318,10 @@ impl App {
                     self.paste(&t);
                 }
             }
-            Event::KeyUp(Key::Space) => self.space = false,
-            Event::KeyUp(_) => {}
+            Event::KeyUp(key) => {
+                self.space &= key != Key::Space;
+                self.live_key_up(key);
+            }
             Event::Text(t) => {
                 let mut letters = t.chars().flat_map(char::to_lowercase);
                 let first = letters.next().filter(|_| letters.next().is_none());
@@ -1369,6 +1372,7 @@ impl App {
             Event::Create(path) => drop(self.create(&path)),
             Event::LostFocus => {
                 self.space = false;
+                self.let_go_of_keys();
                 self.drag = None;
                 if self.moving.as_ref().is_some_and(|m| m.held) {
                     self.cancel_move();
@@ -1593,7 +1597,7 @@ impl App {
         if key == Key::Escape && self.stop_asking() {
             return;
         }
-        if self.compare_key(key) {
+        if self.live_key(key, mods) || self.compare_key(key) {
             return;
         }
         if self.point_key(key, mods) {

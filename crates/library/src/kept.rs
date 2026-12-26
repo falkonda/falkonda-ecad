@@ -234,10 +234,11 @@ fn is_kicads(name: &str) -> bool {
 }
 
 impl Libraries {
-    /// Reads a footprint, named `Library:Name`.
+    /// Reads a footprint, named `Library:Name`. If no library has it, one of the spare ones does.
     pub fn footprint(&self, id: &str) -> Result<Footprint, LibraryError> {
-        let (library, name) = Libraries::find(&self.footprints, id)?;
-        library.footprint(name)
+        let found = Libraries::find(&self.footprints, id);
+        let found = found.and_then(|(library, name)| library.footprint(name));
+        found.or_else(|why| self.spare.get(id).cloned().ok_or(why))
     }
 }
 

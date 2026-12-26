@@ -113,6 +113,27 @@ fn a_button_lights_its_led_as_long_as_it_is_held() {
 }
 
 #[test]
+fn a_key_holds_a_button_down() {
+    let mut p = running();
+    // R for "Reset". A key that is held comes again and again.
+    p.does(Event::Key(Key::Letter('r')));
+    p.does(Event::Key(Key::Letter('r')));
+    p.sees("light", |p| p.amps("D1") > 1e-3);
+    p.does(Event::KeyUp(Key::Letter('r')));
+    p.sees("dark", |p| p.amps("D1") < 1e-5);
+    // Another key for it. The old one does nothing any more.
+    p.uses("key SW1");
+    p.does(Event::Key(Key::Space));
+    p.does(Event::KeyUp(Key::Space));
+    p.wait(0.2);
+    p.does(Event::Key(Key::Space));
+    p.sees("light", |p| p.amps("D1") > 1e-3);
+    // Another window is in front now, so nobody tells when the key is let go.
+    p.does(Event::LostFocus);
+    p.sees("dark", |p| p.amps("D1") < 1e-5);
+}
+
+#[test]
 fn a_switch_stays_and_a_knob_turns() {
     let mut p = running();
     // The switch is closed at first, and its lamp takes a moment to shine.

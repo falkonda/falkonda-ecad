@@ -2,6 +2,7 @@
 
 pub mod balls;
 pub mod book;
+pub mod copper;
 pub mod ecad;
 pub mod electrical;
 pub mod ends;
@@ -15,6 +16,7 @@ mod page;
 pub mod part;
 pub mod pinout;
 pub mod pins;
+pub mod sgmicro;
 pub mod sold;
 mod power;
 pub mod standard;

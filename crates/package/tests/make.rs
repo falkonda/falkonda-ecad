@@ -169,3 +169,15 @@ fn contacts_make_room_for_turned_metal() {
     assert_eq!(made.text.matches("gr_poly").count(), 4, "{}", made.text);
     assert!(make("0.9 x 0.9").is_err());
 }
+
+/// With a small pitch the contacts of two sides meet at the corner, so their corners go away there.
+#[test]
+fn contacts_at_the_corners_keep_apart() {
+    let mut fine = qfn();
+    if let Package::NoLead { body, lead_width, pitch, middle, .. } = &mut fine {
+        (*body, *pitch, *lead_width) = ([size("4"); 2], 0.4, size("0.15..0.25"));
+        *middle = Some([size("2.6"); 2]);
+    }
+    let cut = |p: &Package| p.footprint(Density::Nominal).unwrap().text.matches("custom").count();
+    assert_eq!([cut(&qfn()), cut(&fine)], [0, 8]);
+}

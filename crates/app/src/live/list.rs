@@ -213,6 +213,10 @@ impl Live {
             *y += theme::BUTTON + 4.0;
             let place = row.cut_right(RIGHT);
             row.cut_right(8.0);
+            if hand.touch == Touch::Button {
+                let used = self.show_key(ui, doc, row, i);
+                row.cut_right(used + 8.0);
+            }
             let name = name_of(doc, hand);
             self.mark(ui, format!("press {name}"), place);
             let used = ui.text(row, Side::Left, &name, text(theme::BODY, theme::TEXT));

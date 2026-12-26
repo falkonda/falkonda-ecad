@@ -44,6 +44,7 @@ mod report;
 mod stand;
 mod state;
 mod time;
+mod told;
 mod triangle;
 mod view;
 mod warm;
@@ -187,6 +188,7 @@ impl<'a> Bench<'a> {
             }
         }
         b.join_batteries();
+        b.lead_as_diodes();
         for &(net, amps) in &settings.loads {
             let does = Does::Load { normal: amps, most: amps, volts: 1.0 };
             b.add(input::NOBODY, does, [End::Net(net), End::Ground]);
@@ -224,9 +226,11 @@ impl<'a> Bench<'a> {
                 }
             }
         }
+        b.spare_makers();
         b.inputs(&mut rails, &mut inputs, true);
         let (wanted, _) = input::wanted(&b, &rails);
         let switched = b.turn_on(&mut rails, &wanted);
+        told::take(&mut b, &rails);
         for &(part, amps) in &settings.parts {
             set_load(&mut b, part, amps);
         }

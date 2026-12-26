@@ -179,7 +179,10 @@ fn battery_volts(text: &str) -> f64 {
         return volts;
     }
     let is = |words: &[&str]| words.iter().any(|w| text.contains(w));
-    if is(&["CR20", "CR16", "CR12", "CR24", "COIN", "LITHIUM_PRIMARY"]) {
+    if is(&[
+        "CR20", "CR16", "CR12", "CR24", "BR20", "BR12", "ML20", "ML16", "ML12", "ML6", "MS62", "MS92",
+        "VL20", "VL12", "COIN", "LITHIUM_PRIMARY",
+    ]) {
         3.0
     } else if is(&["9V", "PP3"]) {
         9.0
@@ -220,7 +223,10 @@ fn behind(b: &Builder, rails: &Rails, rail: u32) -> Behind {
         })
         .collect();
     let mut found = BTreeSet::from([rail]);
-    while ways.iter().any(|&(from, to, _)| found.contains(&from) && found.insert(to)) {}
+    // A transistor that protects against a battery put in the wrong way round carries it backwards.
+    while ways.iter().any(|&(from, to, is_both)| {
+        found.contains(&from) && found.insert(to) || is_both && found.contains(&to) && found.insert(from)
+    }) {}
     let on = |end: End| end.net(v).is_some_and(|n| found.contains(&rails.of(n)));
     let volts = found.iter().find_map(|&r| rails.volts[r as usize]);
     let mut out = Behind { volts, least: 0.0, has_amplifiers: false, is_mains: false };
@@ -347,6 +353,11 @@ impl Builder<'_> {
         let about = v.about(r.part);
         let told = rails.volts[rail as usize].or_else(|| {
             (about.contains("USB") && is_called(&v.pin(r), &["VBUS", "VCC", "V+"])).then_some(5.0)
+        });
+        // A socket that says "12V 7A".
+        let told = told.or_else(|| {
+            let is_socket = v.part(r.part).kind == Kind::Connector;
+            is_socket.then(|| ecad_intent::volts(v.footprint(r.part).value())).flatten().filter(|v| *v > 0.0)
         });
         let volts =
             told.unwrap_or_else(|| guess(self, rails, rail, Some((v.part(r.part).kind, &about))));
