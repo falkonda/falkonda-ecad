@@ -1,7 +1,7 @@
 # Scripts for boards
 
 Python syntax: `=`, `def`, `for`, `while`, `if`, lists, f-strings, `print`, `assert`; no imports,
-classes or dicts. A line with only a value prints it. A result that nothing uses is an error.
+classes or dicts (use `book()`). A line with only a value prints it. A result that nothing uses is an error.
 
 A script runs as a whole: with a mistake nothing changes, otherwise it is one step to undo. A
 comment in the first line names that step. The board keeps everything; variables end with the
@@ -87,6 +87,12 @@ without `layer=`. `text("..",x,y,size=,layer=,rot=)`; labels have `.text` `.at` 
 
 Layers: `F.Cu` `In1.Cu` `B.Cu` `F.SilkS` `B.SilkS` `F.Mask` `F.Fab` `F.CrtYd` `Edge.Cuts` and so on, always
 in quotes, as are `"front"` and `"back"`.
+
+**Texts** `"U1.A5".split(".")`, without a text at blanks and with `""` into letters; `",".join(list)` `.replace(a,b)`
+`.find(a)` (-1 if it is not there) `.has(a)` `.starts(a)` `.ends(a)` `.slice(from,to)` `.upper` `.lower` `.strip` `.number`.
+
+**Books** keep values under names, and functions can write in them: `b=book()`, `b.set("U1",5)`, `b.get("U1")`,
+`b.get("U2",0)` gives 0 if it is not there, `b.has(k)` `b.drop(k)` `b.keys` `b.count`.
 
 **Good habits** Look first, with short scripts that only print. Change little at a time, then check
 with `overlaps()` and `missing()`. Compute places from boxes and pads, not from guesses:

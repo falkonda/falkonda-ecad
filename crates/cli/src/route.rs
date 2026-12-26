@@ -66,6 +66,17 @@ fn area(text: &str) -> Option<Rect> {
     Some(Rect::of([at(a, b), at(c, d)]))
 }
 
+/// Takes the place of a list, or goes on with it.
+fn put<T>(all: &mut Vec<T>, new: Vec<T>, is_more: bool) {
+    if !is_more {
+        all.clear();
+    }
+    all.extend(new);
+}
+
+/// If the tracks took no longer than this, they are laid once more without the wishes to see what those cost.
+const QUICK: Duration = Duration::from_secs(20);
+
 /// Keeps wishes in the project of a board.
 fn save(board: &Path, wishes: &Wishes) -> std::io::Result<()> {
     ecad_project::change_file(board, |json| {
@@ -93,15 +104,22 @@ pub fn run(words: &[&str]) -> crate::Outcome {
     let (mut out, mut again, mut cores, mut seconds) = (file, false, None, None);
     let mut board = Board::open(Path::new(file)).map_err(|e| format!("{file}: {e}"))?;
     let (mut wishes, mut notes) = Wishes::of(&board);
-    let mut is_saved = false;
+    let mut given: Vec<&str> = Vec::new();
+    let (mut is_saved, mut costs) = (false, false);
     let mut options = options.iter();
     while let Some(o) = options.next() {
         if let Some(i) = WISHES.iter().position(|w| w == o) {
             let text = options.next().ok_or(format!("something has to follow {o}"))?;
+            // The first takes the place of what the project holds, others add to it.
+            let is_more = given.contains(&WISHES[i]);
+            if is_more && !matches!(i, 0 | 1 | 3..=7 | 11 | 13) {
+                return Err(format!("{o} can only be given once").into());
+            }
+            given.push(WISHES[i]);
             let mut texts = [""; VARIABLES.len()];
             match i {
-                0 => wishes.only = names(text),
-                1 => wishes.parts = names(text),
+                0 => put(&mut wishes.only, names(text), is_more),
+                1 => put(&mut wishes.parts, names(text), is_more),
                 2 => wishes.area = Some(area(text).ok_or("expected an area like 10,10,40,30")?),
                 _ => {
                     texts[i - 3] = text;
@@ -110,17 +128,17 @@ pub fn run(words: &[&str]) -> crate::Outcome {
                         return Err(wrong.replace(VARIABLES[i - 3], o).into());
                     }
                     match i {
-                        3 => wishes.first = new.first,
-                        4 => wishes.skip = new.skip,
-                        5 => wishes.layers = new.layers,
-                        6 => wishes.no_vias = new.no_vias,
-                        7 => wishes.ways = new.ways,
+                        3 => put(&mut wishes.first, new.first, is_more),
+                        4 => put(&mut wishes.skip, new.skip, is_more),
+                        5 => put(&mut wishes.layers, new.layers, is_more),
+                        6 => put(&mut wishes.no_vias, new.no_vias, is_more),
+                        7 => put(&mut wishes.ways, new.ways, is_more),
                         8 => wishes.via_price = new.via_price,
                         9 => wishes.vias_in_pads = new.vias_in_pads,
                         10 => wishes.gaps_through = new.gaps_through,
-                        11 => wishes.widths = new.widths,
+                        11 => put(&mut wishes.widths, new.widths, is_more),
                         12 => wishes.no_ground_vias = new.no_ground_vias,
-                        13 => wishes.apart = new.apart,
+                        13 => put(&mut wishes.apart, new.apart, is_more),
                         _ => wishes.no_lengths = new.no_lengths,
                     }
                 }
@@ -131,6 +149,7 @@ pub fn run(words: &[&str]) -> crate::Outcome {
         match *o {
             "--again" => again = true,
             "--save" => is_saved = true,
+            "--costs" => costs = true,
             "--no-wishes" => (wishes, notes) = Default::default(),
             "--cores" => cores = NonZeroUsize::new(number()? as usize),
             "--seconds" => seconds = Some(Duration::from_secs(number()?.into())),
@@ -188,7 +207,9 @@ pub fn run(words: &[&str]) -> crate::Outcome {
         println!("vias in pads, which the factory has to fill and cap: {}", pads.join(", "));
     }
     println!("wrote {out}");
-    if wishes.shape_tracks() && !is_stopped {
+    if wishes.shape_tracks() && !is_stopped && !costs && start.elapsed() > QUICK {
+        println!("add --costs to lay it a second time and see what your wishes cost");
+    } else if wishes.shape_tracks() && (costs || !is_stopped) {
         let mut before = Board::open(Path::new(file))?;
         if again {
             strip(&mut before)?;

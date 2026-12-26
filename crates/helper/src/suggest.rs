@@ -1,7 +1,7 @@
 //! What belongs around a chip.
 
 use crate::around::{Far, State, alike, plain};
-use crate::rules::{Rule, is_connector, is_regulator, rules};
+use crate::rules::{Rule, is_connector, is_regulator, is_wrong, rules};
 use crate::table::{About, Fed, LARGE, Seen, Table, Values, What, abouts, family, notch, of_notch};
 use crate::view::{Chip, Kind, Pin, View};
 use ecad_roles::NetKind;
@@ -315,6 +315,9 @@ impl Table {
                 }
                 let net = p.net.map_or("", |n| &view.names[n]);
                 for ((kind, far), g) in self.on_pin(chip, p, net, state) {
+                    if is_wrong(chip, p, kind, &far) {
+                        continue;
+                    }
                     let sure = weigh(&g.facts, &weights[Sort::of(kind, &far) as usize]);
                     let Guess { facts, value, proof, why } = g;
                     out.push(Suggestion {
