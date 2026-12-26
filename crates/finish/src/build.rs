@@ -5,7 +5,7 @@ use crate::ground::add_ground_inside;
 use crate::trim::trim_print;
 use crate::ready::{marked, ready};
 use crate::smaller::{Heat, Swap, shrink};
-use ecad_arrange::{Form, Options, Trial, fit, place_and_route_with, place_art, smallest};
+use ecad_arrange::{Form, Options, Trial, fit, signs, place_and_route_with, place_art, smallest};
 use ecad_autoroute::wishes::Wishes;
 use ecad_autoroute::{ground_vias, route_as_wished};
 use ecad_board::{Board, EditError};
@@ -178,8 +178,8 @@ pub fn build_with(
 }
 
 /// Does what a board needs once its parts have their places and most of its tracks: lays what is open, gives
-/// ground to inner layers if `gets_ground`, fills the areas, and prints the logos among the parts that were
-/// `placed` where there is room. Says if there is none.
+/// ground to inner layers if `gets_ground`, fills the areas, and prints words at the connectors and the logos
+/// among the parts that were `placed` where there is room. Says if there is none for a logo.
 pub fn complete(
     mut board: Board, placed: &HashSet<NodeId>, gets_ground: bool, compute: &Compute, watch: &Watch,
 ) -> Result<(Board, Option<Doubt>), EditError> {
@@ -222,6 +222,7 @@ pub fn complete(
     if !board.zones.is_empty() {
         crate::spokes::mend(&mut board)?;
     }
+    print_words(&mut board, placed)?;
     let homeless = place_art(&mut board, placed)?;
     trim_print(&mut board, placed)?;
     let of = |n: &NodeId| board.footprints.iter().find(|f| f.node == *n).map(|f| f.reference().to_owned());
@@ -229,6 +230,21 @@ pub fn complete(
     let text = format!("There is no free place to print {}, so it lies where the schematic left it", names.join(", "));
     let doubt = (!homeless.is_empty()).then_some(Doubt { about: About::Outline, text, nodes: homeless });
     Ok((board, doubt))
+}
+
+/// Prints what to plug in where. But if somebody did that at any of these parts already, the rest is left
+/// blank on purpose.
+fn print_words(board: &mut Board, placed: &HashSet<NodeId>) -> Result<(), EditError> {
+    let is_ours = |part: &NodeId| placed.contains(part);
+    if signs::labelled(board).iter().any(is_ours) {
+        return Ok(());
+    }
+    let roles = Roles::of(board);
+    let words: Vec<signs::Sign> = signs::signs(board, &roles).into_iter().filter(|s| is_ours(&s.part)).collect();
+    if words.is_empty() {
+        return Ok(());
+    }
+    board.edit("Print words at connectors", |e| signs::print(e, &roles, &words).map(|_| ()))
 }
 
 impl Built {

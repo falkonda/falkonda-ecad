@@ -365,11 +365,16 @@ fn has_words(f: &Footprint) -> bool {
     words.any(|w| w != f.reference() && w.bytes().any(|b| !b.is_ascii_digit()))
 }
 
+/// The parts that something is printed about on the board itself.
+pub fn labelled(board: &Board) -> HashSet<NodeId> {
+    Loose::new(board).labelled().collect()
+}
+
 /// What is missing at the parts that people connect, press or measure at. Where something is printed
 /// already, somebody thought about it, so nothing is added.
 pub fn signs(board: &Board, roles: &Roles) -> Vec<Sign> {
     let reader = Reader { board, roles };
-    let labelled: HashSet<NodeId> = Loose::new(board).labelled().collect();
+    let labelled = labelled(board);
     let all = board.footprints.iter().enumerate().filter(|(_, f)| !labelled.contains(&f.node) && !has_words(f));
     all.filter_map(|(i, _)| sign(board, &reader, i)).collect()
 }
