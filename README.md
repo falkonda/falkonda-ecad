@@ -31,22 +31,22 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/pictures/layouts.webp" alt="Several finished boards side by side to choose from"><br>
+<td width="50%" valign="top"><img src="docs/pictures/choose-a-layout.webp" alt="Several finished boards side by side to choose from"><br>
 <b>Placing.</b> Several finished boards to choose from, each at its true size: smallest, cheapest, coolest. In any shape, also from a drawing of your case.</td>
-<td width="50%" valign="top"><img src="docs/pictures/tracks.webp" alt="Tracks around a chip, laid by the autorouter"><br>
+<td width="50%" valign="top"><img src="docs/pictures/routed.webp" alt="Tracks around a chip, laid by the autorouter"><br>
 <b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses and length tuning.</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/pictures/why.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>
+<td valign="top"><img src="docs/pictures/why-here.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>
 <b>"Why?"</b> Point at a part, a track or a via and press <kbd>?</kbd> to read why it is there and what would be better.</td>
-<td valign="top"><img src="docs/pictures/warmth.webp" alt="The board in the colours of its warmth, with the warmest chips listed"><br>
+<td valign="top"><img src="docs/pictures/power-and-heat.webp" alt="The board in the colours of its warmth, with the warmest chips listed"><br>
 <b>Power and heat.</b> How warm each chip gets, and what happens in the first microseconds after you plug it in.</td>
 </tr>
 </table>
 
 ### It runs your board before you order it
 
-![The weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows, and sliders set what the sensors feel](docs/pictures/running-board.webp)
+![The weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows, and sliders set what the sensors feel](docs/pictures/weather-station-running.webp)
 
 This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
 measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
@@ -54,7 +54,7 @@ ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
 ### It shows what you will hold
 
-![The finished board in 3D with all its parts](docs/pictures/board-3d.webp)
+![The finished board in 3D with all its parts](docs/pictures/weather-station-3d.webp)
 
 Real part shapes, in any colour of solder mask. Then one click makes the files for the factory.
 
