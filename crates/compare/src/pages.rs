@@ -71,7 +71,7 @@ pub fn compare(
             .sheets
             .iter()
             .filter(|s| !matches!(s.surface, Surface::Ink(i, _) if i.is_fill()))
-            .map(|s| Paint { surface: s.surface, color: [1.0; 4] })
+            .map(|s| Paint::new(s.surface, [1.0; 4]))
             .collect();
         let ours: Vec<u8> = {
             let mut r = renderer.lock().map_err(|_| "the renderer failed earlier")?;

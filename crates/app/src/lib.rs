@@ -22,6 +22,7 @@ mod asked;
 mod auto;
 mod beside;
 mod blocks;
+mod body;
 mod book;
 mod bring;
 pub mod camera;
