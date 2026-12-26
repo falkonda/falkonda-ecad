@@ -16,7 +16,7 @@ pub use bench::{Bench, Goal, Seen};
 pub use plan::Aim;
 pub use wants::{Ask, Want, wants};
 
-use ecad_board::{Board, EditError, Layer, NetId, Track};
+use ecad_board::{Board, Edit, EditError, Layer, NetId, Track};
 use ecad_connect::{settle_nets, track_delay};
 use ecad_intent::Intent;
 use ecad_poly::Segment;
@@ -36,11 +36,15 @@ pub struct Options {
     pub again: bool,
     /// How often a better order is looked for.
     pub rounds: usize,
+    /// Leaves all others as they are.
+    pub only: Option<HashSet<NetId>>,
+    /// Makes it a part of the last step to undo.
+    pub along: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { tuning: Tuning::default(), again: false, rounds: 6 }
+        Options { tuning: Tuning::default(), again: false, rounds: 6, only: None, along: false }
     }
 }
 
@@ -147,25 +151,32 @@ impl Found {
 pub fn tune(board: &mut Board, ask: &Ask, options: &Options) -> Result<Done, EditError> {
     settle_nets(board);
     let known = Known::of(board);
-    let first = wants::find(board, &known, ask);
-    let taken_off = take_off(board, &known, &first, options.again)?;
+    let is_left = |w: &Want| options.only.as_ref().is_some_and(|only| !w.nets.iter().any(|n| only.contains(n)));
+    let find = |board: &Board| {
+        let mut all = wants::find(board, &known, ask);
+        // Like those that are not connected, they do not count and nothing is done for them.
+        all.iter_mut().filter(|w| is_left(w)).for_each(|w| w.is_open = true);
+        all
+    };
+    let first = find(board);
+    let taken_off = take_off(board, &known, &first, options)?;
     let mut wants = if taken_off > 0 {
         settle_nets(board);
-        wants::find(board, &known, ask)
+        find(board)
     } else {
         first.clone()
     };
     let mut shorter = Vec::new();
     if let Some((changes, which)) = shorter::shorten(board, &known, &wants) {
-        match taken_off > 0 {
+        match options.along || taken_off > 0 {
             true => board.edit_along(LABEL, |e| changes.apply(e))?,
             false => board.edit(LABEL, |e| changes.apply(e))?,
         };
         settle_nets(board);
-        wants = wants::find(board, &known, ask);
+        wants = find(board);
         shorter = which;
     }
-    let has_changed = taken_off > 0 || !shorter.is_empty();
+    let has_changed = options.along || taken_off > 0 || !shorter.is_empty();
     let planner = Planner::new(board, &known, wants, options.tuning.clone(), options.rounds);
     let plan = planner.best();
     let wants = planner.wants;
@@ -175,7 +186,7 @@ pub fn tune(board: &mut Board, ask: &Ask, options: &Options) -> Result<Done, Edi
         settle_nets(board);
     }
     // Measured anew, not added up.
-    let now = wants::find(board, &known, ask);
+    let now = find(board);
     let mut lengths: HashMap<(&str, &[NetId], bool), Vec<i64>> = HashMap::new();
     for want in now.iter().rev() {
         lengths.entry(want.key()).or_default().push(want.length);
@@ -187,9 +198,19 @@ pub fn tune(board: &mut Board, ask: &Ask, options: &Options) -> Result<Done, Edi
             first.get(i).filter(|w| w.key() == want.key()).map_or(want.length, |w| w.length);
         let shapes = plan.laid.iter().filter(|l| l.serves(i)).count();
         let is_shorter = shorter.contains(&i);
-        all.push(Told { want: Want { length: before, ..want.clone() }, length, shapes, is_shorter });
+        if !is_left(want) {
+            all.push(Told { want: Want { length: before, ..want.clone() }, length, shapes, is_shorter });
+        }
     }
     Ok(Done { all, shapes, taken_off, shorter: shorter.len() })
+}
+
+/// Gives the nets that were just routed the lengths that the rules ask for, and says how many connections
+/// are right now and how many there are. Everything else stays. It is a part of the last step to undo.
+pub fn tune_new(board: &mut Board, new: HashSet<NetId>) -> Result<(usize, usize), EditError> {
+    let done = tune(board, &Ask::Rules, &Options { only: Some(new), along: true, ..Options::default() })?;
+    let all = || done.all.iter().filter(|t| !t.want.is_open);
+    Ok((all().filter(|t| t.is_good()).count(), all().count()))
 }
 
 const LABEL: &str = "Match lengths";
@@ -199,19 +220,20 @@ fn take_off(
     board: &mut Board,
     known: &Known,
     wants: &[Want],
-    all: bool,
+    options: &Options,
 ) -> Result<usize, EditError> {
-    let shapes = apart(board, known, wants, all);
+    let shapes = apart(board, known, wants, options.again);
     if shapes.is_empty() {
         return Ok(0);
     }
-    board.edit(LABEL, |e| {
+    let take = |e: &mut Edit| {
         let mut count = 0;
         for shape in &shapes {
             count += usize::from(!shape.take_off(e)?.is_empty());
         }
         Ok(count)
-    })
+    };
+    if options.along { board.edit_along(LABEL, take) } else { board.edit(LABEL, take) }
 }
 
 /// The shapes to take off. The legs of one may reach to where the straight track of another one

@@ -32,6 +32,7 @@ Makes tracks longer for signals that have to arrive together. The shapes are lai
 - `wants` asks `ecad_drc::measure` for everything that the length rules look at. So the checks and the tuning never disagree.
 - Connections with the least room for what they need come first. Four orders are tried at once, up to six rounds, and what stayed too short comes earlier in the next one (`plan.rs`).
 - Shapes are only taken off connections that are not right, or off all with `--again`. The legs of a neighbour can reach to where the straight track was, between the legs of the old shape. Then the neighbour's shape goes too, or both stay if nothing says how long the neighbour should be (`apart` in `lib.rs`).
+- After routing, `tune_new` does the same for the new tracks alone: only nets that got any (`Options.only`), and as part of the step that the routing is (`Options.along`), so one undo takes both back. `ecad route`, "Route all" and `ecad make` call it. Tracks that were there before stay as they are.
 - What is still too long gets a shorter way first (`shorter.rs`): the router lays a stretch between two corners on one layer anew, the shortest stretch first, until the length fits. Nothing else moves, and the width stays. Too short after that is what shapes are for.
 
 ## Checked
