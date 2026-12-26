@@ -448,6 +448,15 @@ impl Live {
                 live.set(k, live.handles[k].value);
             }
         }
+        if !live.outside.is_empty() {
+            // What only programs the board isn't there when it stands in the sun or runs from its cell.
+            for k in 0..live.handles.len() {
+                let handle = &live.handles[k];
+                if handle.touch == Touch::Plug && handle.part.is_some_and(|p| view.is_tool(p)) {
+                    live.set(k, 0.0);
+                }
+            }
+        }
         Ok(live)
     }
 

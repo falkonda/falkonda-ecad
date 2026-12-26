@@ -250,6 +250,24 @@ impl<'a> View<'a> {
         is_one && !p.reference.to_uppercase().contains("SW")
     }
 
+    /// Whether a panel for the sun is plugged in there.
+    pub fn is_panel(&self, part: u32) -> bool {
+        self.is_entry(part)
+            && has_any(&self.about(part), &["SOLAR", "PHOTOVOLTAIC", "PV PANEL", "PV_PANEL"])
+    }
+
+    /// Whether it only takes the cable that programs come through.
+    pub fn is_tool(&self, part: u32) -> bool {
+        let f = self.footprint(part);
+        let text = format!("{} {}", f.value(), f.lib_id).to_uppercase();
+        let is_word = |w: &str| {
+            w.starts_with("PROG")
+                || w.starts_with("POGO")
+                || matches!(w, "DEBUG" | "SWD" | "JTAG" | "UART" | "ICSP" | "ISP")
+        };
+        self.is_entry(part) && text.split(|c: char| !c.is_ascii_alphanumeric()).any(is_word)
+    }
+
     /// Whether something that looks like a chip is only a connector.
     pub fn is_plug(&self, part: u32) -> bool {
         self.part(part).kind == Kind::Chip

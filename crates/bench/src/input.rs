@@ -153,7 +153,9 @@ fn rank(v: &View, r: PadRef) -> u32 {
     let is_input = ["VIN", "VBUS", "BAT", "EXT", "DCIN", "_IN", "SOLAR", "RAW"]
         .iter()
         .any(|w| name.contains(w));
-    looks(v, r.part) + if is_input { 2 } else { 0 }
+    let rank = looks(v, r.part) + if is_input { 2 } else { 0 };
+    // What programs a board is the last that feeds it.
+    if v.is_tool(r.part) { rank.saturating_sub(2) } else { rank }
 }
 
 /// The voltage of a cell and how many are in a row, as holders have it in their names: `2xAA`,
@@ -438,7 +440,19 @@ impl Builder<'_> {
                 let pad = nets.find_map(|&net| v.on(net).iter().find(used).copied())?;
                 is_open.then_some((rail, pad, 9))
             });
-            let Some((rail, r, _)) = best.or(more) else { break };
+            // A panel brings power also where a cable already does, as both come through diodes.
+            let sun = || {
+                let panels = (0..entries.len() as u32).filter(|&p| entries[p as usize] && v.is_panel(p));
+                let is_new = |r: &PadRef| {
+                    let rail = rails.of(v.net(*r));
+                    v.kind(*r) != NetKind::Ground
+                        && v.on(v.net(*r)).len() >= 2
+                        && !fed.contains(&rail)
+                        && !inputs.iter().any(|i| i.part == Some(r.part))
+                };
+                panels.flat_map(|p| v.pads(p)).find(is_new).map(|r| (rails.of(v.net(r)), r, 9))
+            };
+            let Some((rail, r, _)) = best.or(more).or_else(sun) else { break };
             self.feed(rails, inputs, r);
             fed.insert(rail);
         }

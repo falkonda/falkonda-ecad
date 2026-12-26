@@ -6,7 +6,7 @@ use super::scope::{SPAN, Seen, Track};
 use super::wifi::Radio;
 use crate::app::Wake;
 use ecad_bench::{
-    Bench, Feel, Hand, Live, Loose, Mark, Processor, Screen, Settings, Told, Touch, Turning, Wifi, Work,
+    Bench, Feel, Hand, Live, Loose, Mark, Processor, Screen, Settings, Store, Told, Touch, Turning, Wifi, Work,
     all_pins, filled, programs_near, Lack, Program, Python, program_changed, together,
 };
 use ecad_player::Player;
@@ -153,6 +153,8 @@ pub struct Shown {
     pub feels: Vec<(u32, Feel)>,
     /// Motors, and how far they have turned.
     pub motors: Vec<Turning>,
+    /// The cells, how full they are and how long they last.
+    pub stores: Vec<Store>,
     /// What makes sound, and why this computer doesn't play it, if so.
     pub sounds: Vec<Sounding>,
     pub mute: Option<String>,
@@ -183,6 +185,8 @@ impl Shown {
             && self.screens == other.screens
             && self.feels == other.feels
             && self.motors == other.motors
+            && self.stores.len() == other.stores.len()
+            && self.stores.iter().zip(&other.stores).all(|(a, b)| near(a.amps, b.amps))
             && self.sounds == other.sounds
             && self.mute == other.mute
             && self.warnings == other.warnings
@@ -707,6 +711,7 @@ impl Runner {
             screens: live.screens(),
             feels: live.feels(),
             motors: live.motors(),
+            stores: live.stores(),
             sounds: self.sounds.clone(),
             mute,
             clashes: live.clashes(),

@@ -186,9 +186,9 @@ impl Outside {
         let mut out = Vec::new();
         for p in self.panels.iter().take(1) {
             out.push((p.part, feel("Sun at noon", "W/m²", 0.0, SUN, self.noon)));
-            out.push((p.part, feel("Hour", "h", 0.0, 24.0, self.hour)));
+            out.push((p.part, feel("Hour", "h", 0.0, 24.0, (self.hour * 60.0).round() / 60.0)));
         }
-        out.extend(self.cells.iter().map(|c| (c.part, feel("Charge", "%", 0.0, 100.0, c.charge))));
+        out.extend(self.cells.iter().map(|c| (c.part, feel("Charge", "%", 0.0, 100.0, (c.charge * 10.0).round() / 10.0))));
         let first = self.panels.first().map(|p| p.part).or(self.cells.first().map(|c| c.part));
         out.extend(first.map(|part| (part, feel("Time runs", "times", 1.0, FASTEST, self.speed))));
         out
@@ -256,11 +256,6 @@ impl Outside {
     }
 }
 
-/// Whether a panel for the sun is plugged in at a part.
-fn is_panel(about: &str) -> bool {
-    ["SOLAR", "PHOTOVOLTAIC", "PV PANEL", "PV_PANEL"].iter().any(|w| about.contains(w))
-}
-
 impl Plan<'_> {
     /// Finds what is around the board, and writes it.
     pub(super) fn surround(&mut self, parts: &[u32]) {
@@ -270,7 +265,7 @@ impl Plan<'_> {
             else {
                 continue;
             };
-            if is_panel(&self.view.about(part)) {
+            if self.view.is_panel(part) {
                 self.panel(part, input.element, input.volts, ohms);
             } else if input.cells > 0 {
                 self.cell(part, input.element, input.volts, ohms);

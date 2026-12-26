@@ -2,6 +2,7 @@
 //! sensors feel, to be set by hand.
 
 use super::Live;
+use super::around::{clock, is_around, pace};
 use super::list::{GAP, List, STEP, head};
 use super::run::Order;
 use crate::app::App;
@@ -27,6 +28,8 @@ const RIGHT: f32 = 158.0;
 const VALUE: f32 = 66.0;
 /// Steps for a turn that steppers have, with and without gears.
 const STEPS: [f64; 9] = [20.0, 24.0, 48.0, 96.0, 200.0, 400.0, 513.0, 2048.0, 4076.0];
+/// How fast time may go.
+const TIMES: [f64; 9] = [1.0, 5.0, 20.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0];
 
 /// The largest box of that shape in the middle of an area.
 fn fitted(area: Area, width: usize, height: usize) -> Area {
@@ -101,7 +104,7 @@ fn shares(dots: usize, pixels: usize) -> Vec<Vec<(usize, f32)>> {
 /// Whether it goes from very little to very much, as the currents of motors do. Its handle moves by
 /// equal parts for each doubling.
 fn is_wide(feel: &Feel) -> bool {
-    matches!(feel.unit, "A" | "V" | "/min" | "")
+    matches!(feel.unit, "A" | "V" | "/min" | "times" | "")
         && feel.least > 0.0
         && feel.most > 50.0 * feel.least
 }
@@ -124,10 +127,15 @@ fn handle(feel: &Feel, value: f64) -> f64 {
 fn value_at(feel: &Feel, at: f64) -> f64 {
     if is_wide(feel) {
         let value = feel.least * (feel.most / feel.least).powf(at);
-        if feel.unit.is_empty() {
-            // Steps come in few numbers.
+        // Steps come in few numbers, and so does time.
+        let few = match feel.unit {
+            "" => Some(STEPS),
+            "times" => Some(TIMES),
+            _ => None,
+        };
+        if let Some(few) = few {
             let far = |steps: &f64| (steps / value).ln().abs();
-            return STEPS.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(value);
+            return few.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(value);
         }
         let step = 10f64.powf(value.log10().floor() - 1.0);
         return ((value / step).round() * step).clamp(feel.least, feel.most);
@@ -143,6 +151,11 @@ fn value_at(feel: &Feel, at: f64) -> f64 {
 }
 
 fn words(feel: &Feel) -> String {
+    match feel.unit {
+        "h" => return clock(feel.value),
+        "times" => return pace(feel.value),
+        _ => {}
+    }
     if is_wide(feel) && feel.unit != "/min" && feel.value < 100.0 {
         return format!("{} {}", three(feel.value), feel.unit);
     }
@@ -207,7 +220,7 @@ impl Live {
         }
         let mut all = together(&feels);
         // Motors have what is set for them in their own list.
-        all.iter_mut().for_each(|own| own.retain(|i| !self.is_of_motor(feels[*i].0)));
+        all.iter_mut().for_each(|own| own.retain(|i| !self.is_of_motor(feels[*i].0) && !is_around(&feels[*i].1)));
         all.retain(|own| !own.is_empty());
         if all.is_empty() {
             return;
@@ -277,7 +290,7 @@ impl Live {
         }
     }
 
-    fn feel(&mut self, doc: &Document, which: usize, value: f64) {
+    pub(super) fn feel(&mut self, doc: &Document, which: usize, value: f64) {
         let Some((part, feel)) = self.shown.feels.get_mut(which) else { return };
         // Shown at once, before the board answers.
         feel.value = value.clamp(feel.least, feel.most);

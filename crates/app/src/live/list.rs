@@ -70,7 +70,7 @@ pub(super) fn note(ui: &mut Ui, at: Area, y: &mut f32, words: &str) {
 }
 
 /// Buttons side by side, one of them lit. Gives the one that was clicked.
-fn choice(
+pub(super) fn choice(
     ui: &mut Ui,
     area: Area,
     name: &str,
@@ -172,6 +172,7 @@ impl Live {
             self.clashes(ui, doc, at, &mut y);
             self.screens(ui, doc, at, &mut y);
             self.hands(ui, doc, at, &mut y);
+            self.around(ui, doc, at, &mut y);
             self.sounds(ui, doc, at, &mut y);
             self.wifi(ui, doc, at, &mut y);
             self.motors(ui, doc, at, &mut y);
