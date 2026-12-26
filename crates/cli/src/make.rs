@@ -57,7 +57,7 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
         ecad_finish::build_with(&design, board, &libraries, wish, &compute, watch)
     });
     let mut built = built?;
-    std::fs::write(&path, built.board.doc.write(Default::default()))?;
+    crate::files::save(&built.board, &path)?;
     ecad_finish::keep(&mut built.board, &path)?;
     let board = &built.board;
     crate::parts::keep_with(&design, schematic)?;

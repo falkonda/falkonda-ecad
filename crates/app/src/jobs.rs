@@ -184,6 +184,7 @@ const MORE: [(&str, &[Command]); 4] = [
             Command::Window,
             Command::Start,
             Command::Save,
+            Command::Earlier,
             Command::Reload,
             Command::Bring,
             Command::Script,

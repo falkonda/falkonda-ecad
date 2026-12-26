@@ -11,6 +11,7 @@ pub const VERSION: &str = match option_env!("ECAD_BUILD") {
 };
 
 mod about;
+pub mod earlier;
 mod add_parts;
 mod advice;
 mod analyzer;

@@ -91,7 +91,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         };
         let mut placed = board.clone();
         with_ground(&mut placed)?;
-        std::fs::write(&name, placed.doc.write(Default::default()))?;
+        crate::files::save(&placed, &name)?;
         ecad_classes::keep(&mut placed, &name)?;
         println!("wrote {}{}", name.display(), if old.is_empty() { "" } else { ", without the old tracks of these parts" });
         board.undo();
@@ -145,7 +145,7 @@ fn routed(all: &[Trial], is_stopped: bool, out: Option<&str>, tells: bool, compu
         ground_vias(&board, &rules, compute, &Watch::default()).add_to(&mut board)?;
         let poured = ecad_fill::refill(board.clone());
         board.edit("Fill zones", |e| poured.store(e))?;
-        std::fs::write(out, board.doc.write(Default::default()))?;
+        crate::files::save(&board, out)?;
         ecad_classes::keep(&mut board, Path::new(out))?;
         println!("wrote layout 1 with its tracks to {out}");
     }

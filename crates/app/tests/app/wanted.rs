@@ -123,3 +123,27 @@ fn ground_areas_can_be_left_without_vias_of_their_own() {
     assert_eq!(p.app.wishes(), &Wishes::default());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_pair_may_go_apart_and_lengths_may_stay() {
+    let dir = std::env::temp_dir().join(format!("ecad-wanted-pair-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The first net gets a partner.
+    let board = BOARD.replace("\"/A\"", "\"/D_P\"").replace("\"GND\"", "\"/D_N\"");
+    std::fs::write(dir.join("a.kicad_pcb"), board).unwrap();
+    let mut p = Person::at(Document::open(&dir.join("a.kicad_pcb")).unwrap());
+    p.app.run(Command::Wanted);
+    p.wait(0.3);
+    p.clicks(15.0, 10.0);
+    p.wait(0.1);
+    p.clicks_button("apart");
+    p.wait(0.1);
+    assert_eq!(p.app.wishes().apart, ["/D_N", "/D_P"]);
+    p.clicks_button("apart");
+    p.wait(0.1);
+    assert_eq!(p.app.wishes(), &Wishes::default());
+    p.app.wish(Wishes { no_lengths: true, ..Wishes::default() });
+    let kept = std::fs::read_to_string(dir.join("a.kicad_pro")).unwrap();
+    assert!(kept.contains("ROUTE_LENGTHS"), "{kept}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

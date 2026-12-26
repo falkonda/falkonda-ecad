@@ -147,6 +147,7 @@ impl Shell {
             app.scripts.load(file);
         }
         app.home = crate::welcome::home();
+        app.store = ecad_earlier::Store::here();
         app.rescue = recent::own_file("unsaved", "XDG_STATE_HOME", ".local/state")
             .and_then(|folder| Rescue::new(&folder).ok());
         if self.looks_only {

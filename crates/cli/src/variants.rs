@@ -106,6 +106,7 @@ pub fn run(schematic: &str, words: &[&str]) -> crate::Outcome {
             _ => return Err(format!("this is not how --{option} is used").into()),
         }
     }
+    crate::files::keep_pages(&design);
     for (path, page) in design.changed_pages() {
         std::fs::write(path, page.doc.write(Default::default()))?;
     }

@@ -14,6 +14,7 @@ mod clashes;
 mod clip;
 mod colors;
 mod drawing;
+mod earlier;
 mod fanout;
 mod filling;
 mod film;

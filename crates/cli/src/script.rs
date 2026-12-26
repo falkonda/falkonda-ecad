@@ -41,7 +41,7 @@ pub fn run(board: &str, script: &str, mut options: &[&str]) -> Outcome {
     print!("{}", answer.text);
     let must_write = answer.changed || (answer.ok && out != board);
     if must_write && !only_try {
-        std::fs::write(out, b.doc.write(Default::default()))?;
+        crate::files::save(&b, out)?;
         eprintln!("saved {out}");
     }
     Ok(if answer.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
@@ -56,6 +56,7 @@ fn on_sheets(top: &str, script: &str, only_try: bool) -> Outcome {
     let answer = ecad_script::run_on_sheets(&mut design, script, 0, &[]);
     print!("{}", answer.text);
     if answer.changed && !only_try {
+        crate::files::keep_pages(&design);
         for (i, new) in texts(&design).iter().enumerate() {
             if before.get(i) != Some(new) {
                 let path = &design.pages[i].0;

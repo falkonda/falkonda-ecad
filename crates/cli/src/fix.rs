@@ -27,7 +27,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         let f = board.footprint(part).ok_or(format!("there is no {part} on this board"))?;
         let (node, is_locked) = (f.node, f.locked);
         board.edit("Say where a part has to be", |e| e.set_field(node, FIELD, &text))?;
-        std::fs::write(path, board.doc.write(Default::default()))?;
+        crate::files::save(&board, path)?;
         if is_locked {
             eprintln!("{part} is locked on this board, so it stays where it is until it is unlocked");
         }

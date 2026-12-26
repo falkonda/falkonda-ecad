@@ -398,6 +398,8 @@ impl Server {
             return Ok(text("nothing changed"));
         }
         let names: Vec<String> = changed.iter().map(|(file, _)| name(file)).collect();
+        let all: Vec<PathBuf> = self.on_disk.iter().map(|h| h.file.clone()).collect();
+        crate::files::keep(&self.file, &all);
         for (file, new) in changed {
             write(&file, &new).map_err(|e| format!("cannot write {}: {e}", name(&file)))?;
             self.on_disk.retain(|h| h.file != file);

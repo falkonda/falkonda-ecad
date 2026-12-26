@@ -61,6 +61,11 @@ impl History {
         self.redo.clear();
     }
 
+    /// The names of the changes that can be taken back, the last one first.
+    pub fn labels(&self) -> impl Iterator<Item = &str> {
+        self.undo.iter().rev().map(|c| c.label.as_str())
+    }
+
     pub fn next_undo(&self) -> Option<&str> {
         self.undo.last().map(|c| c.label.as_str())
     }

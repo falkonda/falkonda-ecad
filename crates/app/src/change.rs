@@ -42,6 +42,14 @@ impl Versions {
         self.now
     }
 
+    /// How many changes were made since it was saved, if they are all still known.
+    pub fn since_saved(&self) -> Option<usize> {
+        match self.saved {
+            Saved::At(v) => self.now.checked_sub(v),
+            Saved::Lost => None,
+        }
+    }
+
     /// More was added to the last change.
     pub fn became_another(&mut self) {
         if matches!(self.saved, Saved::At(v) if v == self.now) {

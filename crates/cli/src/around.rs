@@ -66,6 +66,7 @@ pub fn texts(design: &Design) -> Vec<String> {
 
 /// Writes the pages that are not as they were.
 pub fn save(design: &Design, old: &[String]) -> std::io::Result<()> {
+    crate::files::keep_pages(design);
     for (((path, _), old), new) in design.pages.iter().zip(old).zip(texts(design)) {
         if new != *old {
             std::fs::write(path, new)?;

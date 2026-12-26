@@ -61,6 +61,9 @@ fn main() -> Outcome<()> {
     if let Some(folder) = std::env::var_os("ECAD_UNSAVED") {
         app.rescue = Some(ecad_app::rescue::Rescue::new(folder.as_ref())?);
     }
+    if let Some(folder) = std::env::var_os("ECAD_EARLIER") {
+        app.store = Some(ecad_earlier::Store::at(folder));
+    }
     // Scripts that are kept in a file.
     if let Some(file) = std::env::var_os("ECAD_SCRIPTS") {
         app.scripts.load(file.into());

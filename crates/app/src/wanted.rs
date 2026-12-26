@@ -435,6 +435,29 @@ impl Wanted {
                         pressed = set(wishes);
                     }
                 }
+                // Both lines of each pair, as one of them is not a wish of its own.
+                let pairs: Vec<NetId> =
+                    picked.nets.iter().filter_map(|n| rules.pair(*n)).flatten().collect();
+                if !pairs.is_empty() {
+                    let is_apart = |n: &NetId| {
+                        self.wishes.apart.iter().any(|name| means(name, board, &rules, *n))
+                    };
+                    let row = Area { h: theme::BUTTON, ..inner(y) };
+                    y += theme::BUTTON;
+                    let all_apart = pairs.iter().all(is_apart);
+                    if ui.check("apart", row, "Need not lie side by side", all_apart) {
+                        let mut wishes = self.wishes.clone();
+                        let is_theirs =
+                            |name: &String| pairs.iter().any(|n| means(name, board, &rules, *n));
+                        wishes.apart.retain(|name| !is_theirs(name));
+                        if !all_apart {
+                            wishes.apart.extend(pairs.iter().map(|n| kept(&board.nets[n.0 as usize])));
+                            wishes.apart.sort();
+                            wishes.apart.dedup();
+                        }
+                        pressed = set(wishes);
+                    }
+                }
                 let all = names.iter().map(|n| self.wishes.widths.iter().rev().find(|w| w.0 == *n || is_on(&w.0)).map(|w| w.1));
                 let all: Vec<Option<f64>> = all.collect();
                 let width = all[0].filter(|_| all.iter().all(|w| *w == all[0]));
@@ -510,6 +533,7 @@ impl Wanted {
                 ("First: ", &now.first, Wishes { first: Vec::new(), ..now.clone() }),
                 ("Never change the layer: ", &now.no_vias, Wishes { no_vias: Vec::new(), ..now.clone() }),
                 ("Left to me: ", &now.skip, Wishes { skip: Vec::new(), ..now.clone() }),
+                ("Not side by side: ", &now.apart, Wishes { apart: Vec::new(), ..now.clone() }),
             ];
             for (label, list, without) in kinds.into_iter().filter(|k| !k.1.is_empty()) {
                 rows.push((format!("{label}{}", said(list)), list.clone(), without));
@@ -614,6 +638,13 @@ impl Wanted {
                 pressed = set(Wishes { no_ground_vias, ..self.wishes.clone() });
             }
             says(ui, &mut y, "They join the ground of all layers, which makes the board quieter and cooler.");
+            let row = Area { h: theme::BUTTON, ..inner(y) };
+            y += theme::BUTTON + 2.0;
+            if ui.check("lengths", row, "Equal lengths of fast signals", !self.wishes.no_lengths) {
+                let no_lengths = !self.wishes.no_lengths;
+                pressed = set(Wishes { no_lengths, ..self.wishes.clone() });
+            }
+            says(ui, &mut y, "Small waves make the lines of a pair or a memory equally long, so that all arrives together.");
             if self.wishes != Wishes::default() {
                 let row = Area { h: theme::BUTTON, ..inner(y) };
                 y += theme::BUTTON + GAP;
