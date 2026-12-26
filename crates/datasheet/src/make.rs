@@ -231,6 +231,16 @@ fn grid(pins: &[Pin]) -> (String, String) {
     (format!("{columns} x {rows}"), empty.join(" "))
 }
 
+/// A regulator called `-ADJ` has a pin that sets its voltage, and one called `-FIX` has none.
+fn is_set_right(name: &str, pins: &[Pin]) -> bool {
+    let sets = |p: &Pin| {
+        let is_one = |n: &str| ["ADJ", "FB", "VFB", "SET", "VSET"].contains(&pinout::plain(n).as_str());
+        p.name.split('/').any(is_one)
+    };
+    let has = pins.iter().any(sets);
+    !(name.contains("-ADJ") && !has || name.contains("-FIX") && has)
+}
+
 fn doubts(part: &Part) -> Vec<String> {
     let mut out = Vec::new();
     let mut only = |sure: Sure, what: &str| {
@@ -396,6 +406,9 @@ fn ready(
         }
     } else {
         open.push("the sizes of its package were not found".to_owned());
+    }
+    if !is_set_right(name, &pins) {
+        open.push("its name and its pins say different things about its voltage".to_owned());
     }
     // A symbol names one footprint, so each package has its own.
     let symbol = Symbol {

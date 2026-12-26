@@ -1,6 +1,9 @@
 //! Values that parts are sold with, and how they are written.
 
-const E24: [f64; 24] = [
+/// The steps of coils and capacitors.
+pub const E6: [f64; 6] = [1.0, 1.5, 2.2, 3.3, 4.7, 6.8];
+
+pub const E24: [f64; 24] = [
     1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6,
     6.2, 6.8, 7.5, 8.2, 9.1,
 ];
@@ -25,7 +28,8 @@ pub fn divider(ratio: f64, lower: f64) -> (f64, f64) {
         for low in all(lower).into_iter().filter(|r| (0.84..1.16).contains(&(r / lower))) {
             for up in all(ratio * low) {
                 let off = (up / low / ratio - 1.0).abs();
-                if off < best.0 - 1e-9 {
+                let is_closer = (low / lower).ln().abs() < (best.2 / lower).ln().abs() - 1e-9;
+                if off < best.0 - 1e-9 || off < best.0 + 1e-9 && is_closer {
                     best = (off, up, low);
                 }
             }
@@ -39,6 +43,14 @@ pub fn divider(ratio: f64, lower: f64) -> (f64, f64) {
         false => best(&e96().chain(E24).collect::<Vec<_>>()),
     };
     (up, low)
+}
+
+/// The usual value that is nearest.
+pub fn nearest(value: f64, steps: &[f64]) -> f64 {
+    let decade = 10f64.powf(value.log10().floor());
+    let all = steps.iter().map(|s| s * decade).chain([10.0 * decade]);
+    let off = |v: &f64| (v / value).ln().abs();
+    all.min_by(|a, b| off(a).total_cmp(&off(b))).unwrap_or(value)
 }
 
 /// The lowest usual rating of a ceramic capacitor that is at least this.

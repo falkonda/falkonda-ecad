@@ -1,45 +1,108 @@
 //! A supply that makes one voltage out of a higher one.
 
 use super::Ready;
-use super::chips::{BUCK, Buck, LINEAR, Linear};
-use super::draw::Drawing;
+use super::chips::{self, BUCK, Buck, LINEAR, Linear, Strong};
+use super::draw::{Drawing, Turned};
+use super::split::Split;
 use super::values::{divider, rating, text};
+use super::{module, quiet, strong};
 use ecad_schematic::Shape;
+
+/// The kind of supply that is wanted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Way {
+    /// The simplest that works.
+    #[default]
+    Any,
+    /// Little noise, for what measures or plays sound.
+    Quiet,
+    /// A finished converter with three pins, for those who don't want to lay out one.
+    Module,
+}
 
 /// What is asked about a supply. Volts, amperes and degrees Celsius.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Supply {
-    /// The lowest and the highest input.
+    /// The lowest and the highest input. Both are negative for one below ground.
     pub input: (f64, f64),
+    /// Negative for one below ground.
     pub output: f64,
     /// The most that is drawn from it all the time.
     pub current: f64,
     /// The warmest air around the board, inside its case.
     pub ambient: f64,
+    pub way: Way,
 }
 
 /// What a chip should not get hotter than. The makers allow more only for a short time.
-const HOTTEST: f64 = 125.0;
+pub(super) const HOTTEST: f64 = 125.0;
 
 /// Works out a supply: a linear regulator if that stays cool, as it is small and quiet, else a
 /// switching one. The error says in words what does not fit.
 pub fn supply(ask: Supply) -> Result<Ready, String> {
-    let Supply { input: (low, high), output, current, ambient } = ask;
+    let Supply { input: (low, high), output, current, ambient, way } = ask;
     let all = [low, high, output, current, ambient];
-    if all.iter().any(|v| !v.is_finite()) || low <= 0.0 || output <= 0.0 || current <= 0.0 {
+    if all.iter().any(|v| !v.is_finite()) || low == 0.0 || output == 0.0 || current <= 0.0 {
         return Err("the voltages and the current must be more than zero".into());
+    }
+    if ambient > 85.0 || ambient < -40.0 {
+        return Err("the chips known here work from -40 to 85 °C".into());
+    }
+    if (low < 0.0) != (high < 0.0) {
+        return Err("the input goes from below ground to above it".into());
+    }
+    if low < 0.0 {
+        if output > 0.0 {
+            return Err("nothing is known here that makes a positive voltage out of a negative \
+                        one"
+                .into());
+        }
+        if way == Way::Module {
+            return Err("the modules known here need a positive input".into());
+        }
+        let input = (low.abs().min(high.abs()), low.abs().max(high.abs()));
+        return quiet::negative(Supply { input, output: -output, ..ask });
     }
     if low > high {
         return Err("the lowest input is above the highest".into());
     }
-    if ambient > 85.0 || ambient < -40.0 {
-        return Err("the chips known here work from -40 to 85 °C".into());
+    if output < 0.0 {
+        let ask = Supply { output: -output, ..ask };
+        return match way {
+            Way::Quiet => quiet::below_ground(ask),
+            Way::Module => module::below_ground(ask),
+            // The small one has no coil and costs less.
+            Way::Any => quiet::below_ground(ask).or_else(|small| {
+                module::below_ground(ask)
+                    .map_err(|large| format!("a small one: {small}; a module: {large}"))
+            }),
+        };
     }
     if low <= output {
         return Err(format!(
             "the input can be {low} V, which is not above {output} V: that needs a converter that \
              steps up, which is not there yet"
         ));
+    }
+    match way {
+        Way::Any => usual(ask),
+        Way::Quiet => quiet::positive(ask),
+        Way::Module => module::positive(ask),
+    }
+}
+
+/// Switching regulators for more current, the smallest first.
+const STRONG: [&Strong; 3] = [&chips::ISL8026, &chips::ISL85003, &chips::SGM61450];
+
+fn usual(ask: Supply) -> Result<Ready, String> {
+    let Supply { input: (_, high), output, current, .. } = ask;
+    let widest = STRONG.iter().map(|s| s.input.1).fold(0.0, f64::max);
+    if high > widest {
+        return Err(format!("its input must be {widest} V or less"));
+    }
+    let most = STRONG.iter().filter(|s| high <= s.input.1).map(|s| s.amps).fold(0.0, f64::max);
+    if current > most + 1e-9 {
+        return Err(format!("from {high} V it gives {} at most", text(most, "A")));
     }
     let mut why_not = String::new();
     for chip in LINEAR.iter().filter(|c| (c.volts - output).abs() < 1e-6) {
@@ -51,17 +114,31 @@ pub fn supply(ask: Supply) -> Result<Ready, String> {
     let fixed = BUCK.iter().filter(|b| b.volts.is_some_and(|v| (v - output).abs() < 1e-6));
     let chip = fixed.chain(BUCK.iter().filter(|b| b.volts.is_none())).next();
     let chip = chip.ok_or("no chip is known for this")?;
-    buck(chip, ask, &why_not).map_err(|why| match why_not.is_empty() {
+    let small = match buck(chip, ask, &why_not) {
+        Ok(ready) => return Ok(ready),
+        Err(why) => why,
+    };
+    // The reason of the one that comes closest: it bears the input and the current.
+    let mut why = small;
+    for chip in STRONG {
+        let is_near = ask.input.0 >= chip.input.0 && high <= chip.input.1 && current <= chip.amps;
+        match strong::strong(chip, ask) {
+            Ok(ready) => return Ok(ready),
+            Err(e) if is_near => why = e,
+            Err(_) => {}
+        }
+    }
+    Err(match why_not.is_empty() {
         true => why,
         false => format!("a linear regulator: {why_not}; a switching one: {why}"),
     })
 }
 
-fn name(output: f64) -> String {
+pub(super) fn name(output: f64) -> String {
     format!("{output} V supply")
 }
 
-fn range((low, high): (f64, f64)) -> String {
+pub(super) fn range((low, high): (f64, f64)) -> String {
     if low == high { format!("{low} V") } else { format!("{low} to {high} V") }
 }
 
@@ -70,7 +147,7 @@ fn chip_name(symbol: &str) -> String {
 }
 
 fn linear(chip: &Linear, ask: Supply) -> Result<Ready, String> {
-    let Supply { input: (low, high), output, current, ambient } = ask;
+    let Supply { input: (low, high), output, current, ambient, .. } = ask;
     if low < chip.input.0 || high > chip.input.1 {
         return Err(format!("its input must be {}", range(chip.input)));
     }
@@ -140,7 +217,7 @@ fn linear(chip: &Linear, ask: Supply) -> Result<Ready, String> {
 const INDUCTORS: [f64; 5] = [2.2e-6, 3.3e-6, 4.7e-6, 6.8e-6, 10e-6];
 
 fn buck(chip: &Buck, ask: Supply, why_not: &str) -> Result<Ready, String> {
-    let Supply { input: (low, high), output, current, ambient } = ask;
+    let Supply { input: (low, high), output, current, ambient, .. } = ask;
     if low < chip.input.0 || high > chip.input.1 {
         return Err(format!("its input must be {}", range(chip.input)));
     }
@@ -237,7 +314,7 @@ fn buck(chip: &Buck, ask: Supply, why_not: &str) -> Result<Ready, String> {
         "Boost capacitor",
         "drives the upper switch, the value of the datasheet".into(),
     )
-    .lies = true;
+    .turn = Turned::Left;
     let share = 100.0 * ripple / chip.amps;
     d.part(
         "Device:L",
@@ -251,7 +328,7 @@ fn buck(chip: &Buck, ask: Supply, why_not: &str) -> Result<Ready, String> {
             chip.amps
         ),
     )
-    .lies = true;
+    .turn = Turned::Left;
     let at_output = rating(2.0 * output).ok_or("no capacitor is rated for this output")?;
     for x in [out, out + 16] {
         d.grounded(
@@ -270,46 +347,17 @@ fn buck(chip: &Buck, ask: Supply, why_not: &str) -> Result<Ready, String> {
     d.ports.push(("VIN", Shape::Input, (12, 28), false));
     d.ports.push(("VOUT", Shape::Output, (out + 36, 28), true));
 
-    let (lowest, usual, highest) = chip.feedback;
     let bounds = if is_fixed {
         d.wire(&[(58, 32), (59, 32), (59, 40), (out - 4, 40), (out - 4, 28)]);
-        (lowest, highest)
+        (chip.feedback.0, chip.feedback.2)
     } else {
-        let resistor = "Resistor_SMD:R_0603_1608Metric";
-        let (upper, lower) = divider(output / usual - 1.0, row.lower);
-        let bounds = (
-            lowest * (1.0 + upper * 0.99 / (lower * 1.01)),
-            highest * (1.0 + upper * 1.01 / (lower * 0.99)),
-        );
-        let really = usual * (1.0 + upper / lower);
+        let (upper, lower) = divider(output / chip.feedback.1 - 1.0, row.lower);
+        let split = Split { upper, lower, feedback: chip.feedback };
         d.wire(&[(58, 32), (59, 32), (59, 37), (90, 37)]);
-        d.wire(&[(90, 34), (90, 38)]);
-        d.wire(&[(106, 34), (106, 37), (90, 37)]);
-        d.part(
-            "Device:R",
-            (90, 31),
-            format!("{} 1%", text(upper, "")),
-            resistor,
-            "Upper divider resistor",
-            format!("{really:.3} V, as the chip holds the middle at {usual} V"),
-        );
-        d.grounded(
-            "Device:R",
-            (90, 38),
-            format!("{} 1%", text(lower, "")),
-            resistor,
-            "Lower divider resistor",
-            format!("near the {} of the datasheet", text(row.lower, "")),
-        );
-        d.part(
-            "Device:C",
-            (106, 31),
-            format!("{} 50V C0G", text(row.forward, "F")),
-            "Capacitor_SMD:C_0603_1608Metric",
-            "Feed-forward capacitor",
-            "answers faster when the load changes, the value of the datasheet".into(),
-        );
-        bounds
+        let why = format!("near the {} of the datasheet", text(row.lower, ""));
+        split.draw(&mut d, (90, 28), why);
+        Split::forward(&mut d, (106, 28), 90, row.forward);
+        split.bounds()
     };
 
     let power = output * current;

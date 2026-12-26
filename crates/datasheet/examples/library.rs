@@ -9,7 +9,7 @@ use ecad_datasheet::make::{ORDERS, Ready, parts_sold};
 use ecad_datasheet::pinout::plain;
 use ecad_datasheet::sold::{self, Sold};
 use ecad_datasheet::{Page, Word};
-use ecad_library::pack::of_kicad;
+use ecad_library::pack::{built_in, of_kicad, without_ids};
 use ecad_package::{Density, Symbol};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -144,6 +144,28 @@ fn is_in_kicad(part: &Ready, by_name: &HashMap<String, Vec<(usize, usize)>>) -> 
     })
 }
 
+/// The packages that the program has already, by name. Projects use them, so a package keeps its
+/// number when others with the same sizes in their names come before it.
+fn known() -> Result<HashMap<String, Vec<String>>, Box<dyn std::error::Error>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    let Some(library) = built_in().footprints.iter().find(|l| l.name == "Sheet_Packages") else {
+        return Ok(out);
+    };
+    let texts = built_in().texts(library)?;
+    let all: HashMap<&str, &String> =
+        library.parts.iter().map(|p| p.name.as_str()).zip(&texts).collect();
+    for (name, text) in &all {
+        let numbered = name.rsplit_once('_').and_then(|(n, k)| Some((n, k.parse::<usize>().ok()?)));
+        let (base, at) = numbered.filter(|(n, _)| all.contains_key(n)).unwrap_or((name, 1));
+        let same = out.entry(base.to_owned()).or_default();
+        same.resize(same.len().max(at), String::new());
+        let text = text.replace(&format!("\"{name}\""), &format!("\"{base}\""));
+        // Written anew, as a pack has no spaces.
+        same[at - 1] = without_ids(&text)?;
+    }
+    Ok(out)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let mut next = || args.next().ok_or("FOLDER LIST.tsv FILE.pdf...");
@@ -222,7 +244,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let packages = root.join("footprints/Sheet_Packages.pretty");
     std::fs::create_dir_all(&packages)?;
     // Two packages can differ only in what their names don't say, such as the leads.
-    let mut written: HashMap<String, Vec<String>> = HashMap::new();
+    let mut written = known()?;
+    let (mut kept, mut new) = (HashSet::new(), HashSet::new());
     for f in &all {
         let p = &f.part;
         // One of two pin orders: that goes into the description.
@@ -256,14 +279,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         sold_now += usize::from(p.is_sold);
         let same = written.entry(footprint.name.clone()).or_default();
-        let at = same.iter().position(|t| *t == footprint.text).unwrap_or_else(|| {
-            same.push(footprint.text.clone());
-            same.len() - 1
-        });
+        let shape = without_ids(&footprint.text)?;
+        let is_new = !same.contains(&shape);
+        if is_new {
+            same.push(shape.clone());
+        }
+        let at = same.iter().position(|t| *t == shape).unwrap_or_default();
         let (mut package, mut text) = (footprint.name.clone(), footprint.text.clone());
         if at > 0 {
             package = format!("{package}_{}", at + 1);
             text = text.replace(&format!("\"{}\"", footprint.name), &format!("\"{package}\""));
+        }
+        if is_new {
+            new.insert(package.clone());
+        } else if !new.contains(&package) {
+            kept.insert(package.clone());
         }
         let old = if p.is_listed && !p.is_sold { " (no longer made)" } else { "" };
         let made = Symbol {
@@ -308,6 +338,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(root.join("footprints/fp-lib-table"), footprints)?;
     std::fs::write(root.join("left-out.txt"), left)?;
     println!("{} parts read from {} sheets", all.len(), files.len());
+    println!("{} packages as before, {} new or changed", kept.len(), new.len());
     println!("{twice} without a question, {others} by another sheet, {kicad} by KiCad's symbol");
     println!("{} in the libraries, {sold_now} of them still sold: {libraries:?}", taken.len());
     Ok(())

@@ -18,13 +18,22 @@ fn place((x, y): At) -> Pt {
     pt((x + 6) * 1_270_000, y * 1_270_000)
 }
 
+/// How a part stands. Parts with two pins have pin 1 at the top, and diodes at the left.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Turned {
+    No,
+    /// By a quarter: a resistor lies with pin 1 at the left.
+    Left,
+    /// A diode stands with its cathode at the top.
+    Right,
+}
+
 /// A part, and what the person is told about it.
 #[derive(Clone, Debug)]
 pub struct Item {
     pub symbol: &'static str,
     pub at: At,
-    /// Lying: pin 1 is on the left.
-    pub lies: bool,
+    pub turn: Turned,
     pub value: String,
     pub footprint: &'static str,
     /// What it is for. Empty for signs of the supply.
@@ -41,6 +50,8 @@ pub struct Drawing {
     pub crosses: Vec<At>,
     /// Where the page says that ground has a source. Left out if the design says so already.
     pub ground_flag: Vec<At>,
+    /// A part whose output is tied to ground, so that it is the source of it.
+    pub at_ground: Option<&'static str>,
     pub words: (String, At),
 }
 
@@ -54,7 +65,8 @@ impl Drawing {
         role: &'static str,
         why: String,
     ) -> &mut Item {
-        self.items.push(Item { symbol, at, lies: false, value, footprint, role, why });
+        let turn = Turned::No;
+        self.items.push(Item { symbol, at, turn, value, footprint, role, why });
         self.items.last_mut().expect("one was just added")
     }
 
@@ -66,6 +78,16 @@ impl Drawing {
         self.sign("power:GND", at);
     }
 
+    /// Ground at the right end of a wire.
+    pub fn ground_aside(&mut self, at: At) {
+        self.ground(at);
+        self.turn_last(Turned::Left);
+    }
+
+    pub fn turn_last(&mut self, turn: Turned) {
+        self.items.last_mut().expect("something was added").turn = turn;
+    }
+
     /// Says that a net has a source, which the electrical check cannot know by itself.
     pub fn flag(&mut self, at: At) {
         self.sign("power:PWR_FLAG", at);
@@ -73,6 +95,15 @@ impl Drawing {
 
     pub fn wire(&mut self, points: &[At]) {
         self.wires.push(points.to_vec());
+    }
+
+    /// Moves all of it.
+    pub fn shift(&mut self, (x, y): At) {
+        let places = self.items.iter_mut().map(|i| &mut i.at);
+        let places = places.chain(self.wires.iter_mut().flatten());
+        let places = places.chain(self.ports.iter_mut().map(|p| &mut p.2));
+        let places = places.chain(&mut self.crosses).chain(&mut self.ground_flag);
+        places.for_each(|at| *at = (at.0 + x, at.1 + y));
     }
 
     /// An upright part with two pins from `at` to the ground below it.
@@ -121,7 +152,14 @@ impl Drawing {
         for item in &items {
             if !symbols.contains_key(item.symbol) {
                 let found = libraries.symbol(item.symbol).map_err(|e| read(e.to_string()))?;
-                symbols.insert(item.symbol, found.doc);
+                let mut doc = found.doc;
+                if self.at_ground == Some(item.symbol) && !flag {
+                    // Ground has a source already, and two of them count as an error.
+                    let text = doc.write(Default::default()).to_string();
+                    let text = text.replace("(pin power_out ", "(pin passive ");
+                    doc = Doc::parse(text).map_err(|e| read(e.to_string()))?;
+                }
+                symbols.insert(item.symbol, doc);
             }
         }
         // Not next to the design: nothing there has a say in it.
@@ -149,8 +187,8 @@ impl Drawing {
         for item in items {
             let at = place(item.at);
             let node = e.add_symbol(&symbols[item.symbol], item.symbol, at, 1)?;
-            if item.lies {
-                e.rotate(&[node], at, true)?;
+            if item.turn != Turned::No {
+                e.rotate(&[node], at, item.turn == Turned::Left)?;
             }
             if !item.value.is_empty() {
                 e.set_field(node, "Value", &item.value)?;

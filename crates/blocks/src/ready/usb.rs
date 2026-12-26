@@ -1,7 +1,7 @@
 //! Power, and data if wanted, from a USB-C connector, without power delivery.
 
 use super::Ready;
-use super::draw::Drawing;
+use super::draw::{Drawing, Turned};
 use ecad_schematic::Shape;
 
 /// What is asked about a USB-C input.
@@ -54,7 +54,7 @@ pub fn usb_c(ask: UsbC) -> Ready {
     let at = (60, top);
     let role = "Resistor against the jump";
     d.part("Device:R", at, "0.47 1%".into(), "Resistor_SMD:R_1206_3216Metric", role, why.into())
-        .lies = true;
+        .turn = Turned::Left;
     d.wire(&[(63, top), (102, top)]);
     d.part(
         "Device:C",

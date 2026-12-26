@@ -1,6 +1,6 @@
 use crate::Outcome;
 use crate::around::texts;
-use ecad_blocks::ready::{self, Ready, Supply, UsbC};
+use ecad_blocks::ready::{self, Ready, Supply, UsbC, Way};
 use ecad_blocks::{Shelf, make, put};
 use ecad_schematic::Design;
 use std::path::Path;
@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 /// `ecad block SCHEMATIC make NAME PART...`, `again NAME`, `keep NAME [--replace]` or `put NAME`,
 /// `ready usb-c [--power-only]`,
-/// `ready supply --in LOW[-HIGH] --out VOLTS --current AMPS [--air DEGREES]`, and
+/// `ready supply --in LOW[-HIGH] --out VOLTS --current AMPS [--air DEGREES] [--quiet|--module]`, and
 /// `ecad block list`. `--try` with `ready` only shows what would be added.
 pub fn run(words: &[&str]) -> Outcome {
     let shelf = Shelf::usual().ok_or("there is no folder for blocks: HOME is not set")?;
@@ -92,25 +92,30 @@ pub fn run(words: &[&str]) -> Outcome {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Works out `usb-c [--power-only]` or `supply --in 7-15 --out 3.3 --current 0.5 [--air 50]`.
+/// Works out `usb-c [--power-only]` or `supply --in 7-15 --out 3.3 --current 0.5 [--air 50]
+/// [--quiet|--module]`.
 fn ready_block(ask: &[&str]) -> Result<Ready, String> {
-    let usage = "ready usb-c [--power-only], or ready supply --in LOW[-HIGH] --out VOLTS --current AMPS [--air DEGREES]";
+    let usage = "ready usb-c [--power-only], or ready supply --in LOW[-HIGH] --out VOLTS --current AMPS [--air DEGREES] [--quiet|--module]; volts below ground are negative, such as --out -5";
     let (kind, options) = ask.split_first().ok_or(usage)?;
     let mut numbers = std::collections::HashMap::new();
     let mut data = true;
+    let mut way = Way::Any;
     let mut options = options.iter();
     while let Some(option) = options.next() {
         match (*kind, *option) {
             (_, "--try") => {}
             ("usb-c", "--power-only") => data = false,
+            ("supply", "--quiet") => way = Way::Quiet,
+            ("supply", "--module") => way = Way::Module,
             ("supply", "--in" | "--out" | "--current" | "--air") => {
                 let value = options.next().ok_or(format!("{option} needs a number"))?;
                 let number = |s: &str| {
                     let plain = s.trim_end_matches(['V', 'A', 'C']);
                     plain.parse::<f64>().map_err(|_| format!("'{value}' after {option} is not a number"))
                 };
-                let range = value.split_once('-').filter(|(low, _)| *option == "--in" && !low.is_empty());
-                let both = match range {
+                // The first sign of a number is not that of a range: `-15--12`.
+                let to = value.get(1..).and_then(|v| v.find('-')).filter(|_| *option == "--in");
+                let both = match to.map(|at| (&value[..at + 1], &value[at + 2..])) {
                     Some((low, high)) => (number(low)?, number(high)?),
                     None => (number(value)?, number(value)?),
                 };
@@ -127,6 +132,7 @@ fn ready_block(ask: &[&str]) -> Result<Ready, String> {
             output: get("--out")?.0,
             current: get("--current")?.0,
             ambient: numbers.get("--air").map_or(50.0, |n| n.0),
+            way,
         }),
         _ => Err(usage.into()),
     }

@@ -796,3 +796,28 @@ fn a_drawing_goes_with_the_package_that_its_page_names() {
     let beside = crate::make::Beside::read(&p, 8);
     assert!(beside.fits(&o(1.27)) && !beside.fits(&o(0.65)));
 }
+
+/// Regulators have a table for both versions: the same pin is open with a fixed output, and sets
+/// the voltage of the adjustable one.
+#[test]
+fn a_pin_of_one_version_has_the_name_from_its_drawing() {
+    let mut p = page();
+    let (mut fixed, mut adjustable) = (NAMES, NAMES);
+    (fixed[3], adjustable[3]) = ("NC", "ADJ");
+    fixed[6] = "EN";
+    adjustable[6] = "EN";
+    drawing(&mut p, "XYZ1234-FIX (8 LD SOIC) TOP VIEW", &fixed);
+    let mut rows = ROWS.to_vec();
+    rows[4] = &["4", "NC", "-", "No Connection (fixed voltage version only)"];
+    rows[7] = &["7", "EN", "I", "Switches the part on"];
+    rows.insert(5, &["4", "ADJ", "I", "Feedback Input (adjustable voltage version only)"]);
+    table(&mut p, 60.0, 400.0, &[60.0, 80.0, 60.0, 250.0], &rows);
+    let mut second = page();
+    drawing(&mut second, "XYZ1234-ADJ (8 LD SOIC) TOP VIEW", &adjustable);
+    let all = read(&[p, second]);
+    let pin = |n: usize| all[n].pins[3].0.clone();
+    assert!(all.iter().all(|p| p.is_sure()), "{all:?}");
+    assert_eq!((pin(0).name.as_str(), pin(0).kind), ("NC", Kind::NoConnect));
+    assert_eq!((pin(1).name.as_str(), pin(1).kind), ("ADJ", Kind::Input));
+    assert!(pin(1).description.contains("Feedback") && pin(1).alternates.is_empty());
+}

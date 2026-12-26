@@ -11,7 +11,7 @@ use crate::line::Line;
 use crate::pages::{Owner, Pages};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
-use ecad_blocks::ready::{self, Ready, Supply, UsbC};
+use ecad_blocks::ready::{self, Ready, Supply, UsbC, Way};
 use ecad_blocks::{Kept, Put, Refusal, Shelf};
 use ecad_geom::{Pt, pt};
 use ecad_schematic::Design;
@@ -107,31 +107,73 @@ pub(crate) fn to_use(pages: &Pages, mine: &[Kept], typed: &str) -> Vec<Deed> {
             out.push(Deed::Ready(Box::new(ready)));
         }
     }
-    match supply(&typed) {
-        Some(Ok(ready)) => out.push(Deed::Ready(Box::new(ready))),
-        Some(Err(why)) => out.push(Deed::Unready(why)),
-        None if SUPPLY.contains(&*typed) => out.push(Deed::Unready(HINT.to_owned())),
-        None => {}
+    out.extend(supplies(&typed));
+    if out.is_empty() && SUPPLY.contains(&*typed) {
+        out.push(Deed::Unready(HINT.to_owned()));
     }
     out
 }
 
 /// What a search for a supply can say.
-const SUPPLY: &str = "supply power supply regulator ldo buck converter";
-const HINT: &str = "Type its voltages and current, such as 12V to 3.3V 1A";
+const SUPPLY: &str = "supply power supply regulator ldo buck converter quiet module negative";
+const HINT: &str = "Type its voltages and current, such as 12V to 3.3V 1A or 12V to -5V 50mA";
+
+/// The simplest supply for what is typed, then a quiet one and a finished module where these are
+/// others. A word such as `quiet` leaves only that one.
+fn supplies(typed: &str) -> Vec<Deed> {
+    let has = |words: &[&str]| typed.split_whitespace().any(|w| words.contains(&w));
+    let way = match () {
+        () if has(&["quiet", "ldo", "linear", "low-noise", "noise"]) => Some(Way::Quiet),
+        () if has(&["module", "finished"]) => Some(Way::Module),
+        () => None,
+    };
+    let first = match supply(typed, way.unwrap_or_default()) {
+        None => return Vec::new(),
+        Some(Err(why)) => Err(why),
+        Some(Ok(ready)) => Ok(ready),
+    };
+    let mut out = Vec::new();
+    let mut seen: Vec<String> = first.iter().map(|r| r.summary.clone()).collect();
+    let mut others = Vec::new();
+    if way.is_none() {
+        for way in [Way::Quiet, Way::Module] {
+            if let Some(Ok(ready)) = supply(typed, way)
+                && !seen.contains(&ready.summary)
+            {
+                seen.push(ready.summary.clone());
+                others.push(Deed::Ready(Box::new(ready)));
+            }
+        }
+    }
+    match first {
+        Ok(ready) => out.push(Deed::Ready(Box::new(ready))),
+        Err(why) if others.is_empty() => out.push(Deed::Unready(why)),
+        Err(_) => {}
+    }
+    out.extend(others);
+    out
+}
+/// Words that may stand before the voltages.
+const WAYS: [&str; 3] = ["quiet", "module", "finished"];
 /// How warm the air around the board is, if nobody says so.
 const AMBIENT: f64 = 40.0;
 const CURRENT: f64 = 0.5;
 
-/// Works out a supply for words such as `12V to 3.3V 1A` or `9-15V 1.8V 500mA`. `None` if they are
-/// about something else.
-fn supply(typed: &str) -> Option<Result<Ready, String>> {
+/// Works out a supply for words such as `12V to 3.3V 1A`, `9-15V 1.8V 500mA` or `12V to -5V 50mA`.
+/// `None` if they are about something else.
+fn supply(typed: &str, way: Way) -> Option<Result<Ready, String>> {
     let (mut volts, mut current) = (Vec::new(), None);
     let mut rest = typed;
     while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
         let number = &rest[start..];
         let end = number.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(number.len());
-        let value: f64 = number[..end].trim_end_matches('.').parse().ok()?;
+        let mut value: f64 = number[..end].trim_end_matches('.').parse().ok()?;
+        // A sign stands right before its number and after a blank. Else it is `9-15V`.
+        let before = rest[..start].trim_end_matches(['-', '−']);
+        let is_first = volts.is_empty() && before.is_empty();
+        if before.len() < start && (is_first || before.ends_with(' ')) {
+            value = -value;
+        }
         rest = &number[end..];
         match rest.trim_start() {
             r if r.starts_with("ma") => current = Some(value / 1000.0),
@@ -140,6 +182,7 @@ fn supply(typed: &str) -> Option<Result<Ready, String>> {
             _ => return None,
         }
     }
+    let current: Option<f64> = current.map(f64::abs);
     let (input, output) = match volts[..] {
         [] => return None,
         [_] => return Some(Err(HINT.to_owned())),
@@ -147,7 +190,7 @@ fn supply(typed: &str) -> Option<Result<Ready, String>> {
         [low, high, output] => ((low, high), output),
         _ => return Some(Err(HINT.to_owned())),
     };
-    let ask = Supply { input, output, current: current.unwrap_or(CURRENT), ambient: AMBIENT };
+    let ask = Supply { input, output, current: current.unwrap_or(CURRENT), ambient: AMBIENT, way };
     Some(ready::supply(ask).map_err(|why| format!("This does not work: {why}")))
 }
 
@@ -410,7 +453,7 @@ impl App {
         field.cut_right(16.0);
         if b.query.text().is_empty() {
             let hint = match b.parts {
-                0 => "Find a block, or type a supply such as 12V to 3.3V 1A",
+                0 => "Find a block, or type a supply such as 12V to 3.3V 1A or 12V to -5V 50mA",
                 _ => "Name of the block, such as Power supply",
             };
             self.ui.text(field, Side::Left, hint, text(16.0, theme::FAINT));
@@ -492,7 +535,10 @@ impl Deed {
             Deed::Again { name, .. } => begins(name),
             Deed::Mine(kept) => begins(&kept.name),
             // Such as 12V to 3.3V 1A.
-            Deed::Ready(_) => typed.starts_with(|c: char| c.is_ascii_digit()),
+            Deed::Ready(_) => {
+                let mut words = typed.split_whitespace().filter(|w| !WAYS.contains(w));
+                words.next().is_some_and(|w| w.starts_with(|c: char| "-0123456789".contains(c)))
+            }
             Deed::Make | Deed::Keep(_) | Deed::Unready(_) => false,
         }
     }

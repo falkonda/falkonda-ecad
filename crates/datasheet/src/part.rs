@@ -518,7 +518,21 @@ fn kinds(part: &mut Part) {
     let is_single = count("COM", true) == 1 && count("NO", true) == 1 && count("NC", true) == 1;
     let is_amplifier = names.iter().any(|n| n.starts_with("INP") || n.starts_with("PIN"));
     let is_transceiver = ["DE", "RE", "A", "B"].iter().all(|n| names.iter().any(|m| m == n));
+    // `IN`, `OUT` and ground without another supply: what goes through is power, not a signal.
+    let has = |all: &[&str]| all.iter().any(|n| names.iter().any(|m| m == n));
+    let gives_power =
+        has(&["VIN"]) || has(&["IN"]) && !has(&["VCC", "VDD", "VS", "VBIAS", "V+", "VCCA", "VL"]);
     for ((pin, _), name) in part.pins.iter_mut().zip(&names) {
+        if gives_power && !is_amplifier && !is_switch {
+            let like = match (name.as_str(), pin.kind) {
+                ("OUT" | "VOUT", Kind::Output) => Some("VOUT"),
+                ("IN", Kind::Input) => Some("VIN"),
+                _ => None,
+            };
+            if let Some(usual) = like.map(|name| Pin::new(&pin.number, name)) {
+                (pin.kind, pin.side) = (usual.kind, usual.side);
+            }
+        }
         // The line goes over the first of two names.
         if let Some((one, other)) = pin.name.strip_prefix("~{").and_then(|n| n.split_once("/}")) {
             pin.name = format!("~{{{one}}}/{other}");

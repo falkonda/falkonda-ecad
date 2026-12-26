@@ -6,11 +6,15 @@
 
 mod chips;
 mod draw;
+mod module;
+mod quiet;
+mod split;
+mod strong;
 mod supply;
 mod usb;
 mod values;
 
-pub use supply::{Supply, supply};
+pub use supply::{Supply, Way, supply};
 pub use usb::{UsbC, usb_c};
 
 use crate::put::Put;

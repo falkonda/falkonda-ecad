@@ -78,7 +78,8 @@ fn a_supply_is_worked_out_while_one_types() {
     p.opens_blocks();
     p.types("12v to 3.3v 1a");
     p.wait(0.05);
-    assert_eq!(p.app.offered_blocks(), ["3.3 V supply"]);
+    // It would be too hot for a quiet one.
+    assert_eq!(p.app.offered_blocks(), ["3.3 V supply", "3.3 V module supply"]);
     let before = p.sheets().len();
     p.presses(Key::Enter);
     p.wait(0.05);
@@ -93,7 +94,21 @@ fn a_supply_is_worked_out_while_one_types() {
     assert_eq!(p.app.offered_blocks(), ["Supply"]);
     p.presses(Key::Enter);
     p.wait(0.05);
-    assert_eq!(p.app.offered_blocks(), ["3.3 V supply"]);
+    assert_eq!(p.app.offered_blocks(), ["3.3 V supply", "3.3 V module supply"]);
+    let mut offers = |typed: &str| {
+        for _ in 0..2 {
+            p.presses(Key::Escape);
+        }
+        p.opens_blocks();
+        p.types(typed);
+        p.wait(0.05);
+        p.app.offered_blocks()
+    };
+    let all = ["3.3 V supply", "3.3 V quiet supply", "3.3 V module supply"];
+    assert_eq!(offers("7v to 3.3v 200ma"), all);
+    assert_eq!(offers("quiet 7-7.5v 3.3v 200ma"), ["3.3 V quiet supply"]);
+    assert_eq!(offers("12v to -5v 50ma"), ["-5 V quiet supply", "-5 V module supply"]);
+    assert_eq!(offers("-12v to -5v 50ma"), ["-5 V quiet supply"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -146,7 +146,10 @@ ecad: tools for KiCad boards and schematics
   ecad block SCHEMATIC ready usb-c [--power-only]
                             add a USB-C input with all that belongs to it
   ecad block SCHEMATIC ready supply --in LOW[-HIGH] --out VOLTS --current AMPS [--air DEGREES]
-                            work out a supply from the datasheets, say why, and add it
+                            work out a supply from the datasheets, say why, and add it. VOLTS can
+                            be negative, such as --out -5
+      --quiet               with little noise, for what measures or plays sound
+      --module              a finished converter with three pins
       --try                     only show it
   ecad trace SCHEMATIC NET PAGE.kicad_sch
                             draw one signal through all sheets on a page of its own
