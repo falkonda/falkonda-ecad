@@ -10,6 +10,7 @@ mod model;
 mod ops;
 mod stm32;
 
+use crate::meter::{Meter, Need};
 use crate::{Pin, Stop};
 use interrupts::Interrupts;
 use memory::Tick;
@@ -140,6 +141,10 @@ pub struct Arm {
     /// A cycle and its moment in seconds, since when the clock is what it is now.
     begun: (u64, f64),
     hz: f64,
+    meter: Meter,
+    /// Seconds in which it only waited, and whether it was in a deep sleep when it was looked at last.
+    waited: f64,
+    is_deep: bool,
     /// Something is moved without the processor just now.
     moves: bool,
     /// Cycles that the flash makes it wait.
@@ -194,6 +199,9 @@ impl Arm {
             chip,
             begun: (0, 0.0),
             hz: stm32::INNER,
+            meter: Meter::default(),
+            waited: 0.0,
+            is_deep: false,
             moves: false,
             waits: 0,
             refill: 0,
@@ -259,6 +267,12 @@ impl Arm {
             if let Some(stop) = self.parts.stop.take() {
                 return stop;
             }
+            if self.is_deep != self.sleeps_deep() {
+                self.is_deep ^= true;
+                if self.weigh() {
+                    return Stop::Power;
+                }
+            }
             if self.core.now >= self.next {
                 self.look_inside();
                 self.last = self.cycle(until);
@@ -279,7 +293,11 @@ impl Arm {
                 continue;
             }
             if self.core.sleeps || self.is_dead {
-                self.core.now = self.next.min(self.last).max(self.core.now);
+                let next = self.next.min(self.last).max(self.core.now);
+                if self.core.sleeps {
+                    self.waited += (next - self.core.now) as f64 / self.hz;
+                }
+                self.core.now = next;
                 continue;
             }
             self.step();
@@ -872,6 +890,32 @@ impl Arm {
 
     pub fn hz(&self) -> f64 {
         self.hz
+    }
+
+    fn sleeps_deep(&self) -> bool {
+        self.core.sleeps && self.irq.sleep & 4 != 0
+    }
+
+    /// What it takes, from DS5319, at 3.3 V and 25 °C: 27 mA at 72 MHz and 9 mA more for the clocks of all
+    /// parts, 5.5 mA while it waits. Stopped 24 µA, or 14 µA with its regulator at rest, on standby 2 µA.
+    fn need(&self) -> Need {
+        if self.is_deep {
+            let (is_resting, is_standby) = self.parts.rests();
+            return Need::flat(if is_standby { 2e-6 } else if is_resting { 14e-6 } else { 24e-6 });
+        }
+        let parts = 0.125e-9 * self.parts.clocked() * self.hz;
+        Need { works: 2.2e-3 + 0.345e-9 * self.hz + parts, waits: 0.7e-3 + 0.067e-9 * self.hz + parts }
+    }
+
+    fn weigh(&mut self) -> bool {
+        self.meter.change(self.now(), self.waited, self.need())
+    }
+
+    /// The charge that it has taken since its first start, in ampere seconds, and its current now.
+    pub fn charge(&mut self) -> (f64, f64) {
+        self.weigh();
+        let need = self.meter.need;
+        (self.meter.charge(self.now(), self.waited), if self.core.sleeps { need.waits } else { need.works })
     }
 
     // The world around it.

@@ -129,6 +129,18 @@ pub struct Processor {
     /// Its clock, from its quartz.
     pub hertz: f64,
     pub does: Doing,
+    pub takes: Takes,
+}
+
+/// The current of a processor while its program runs.
+#[derive(Clone, Copy, PartialEq, Default, Debug)]
+pub struct Takes {
+    /// Amperes at this moment, and the most that it has taken.
+    pub now: f64,
+    pub most: f64,
+    /// All that it has taken since it got its program, in ampere seconds, and for how many seconds.
+    pub charge: f64,
+    pub seconds: f64,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -368,6 +380,10 @@ impl Live {
             let senses = brain.joints.iter_mut().map(|j| &mut j.sense);
             senses.chain([&mut brain.power]).chain(&mut brain.reset).chain(&mut brain.boot).for_each(place);
             brain.supply = nodes[brain.supply];
+            if let Some(load) = &mut brain.load {
+                (load.supply, load.ground) = (nodes[load.supply], nodes[load.ground]);
+                load.element = elements[load.element];
+            }
             for node in brain.analog.iter_mut().chain([&mut brain.reference]).flatten() {
                 *node = nodes[*node];
             }
@@ -597,6 +613,7 @@ impl Live {
                 None if b.sleeps() => Doing::Sleeps,
                 None => Doing::Runs,
             },
+            takes: b.takes(self.host.world.time),
         };
         self.host.world.brains.iter().map(of).collect()
     }

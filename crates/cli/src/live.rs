@@ -665,6 +665,11 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
             Doing::Lost(why) => format!("failed: {why}"),
         };
         println!("\n{} {does}", names.part(p.part));
+        let t = p.takes;
+        if t.seconds > 0.0 {
+            let mean = amps(t.charge / t.seconds);
+            println!("  takes {mean} on average, {} at most and {} now", amps(t.most), amps(t.now));
+        }
         let said = live.said(p.part);
         if !said.is_empty() {
             println!("It said:");

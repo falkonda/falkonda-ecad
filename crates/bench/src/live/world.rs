@@ -115,11 +115,19 @@ pub(super) struct Load {
 }
 
 impl Load {
+    /// Whether the circuit should hear of it.
+    fn is_news(&self) -> bool {
+        // A chip that sleeps takes less than that.
+        let most = self.told.max(self.amps);
+        (self.amps - self.told).abs() > (LOADS * most).max(LITTLE).min(most / 2.0)
+    }
+
     /// What the resistor has to be if it is too far off.
     fn new_ohms(&self, volts: f64) -> Option<f64> {
         let ohms = if volts < 0.5 || self.amps < 1e-6 { OFF } else { volts / self.amps };
         let (old, new) = (volts / self.ohms, volts / ohms);
-        ((old - new).abs() > (LOADS * old.abs().max(new.abs())).max(LITTLE)).then_some(ohms)
+        let most = old.abs().max(new.abs());
+        ((old - new).abs() > (LOADS * most).max(LITTLE).min(most / 2.0)).then_some(ohms)
     }
 }
 
@@ -388,6 +396,7 @@ impl World {
             next = self.devices.iter().fold(next, |n, d| n.min(d.due)).min(self.news);
             let now = self.time;
             for b in &mut self.brains {
+                next = next.min(b.meal.due);
                 next = next.min(b.next(now, next));
             }
             let next = next.max(now);
@@ -438,8 +447,21 @@ impl World {
             for (output, drive) in brains[i].meet(*time, &volts) {
                 self.drive(output, drive);
             }
+            self.weigh(i);
         }
         true
+    }
+
+    /// The circuit hears of it if a processor takes more or less now.
+    fn weigh(&mut self, i: usize) {
+        let own = &mut self.brains[i];
+        let is_sudden = std::mem::take(&mut own.is_sudden);
+        let Some((supply, ground)) = own.load.as_ref().map(|l| (l.supply, l.ground)) else { return };
+        let volts = self.around[supply] - self.around[ground];
+        if own.weigh(self.time, is_sudden, volts) && own.load.as_ref().is_some_and(Load::is_news) {
+            let late = if is_sudden { 0.0 } else { LATE };
+            self.news = self.news.min(self.time + late);
+        }
     }
 
     /// The web of a pin of a processor, if nobody probes it.
@@ -634,7 +656,7 @@ impl World {
         if let Some(load) = &mut own.load {
             let amps = own.act.amps(now);
             load.amps = amps;
-            if (amps - load.told).abs() > (LOADS * amps).max(LITTLE) {
+            if load.is_news() {
                 self.news = self.news.min(now + LATE);
             }
         }
@@ -819,7 +841,15 @@ impl Host {
             }
         }
         self.world.news = f64::INFINITY;
-        let World { devices, around, .. } = &mut self.world;
+        let World { devices, brains, around, .. } = &mut self.world;
+        let loads = devices.iter_mut().filter_map(|d| d.load.as_mut());
+        for load in loads.chain(brains.iter_mut().filter_map(|b| b.load.as_mut())) {
+            load.told = load.amps;
+            if let Some(ohms) = load.new_ohms(around[load.supply] - around[load.ground]) {
+                self.circuit.set(load.element, ohms);
+                load.ohms = ohms;
+            }
+        }
         for device in devices {
             for giver in device.sets.iter_mut().flatten() {
                 let volts = around[giver.supply] - around[giver.ground];
@@ -834,13 +864,6 @@ impl Host {
                         false => self.circuit.set(giver.source, new.1),
                     }
                     giver.told = new;
-                }
-            }
-            if let Some(load) = &mut device.load {
-                load.told = load.amps;
-                if let Some(ohms) = load.new_ohms(around[load.supply] - around[load.ground]) {
-                    self.circuit.set(load.element, ohms);
-                    load.ohms = ohms;
                 }
             }
         }

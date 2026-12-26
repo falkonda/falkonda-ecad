@@ -1401,6 +1401,20 @@ impl<'a> Plan<'a> {
         });
         let supply = self.nodes.at(&power.high);
         let ground = self.nodes.at(&power.low);
+        // Where somebody has written what it takes, it takes that.
+        let is_told = v.footprint(part).field(crate::told::FIELD).is_some_and(|t| !t.trim().is_empty());
+        let load = (!is_told).then(|| {
+            let own = self.bench.elements.iter().filter(|e| e.part == part);
+            let usual = own.filter_map(|e| match e.does {
+                Does::Load { normal, .. } => Some(normal),
+                _ => None,
+            });
+            let amps = usual.sum();
+            self.without_loads(part);
+            let _ = writeln!(self.text, "Rx{part}l {} {} {OFF:e}", power.high, power.low);
+            let element = self.elements.at(&format!("rx{part}l"));
+            Load { supply, ground, element, amps, ohms: OFF, told: 0.0 }
+        });
         let (up, down) = facts.sees;
         let sense =
             |node| Sense { node, ground, scale: Scale::Of(supply), up, down, is_high: false };
@@ -1422,6 +1436,9 @@ impl<'a> Plan<'a> {
             analog: [None; 16],
             reference: None,
             supply,
+            load,
+            meal: Default::default(),
+            is_sudden: false,
             run: None,
             core: None,
             is_alone: true,

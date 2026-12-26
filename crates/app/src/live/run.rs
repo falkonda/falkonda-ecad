@@ -119,7 +119,13 @@ pub struct Worker {
     pub is_python: bool,
     /// The end of what it said over its serial port.
     pub said: String,
+    /// The mean of its current lately, in amperes, and its charge and time when that was found.
+    pub amps: f64,
+    counted: (f64, f64),
 }
+
+/// The current of a processor is the mean over so many seconds of the board.
+const MEAN: f64 = 0.3;
 
 /// A loudspeaker or buzzer.
 #[derive(Clone, PartialEq, Debug)]
@@ -361,6 +367,8 @@ impl Runner {
             is_loading: false,
             is_python: false,
             said: String::new(),
+            amps: 0.0,
+            counted: (0.0, 0.0),
         };
         let mut runner = Runner {
             lights: live.lights().iter().map(shine).collect(),
@@ -598,6 +606,14 @@ impl Runner {
         for ((w, raw), is) in all.zip(self.live.processors()) {
             let said = self.live.said(is.part);
             w.is = is;
+            let t = w.is.takes;
+            if t.seconds < w.counted.1 {
+                w.counted = (0.0, 0.0);
+            }
+            if t.seconds - w.counted.1 >= MEAN {
+                w.amps = (t.charge - w.counted.0) / (t.seconds - w.counted.1);
+                w.counted = (t.charge, t.seconds);
+            }
             if said.is_empty() {
                 continue;
             }

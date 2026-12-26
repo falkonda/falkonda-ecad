@@ -9,7 +9,7 @@ use ecad_board::NetId;
 use ecad_roles::value::number;
 
 /// The field that says it.
-const FIELD: &str = "Load";
+pub(crate) const FIELD: &str = "Load";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Amount {
