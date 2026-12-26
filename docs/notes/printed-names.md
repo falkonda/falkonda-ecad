@@ -15,6 +15,8 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 - Few false alarms count more than every odd case. So left out: names beside parts with other letters, plus signs drawn as two lines, dots of packages whose pin 1 is in the middle of a side.
 - How near counts as misleading is in `crates/arrange/src/labels.rs` (`seems_of`). The placement uses the same measure as a cost (`MISTAKEN`), so our own boards rarely have it.
 
+- Not told yet: a loose text at the wrong pin or part, and a name that stands behind another part than its own.
+
 ## How to check
 - `cargo run --release -p ecad-advice --example names -- [--fix] BOARDS`. On 81 finished boards: 3 marks at the wrong end, all in KiCad's demos and true (sonde xilinx D1 and D2, video D6), 15 boards with names beside others, 17 with missing names, 3 with names twice, no wrong name.
 - After `--fix` 4 boards still have one or two strayed names, where there is no room.

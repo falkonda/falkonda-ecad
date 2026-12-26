@@ -81,13 +81,17 @@ pub(crate) fn chosen(board: &Board) -> Option<usize> {
 fn clear_layers(board: &mut Board, count: usize) -> Result<Option<String>, EditError> {
     let copper = board.layers.iter().filter(|l| l.layer.is_copper()).map(|l| l.layer);
     let inner = |l: &Layer| !l.is_outer_copper();
-    let gone: Vec<Layer> = copper.filter(inner).filter(|l| l.copper_depth().is_some_and(|d| d as usize > count - 2)).collect();
+    let gone: Vec<Layer> = copper
+        .filter(inner)
+        .filter(|l| l.copper_depth().is_some_and(|d| d as usize > count - 2))
+        .collect();
     if gone.is_empty() {
         return Ok(None);
     }
     let is_gone = |l: Layer| gone.contains(&l);
     let tracks: Vec<_> = board.tracks.iter().filter(|t| is_gone(t.layer)).map(|t| t.node).collect();
-    let is_cut = |v: &&ecad_board::Via| v.kind != ViaKind::Through && (is_gone(v.top) || is_gone(v.bottom));
+    let is_cut =
+        |v: &&ecad_board::Via| v.kind != ViaKind::Through && (is_gone(v.top) || is_gone(v.bottom));
     let vias: Vec<_> = board.vias.iter().filter(is_cut).map(|v| v.node).collect();
     let (mut zones, mut parts) = (Vec::new(), Vec::new());
     for z in board.zones.iter().filter(|z| z.layers.iter().any(is_gone)) {
@@ -103,7 +107,8 @@ fn clear_layers(board: &mut Board, count: usize) -> Result<Option<String>, EditE
     board.edit("Clear layers", |e| {
         for node in parts {
             e.change(node, |doc| {
-                let is_named = |doc: &ecad_sexpr::Doc, n| names.iter().any(|name| doc.text(n) == *name);
+                let is_named =
+                    |doc: &ecad_sexpr::Doc, n| names.iter().any(|name| doc.text(n) == *name);
                 if let Some(list) = doc.find(node, "layers") {
                     doc.remove_where(list, is_named);
                 }
@@ -316,9 +321,13 @@ impl App {
         let route = self.keys_for(Command::Route);
         let back = self.keys_for(Command::Undo);
         let words = match lost {
-            Some(lost) => format!("{n} copper layers now. Gone with the others: {lost}. {back} brings them back"),
+            Some(lost) => format!(
+                "{n} copper layers now. Gone with the others: {lost}. {back} brings them back"
+            ),
             None if is_bare => format!("{n} copper layers now. {place} places the parts anew"),
-            None if n > before => format!("{n} copper layers now. The new ones are empty, and {route} makes use of them"),
+            None if n > before => format!(
+                "{n} copper layers now. The new ones are empty, and {route} makes use of them"
+            ),
             None => format!("{n} copper layers now"),
         };
         self.tell(words, false);

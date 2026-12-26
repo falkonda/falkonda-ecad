@@ -30,7 +30,7 @@ const YARD: [Layer; 2] = [Layer::F_COURTYARD, Layer::B_COURTYARD];
 /// What is printed on the front and on the back, as boxes around the part's origin, and whether the
 /// solder mask is left out there, so that copper shows.
 #[derive(Clone, Copy, Debug, Default)]
-struct Print {
+pub(crate) struct Print {
     boxes: [Option<Rect>; 2],
     is_open: [bool; 2],
 }
@@ -84,12 +84,19 @@ pub fn is_art(f: &Footprint) -> bool {
 }
 
 impl Print {
+    /// A box on one side that leaves the solder mask as it is.
+    pub fn plain(room: Rect, side: usize) -> Print {
+        let mut out = Print::default();
+        out.boxes[side] = Some(room);
+        out
+    }
+
     fn turned(&self, by: Angle) -> Print {
         let turn = |b: Rect| Rect::of([b.min, pt(b.max.x, b.min.y), b.max, pt(b.min.x, b.max.y)].map(|p| p.rotated(by)));
         Print { boxes: self.boxes.map(|b| b.map(turn)), ..*self }
     }
 
-    fn at(&self, at: Pt) -> Print {
+    pub fn at(&self, at: Pt) -> Print {
         Print { boxes: self.boxes.map(|b| b.map(|b| Rect { min: b.min + at, max: b.max + at })), ..*self }
     }
 
@@ -167,7 +174,7 @@ impl Map {
 }
 
 /// What is free on a board for things that are printed.
-struct Free {
+pub(crate) struct Free {
     bounds: Rect,
     /// By side, for a print and for one that leaves the mask out.
     maps: [[Map; 2]; 2],
@@ -178,7 +185,8 @@ struct Free {
 }
 
 impl Free {
-    fn new(board: &Board, moving: &HashSet<NodeId>) -> Option<Free> {
+    /// `moving` are parts and drawings that are not there yet.
+    pub fn new(board: &Board, moving: &HashSet<NodeId>) -> Option<Free> {
         let closed = board_area(board, MAX_ERROR);
         let bounds = closed.area.bounds();
         if !closed.is_good || bounds.is_empty() {
@@ -207,9 +215,9 @@ impl Free {
                     pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().for_each(|s| map.take(s, GAP));
                 }
             }
-            let shapes = others.clone().flat_map(|f| &f.shapes).chain(&board.shapes).filter(|s| has(s.layers, seen));
+            let shapes = others.clone().flat_map(|f| &f.shapes).chain(&board.shapes).filter(|s| has(s.layers, seen) && !moving.contains(&s.node));
             shapes.flat_map(|s| drawing(&s.geometry, s.width, false, MAX_ERROR)).for_each(|s| map.take(&s, GAP));
-            let texts = others.flat_map(|f| &f.texts).chain(&board.texts).filter(|t| t.visible && seen.contains(t.layer));
+            let texts = others.flat_map(|f| &f.texts).chain(&board.texts).filter(|t| t.visible && seen.contains(t.layer) && !moving.contains(&t.node));
             texts.for_each(|t| map.take(&Shape::Rect(item::text(t, &t.text, MAX_ERROR).bounds()), GAP));
             for z in board.zones.iter().filter(|z| z.keepout.is_some_and(|k| k.footprints) && z.layers.contains(COPPER[side])) {
                 if let Some(area) = keep_out_ring(z) {
@@ -294,7 +302,18 @@ impl Free {
         second
     }
 
-    fn take(&mut self, p: &Print) {
+    /// The free place for a print around its middle that is nearest to a point.
+    pub fn nearest(&self, p: &Print, to: Pt, step: Nm) -> Option<Pt> {
+        let (w, h) = self.bounds.size();
+        let places = |long: i64| 0..=(long / i64::from(step)) as Nm;
+        let all = places(w).flat_map(|x| places(h).map(move |y| pt(x * step, y * step)));
+        // First without going anywhere along one of the two ways, as that keeps things in line.
+        let all = all.map(|by| self.bounds.min + by).flat_map(|at| [at, pt(to.x, at.y), pt(at.x, to.y)]);
+        let far = |at: &Pt| (i64::from(at.x) - i64::from(to.x)).pow(2) + (i64::from(at.y) - i64::from(to.y)).pow(2);
+        all.filter(|&at| self.fits(&p.at(at))).min_by_key(far)
+    }
+
+    pub fn take(&mut self, p: &Print) {
         for side in [FRONT, BACK] {
             if let Some(b) = p.boxes[side] {
                 for map in &mut self.maps[side] {

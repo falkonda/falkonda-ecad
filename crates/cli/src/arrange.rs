@@ -1,11 +1,10 @@
 use crate::route::follow;
 use ecad_arrange::{Options, Proposal, Trial, arrange, old_tracks, place_and_route_with};
-use ecad_autoroute::ground_vias;
 use ecad_board::Board;
 use ecad_compute::{Choice, Compute, Watch};
 use ecad_roles::Roles;
-use ecad_rules::Rules;
-use ecad_shape::Places;
+use ecad_sexpr::NodeId;
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -60,7 +59,13 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         let (all, is_stopped) = follow(seconds, |watch| {
             place_and_route_with(&board, &roles, &wanted, &compute, watch, &with_ground)
         });
-        return routed(&all?, is_stopped, out, tells, &compute);
+        let gets_ground = own.as_ref().is_some_and(|o| o.gets_ground);
+        // So much work is not to be lost.
+        let own = Path::new(path).with_extension("");
+        let free = (1..).map(|i| format!("{}-arranged{}.kicad_pcb", own.display(), if i > 1 { format!("-{i}") } else { String::new() }));
+        let mut free = free.filter(|name| !Path::new(name).exists());
+        let out = out.map(str::to_owned).or_else(|| free.next()).ok_or(NOTHING)?;
+        return routed(&board, &all?, is_stopped, &out, tells, gets_ground, &compute);
     }
     let found = arrange(&board, roles, &wanted, &|_| true);
     if found.is_empty() {
@@ -93,10 +98,20 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         with_ground(&mut placed)?;
         std::fs::write(&name, placed.doc.write(Default::default()))?;
         ecad_finish::keep(&mut placed, &name)?;
+        tell_locked(&board, &old);
         println!("wrote {}{}", name.display(), if old.is_empty() { "" } else { ", without the old tracks of these parts" });
         board.undo();
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Says so if copper goes that a person locked.
+fn tell_locked(board: &Board, old: &[NodeId]) {
+    let tracks = board.tracks.iter().filter(|t| t.locked && old.contains(&t.node)).count();
+    let vias = board.vias.iter().filter(|v| v.locked && old.contains(&v.node)).count();
+    if tracks + vias > 0 {
+        println!("  {tracks} locked tracks and {vias} locked vias are gone, as they hung on parts that moved");
+    }
 }
 
 /// What there is to know about a layout. With `why`, also the reason for each part's place.
@@ -125,7 +140,7 @@ fn tell(f: &Proposal, why: bool) {
 }
 
 /// Says what became of layouts that were routed, and writes the best one with its tracks.
-fn routed(all: &[Trial], is_stopped: bool, out: Option<&str>, tells: bool, compute: &Compute) -> crate::Outcome {
+fn routed(board: &Board, all: &[Trial], is_stopped: bool, out: &str, tells: bool, gets_ground: bool, compute: &Compute) -> crate::Outcome {
     let Some(best) = all.first() else {
         println!("{}", if is_stopped { "stopped before there was a layout" } else { NOTHING });
         return Ok(ExitCode::from(u8::from(is_stopped)));
@@ -139,15 +154,14 @@ fn routed(all: &[Trial], is_stopped: bool, out: Option<&str>, tells: bool, compu
         );
         tell(&t.proposal, tells && i == 0);
     }
-    if let Some(out) = out {
-        let mut board = best.finished()?;
-        let rules = Rules::load(&board, &Places::new(&board));
-        ground_vias(&board, &rules, compute, &Watch::default()).add_to(&mut board)?;
-        let poured = ecad_fill::refill(board.clone());
-        board.edit("Fill zones", |e| poured.store(e))?;
-        std::fs::write(out, board.doc.write(Default::default()))?;
-        ecad_finish::keep(&mut board, Path::new(out))?;
-        println!("wrote layout 1 with its tracks to {out}");
-    }
+    tell_locked(board, &old_tracks(board, &best.proposal));
+    let moved: HashSet<_> = best.proposal.moves.iter().map(|m| m.node).collect();
+    let (mut finished, homeless) = ecad_finish::complete(best.finished()?, &moved, gets_ground, compute, &Watch::default())?;
+    let mut doubts: Vec<_> = homeless.into_iter().collect();
+    doubts.extend(ecad_finish::doubts(&finished, false));
+    std::fs::write(out, finished.doc.write(Default::default()))?;
+    ecad_finish::keep(&mut finished, Path::new(out))?;
+    println!("wrote layout 1 with its tracks to {out}");
+    crate::fab::tell(&doubts);
     Ok(if best.routed.open.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

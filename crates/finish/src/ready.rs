@@ -100,6 +100,27 @@ pub fn is_open(board: &Board) -> bool {
     is_bare && (!has_outline(board) || placed(board).is_empty())
 }
 
+/// The board without its edge and without copper, to see how small it could be, and whether the edge was
+/// a circle. Nothing if no edge was drawn, or if people have reasons for it that we can see: cutouts, an
+/// edge that is locked or belongs to a part, or parts that are locked.
+pub fn with_open_edge(board: &Board) -> Option<(Board, bool)> {
+    let edge: Vec<&ecad_board::Shape> = board.shapes.iter().filter(|s| s.layers.contains(Layer::EDGE)).collect();
+    let closed = board_area(board, 50_000);
+    let is_given = edge.iter().any(|s| s.locked) || board.footprints.iter().any(|f| {
+        f.locked || f.shapes.iter().any(|s| s.layers.contains(Layer::EDGE))
+    });
+    if edge.is_empty() || is_given || !closed.is_good || closed.area.rings().count() != 1 {
+        return None;
+    }
+    let is_round = matches!(edge[..], [s] if matches!(s.geometry, ecad_board::Geometry::Circle { .. }));
+    let tracks = board.tracks.iter().map(|t| t.node).chain(board.vias.iter().map(|v| v.node));
+    let areas = board.zones.iter().filter(|z| z.keepout.is_none()).map(|z| z.node);
+    let gone: Vec<NodeId> = edge.iter().map(|s| s.node).chain(tracks).chain(areas).collect();
+    let mut open = board.clone();
+    open.edit("Leave the edge open", |e| e.delete(&gone)).ok()?;
+    Some((open, is_round))
+}
+
 /// The parts of a board that somebody put there: they are on it, locked, or have tracks. Without an
 /// outline nobody can tell, so then it is all of them.
 pub(crate) fn placed(board: &Board) -> HashSet<NodeId> {

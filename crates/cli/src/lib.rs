@@ -275,7 +275,8 @@ ecad: tools for KiCad boards and schematics
   ecad why BOARD PLACE...       why the things there are as they are: what they join or serve, why
                                 they go that way, and why this wide; as in R5, 120.5,80 or a net
   ecad arrange BOARD [-o FILE]  find the best places for the parts
-      --route                   also route the best few, and take the one that comes out best
+      --route                   also route the best few, and take the one that comes out best;
+                                without -o it goes to BOARD-arranged.kicad_pcb
       --seconds NUMBER          stop routing then
       --why                     say for each part why it goes there
       --all                     also move connectors and holes that are on the board
