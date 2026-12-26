@@ -43,7 +43,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     let (mut board, roles, own) = match ecad_finish::is_open(&board) {
         true => {
             let own = ecad_finish::ready(ecad_finish::marked(board), &drawn, true, layers)?;
-            own.layers.iter().chain(&own.signals.told()).for_each(|l| println!("  {l}"));
+            own.layers.iter().chain(&own.signals.told()).chain(&own.rooms).for_each(|l| println!("  {l}"));
             (own.board.clone(), own.roles.clone(), Some(own))
         }
         false if layers.is_some() => {
@@ -92,7 +92,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         let mut placed = board.clone();
         with_ground(&mut placed)?;
         std::fs::write(&name, placed.doc.write(Default::default()))?;
-        ecad_classes::keep(&mut placed, &name)?;
+        ecad_finish::keep(&mut placed, &name)?;
         println!("wrote {}{}", name.display(), if old.is_empty() { "" } else { ", without the old tracks of these parts" });
         board.undo();
     }
@@ -146,7 +146,7 @@ fn routed(all: &[Trial], is_stopped: bool, out: Option<&str>, tells: bool, compu
         let poured = ecad_fill::refill(board.clone());
         board.edit("Fill zones", |e| poured.store(e))?;
         std::fs::write(out, board.doc.write(Default::default()))?;
-        ecad_classes::keep(&mut board, Path::new(out))?;
+        ecad_finish::keep(&mut board, Path::new(out))?;
         println!("wrote layout 1 with its tracks to {out}");
     }
     Ok(if best.routed.open.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })

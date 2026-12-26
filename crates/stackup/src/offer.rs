@@ -156,6 +156,7 @@ fn choose(needs: &Needs, layers: usize, thickness: f64) -> Option<Choice> {
     let goal = Goal {
         tracks: needs.tracks(layers),
         supplies: needs.supplies.min(SUPPLIES[usize::from(layers >= 10)]),
+        is_crowded: needs.is_crowded,
         is_hungry: needs.is_hungry,
         speed: if needs.is_fast { 1.0 } else { 0.3 },
     };

@@ -12,6 +12,7 @@ mod layers;
 mod layouts;
 mod making;
 mod ready;
+mod share;
 mod smaller;
 mod spokes;
 mod trim;
@@ -29,9 +30,25 @@ pub use ready::{Ready, is_open, marked, ready};
 pub use smaller::Swap;
 pub use trim::trim_print;
 
-/// Writes what a board tried on to the project and the rules next to `path`: classes for its fast signals,
-/// and gaps for the mains. To be called when the board itself is saved.
+/// Gives a board that is saved under another name the settings and rules of the one it came from, unless it has
+/// its own.
+pub fn bring(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    for kind in ["kicad_pro", "kicad_dru"] {
+        let (from, to) = (from.with_extension(kind), to.with_extension(kind));
+        if from.is_file() && !to.exists() {
+            std::fs::copy(from, to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Writes what a board tried on to the project and the rules next to `path`: the sizes of its tracks and vias,
+/// classes for its fast signals, and gaps for the mains. To be called when the board itself is saved.
 pub fn keep(board: &mut ecad_board::Board, path: &std::path::Path) -> std::io::Result<()> {
+    let from = board.path.clone();
+    bring(&from, path)?;
+    // The last of these is done with what the board tried on.
+    fine::keep_sizes(board, path)?;
     ecad_isolation::keep(board, path)?;
     ecad_classes::keep(board, path)
 }
