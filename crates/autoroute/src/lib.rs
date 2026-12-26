@@ -18,6 +18,7 @@
 
 pub mod grid;
 pub mod bridge;
+pub mod chain;
 pub mod current;
 pub mod cuts;
 pub mod exits;

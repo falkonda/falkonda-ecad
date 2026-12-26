@@ -9,7 +9,7 @@ use crate::own::Own;
 use crate::leads::{self, Both, Lead, Leads};
 use crate::pairs::{Gate, GateId};
 use crate::price::Prices;
-use crate::search::{Costs, Planes, Port, Query, Scratch, Window};
+use crate::search::{Costs, Planes, Port, Query, Scratch, Way, Window};
 use crate::task::Task;
 use crate::tidy::{PlacedVia, Strand};
 use crate::world::{Piece, World};
@@ -53,7 +53,17 @@ pub struct NetRoute {
     moved: ByNode<u32>,
 }
 
+impl Wire {
+    pub(crate) fn new(nodes: Vec<u32>, thin: Vec<bool>, pins: [Option<(u32, Landing)>; 2], cost: f32) -> Wire {
+        Wire { nodes, thin, pins, cost, leads: Vec::new(), spans: OnceLock::new() }
+    }
+}
+
 impl NetRoute {
+    pub(crate) fn found(wires: Vec<Wire>, missing: u32) -> NetRoute {
+        NetRoute { wires, missing, ..NetRoute::default() }
+    }
+
     /// Connections that no order of the nets can make.
     pub fn hopeless(&self) -> u32 {
         self.regions.iter().copied().max().unwrap_or(0) + self.stranded
@@ -86,7 +96,7 @@ pub struct Router<'a> {
     /// For each net, where its planes are.
     sheets: Vec<Vec<Sheet>>,
     pub costs: Costs,
-    prices: Prices,
+    pub(crate) prices: Prices,
     /// What the history starts with: places that are better left to others.
     bias: Vec<f32>,
     /// How far around a connection to look for ways, in steps.
@@ -507,7 +517,7 @@ impl<'a> Router<'a> {
     }
 
     /// What steps cost for a net that some layers are better for than others.
-    fn own_costs(&self, net: u32) -> Option<Costs> {
+    pub(crate) fn own_costs(&self, net: u32) -> Option<Costs> {
         let dear = &self.task.nets[net as usize].dear;
         let layers = self.costs.layers.iter().zip(dear).map(|(costs, times)| costs.map(|c| c * times)).collect();
         (!dear.is_empty()).then(|| Costs { layers, ..self.costs })
@@ -1088,7 +1098,7 @@ impl<'a> Router<'a> {
         spans
     }
 
-    fn cover_wire(&self, net: u32, w: &Wire) -> Vec<Span> {
+    pub(crate) fn cover_wire(&self, net: u32, w: &Wire) -> Vec<Span> {
         let mut spans = Vec::new();
         let class = self.task.nets[net as usize].class;
         let (wide, neck) = self.maps.of_net[net as usize];
@@ -1185,6 +1195,9 @@ impl<'a> Router<'a> {
     /// Joins everything of a net that is not connected yet, as far as there are ways. `lost` has
     /// pairs of pins and pieces of planes that need not be tried, and gets those that did not work.
     fn connect(&self, net: u32, route: NetRoute, lost: &mut Vec<(usize, usize)>, islands: Option<&Islands>, scratch: &mut Scratch, own: &Own) -> NetRoute {
+        if !self.task.nets[net as usize].chain.is_empty() {
+            return self.connect_chain(net, route, lost, scratch, own);
+        }
         let NetRoute { mut wires, mut regions, mut stranded, .. } = route;
         let task = self.task;
         let pins = &task.nets[net as usize].pins;
@@ -1293,29 +1306,9 @@ impl<'a> Router<'a> {
                 is_pair: !task.pins[pins[0] as usize].gates.is_empty(),
                 barred: task.nets[net as usize].barred,
                 no_vias: task.nets[net as usize].no_vias,
+                closed: None,
             };
-            let far = (from.1 - to.1).length();
-            let near = ecad_geom::Rect::of([from.1.round(), to.1.round()]);
-            let mut way = None;
-            let mut saw_all = false;
-            // Before it looks at more of the board, it makes sure that neither side is shut in. Other
-            // nets that must not be crossed can do that, too, and then the room may be larger.
-            let more = if self.costs.conflict.is_finite() { 0 } else { 500_000 };
-            for (wider, few) in [(1.0, 20_000), (4.0, more), (1e9, 0)] {
-                let margin = ((3.0 * MM + 0.3 * far) + self.margin as f64 * grid.step) * wider;
-                let [x0, y0, x1, y1] = grid.around(&near, margin);
-                let window = Window { x0: x0 / SQUARE * SQUARE, y0: y0 / SQUARE * SQUARE, x1, y1 };
-                way = Query { window, ..query }.run(scratch);
-                saw_all = (x0, y0, x1, y1) == (0, 0, grid.columns, grid.rows);
-                if way.is_some() || saw_all {
-                    break;
-                }
-                let all = Window { x0: 0, y0: 0, x1: grid.columns, y1: grid.rows };
-                if few > 0 && (Query { window: all, ..query }).is_shut_in(scratch, few) {
-                    saw_all = true;
-                    break;
-                }
-            }
+            let (way, saw_all) = self.look(query, [from.1, to.1], scratch);
             let give_up = |lost: &mut Vec<(usize, usize)>| {
                 // Every part has a pin or a piece of a plane, and they come first.
                 lost.push((part_of[from.0], part_of[to.0]));
@@ -1364,6 +1357,35 @@ impl<'a> Router<'a> {
         stranded = stranded.min(missing - regions.iter().copied().max().unwrap_or(0).min(missing));
         let missing = missing.max(regions.iter().copied().max().unwrap_or(0));
         NetRoute { wires, spans: Vec::new(), missing, regions, stranded, moved: ByNode::default() }
+    }
+
+    /// Searches a way in more and more of the board around two places. Also tells whether it has seen all
+    /// that can be reached.
+    pub(crate) fn look(&self, query: Query<'_>, at: [Vec2; 2], scratch: &mut Scratch) -> (Option<Way>, bool) {
+        let grid = &self.maps.grid;
+        let far = (at[0] - at[1]).length();
+        let near = ecad_geom::Rect::of([at[0].round(), at[1].round()]);
+        let mut way = None;
+        let mut saw_all = false;
+        // Before it looks at more of the board, it makes sure that neither side is shut in. Other
+        // nets that must not be crossed can do that, too, and then the room may be larger.
+        let more = if self.costs.conflict.is_finite() { 0 } else { 500_000 };
+        for (wider, few) in [(1.0, 20_000), (4.0, more), (1e9, 0)] {
+            let margin = ((3.0 * MM + 0.3 * far) + self.margin as f64 * grid.step) * wider;
+            let [x0, y0, x1, y1] = grid.around(&near, margin);
+            let window = Window { x0: x0 / SQUARE * SQUARE, y0: y0 / SQUARE * SQUARE, x1, y1 };
+            way = Query { window, ..query }.run(scratch);
+            saw_all = (x0, y0, x1, y1) == (0, 0, grid.columns, grid.rows);
+            if way.is_some() || saw_all {
+                break;
+            }
+            let all = Window { x0: 0, y0: 0, x1: grid.columns, y1: grid.rows };
+            if few > 0 && (Query { window: all, ..query }).is_shut_in(scratch, few) {
+                saw_all = true;
+                break;
+            }
+        }
+        (way, saw_all)
     }
 
     /// The two parts of a net that are closest to each other: a pin or wire of each, and where.

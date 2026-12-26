@@ -1,7 +1,7 @@
 //! Routing small boards from the start.
 
-use ecad_autoroute::{Outcome, Why, real::gaps, route, route::Router, solid::point_to_side, strip};
-use ecad_board::{Board, Layer};
+use ecad_autoroute::{Outcome, Why, real::gaps, route, route::Router, route_task, solid::point_to_side, strip, task::Task};
+use ecad_board::{Board, Layer, NetId};
 use ecad_compute::{Choice, Compute, Watch};
 use ecad_geom::Vec2;
 use ecad_connect::{Contacts, anchors, missing};
@@ -489,4 +489,37 @@ fn tracks_stay_away_from_copper_that_only_comes_with_another_track() {
     let checked = ecad_drc::check(b, true);
     let bad = checked.findings.iter().filter(|f| matches!(f.kind, ecad_drc::Kind::Clearance | ecad_drc::Kind::ShortingItems | ecad_drc::Kind::HoleClearance));
     assert_eq!(bad.map(|f| f.kind).collect::<Vec<_>>(), []);
+}
+
+#[test]
+fn a_line_with_an_order_goes_from_pin_to_pin() {
+    // The shortest tree would come to the third pin first, and branch or go on from there.
+    const PADS: [(f64, f64, &str); 4] = [(3.0, 5.0, "A"), (17.0, 5.0, "A"), (10.0, 7.0, "A"), (4.0, 15.0, "A")];
+    let empty = board(&PADS, "");
+    let places = Places::new(&empty);
+    let rules = Rules::load(&empty, &places);
+    let mut task = Task::new(&empty, &rules, &places);
+    let net = empty.nets.iter().position(|n| n == "A").unwrap();
+    let at = |t: &Task, (x, y, _): (f64, f64, &str)| t.pins.iter().position(|p| (p.center - Vec2::new(x * 1e6, y * 1e6)).length() < 1e3).unwrap() as u32;
+    task.nets[net].chain = PADS.iter().map(|&p| at(&task, p)).collect();
+    let found = route_task(task, &empty, &rules, &Watch::default(), false);
+    assert_eq!((found.wanted, found.open.len()), (3, 0));
+    let mut whole = board(&PADS, "");
+    found.copper.add_to(&mut whole).unwrap();
+    assert_eq!(open(&whole), 0);
+    // Without a pad in the middle, the line falls into two pieces there.
+    for without in 1..3 {
+        let mut pads = PADS.to_vec();
+        pads[without].2 = "B";
+        let mut b = board(&pads, "");
+        let mut copper = found.copper.clone();
+        let own = b.nets.iter().position(|n| n == "A").unwrap() as u32;
+        copper.tracks.iter_mut().for_each(|t| t.net = NetId(own));
+        copper.vias.iter_mut().for_each(|v| v.net = NetId(own));
+        // What ends in the pad is not part of the way past it.
+        let center = Vec2::new(pads[without].0 * 1e6, pads[without].1 * 1e6).round();
+        copper.tracks.retain(|t| t.a.distance(center) > 0.5e6 && t.b.distance(center) > 0.5e6);
+        copper.add_to(&mut b).unwrap();
+        assert_eq!(open(&b), 1, "{without}: {:?}", found.copper.tracks);
+    }
 }
