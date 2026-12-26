@@ -23,17 +23,9 @@
 
 ![Falkonda places the parts of a weather station, makes the board smaller, lays its tracks, shows it in 3D and switches it on](docs/pictures/from-parts-to-board.gif)
 
-<p align="center"><i>A weather station with 35 parts. Falkonda placed and routed it by itself in 100 seconds: 42 × 30 mm, two layers.</i></p>
+<p align="center"><i>A weather station with 35 parts, placed and routed by itself in 100 seconds.</i></p>
 
 ## What it does
-
-### It runs your board before you order it
-
-![The weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows, and sliders set what the sensors feel](docs/pictures/running-board.webp)
-
-This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
-measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
-ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
 ### It makes the board, and tells you why
 
@@ -46,11 +38,19 @@ ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 </tr>
 <tr>
 <td valign="top"><img src="docs/pictures/why.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>
-<b>"Why?"</b> Point at a part, a track or a via and press <kbd>?</kbd>. It says why it is there, and what would be better.</td>
+<b>"Why?"</b> Point at a part, a track or a via and press <kbd>?</kbd> to read why it is there and what would be better.</td>
 <td valign="top"><img src="docs/pictures/warmth.webp" alt="The board in the colours of its warmth, with the warmest chips listed"><br>
 <b>Power and heat.</b> How warm each chip gets, and what happens in the first microseconds after you plug it in.</td>
 </tr>
 </table>
+
+### It runs your board before you order it
+
+![The weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows, and sliders set what the sensors feel](docs/pictures/running-board.webp)
+
+This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
+measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
+ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
 ### It shows what you will hold
 
@@ -160,6 +160,7 @@ If it helps you, you can support its development on [GitHub Sponsors](https://gi
 
 | | |
 | --- | --- |
+| [docs/what-works.md](docs/what-works.md) | Everything it can do today |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Building, testing, sending a change |
 | [docs/crates.md](docs/crates.md) | What each crate does |
 | [docs/notes](docs/notes) | How each area works, its decisions, traps and numbers |
