@@ -131,51 +131,136 @@ impl Around {
         });
     }
 
-    /// What went out, against a source of `sent` volts at each frequency behind `ohms`.
-    pub fn far(&self, axes: &[Axis; 3], sent: &[Complex], ohms: f64) -> Vec<Far> {
-        // In rings around the axis that count equally much, and turns around it.
-        const RINGS: usize = 20;
-        const TURNS: usize = 36;
-        let ways: Vec<[f64; 2]> = (0..RINGS * TURNS)
-            .map(|k| [((k / TURNS) as f64 + 0.5) / RINGS as f64 * 2.0 - 1.0, (k % TURNS) as f64 / TURNS as f64 * TAU])
-            .collect();
+    /// How far from the middle there may be anything, in waves times a whole turn. That is how fine a pattern
+    /// can get.
+    fn reach(&self, axes: &[Axis; 3], hertz: f64) -> f64 {
+        let half = |d: usize| {
+            let x = &axes[d].0;
+            (x[x.len() - 1 - SOFT] - x[SOFT]) / 2.0 * 1e-3
+        };
+        TAU * hertz / LIGHT * (half(0).powi(2) + half(1).powi(2) + half(2).powi(2)).sqrt()
+    }
+
+    /// The waves far away in some directions, for the frequency with this number: along "down" from straight
+    /// up, and across it. Squared, each is a part of the power that the feed offers, times how much stronger
+    /// it is than one that is the same everywhere. Their phases count from `middle`, in millimetres.
+    pub fn waves(&self, axes: &[Axis; 3], n: usize, offered: Complex, ohms: f64, ways: &[[f64; 3]], middle: [f64; 3]) -> Vec<[Complex; 2]> {
+        let wave = TAU * self.hertz[n] / LIGHT;
         let places = [0, 1, 2].map(|d| {
             let x = &axes[d].0;
-            let middle = x[x.len() / 2];
-            let at = |i: usize| ((x[i / 2] + x[(i.div_ceil(2)).min(x.len() - 1)]) / 2.0 - middle) * 1e-3;
+            let at = |i: usize| ((x[i / 2] + x[(i.div_ceil(2)).min(x.len() - 1)]) / 2.0 - middle[d]) * 1e-3;
             (0..2 * x.len()).map(at).collect::<Vec<f64>>()
         });
+        // The strength over 4 pi of what is offered, with the phase of the signal at the feed.
+        let scale = Complex::from(wave * (ohms / (PI * AIR)).sqrt()) / offered;
+        let one = |&way: &[f64; 3]| {
+            let phase = [0, 1, 2].map(|d| places[d].iter().map(|x| cis(wave * way[d] * x)).collect::<Vec<_>>());
+            // Magnetic currents first, then electric ones.
+            let mut sum = [Complex::from(0.0); 6];
+            for (patches, sums) in self.patches.iter().zip(&self.sums) {
+                for (p, s) in patches.iter().zip(sums.chunks_exact(self.hertz.len())) {
+                    let [x, y, z] = p.place.map(|v| v as usize);
+                    sum[p.along] += phase[0][x] * phase[1][y] * phase[2][z] * s[n] * Complex::from(p.much);
+                }
+            }
+            let [down, aside] = sides(way);
+            let dot = |v: &[Complex], e: [f64; 3]| (0..3).fold(Complex::from(0.0), |a, d| a + v[d] * Complex::from(e[d]));
+            let (m, j) = sum.split_at(3);
+            let first = dot(m, aside) + dot(j, down) * Complex::from(AIR);
+            let second = dot(m, down) - dot(j, aside) * Complex::from(AIR);
+            [first * scale, second * scale]
+        };
+        ways.par_iter().map(one).collect()
+    }
+
+    /// `sent` is what the source had of each frequency, behind `ohms`.
+    pub fn far(&self, axes: &[Axis; 3], sent: &[Complex], ohms: f64) -> Vec<Far> {
+        let middle = [0, 1, 2].map(|d| axes[d].0[axes[d].len() / 2]);
         let one = |(n, &f): (usize, &f64)| {
-            let wave = TAU * f / LIGHT;
-            let offered = sent[n].magnitude().powi(2) / (8.0 * ohms);
-            let strengths: Vec<f64> = ways
-                .par_iter()
-                .map(|&[up, around]| {
-                    let flat = (1.0 - up * up).sqrt();
-                    let way = [flat * around.cos(), flat * around.sin(), up];
-                    let phase = [0, 1, 2].map(|d| places[d].iter().map(|x| cis(wave * way[d] * x)).collect::<Vec<_>>());
-                    // Magnetic currents first, then electric ones.
-                    let mut sum = [Complex::from(0.0); 6];
-                    for (patches, sums) in self.patches.iter().zip(&self.sums) {
-                        for (p, s) in patches.iter().zip(sums.chunks_exact(self.hertz.len())) {
-                            let [x, y, z] = p.place.map(|v| v as usize);
-                            sum[p.along] += phase[0][x] * phase[1][y] * phase[2][z] * s[n] * Complex::from(p.much);
-                        }
-                    }
-                    let down = [up * around.cos(), up * around.sin(), -flat];
-                    let aside = [-around.sin(), around.cos(), 0.0];
-                    let dot = |v: &[Complex], e: [f64; 3]| (0..3).fold(Complex::from(0.0), |a, d| a + v[d] * Complex::from(e[d]));
-                    let (m, j) = sum.split_at(3);
-                    let first = dot(m, aside) + dot(j, down) * Complex::from(AIR);
-                    let second = dot(m, down) - dot(j, aside) * Complex::from(AIR);
-                    (first.magnitude().powi(2) + second.magnitude().powi(2)) * wave * wave / (32.0 * PI * PI * AIR)
-                })
-                .collect();
-            let (best, most) = strengths.iter().enumerate().fold((0, 0.0), |b, (i, &v)| if v > b.1 { (i, v) } else { b });
-            let out = strengths.iter().sum::<f64>() / strengths.len() as f64 * 4.0 * PI / offered;
-            let [up, around] = ways[best];
-            Far { hertz: f, out, gain: 4.0 * PI * most / offered, towards: [up.acos().to_degrees(), around.to_degrees()] }
+            // A pattern cannot have more lobes than this, so all of its power is found.
+            let rings = self.reach(axes, f).ceil() as usize + 10;
+            let turns = 2 * rings;
+            let (ups, weights) = gauss(rings);
+            let way = |up: f64, around: f64| {
+                let flat = (1.0 - up * up).max(0.0).sqrt();
+                [flat * around.cos(), flat * around.sin(), up]
+            };
+            let all: Vec<[f64; 2]> =
+                ups.iter().flat_map(|&u| (0..turns).map(move |t| [u, t as f64 / turns as f64 * TAU])).collect();
+            let strengths = |ways: &[[f64; 3]]| -> Vec<f64> {
+                self.waves(axes, n, sent[n], ohms, ways, middle).iter().map(|w| w[0].magnitude().powi(2) + w[1].magnitude().powi(2)).collect()
+            };
+            let ways: Vec<[f64; 3]> = all.iter().map(|&[u, a]| way(u, a)).collect();
+            let found = strengths(&ways);
+            let out = found.iter().enumerate().map(|(i, s)| s * weights[i / turns]).sum::<f64>() / (2.0 * turns as f64);
+            let (best, mut most) = found.iter().enumerate().fold((0, 0.0), |b, (i, &v)| if v > b.1 { (i, v) } else { b });
+            // The strongest direction lies between those.
+            let mut here = ways[best];
+            let mut by = 2.0 / rings as f64;
+            while by > 0.002 {
+                let [down, aside] = sides(here);
+                let turn = |k: usize| {
+                    let a = TAU * k as f64 / 8.0;
+                    let p = [0, 1, 2].map(|d| here[d] + by * (a.cos() * down[d] + a.sin() * aside[d]));
+                    let long = p.iter().map(|v| v * v).sum::<f64>().sqrt();
+                    p.map(|v| v / long)
+                };
+                let near: Vec<[f64; 3]> = (0..8).map(turn).collect();
+                let of = strengths(&near);
+                match (0..8).filter(|&k| of[k] > most).max_by(|&a, &b| of[a].total_cmp(&of[b])) {
+                    Some(k) => (here, most) = (near[k], of[k]),
+                    None => by /= 2.0,
+                }
+            }
+            let around = here[1].atan2(here[0]).to_degrees().rem_euclid(360.0);
+            Far { hertz: f, out, gain: most, towards: [here[2].clamp(-1.0, 1.0).acos().to_degrees(), around] }
         };
         self.hertz.iter().enumerate().map(one).collect()
+    }
+}
+
+/// Across a direction: down from straight up, and around.
+fn sides(way: [f64; 3]) -> [[f64; 3]; 2] {
+    let flat = way[0].hypot(way[1]);
+    let (c, s) = if flat > 1e-9 { (way[0] / flat, way[1] / flat) } else { (1.0, 0.0) };
+    [[way[2] * c, way[2] * s, -flat], [-s, c, 0.0]]
+}
+
+/// Places from -1 to 1 and their weights, with which sums of so many places are right for all curves up to
+/// twice that degree (Gauss and Legendre).
+fn gauss(count: usize) -> (Vec<f64>, Vec<f64>) {
+    let one = |i: usize| {
+        let mut x = (PI * (i as f64 + 0.75) / (count as f64 + 0.5)).cos();
+        let mut slope = 1.0;
+        for _ in 0..50 {
+            let (mut before, mut here) = (1.0, x);
+            for k in 2..=count {
+                let k = k as f64;
+                (before, here) = (here, ((2.0 * k - 1.0) * x * here - (k - 1.0) * before) / k);
+            }
+            slope = count as f64 * (x * here - before) / (x * x - 1.0);
+            let by = here / slope;
+            x -= by;
+            if by.abs() < 1e-14 {
+                break;
+            }
+        }
+        (x, 2.0 / ((1.0 - x * x) * slope * slope))
+    };
+    (0..count).map(one).unzip()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sums_are_right() {
+        for count in [2, 9, 40] {
+            let (at, weights) = gauss(count);
+            let sum = |f: &dyn Fn(f64) -> f64| at.iter().zip(&weights).map(|(x, w)| w * f(*x)).sum::<f64>();
+            assert!((sum(&|_| 1.0) - 2.0).abs() < 1e-12);
+            assert!((sum(&|x| x * x) - 2.0 / 3.0).abs() < 1e-12);
+        }
     }
 }

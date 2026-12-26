@@ -53,6 +53,7 @@ pub struct Model {
     options: Options,
     line: Option<Line>,
     before: f64,
+    is_patch: bool,
     /// What was left out or is only about right.
     pub remarks: Vec<String>,
 }
@@ -63,6 +64,8 @@ pub struct Seen {
     pub hertz: Vec<f64>,
     /// What comes back where the antenna begins, against 50 ohms.
     pub back: Vec<Complex>,
+    /// What comes out of the others beside it, one after the other.
+    pub others: Vec<Vec<Complex>>,
     pub cells: usize,
     pub steps: usize,
     /// How much of the signal was not followed to its end, in decibels.
@@ -78,6 +81,9 @@ const ERROR: Nm = 10_000;
 const REACH: f64 = 0.35;
 /// Of the resistance of copper at 2.4 GHz, on both of its sides.
 const ROUGH: f64 = 1.3;
+
+/// How thin the insulation under a patch is sliced, in millimetres.
+const PLY: f64 = 0.045;
 
 const LIGHT: f64 = 2.997_924_58e11;
 
@@ -101,6 +107,13 @@ pub(crate) fn rectangle(r: Rect) -> PolySet {
 
 impl Model {
     pub fn new(advisor: &Advisor, board: &Board, antenna: &Antenna, options: Options) -> Result<Model, String> {
+        Model::among(advisor, board, &[antenna], options)
+    }
+
+    /// The first antenna, with others beside it that end in 50 ohms each.
+    pub fn among(advisor: &Advisor, board: &Board, all: &[&Antenna], options: Options) -> Result<Model, String> {
+        let antenna = all[0];
+        let is_own_net = |n: NetId| all.iter().any(|a| a.net == n);
         let layers = advisor.layers();
         let stack = &advisor.lines.stack;
         let outlines = Outlines::without_rules(board, ERROR);
@@ -120,17 +133,22 @@ impl Model {
         };
         // What belongs to the antenna, on each layer.
         let mut own: Vec<PolySet> = vec![PolySet::new(); layers.len()];
-        for &s in &antenna.own {
-            let s = &antenna.wiring.stretches[s];
-            let layer = layers.iter().position(|l| *l == s.place.layer).unwrap_or(0);
-            own[layer].append(track(s.points[0], s.sizes[0], feed.at, feed.along, curves));
+        for a in all {
+            for &s in &a.own {
+                let s = &a.wiring.stretches[s];
+                let layer = layers.iter().position(|l| *l == s.place.layer).unwrap_or(0);
+                own[layer].append(track(s.points[0], s.sizes[0], a.feed.at, a.feed.along, curves));
+            }
+            for (layer, copper) in a.patches.iter().flat_map(|p| &p.copper) {
+                own[*layer].append(copper.clone());
+            }
         }
         for (l, &layer) in layers.iter().enumerate() {
             for i in outlines.on(layer) {
                 let is_own = match i {
                     Item::Shape(_, _) => is_own_part(&i),
                     Item::Pad(_, p) => is_own_part(&i) && p.net == antenna.net && outlines.has_copper(i, layer),
-                    Item::Zone(_, z) => z.net == antenna.net,
+                    Item::Zone(_, z) => is_own_net(z.net),
                     _ => false,
                 };
                 if is_own {
@@ -139,10 +157,10 @@ impl Model {
             }
             own[l].simplify();
         }
-        let all = own.iter().filter(|o| !o.is_empty()).map(PolySet::bounds).fold(Rect::EMPTY, Rect::union);
+        let bounds = own.iter().filter(|o| !o.is_empty()).map(PolySet::bounds).fold(Rect::EMPTY, Rect::union);
         let longest = LIGHT / options.from;
         let whole = outline.bounds();
-        let around = all.grown(nm((REACH * longest).min(500.0)));
+        let around = bounds.grown(nm((REACH * longest).min(500.0)));
         let is_cut = !around.contains(whole.min) || !around.contains(whole.max);
         let window = rectangle(around);
         let mut insulation = outline;
@@ -155,9 +173,16 @@ impl Model {
         let narrowest = narrowest(&own, feed.width);
         let widest = LIGHT / options.to / 60.0;
         let step = options.step.unwrap_or_else(|| (0.6 * narrowest).clamp(0.2, 0.5).min(widest));
+        // Nothing gets through a whole plane under patches, so what lies beyond it does not matter.
+        let is_hidden = |l: usize| {
+            antenna.patches.as_ref().is_some_and(|p| {
+                let mut used = (0..own.len()).filter(|&o| !own[o].is_empty());
+                used.all(|o| (o < p.plane) == (l > p.plane) && o != p.plane && l != p.plane)
+            })
+        };
         let mut copper = Vec::new();
         let mut has_ground = false;
-        for (l, &layer) in layers.iter().enumerate() {
+        for (l, &layer) in layers.iter().enumerate().filter(|l| !is_hidden(l.0)) {
             let mut rest = PolySet::new();
             for i in outlines.on(layer) {
                 let net = match i {
@@ -169,7 +194,7 @@ impl Model {
                     Item::Shape(_, _) if !is_own_part(&i) => NetId::NONE,
                     _ => continue,
                 };
-                if net != antenna.net {
+                if !is_own_net(net) {
                     let all = outlines.polygons(i, layer, 0, Fit::Inside);
                     if all.bounds().touches(&around) {
                         rest.append(all);
@@ -205,18 +230,18 @@ impl Model {
                 posts.push(Post { at: [mm(at.x), mm(at.y)], from: height(from), to: height(to) });
             }
         };
-        for v in board.vias.iter().filter(|v| v.net != antenna.net) {
+        for v in board.vias.iter().filter(|v| !is_own_net(v.net)) {
             if let (Some(a), Some(b)) = (place(v.top), place(v.bottom)) {
                 post(v.position, a, b);
             }
         }
-        for b in antenna.wiring.barrels.iter() {
+        for b in all.iter().flat_map(|a| &a.wiring.barrels) {
             if own.iter().any(|o| o.contains(b.at)) {
                 post(b.at, b.layers[0], b.layers[1]);
             }
         }
         for f in &board.footprints {
-            for p in f.pads.iter().filter(|p| p.net != antenna.net) {
+            for p in f.pads.iter().filter(|p| !is_own_net(p.net)) {
                 if p.drill.is_some() && p.layers.contains(Layer::F_CU) && p.layers.contains(Layer::B_CU) {
                     post(p.position, 0, layers.len() - 1);
                 }
@@ -224,15 +249,21 @@ impl Model {
         }
         let top = height(0);
         let mut plies: Vec<ecad_fields::Layer> = Vec::new();
-        for (i, b) in stack.between.iter().enumerate() {
+        for (i, b) in stack.between.iter().enumerate().filter(|(i, _)| !is_hidden(*i) && !is_hidden(i + 1)) {
             let thick = b.height();
             // As capacitors one after the other.
             let (series, losses) = b.sheets.iter().fold((0.0, 0.0), |(s, l), sheet| {
                 (s + sheet.height / sheet.permittivity, l + sheet.height / sheet.permittivity * sheet.loss)
             });
             let (from, to) = (height(i + 1), height(i));
-            let shape = areas(&insulation);
-            plies.push(ecad_fields::Layer { shape, from, to, permittivity: thick / series, loss: losses / series });
+            // The field under a patch is what it is all about, so it gets some lines of the grid.
+            let count = if antenna.patches.is_some() { ((to - from) / PLY).floor().clamp(1.0, 3.0) as usize } else { 1 };
+            let at = |k: usize| from + (to - from) * k as f64 / count as f64;
+            for k in 0..count {
+                let shape = areas(&insulation);
+                let (from, to) = (at(k), at(k + 1));
+                plies.push(ecad_fields::Layer { shape, from, to, permittivity: thick / series, loss: losses / series });
+            }
         }
         for (case, is_front) in options.case.iter().zip([true, false]) {
             if let Some(c) = case {
@@ -243,15 +274,24 @@ impl Model {
                 plies.push(ecad_fields::Layer { shape, from, to, permittivity: c.permittivity, loss: c.loss });
             }
         }
-        // From the plane next to it up to the line.
-        let plane = [feed.place.back, feed.place.front].into_iter().flatten().filter_map(place);
-        let near = |l: &usize| nm((height(*l) - height(feed.layer)).abs());
-        let plane = plane.min_by_key(near).ok_or("there is no ground under the line that leads to it")?;
-        let inner = [0, 1].map(|d| mm([feed.at.x, feed.at.y][d]) - feed.along[d] * step / 3.0);
-        let half = (feed.width / 2.0 - step / 3.0).max(0.0);
-        let across = [feed.along[1].abs(), feed.along[0].abs()];
-        let is_straight = across[0] < 0.02 || across[1] < 0.02;
-        let half = if is_straight { across.map(|a| a * half) } else { [half / 2.0; 2] };
+        let feeds: Vec<ecad_fields::Feed> = all.iter().map(|a| {
+            let feed = &a.feed;
+            // From the plane next to it up to the line.
+            let plane = [feed.place.back, feed.place.front].into_iter().flatten().filter_map(place);
+            let near = |l: &usize| nm((height(*l) - height(feed.layer)).abs());
+            let plane = plane.min_by_key(near).ok_or("there is no ground under the line that leads to it")?;
+            let inner = [0, 1].map(|d| mm([feed.at.x, feed.at.y][d]) - feed.along[d] * step / 3.0);
+            let half = (feed.width / 2.0 - step / 3.0).max(0.0);
+            let across = [feed.along[1].abs(), feed.along[0].abs()];
+            let is_straight = across[0] < 0.02 || across[1] < 0.02;
+            let half = if is_straight { across.map(|a| a * half) } else { [half / 2.0; 2] };
+            Ok(ecad_fields::Feed {
+                from: [inner[0], inner[1], height(plane)],
+                to: [inner[0], inner[1], height(feed.layer)],
+                half,
+                ohms: OHMS,
+            })
+        }).collect::<Result<_, &str>>()?;
         let middle = (options.from * options.to).sqrt();
         // Sheets have two sides.
         let square = ROUGH * (PI * middle * 4e-7 * PI * options.surface.resistivity).sqrt() / 2.0;
@@ -259,40 +299,47 @@ impl Model {
             layers: plies,
             copper,
             posts,
-            feeds: vec![ecad_fields::Feed {
-                from: [inner[0], inner[1], height(plane)],
-                to: [inner[0], inner[1], height(feed.layer)],
-                half,
-                ohms: OHMS,
-            }],
-            near: [[mm(all.min.x), mm(all.min.y)], [mm(all.max.x), mm(all.max.y)]],
+            feeds,
+            near: [[mm(bounds.min.x), mm(bounds.min.y)], [mm(bounds.max.x), mm(bounds.max.y)]],
             steps: [step, (3.0 * step).min(1.5).min(2.0 * widest)],
             hertz: [options.from, options.to],
             square,
         };
         let line = Line::of(&advisor.lines, &feed.place, &[nm(feed.width)], options.surface);
-        Ok(Model { flat, options, line, before: feed.before, remarks })
+        Ok(Model { flat, options, line, before: feed.before, is_patch: antenna.patches.is_some(), remarks })
     }
 
     /// Follows the fields until nothing is left of them. `goes_on` is asked now and then, with the time in the
     /// fields in seconds.
     pub fn solve(&self, goes_on: &mut dyn FnMut(f64) -> bool) -> Seen {
+        self.seen(&self.run(goes_on))
+    }
+
+    pub(crate) fn run(&self, goes_on: &mut dyn FnMut(f64) -> bool) -> Run {
         let (from, to) = (self.options.from, self.options.to);
         let mut run = Run::new(&self.flat.scene(), 0, from, to);
         if !self.options.listen.is_empty() {
             run.listen(&self.options.listen);
         }
-        run.settle(if self.options.listen.is_empty() { 40.0 } else { 30.0 }, goes_on);
+        // Many patches one after the other ring together, and that takes long to fade.
+        let down = if self.options.listen.is_empty() || self.is_patch { 40.0 } else { 30.0 };
+        run.settle(down, goes_on);
+        run
+    }
+
+    pub(crate) fn seen(&self, run: &Run) -> Seen {
+        let (from, to) = (self.options.from, self.options.to);
         const COUNT: usize = 401;
         let hertz: Vec<f64> = (0..COUNT).map(|i| from + (to - from) * i as f64 / (COUNT - 1) as f64).collect();
         let answer = run.answer(&hertz);
         let back = hertz.iter().zip(&answer.out[0]).map(|(&f, &r)| self.at_antenna(f, r)).collect();
-        Seen { hertz, back, cells: run.cells(), steps: answer.steps, left: answer.left, far: run.far() }
+        let others = answer.out[1..].to_vec();
+        Seen { hertz, back, others, cells: run.cells(), steps: answer.steps, left: answer.left, far: run.far() }
     }
 
     /// Takes the piece of line off again that lies between the feed and the antenna.
     fn at_antenna(&self, hertz: f64, back: Complex) -> Complex {
-        let Some(line) = &self.line else { return back };
+        let Some(line) = self.line.as_ref().filter(|_| self.before > 0.0) else { return back };
         let (ohms, turn) = line.at(hertz).single();
         let seen = impedance(back, OHMS);
         let own = (seen - ohms) / (seen + ohms);

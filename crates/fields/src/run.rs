@@ -196,6 +196,15 @@ impl Run {
         a.far(&self.axes, &spectrum(&self.sent, self.step, &a.hertz), self.sources[self.fed].ohms)
     }
 
+    /// The waves that went out into some directions, for the frequency of [`Run::listen`] with this number: along
+    /// "down" from straight up, and across it. The square of both together is the gain there. Their phases
+    /// count from `middle`, in millimetres.
+    pub fn waves(&self, n: usize, ways: &[[f64; 3]], middle: [f64; 3]) -> Vec<[Complex; 2]> {
+        let Some(a) = &self.around else { return Vec::new() };
+        let sent = spectrum(&self.sent, self.step, &a.hertz);
+        a.waves(&self.axes, n, sent[n], self.sources[self.fed].ohms, ways, middle)
+    }
+
     /// Goes on until the rest is known: either there is hardly anything left, `down` decibels under the
     /// most there was, or it rings on in a way that can be told from what was seen. `goes_on` is asked now
     /// and then, with the seconds of time that have passed in the fields.
@@ -203,19 +212,32 @@ impl Run {
     /// What goes out into the air is not followed any further, so with [`Run::listen`] all of it is waited for.
     pub fn settle(&mut self, down: f64, goes_on: &mut dyn FnMut(f64) -> bool) {
         let look = (2.0 / self.pulse.middle / self.step).ceil() as usize;
-        self.go((2.0 * self.pulse.at / self.step) as usize);
+        // On a long antenna a wave is away from the feed for a while before it comes back.
+        let away = look.max((self.there_and_back() / self.step).ceil() as usize);
+        self.go((2.0 * self.pulse.at / self.step) as usize + away);
         loop {
             self.go(look);
             let far = 10f64.powf(-down / 20.0);
             let is_known = |s: &Source| {
                 let most = largest(&s.volts).max(1e-30);
-                let left = largest(&s.volts[s.volts.len() - look..]);
+                let left = largest(&s.volts[s.volts.len() - away..]);
                 left < far * most || self.around.is_none() && self.rest(s).is_some_and(|(_, wrong)| wrong < 0.5 * far * most)
             };
             if self.sources.iter().all(is_known) || !goes_on(self.time()) {
                 return;
             }
         }
+    }
+
+    /// How long a wave takes at most from one end of all there is to the other and back, in seconds.
+    fn there_and_back(&self) -> f64 {
+        // In insulation it is about half as fast as in air.
+        const SLOWER: f64 = 2.0;
+        let long = |d: usize| {
+            let x = &self.axes[d].0;
+            x[x.len() - 1 - SOFT] - x[SOFT]
+        };
+        2.0 * SLOWER * long(0).max(long(1)) * 1e-3 / LIGHT
     }
 
     /// Only each so many of the voltages is needed for the frequencies that were sent.

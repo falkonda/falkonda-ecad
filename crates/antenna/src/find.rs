@@ -1,6 +1,7 @@
 //! Which antennas a board has, and where a signal goes into them.
 
 use crate::band::Band;
+use crate::patch::Patches;
 use ecad_advice::Advisor;
 use ecad_advice::wiring::{Spot, Wiring};
 use ecad_board::{Board, NetId};
@@ -28,11 +29,15 @@ pub struct Antenna {
     /// The footprint it is drawn in. Others are made of tracks.
     pub part: Option<u32>,
     pub feed: Feed,
+    /// The plug that feeds it, if it begins right there.
+    pub plug: Option<u32>,
     /// The stretches of the net's wiring that belong to it.
     pub(crate) own: Vec<usize>,
     pub(crate) wiring: Wiring,
     /// What it is most likely for, told by the names around it.
     pub band: Option<Band>,
+    /// Its copper over ground, if that is what it is made of.
+    pub(crate) patches: Option<Patches>,
 }
 
 impl Antenna {
@@ -77,7 +82,7 @@ const LONG: f64 = 5.0;
 const BARE: f64 = 5.0;
 
 /// So near to the middle of a pad, a track that ends there is joined to it, in nanometres.
-const NEAR: f64 = 1.5e6;
+pub(crate) const NEAR: f64 = 1.5e6;
 
 const NAMES: [&str; 5] = ["ANTENNA", "_IFA", "MIFA", "PIFA", "ANT_"];
 const PLUGS: [&str; 10] = ["U.FL", "UFL", "IPEX", "MHF", "SMA", "COAX", "MMCX", "MCX", "BNC", "W.FL"];
@@ -134,6 +139,12 @@ pub fn find(advisor: &Advisor, board: &Board) -> Vec<Found> {
             None => out.push(Found::Part { net, part }),
         }
     }
+    // A plug that feeds patches is part of them.
+    let patches = crate::patch::patches(advisor, board, &HashSet::new());
+    let is_fed = |n: &NetId| patches.iter().any(|p| p.net == *n);
+    out.retain(|f| !matches!(f, Found::Plug { net, .. } | Found::Part { net, .. } if is_fed(net)));
+    seen.extend(patches.iter().map(|p| p.net));
+    out.extend(patches.into_iter().map(Found::Copper));
     for n in 0..advisor.intent.nets.len() {
         let net = NetId(n as u32);
         let is_radio = advisor.intent.net(net).bus == Bus::Radio || is_alone(board, net);
@@ -145,7 +156,7 @@ pub fn find(advisor: &Advisor, board: &Board) -> Vec<Found> {
 }
 
 /// Whether a net has only the pin of a radio on it. Such a net seems to lead nowhere.
-fn is_alone(board: &Board, net: NetId) -> bool {
+pub(crate) fn is_alone(board: &Board, net: NetId) -> bool {
     let name = board.nets[net.0 as usize].to_uppercase();
     let is_radio = |w: &str| ["ANT", "ANTENNA", "RF", "RFIO", "RFOUT", "LNA"].contains(&w);
     let mut pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| p.net == net);
@@ -170,14 +181,14 @@ fn names(advisor: &Advisor, board: &Board, net: NetId) -> Option<Band> {
 }
 
 /// The way over the stretches of a wiring.
-struct Ways<'a> {
+pub(crate) struct Ways<'a> {
     wiring: &'a Wiring,
     /// The stretches at each spot, with their other end.
     at: HashMap<usize, Vec<(usize, usize)>>,
 }
 
 impl<'a> Ways<'a> {
-    fn new(wiring: &'a Wiring) -> Ways<'a> {
+    pub fn new(wiring: &'a Wiring) -> Ways<'a> {
         let mut at: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
         for (i, s) in wiring.stretches.iter().enumerate() {
             let [a, b] = s.ends[0];
@@ -187,7 +198,7 @@ impl<'a> Ways<'a> {
         Ways { wiring, at }
     }
 
-    fn from(&self, spot: usize) -> &[(usize, usize)] {
+    pub fn from(&self, spot: usize) -> &[(usize, usize)] {
         self.at.get(&spot).map_or(&[], |v| v)
     }
 
@@ -247,7 +258,7 @@ fn from_part(advisor: &Advisor, board: &Board, net: NetId, part: u32) -> Option<
     let near = (0..wiring.spots.len()).filter(on_track).min_by(|a, b| far(a).total_cmp(&far(b)))?;
     let spot = if ways.from(pad).is_empty() { Some(near).filter(|n| far(n) < NEAR)? } else { pad };
     let (feed, own) = ways.feed(spot, &HashSet::new())?;
-    Some(Antenna { net, part: Some(part), feed, own, band: names(advisor, board, net), wiring })
+    Some(Antenna { net, part: Some(part), plug: None, patches: None, feed, own, band: names(advisor, board, net), wiring })
 }
 
 /// One made of tracks: where the net goes on without any ground, and no part follows.
@@ -284,5 +295,5 @@ fn from_tracks(advisor: &Advisor, board: &Board, net: NetId) -> Option<Antenna> 
         }
     }
     let (_, feed, own) = best?;
-    Some(Antenna { net, part: None, feed, own, band: names(advisor, board, net), wiring })
+    Some(Antenna { net, part: None, plug: None, patches: None, feed, own, band: names(advisor, board, net), wiring })
 }
