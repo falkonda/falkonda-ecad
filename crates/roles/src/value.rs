@@ -70,7 +70,18 @@ fn prefix(c: char) -> Option<f64> {
 
 /// The capacitance in farads. Old drawings leave out the unit: `100n`, or only `22p`.
 pub fn farads(value: &str) -> Option<f64> {
-    number(value).filter(|v| (1e-14..1.0).contains(v))
+    let own = |text: &str| number(text).filter(|v| (1e-14..1.0).contains(v));
+    // One that is turned, `3-10pF`, stands in the middle.
+    let turned = || {
+        let (least, most) = value.split_once(['-', '…', '~'])?;
+        let (least, end) = (least.trim(), most.trim());
+        let bare = end.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let is_one = end.starts_with(|c: char| c.is_ascii_digit()) && matches!(bare, "pF" | "p" | "nF");
+        let least = own(&format!("{least}{bare}")).or_else(|| own(least)).filter(|_| is_one)?;
+        let most = own(end).filter(|most| *most > least)?;
+        Some((least + most) / 2.0)
+    };
+    turned().or_else(|| own(value))
 }
 
 #[cfg(test)]
@@ -110,6 +121,8 @@ mod tests {
         is("470", 470.0);
         is("0R", 0.0);
         is("6800pF", 6.8e-9);
+        assert!((farads("3-10pF").unwrap() - 6.5e-12).abs() < 1e-18);
+        assert!((farads("5pF ~ 20pF").unwrap() - 12.5e-12).abs() < 1e-18);
         is("100NF_16V", 1e-7);
         assert_eq!(number("DNP"), None);
         assert_eq!(farads("0"), None);

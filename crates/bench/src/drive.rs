@@ -1,7 +1,8 @@
 //! What chips do to the transistors that switch supplies. Most of these chips do what a program
 //! says, so a supply that can be on is taken as on, and [`crate::Bench::switched`] tells so.
 
-use crate::element::{Does, End};
+use crate::element::{Curve, Does, Element, End};
+use crate::Grade;
 use crate::input::NOBODY;
 use crate::known::{self, ChipKind};
 use crate::stand::{Builder, is_supply};
@@ -21,6 +22,10 @@ pub struct Switched {
     pub by: u32,
 }
 
+/// Chips that lead an N-channel transistor as a diode.
+const DIODES: [&str; 9] = [
+    "LM74700", "LM74610", "LM74800", "LM74810", "LTC4357", "LTC4359", "LTC4376", "LM5050", "LM5051",
+];
 /// The resistance of the output of a chip, in ohms.
 const OUTPUT: f64 = 100.0;
 /// Resistors up to this many ohms still move a gate.
@@ -149,6 +154,45 @@ impl Builder<'_> {
             // What is isolated has no other way, so that no current flows here.
             if !v.on(net).is_empty() && (!is_guarded || v.is_return(net)) {
                 self.add(NOBODY, Does::Switch { ohms: 0.02 }, [End::Net(net), End::Ground]);
+            }
+        }
+    }
+
+    /// Chips that lead a transistor so that it carries current one way only, as a diode that loses
+    /// nearly nothing. They hold its gate some volts above its source, which they make themselves.
+    pub fn lead_as_diodes(&mut self) {
+        let v = self.view;
+        for part in 0..self.parts.len() as u32 {
+            if !DIODES.iter().any(|w| v.names(part).contains(w)) || v.is_absent(part) {
+                continue;
+            }
+            let gates = v.pads(part).filter(|&r| is_called(&v.pin(r), &["GATE", "HGATE", "DGATE"]));
+            let near: Vec<NetId> = gates.flat_map(|r| self.reached(v.net(r))).collect();
+            let mut led = Vec::new();
+            for e in &mut self.elements {
+                let Does::Field { is_n: true, ohms, .. } = e.does else { continue };
+                if e.ends[1].net(&v).is_some_and(|n| near.contains(&n)) {
+                    *e = Element {
+                        part: e.part,
+                        does: Does::Diode(Curve::Ideal(ohms)),
+                        ends: vec![e.ends[2], e.ends[0]],
+                    };
+                    led.push(e.part);
+                }
+            }
+            for &own in &led {
+                let says = format!("held on by {}, one way only", v.name(part));
+                self.say(own, Grade::Known, says);
+            }
+            let supply = v.pads(part).find(|&r| is_called(&v.pin(r), &["ANODE", "IN", "VS", "VDD", "SOURCE"]));
+            let has_load = self.elements.iter().any(|e| e.part == part);
+            if let (Some(supply), Some(own), false) = (supply, v.known(part), has_load) {
+                let (normal, most) = own.amps;
+                let does = Does::Load { normal, most, volts: 1.0 };
+                self.add(part, does, [End::Pad(supply), v.ground(part)]);
+            }
+            if !led.is_empty() {
+                self.say(part, Grade::Known, "leads its transistor as a diode");
             }
         }
     }

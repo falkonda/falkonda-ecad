@@ -83,7 +83,7 @@ pub(super) fn marks(plan: &Plan) -> Vec<Mark> {
             _ if has_current && known::shunt(&names).is_some() => (Likeness::Sheet, stand.says.clone()),
             _ if is_out && !kind.is_mechanical() => (Likeness::Not, stand.says.clone()),
             Kind::Regulator => match view.regulator(part).map(|r| r.way) {
-                Some(Way::Linear | Way::Adjust) if stand.grade == Grade::Known => {
+                Some(Way::Linear | Way::Adjust | Way::Set) if stand.grade == Grade::Known => {
                     (Likeness::Sheet, stand.says.clone())
                 }
                 Some(Way::Switching | Way::Mirror) => {

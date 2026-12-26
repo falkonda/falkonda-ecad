@@ -35,8 +35,8 @@ pub enum Error {
 pub enum Failure {
     /// The circuit does not say what this voltage or current should be.
     NoSolution(String),
-    /// The equations were solved many times without coming to rest.
-    NotSettled,
+    /// The equations were solved many times without coming to rest. What changed most in the end.
+    NotSettled(String),
     /// No step in time was short enough, at this time.
     StepTooShort(f64),
     /// The caller stopped it.
@@ -50,7 +50,10 @@ impl std::fmt::Display for Failure {
                 f,
                 "nothing sets {name}: a node may have no path to ground, or sources may be in a loop"
             ),
-            Failure::NotSettled => write!(f, "no state at rest was found"),
+            Failure::NotSettled(name) if name.is_empty() => write!(f, "no state at rest was found"),
+            Failure::NotSettled(name) => {
+                write!(f, "no state at rest was found, as {name} doesn't settle")
+            }
             Failure::StepTooShort(time) => {
                 write!(f, "no solution was found after {time:.6e} s, even with the shortest step")
             }

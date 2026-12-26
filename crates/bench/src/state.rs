@@ -135,7 +135,7 @@ impl Bench<'_> {
         }
         let analysis = netlist.analysis(".op")?.ok_or("no analysis")?;
         let results =
-            simulation.run(&analysis, &probes, &mut |_| true).map_err(|e| e.to_string())?;
+            simulation.run(&analysis, &probes, &mut |_| true).map_err(|e| self.plainly(&e.to_string()))?;
         let values: Vec<f64> = results
             .samples
             .iter()
@@ -172,6 +172,33 @@ impl Bench<'_> {
             state.amps.push(amps);
         }
         Ok(state)
+    }
+
+    /// The same words with the names of nets and parts instead of those of the circuit for the simulator.
+    pub(crate) fn plainly(&self, words: &str) -> String {
+        let of = |node: &str| -> Option<String> {
+            let view = self.view();
+            let (kind, rest) = node.split_at_checked(1)?;
+            let part = |text: &str| Some(view.name(text.split('x').next()?.parse().ok()?));
+            match kind {
+                "n" => self.board.nets.get(rest.parse::<usize>().ok()?).cloned(),
+                "p" | "d" => part(rest),
+                "x" | "y" => {
+                    let own = self.elements.get(rest.parse::<usize>().ok()?)?;
+                    (own.part != NOBODY).then(|| view.name(own.part))
+                }
+                _ => None,
+            }
+        };
+        let mut out = String::new();
+        let mut rest = words;
+        while let Some((before, after)) = rest.split_once("v(") {
+            let Some((node, behind)) = after.split_once(')') else { break };
+            out.push_str(before);
+            out.push_str(&of(node).unwrap_or_else(|| format!("v({node})")));
+            rest = behind;
+        }
+        out + rest
     }
 
     /// The supplies of the board, those with the most power first.

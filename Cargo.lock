@@ -1321,6 +1321,7 @@ dependencies = [
  "ecad-sexpr",
  "ecad-shape",
  "ecad-stackup",
+ "ecad-tune",
  "ecad-update",
  "rayon",
  "serde_json",

@@ -25,7 +25,10 @@ pub mod guide;
 pub mod joined;
 pub mod layers;
 pub mod own;
+mod laid;
+pub mod leads;
 pub mod pairs;
+mod parts;
 pub mod plane;
 pub mod price;
 pub mod quiet;
@@ -50,7 +53,7 @@ use ecad_rules::Rules;
 use ecad_sexpr::NodeId;
 use ecad_shape::Places;
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use crate::pairs::Link;
 use crate::route::{Effort, Router};
@@ -237,8 +240,6 @@ fn find_reasons(task: &Task, open: &mut [Open], watch: &Watch) {
 /// Also says how many connections cannot be made whatever it does. If `gives_up`, also fast pairs
 /// that are in the way are routed like other nets. Gives the task back if there are none.
 fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, effort: &Arc<Effort>, gives_up: bool) -> Result<(Outcome, usize), Box<Task>> {
-    /// Pairs so close to an open connection may be what is in its way.
-    const NEAR: f64 = 3_000_000.0;
     if task.pairs.is_empty() {
         return Err(Box::new(task));
     }
@@ -283,7 +284,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
     }
     router.improve_plan(&nets(&links));
     // What cannot be connected even if nothing else is in the way.
-    let hopeless = router.nets().iter().map(|&n| router.routes[n as usize].hopeless() as usize).sum::<usize>();
+    let hopeless = router.hopeless() as usize;
     // Pairs that only should lie together are not worth a long way around.
     let (near, far) = links.into_iter().partition::<Vec<Link>, _>(|l| router.task.pairs[l.pair].is_fast || !router.has_detour(l.net));
     links = near;
@@ -291,10 +292,15 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         router.say(|| format!("{} pairs would have to go a long way around", far.len()));
         far.iter().for_each(|l| router.clear(l.net));
     }
-    let mut tidy = tidy::drawn(&mut router, &nets(&links));
-    let mut made = split::split(&mut router, &mut tidy, &links);
-    router.say(|| format!("{} of {} pairs lie side by side", made.len(), links.len()));
-    drop(tidy);
+    links.retain(|l| {
+        let is_worth_it = laid::make_longer(&mut router, l);
+        if !is_worth_it {
+            router.say(|| format!("pair {:?} would lie together for a moment only", router.task.pairs[l.pair].nets));
+            router.clear(l.net);
+        }
+        is_worth_it
+    });
+    let mut made = laid::lay(&mut router, &links);
     let mut best: Option<Outcome> = None;
     let mut better = |out: Outcome| {
         if best.as_ref().is_none_or(|b| out.open.len() < b.open.len()) {
@@ -302,7 +308,12 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         }
     };
     while !made.is_empty() {
-        let Some(out) = around(&router, &made, board, rules) else { break };
+        let Some(out) = laid::around(&router, &made, board, rules, hopeless) else { break };
+        let out = match out {
+            Ok(out) => out,
+            Err(stuck) if laid::elsewhere(&mut router, &mut made, &stuck) => continue,
+            Err(_) => break,
+        };
         let open = out.open.clone();
         better(out);
         if open.len() <= hopeless || watch.is_stopped() {
@@ -311,17 +322,17 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         for o in &open {
             router.say(|| format!("open: net {} {} from {:?} to {:?} {:?}", o.net.0, board.nets[o.net.0 as usize], o.from, o.to, o.why));
         }
+        let stuck: Vec<laid::Stuck> = open.iter().map(|o| laid::Stuck { net: o.net.0, from: o.from.vec(), to: o.to.vec(), is_missing: true }).collect();
+        if laid::elsewhere(&mut router, &mut made, &stuck) {
+            continue;
+        }
         // Without the pairs that are closest, there may be room. Slow ones are never worth an open
         // connection.
         let before = made.len();
         for o in &open {
-            let far = |lines: &split::Lines| {
-                let (a, b) = (o.from.vec(), o.to.vec());
-                lines.iter().flatten().map(|p| solid::side_to_side(a, b, p.a, p.b)).fold(f64::INFINITY, f64::min)
-            };
-            let gives_way = |i: &usize| gives_up || !router.task.pairs[made[*i].0.pair].is_fast;
-            let near = (0..made.len()).filter(gives_way).map(|i| (far(&made[i].1), i)).min_by(|a, b| a.partial_cmp(b).unwrap());
-            if let Some((_, i)) = near.filter(|n| n.0 < NEAR) {
+            let gives_way = |i: &usize| gives_up || !router.task.pairs[made[*i].link.pair].is_fast;
+            let near = (0..made.len()).filter(gives_way).map(|i| (made[i].nearest(o.from.vec(), o.to.vec()).0, i)).min_by(|a, b| a.partial_cmp(b).unwrap());
+            if let Some((_, i)) = near.filter(|n| n.0 < laid::NEAR) {
                 made.remove(i);
             }
         }
@@ -339,29 +350,13 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
     Ok((best.unwrap(), hopeless))
 }
 
-/// Routes everything but the pairs around them.
-fn around(router: &Router<'_>, made: &[(Link, split::Lines)], board: &Board, rules: &Rules) -> Option<Outcome> {
-    let mut lines = Copper::default();
-    made.iter().flat_map(|m| m.1.iter().flatten()).for_each(|p| lines.add(p, router.task));
-    let mut paired = board.clone();
-    lines.add_to(&mut paired).ok()?;
-    let task = Task { via_price: router.task.via_price, ..Task::planned(&paired, rules, &Places::new(&paired), router.task.plan.clone()) };
-    let mut own = Router::after(router, &task, router.watch);
-    own.run_from(router);
-    let mut out = outcome(&mut own, &paired, rules);
-    out.wanted += 2 * made.len() as u32;
-    lines.tracks.append(&mut out.copper.tracks);
-    lines.vias.append(&mut out.copper.vias);
-    out.copper = lines;
-    Some(out)
-}
-
-/// Turns what the router found into tracks.
 fn outcome(router: &mut Router<'_>, board: &Board, rules: &Rules) -> Outcome {
     let (tidy, gaps) = tidy::finish(router, |router, tidy| real::look(router, tidy, board, rules));
     let mut open = Vec::new();
-    for net in router.nets() {
-        let of_router = router.open(net).into_iter();
+    let mut by_net: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    router.nets().into_iter().for_each(|n| by_net.entry(router.task.on_board(n)).or_default().push(n));
+    for (net, parts) in by_net {
+        let of_router = parts.into_iter().flat_map(|n| router.open(n));
         let of_router = of_router.map(|o| {
             let why = if o.is_forbidden { Why::Forbidden } else if o.is_impossible { Why::NoRoom } else { Why::Crowded };
             Open { net: NetId(net), from: o.from.round(), to: o.to.round(), why }
@@ -450,13 +445,18 @@ impl Copper {
     fn add(&mut self, p: &world::Piece, task: &Task) {
         let (a, b, width) = (p.a.round(), p.b.round(), (2.0 * p.half).round() as Nm);
         if p.drill > 0.0 {
-            self.vias.push(NewVia { at: a, width, drill: p.drill.round() as Nm, net: NetId(p.net), in_pad: pad_around(task, p.net, p.a, 2.0 * p.half, p.drill) });
+            self.vias.push(NewVia { at: a, width, drill: p.drill.round() as Nm, net: NetId(task.on_board(p.net)), in_pad: pad_around(task, p.net, p.a, 2.0 * p.half, p.drill) });
         } else if a != b {
-            self.tracks.push(NewTrack { a, b, width, layer: task.layers[p.layers.trailing_zeros() as usize], net: NetId(p.net) });
+            self.tracks.push(NewTrack { a, b, width, layer: task.layers[p.layers.trailing_zeros() as usize], net: NetId(task.on_board(p.net)) });
         }
     }
 
     /// Millimetres of track.
+    /// The nets that it is for.
+    pub fn nets(&self) -> std::collections::HashSet<NetId> {
+        self.tracks.iter().map(|t| t.net).chain(self.vias.iter().map(|v| v.net)).collect()
+    }
+
     pub fn length(&self) -> f64 {
         self.tracks.iter().map(|t| t.a.distance(t.b)).sum::<f64>() / 1e6
     }
@@ -476,13 +476,13 @@ pub(crate) fn copper(tidy: &tidy::Tidy<'_>, task: &task::Task) -> Copper {
             let (a, b) = (p[0].round(), p[1].round());
             if a != b {
                 let width = (2.0 * s.half).round() as Nm;
-                out.tracks.push(NewTrack { a, b, width, layer: task.layers[s.layer], net: NetId(s.net) });
+                out.tracks.push(NewTrack { a, b, width, layer: task.layers[s.layer], net: NetId(task.on_board(s.net)) });
             }
         }
     }
     let vias = tidy.vias.iter().map(|v| {
         let in_pad = pad_around(task, v.net, v.at, 2.0 * v.half, v.drill);
-        NewVia { at: v.at.round(), width: (2.0 * v.half).round() as Nm, drill: v.drill.round() as Nm, net: NetId(v.net), in_pad }
+        NewVia { at: v.at.round(), width: (2.0 * v.half).round() as Nm, drill: v.drill.round() as Nm, net: NetId(task.on_board(v.net)), in_pad }
     });
     out.vias.extend(vias);
     out

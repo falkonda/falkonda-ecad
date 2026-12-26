@@ -2,9 +2,18 @@
 # voltage that a linear one needs over itself. `-` where that does not matter or is not known.
 # `0.31@0.6`: 0.31 V at 0.6 A, and less in proportion below that.
 # linear: feedback against ground. adjust: feedback against the output, as an LM317 has it.
+# set: the first number is the current in amperes that it sends through one resistor to ground.
 # switching: with a coil. switch: passes its input on. mirror: turns the sign of its input round.
 # lights: sends a set current through lights. charger: fills a battery, with a current that is the
 # first number divided by the resistor that sets it.
+LT3042 set 100e-6 0.35@0.2
+LT3045 set 100e-6 0.26@0.5
+LT3080 set 10e-6 0.35
+LT3081 set 50e-6 1.2
+LT3083 set 50e-6 0.31@3
+LT3085 set 10e-6 0.275@0.5
+LT3093 set 100e-6 0.19@0.2
+LT3094 set 100e-6 0.235@0.5
 LM317 adjust 1.25 1.8
 LM350 adjust 1.25 2
 LM338 adjust 1.24 2

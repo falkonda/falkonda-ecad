@@ -87,6 +87,11 @@ impl<'a> Finder<'a> {
                 nets.push(net);
             }
         }
+        // A netlist written by hand has no drawn parts, only nodes. Those of blocks have a point.
+        if self.circuit.items.is_empty() {
+            let is_own = |n: &&&str| !n.contains(['.', '#', ':']) && self.nodes[**n] != 0;
+            nets.extend(self.nodes.keys().filter(is_own));
+        }
         nets.sort_by(|a, b| ecad_schematic::natural_order(a, b));
         nets.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
         let mut all: Vec<String> = nets.into_iter().map(|net| format!("V({net})")).collect();

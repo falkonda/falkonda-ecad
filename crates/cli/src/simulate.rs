@@ -1,4 +1,4 @@
-use ecad_schematic::{Design, Nets};
+use ecad_schematic::Nets;
 use ecad_sim::Samples;
 use ecad_simulate::{Circuit, Curve, Measure, Record, Sources, Study, Tab, Unit, Workbook};
 use std::io::{IsTerminal, Write};
@@ -72,10 +72,34 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
         print!("{}", circuit.to_spice());
         return Ok(ExitCode::SUCCESS);
     }
-    let tabs = tabs(&options, &design, &circuit, &sources)?;
+    let own = Workbook::of(&design).unwrap_or_default().tabs;
+    work(&options, own, &circuit, &sources)
+}
+
+/// Whether a file is a netlist for SPICE.
+pub fn is_netlist(file: &str) -> bool {
+    let end = Path::new(file).extension().map(|e| e.to_string_lossy().to_lowercase());
+    end.is_some_and(|end| ["cir", "ckt", "sp", "spi", "spice", "net"].contains(&&*end))
+}
+
+/// Simulates a netlist for SPICE.
+pub fn run_netlist(file: &str, options: &[&str]) -> crate::Outcome {
+    let options = Options::read(options)?;
+    let text = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let circuit = Circuit::of_netlist(&String::from_utf8_lossy(&text));
+    let sources = Sources::beside(Path::new(file).parent().unwrap_or(Path::new("")));
+    if options.only_netlist {
+        print!("{}", circuit.to_spice());
+        return Ok(ExitCode::SUCCESS);
+    }
+    work(&options, Vec::new(), &circuit, &sources)
+}
+
+fn work(options: &Options, own: Vec<Tab>, circuit: &Circuit, sources: &Sources) -> crate::Outcome {
+    let tabs = tabs(options, own, circuit, sources)?;
     let mut is_whole = true;
     for (i, tab) in tabs.iter().enumerate() {
-        let study = Study::new(&circuit, &sources, Some(&tab.command))?;
+        let study = Study::new(circuit, sources, Some(&tab.command))?;
         let command = study.commands.first().ok_or("no analysis is given")?;
         if options.only_signals {
             study.signals(command)?.iter().for_each(|signal| println!("{signal}"));
@@ -90,14 +114,14 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
 /// The analyses to run: those of the command line, of the workbook or of the schematic.
 fn tabs(
     options: &Options,
-    design: &Design,
+    own: Vec<Tab>,
     circuit: &Circuit,
     sources: &Sources,
 ) -> Result<Vec<Tab>, String> {
     let of = |command: &str| Tab { command: command.to_owned(), ..Tab::default() };
     let mut tabs: Vec<Tab> = options.runs.iter().map(|command| of(command)).collect();
     if tabs.is_empty() {
-        tabs = Workbook::of(design).unwrap_or_default().tabs;
+        tabs = own;
     }
     if tabs.is_empty() {
         tabs = Study::new(circuit, sources, None)?.commands.iter().map(|c| of(c)).collect();
