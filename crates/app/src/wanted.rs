@@ -344,12 +344,12 @@ impl Wanted {
         let set = |w: Wishes| Some(Pressed::Set(Box::new(w)));
         let mut pressed = self.hear(ui).and_then(set);
         let mut rest = area;
-        let mut top = rest.cut_top(40.0).inset(14.0, 5.0);
-        if ui.icon_button("close wishes", top.cut_right(30.0), Icon::Close, false) {
+        let top = rest.cut_top(theme::HEAD_ROW);
+        if ui.closable(top, "What I want of the tracks", "", "close wishes") {
             pressed = Some(Pressed::Close);
         }
+        rest.cut_top(8.0);
         let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
-        ui.text(top, Side::Left, "What I want of the tracks", body.semibold());
         let mut foot = rest.cut_bottom(2.0 * theme::BUTTON + 3.0 * GAP).inset(14.0, GAP);
         let main = foot.cut_top(theme::BUTTON);
         if busy {

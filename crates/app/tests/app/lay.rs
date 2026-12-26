@@ -122,6 +122,17 @@ fn a_board_with_tracks_stays_until_another_is_picked() {
     p.app.run(Command::Arrange);
     p.waits_until("all is known", |p| p.app.layouts_wait() == Some((true, true)));
     assert_eq!(text(&p), mine);
+    // First come layouts within its edge, and then a much smaller board.
+    let sizes = p.app.layout_sizes();
+    assert_eq!(sizes[0], "100 × 60 mm");
+    let last = sizes.last().unwrap();
+    assert!(!last.starts_with("100"), "{sizes:?}");
+    p.app.choose_layout(sizes.len() - 1);
+    let width = ecad_shape::closed::board_area(&p.doc().board, 10_000).area.bounds().size().0;
+    assert!(width < 40_000_000, "{width}");
+    assert_eq!(p.doc().board.shapes.len(), 1, "the old edge is gone");
+    p.app.keep_own_layout();
+    assert_eq!(text(&p), mine);
 
     p.app.choose_layout(0);
     assert_eq!(p.app.layouts_wait(), Some((false, true)));

@@ -183,7 +183,7 @@ fn settings_of_a_part_on_a_board() {
 fn settings_of_zones_and_tracks() {
     let mut p = Person::new();
     p.clicks(2.0, 2.0);
-    assert_eq!(p.has(), ["Zone  B.Cu  GND"]);
+    assert_eq!(p.has(), ["Copper area  GND"]);
     p.set(Setting::Priority, "3").unwrap();
     p.set(Setting::Clearance, "0.3").unwrap();
     p.set(Setting::Thinnest, "0.2").unwrap();

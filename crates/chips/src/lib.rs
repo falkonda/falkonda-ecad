@@ -27,6 +27,7 @@ mod screen;
 mod servo;
 pub mod steps;
 mod slave;
+mod sound;
 mod waves;
 mod wire;
 
@@ -136,6 +137,22 @@ pub enum Talk {
     Answers,
 }
 
+/// Some frames of sound, as they come over a clock, a wire for the side and one for the data.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Frames<'a> {
+    /// The bits as they come, the first one highest, for one place after the other.
+    pub words: &'a [u32],
+    /// Places in each frame, and the bits of each.
+    pub slots: usize,
+    pub room: u32,
+    /// The first bit of a place comes one clock after the side has changed.
+    pub is_late: bool,
+    /// The wire for the side is low first.
+    pub is_left_first: bool,
+    /// Seconds for each frame.
+    pub frame: f64,
+}
+
 /// What a chip does. Moments are in seconds, pins by their places in [`Model::pins`].
 pub trait Act: Debug + Send + Sync {
     /// The same chip in the same state.
@@ -157,6 +174,35 @@ pub trait Act: Debug + Send + Sync {
     /// them is put in `answers`.
     fn bytes(&mut self, _now: f64, _bit: f64, _bytes: &[u8], _answers: &mut [Option<u8>], _out: &mut Vec<Change>) {
     }
+
+    /// Whether it can do with whole frames of two numbers of sound, where a clock, the side and data
+    /// are at these pins.
+    fn listens(&self, _clock: usize, _side: usize, _data: usize) -> Talk {
+        Talk::Edges
+    }
+
+    /// Takes such frames, which begin now.
+    fn frames(&mut self, _now: f64, _frames: &Frames, _out: &mut Vec<Change>) {}
+
+    /// For how many loudspeakers it makes sound by itself, instead of through the circuit.
+    fn voices(&self) -> usize {
+        0
+    }
+
+    /// The voltages for them since the last time, each with its moment.
+    fn sound(&mut self) -> Vec<(f64, [f32; 2])> {
+        Vec::new()
+    }
+
+    /// What the loudspeaker at its outputs resists. Told once.
+    fn hangs(&mut self, _ohms: f64) {}
+
+    /// Whether somebody looks at the voltages of its pins closely. Else those that change very often
+    /// need to be right on average only.
+    fn is_watched(&mut self, _is_seen: bool) {}
+
+    /// Whether it comes on a small board of its own, with what belongs to it. Told once.
+    fn mounted(&mut self, _is_board: bool) {}
 
     /// Which of its pins lead anywhere, so that it needn't bother with the others. Told once.
     fn wires(&mut self, _used: &[bool]) {}
@@ -235,6 +281,16 @@ impl Clone for Box<dyn Act> {
     }
 }
 
+/// Resistors in a chip from a pin to its supply and to its ground, in ohms.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Tie {
+    pub pin: usize,
+    pub up: f64,
+    pub down: f64,
+    /// The one to the supply on small boards.
+    pub up_on_board: f64,
+}
+
 /// A chip or a small board that is known.
 pub struct Model {
     /// How names of it begin. `#` stands for a digit.
@@ -264,6 +320,7 @@ pub struct Model {
     pub sets: &'static [usize],
     /// Whether its current is worth following, as [`Act::amps`] tells it.
     pub loads: bool,
+    pub ties: &'static [Tie],
     pub make: fn(&str) -> Box<dyn Act>,
 }
 
@@ -283,6 +340,7 @@ const PLAIN: Model = Model {
     needs: 2,
     sets: &[],
     loads: false,
+    ties: &[],
     make: |_| unreachable!("every model makes its own"),
 };
 
@@ -306,7 +364,7 @@ impl Model {
     }
 }
 
-static MODELS: [&[Model]; 12] = [
+static MODELS: [&[Model]; 13] = [
     air::MODELS,
     clock::MODELS,
     colour::MODELS,
@@ -318,6 +376,7 @@ static MODELS: [&[Model]; 12] = [
     one::MODELS,
     port::MODELS,
     screen::MODELS,
+    sound::MODELS,
     waves::MODELS,
 ];
 

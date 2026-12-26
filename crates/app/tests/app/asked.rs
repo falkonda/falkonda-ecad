@@ -120,7 +120,7 @@ fn asking_twice_opens_the_lesson() {
     p.presses(Key::Escape);
     p.presses(Key::Letter('?'));
     assert!(title(&p).is_some());
-    p.clicks(12.0, 20.0);
+    p.clicks(37.0, 26.0);
     assert_eq!(title(&p), None);
 }
 

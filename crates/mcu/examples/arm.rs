@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match stop {
             Stop::Time => break,
             Stop::Sample(..) => arm.give(0.25),
-            Stop::Bytes => {}
+            Stop::Bytes | Stop::Tones => {}
             Stop::Pins => {
                 for (k, old) in pins.iter_mut().enumerate().filter(|_| shows) {
                     let new = arm.pin(k);

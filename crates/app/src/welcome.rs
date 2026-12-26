@@ -2,9 +2,7 @@
 
 use crate::app::{App, Command, Request};
 use crate::guide::Run;
-use crate::lessons::draw_figure;
 use crate::origin::Origin;
-use crate::prefs::Prefs;
 use crate::rooms::SIDE;
 use crate::theme;
 use crate::ui::{Area, Side, id, text};
@@ -18,6 +16,8 @@ const GAP: f32 = 24.0;
 const TALL: f32 = 0.6;
 /// Around the tiles.
 const EDGE: f32 = 32.0;
+/// Pictures don't get larger with the window for ever.
+const WIDEST: f32 = 1180.0;
 /// Below this the two columns stand on each other.
 const NARROW: f32 = 640.0;
 
@@ -26,7 +26,6 @@ enum Click {
     Run(Command),
     Open(PathBuf),
     Course(&'static Course),
-    Origin(Origin),
     Back,
 }
 
@@ -91,10 +90,6 @@ impl App {
                 self.leave(crate::question::Next::Open(path));
             }
             Some(Click::Course(c)) => self.take_course(c),
-            Some(Click::Origin(origin)) => {
-                self.set_prefs(Prefs { origin: Some(origin), ..self.prefs.clone() });
-                self.requests.push(Request::Prefs);
-            }
             Some(Click::Back) => self.at_start = false,
         }
     }
@@ -149,44 +144,34 @@ impl App {
         if self.ui.button("about", about, "About", false) {
             click = Some(Click::Run(Command::About));
         }
-        let rows = Origin::ALL.len() as f32 * theme::ROW;
-        let mut low = Area { h: area.h - 12.0, ..area };
-        let prefs = low.cut_bottom(30.0);
-        let colors = low.cut_bottom(30.0);
-        low.cut_bottom(14.0);
-        let mut list = low.cut_bottom(rows);
-        let head = low.cut_bottom(26.0).inset(theme::PADDING + 2.0, 0.0);
-        if head.y < rest.y {
+        let mut low = Area { h: area.h - 8.0, ..area };
+        let prefs = low.cut_bottom(theme::HEAD_ROW);
+        let colors = low.cut_bottom(theme::HEAD_ROW);
+        let keys = low.cut_bottom(theme::HEAD_ROW);
+        if keys.y < rest.y {
             return click;
         }
-        let style = text(theme::SMALL, theme::QUIET);
-        self.ui.text(head, Side::Left, "Keys and names as in", style);
-        let own = self.prefs.origin.unwrap_or(Origin::Here);
-        for origin in Origin::ALL {
-            let place = list.cut_top(theme::ROW);
-            if self.line(place, origin.name(), "", origin == own) {
-                click = Some(Click::Origin(origin));
-            }
+        let origin = self.prefs.origin.unwrap_or(Origin::Here);
+        if self.line(keys, "Keys and names as in", origin.name()) {
+            click = Some(Click::Run(Command::Preferences));
         }
-        if self.line(colors, "Colours", self.prefs.shade.name(), false) {
+        if self.line(colors, "Colours", self.prefs.shade.name()) {
             click = Some(Click::Run(Command::Colors));
         }
-        if self.line(prefs, "Preferences", "Ctrl ,", false) {
+        if self.line(prefs, "Preferences", "Ctrl ,") {
             click = Some(Click::Run(Command::Preferences));
         }
         click
     }
 
     /// A row over the whole width.
-    fn line(&mut self, area: Area, label: &str, keys: &str, lit: bool) -> bool {
+    fn line(&mut self, area: Area, label: &str, note: &str) -> bool {
         let r = self.ui.sense(id(("start line", label)), area);
         let near = self.ui.glide(id(("start line lit", label)), r.hovered as u8 as f32);
-        let back = if lit { theme::PRESSED } else { theme::HOVER.fade(near) };
-        self.ui.fill(area, 0.0, back);
-        let inner = area.inset(theme::PADDING + 2.0, 0.0);
-        let style = text(theme::BODY, theme::TEXT);
-        self.ui.text(inner, Side::Left, label, if lit { style.semibold() } else { style });
-        self.ui.text(inner, Side::Right, keys, text(theme::SMALL, theme::FAINT));
+        self.ui.fill(area, 0.0, theme::HOVER.fade(near));
+        let inner = area.inset(theme::PADDING, 0.0);
+        self.ui.text(inner, Side::Left, label, text(theme::BODY, theme::TEXT));
+        self.ui.text(inner, Side::Right, note, text(theme::SMALL, theme::FAINT));
         r.clicked
     }
 
@@ -199,11 +184,10 @@ impl App {
         let recent = self.recent.clone();
         let mut offset = 0.0;
         let edge = if area.w < NARROW { 16.0 } else { EDGE };
-        let room = Area { h: 1e5, ..area.inset(edge, 0.0) };
-        // Large, if they are all there is.
-        let most = if recent.is_empty() { 2 } else { 3 };
+        let mut room = Area { h: 1e5, ..area.inset(edge, 0.0) };
+        room.w = room.w.min(WIDEST);
         let tiles = Tiles::new(room, NAMES, 3);
-        let lessons = Tiles::new(room, WORDS, most);
+        let lessons = Tiles::new(room, WORDS, 3);
         let mut height = 20.0 + HEAD + 26.0 + lessons.height(courses().len()) + 16.0;
         if !recent.is_empty() {
             height += HEAD + tiles.height(recent.len()) + 12.0;
@@ -235,7 +219,7 @@ impl App {
         let place = Area { y: rest.y - 10.0, h: 20.0, ..rest };
         self.ui.text(place, Side::Left, says, text(theme::BODY, theme::QUIET));
         rest.cut_top(26.0);
-        let mut tiles = Tiles::new(rest, WORDS, most);
+        let mut tiles = Tiles::new(rest, WORDS, 3);
         for c in courses() {
             let (picture, words) = tiles.next();
             if self.course_tile(picture, words, c) {
@@ -266,15 +250,9 @@ impl App {
         let whole = Area { h: words.bottom() - picture.y, ..picture };
         let r = self.ui.sense(id(("course", c.id)), whole);
         let lit = self.ui.glide(id(("course lit", c.id)), r.hovered as u8 as f32);
-        self.ui.fill(picture, theme::RADIUS, theme::LESSON.mix(theme::LESSON_LIT, lit));
-        if let Some(f) = &c.figure {
-            let inner = picture.inset(18.0, 14.0);
-            let k = (inner.w / f.size[0]).min(inner.h / f.size[1]);
-            let x = inner.x + (inner.w - k * f.size[0]) / 2.0;
-            let y = inner.y + (inner.h - k * f.size[1]) / 2.0;
-            // The current only flows when one looks at it.
-            let time = if r.hovered { self.now } else { 0.0 };
-            draw_figure(&mut self.ui, [x, y], k, f, time, r.hovered);
+        self.ui.fill(picture, theme::RADIUS, theme::FIELD.mix(theme::HOVER, lit * 0.6));
+        if let Some(mini) = crate::mini::of_course(c.id) {
+            mini.draw(&mut self.ui, picture.inset(28.0, 24.0));
         }
         let begun = self.kept.courses.iter().any(|(p, id)| id == c.id && p.is_file());
         let note = match begun {

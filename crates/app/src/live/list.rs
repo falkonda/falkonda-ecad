@@ -3,7 +3,7 @@
 
 use super::scope::{SPAN, Seen};
 use super::{Live, brightness, glows, name_of, pin_name, volts};
-use crate::app::App;
+use crate::app::{App, Request};
 use crate::document::Document;
 use crate::icons::Icon;
 use crate::plot::{self, Plot, seconds};
@@ -26,7 +26,7 @@ const PACES: [(f64, &str); 5] =
 const BLINKS: [(f64, &str); 4] =
     [(1.0, "1 Hz"), (10.0, "10 Hz"), (100.0, "100 Hz"), (1e3, "1 kHz")];
 /// Below this speed it is told, as a part of what is wanted.
-const SLOW: f64 = 0.8;
+pub(super) const SLOW: f64 = 0.8;
 /// The least that a screen shows from bottom to top, in volts.
 const LEAST: f64 = 0.1;
 /// Room above and below a trace.
@@ -41,6 +41,7 @@ pub(super) enum List {
     Chips,
     Feels,
     Motors,
+    Sounds,
 }
 
 pub(super) fn hertz(hertz: f64) -> String {
@@ -98,6 +99,11 @@ impl App {
             if let Some(doc) = &self.doc {
                 live.show(&mut self.ui, doc, area);
             }
+            let volume = (live.volume * 100.0).round() as u8;
+            if volume != self.prefs.volume {
+                self.prefs.volume = volume;
+                self.requests.push(Request::Prefs);
+            }
             self.live = live;
             self.ask_for_program();
         }
@@ -141,16 +147,13 @@ impl Live {
         self.places.clear();
         self.hear(ui);
         let mut rest = area;
-        let mut top = rest.cut_top(40.0).inset(14.0, 5.0);
-        if ui.icon_button("close live", top.cut_right(30.0), Icon::Close, false) {
+        let is_on = !self.shown.volts.is_empty();
+        let clock = format!("{:.*} s", if self.pace < 0.05 { 5 } else { 1 }, self.shown.time);
+        let clock = if is_on { clock.as_str() } else { "" };
+        if ui.closable(rest.cut_top(theme::HEAD_ROW), "Running board", clock, "close live") {
             self.open = false;
         }
-        ui.text(top, Side::Left, "Running board", text(theme::BODY, theme::TEXT).semibold());
-        let is_on = !self.shown.volts.is_empty();
-        if is_on {
-            let clock = format!("{:.*} s", if self.pace < 0.05 { 5 } else { 1 }, self.shown.time);
-            ui.text(top, Side::Right, &clock, text(theme::SMALL, theme::QUIET));
-        }
+        rest.cut_top(8.0);
         ui.scrolled("live", rest, |ui, at| {
             let mut y = at.y;
             if let Some(trouble) = &self.shown.trouble {
@@ -169,6 +172,7 @@ impl Live {
             self.clashes(ui, doc, at, &mut y);
             self.screens(ui, doc, at, &mut y);
             self.hands(ui, doc, at, &mut y);
+            self.sounds(ui, doc, at, &mut y);
             self.wifi(ui, doc, at, &mut y);
             self.motors(ui, doc, at, &mut y);
             self.feels(ui, doc, at, &mut y);

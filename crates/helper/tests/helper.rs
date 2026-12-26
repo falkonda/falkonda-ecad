@@ -24,9 +24,7 @@ fn symbol(name: &str, pins: &[(&str, &str)]) -> String {
 }
 
 fn design(extra: &str) -> Design {
-    let chip = symbol(
-        "CHIP9000",
-        &[
+    with_chip("CHIP9000", extra, &[
             ("power_in", "VDD"),
             ("input", "~{RESET}"),
             ("bidirectional", "SDA"),
@@ -35,13 +33,16 @@ fn design(extra: &str) -> Design {
             ("output", "XOUT"),
             ("input", "GPIO7"),
             ("power_in", "GND"),
-        ],
-    );
+    ])
+}
+
+fn with_chip(name: &str, extra: &str, pins: &[(&str, &str)]) -> Design {
+    let chip = symbol(name, pins);
     let text = format!(
         r#"(kicad_sch (version 20250114) (generator "eeschema") (uuid "10000000-0000-0000-0000-000000000000") (paper "A4")
  (lib_symbols {chip})
- (symbol (lib_id "T:CHIP9000") (at 127 88.9 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid "30000000-0000-0000-0000-000000000001")
-  (property "Reference" "U1" (at 127 83.82 0) {F}) (property "Value" "CHIP9000" (at 127 121.92 0) {F})
+ (symbol (lib_id "T:{name}") (at 127 88.9 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid "30000000-0000-0000-0000-000000000001")
+  (property "Reference" "U1" (at 127 83.82 0) {F}) (property "Value" "{name}" (at 127 121.92 0) {F})
   (instances (project "" (path "/10000000-0000-0000-0000-000000000000" (reference "U1") (unit 1)))))
  {extra})"#
     );
@@ -140,4 +141,21 @@ fn a_bare_chip_is_seen_as_one() {
     let view = View::of(&d, &Nets::new(&d));
     assert_eq!(view.chips.len(), 1);
     assert_eq!(view.supplies()[0].len(), 1);
+}
+
+#[test]
+fn some_parts_never_belong_on_a_pin() {
+    let on = |d: &Design, kind: Kind, pin: &str| missing(d).iter().any(|a| a.kind == kind && a.name == pin);
+    let pins = |mate| [("output", "OUT0"), ("output", mate), ("power_in", "VDD"), ("power_in", "GND")];
+    let clock = with_chip("CLOCK9000", "", &pins("\x7e{OUT0}"));
+    assert!(!on(&clock, Kind::Resistor, "OUT0"), "half of a pair needs no resistor of its own");
+
+    let pins = [("power_in", "VIN"), ("power_out", "VOUT"), ("input", "FB"), ("power_in", "GND"), ("passive", "MGTRREF")];
+    let far = |name: &str| -> Vec<End> {
+        let design = with_chip(name, "", &pins);
+        missing(&design).into_iter().filter(|a| a.name == "FB" && a.kind == Kind::Resistor).map(|a| a.end).collect()
+    };
+    assert_eq!(far("LTM4699"), [End::Ground], "the upper half is inside");
+    assert!(far("REG9000").len() > 1);
+    assert!(!on(&with_chip("REG9000", "", &pins), Kind::Capacitor, "MGTRREF"));
 }

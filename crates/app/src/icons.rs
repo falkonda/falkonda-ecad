@@ -30,6 +30,8 @@ pub enum Icon {
     Unused,
     Wire,
     Close,
+    Sound,
+    Silent,
     Copy,
     Cube,
     Delete,
@@ -131,6 +133,11 @@ impl Icon {
                  M7 18 L12 18 L12 6 L17 6"
             }
             Icon::Close => "M6 6 L18 18 M18 6 L6 18",
+            Icon::Sound => {
+                "M4 9.5 L7.5 9.5 L12 5.5 L12 18.5 L7.5 14.5 L4 14.5 Z M15 9.2 C16.6 10.8 16.6 13.2 15 14.8 \
+                 M17.4 6.8 C20.3 9.7 20.3 14.3 17.4 17.2"
+            }
+            Icon::Silent => "M4 9.5 L7.5 9.5 L12 5.5 L12 18.5 L7.5 14.5 L4 14.5 Z M15.5 9.5 L20.5 14.5 M20.5 9.5 L15.5 14.5",
             Icon::Copy => "M9 9 L20 9 L20 20 L9 20 Z M5.5 15 L4 15 L4 4 L15 4 L15 5.5",
             Icon::Cube => {
                 "M12 3 L20 7.5 L20 16.5 L12 21 L4 16.5 L4 7.5 Z M4 7.5 L12 12 L20 7.5 M12 12 L12 21"
@@ -229,7 +236,7 @@ mod tests {
         for icon in [
             After, Before, Close, Copy, Delete, Eye, EyeOff, Fit, Flip, Folder, Lock, Move, Panels,
             Part, Power, Redo, Save, Search, Turn, Undo, Check, Update, Bus, Label, Lengths,
-            Pointer, Text, Track, Unused, Wire, Pin, Fanout,
+            Sound, Silent, Pointer, Text, Track, Unused, Wire, Pin, Fanout,
         ] {
             assert!(zeno::validate_svg(icon.path()).is_ok(), "{icon:?}");
             let p = icon.pixels(24);

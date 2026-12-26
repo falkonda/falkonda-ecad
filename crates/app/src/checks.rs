@@ -757,10 +757,9 @@ impl App {
         }
         self.dock(area);
         let mut rest = area;
-        let mut head = rest.cut_top(40.0).inset(14.0, 5.0);
-        let close = self.ui.icon_button("close checks", head.cut_right(30.0), Icon::Close, false);
-        let title = text(theme::BODY, theme::TEXT).semibold();
-        self.ui.text(head, Side::Left, "Mistakes", title);
+        let head = rest.cut_top(theme::HEAD_ROW);
+        let close = self.ui.closable(head, "Mistakes", "", "close checks");
+        rest.cut_top(8.0);
         let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
         let light = text(theme::SMALL, theme::TEXT);
         let pages = self.doc.as_ref().and_then(|d| d.pages.as_ref());

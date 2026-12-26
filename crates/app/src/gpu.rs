@@ -19,7 +19,7 @@ const PICTURE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// A board that takes longer than this to draw is moved as a picture while the view moves.
 const SLOW: Duration = Duration::from_millis(14);
 /// How much of its colour a filled area shows.
-const AREA: f32 = 0.38;
+const AREA: f32 = 0.3;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Grid {
@@ -34,7 +34,9 @@ pub struct Grid {
 /// Which finished picture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
-    /// Lies below the board.
+    /// The board itself, without anything on it.
+    Body,
+    /// Lies below the copper.
     Map,
     Board,
     Selection,
@@ -44,7 +46,7 @@ pub enum Part {
 }
 
 /// Those that belong to the board.
-const PARTS: usize = 4;
+const PARTS: usize = 5;
 
 /// Where and how [`Part::Sample`] is shown.
 pub struct Sample {
@@ -352,7 +354,7 @@ impl Stage {
         let lit = View { thinnest: frame.view.thinnest * 1.35, ..frame.view };
         let moved = View { center, ..lit };
         for (i, (paints, opacity)) in frame.parts.iter().enumerate() {
-            let view = [&frame.view, &frame.view, &moved, &lit][i];
+            let view = [&frame.view, &frame.view, &frame.view, &moved, &lit][i];
             blurred |= self.update(i, view, paints, *opacity);
         }
         if let Some(s) = &frame.sample {

@@ -10,6 +10,14 @@ use ecad_app::jobs::{Does, Job};
 use ecad_app::prefs::Prefs;
 use std::sync::atomic::Ordering;
 
+impl Person {
+    fn points_at(&mut self, tool: Command) {
+        self.wait(0.05);
+        let at = self.app.place_of_tool(tool).unwrap_or_else(|| panic!("there is no {tool:?}"));
+        self.does(Event::Pointer(at));
+    }
+}
+
 /// With the pointer on the second tool, the first below the line.
 fn on_a_tool(name: &str) -> Person {
     let file = std::env::temp_dir().join(format!("ecad-{name}-{}.kicad_pcb", std::process::id()));
@@ -17,7 +25,7 @@ fn on_a_tool(name: &str) -> Person {
     let mut p = Person::at(Document::open(&file).unwrap());
     std::fs::remove_file(file).unwrap();
     p.does(Event::Resize([1280, 800]));
-    p.does(Event::Pointer([60.0, 136.0]));
+    p.points_at(Command::Track);
     p
 }
 
@@ -30,7 +38,7 @@ fn a_tool_shows_how_it_works() {
     assert_eq!(p.app.film_shown(), Some(Does::Run(Command::Track)));
     assert!(p.app.film_plays());
     // The next one is there at once.
-    p.does(Event::Pointer([60.0, 166.0]));
+    p.points_at(Command::Lengths);
     p.wait(0.05);
     assert_eq!(p.app.film_shown(), Some(Does::Run(Command::Lengths)));
     // It comes to an end by itself.
@@ -66,17 +74,19 @@ fn pictures_stand_still_or_stay_away() {
 fn every_tool_has_a_picture() {
     let (mut p, dir) = Person::with_schematic("film-all");
     p.does(Event::Resize([1280, 800]));
-    let seen = |p: &mut Person, tools: usize| {
-        for i in 0..tools {
-            let y = 97 + 30 * i + if i > 0 { 9 } else { 0 };
-            p.does(Event::Pointer([60.0, y as f64]));
+    let seen = |p: &mut Person, tools: &[Command]| {
+        for &tool in tools {
+            p.points_at(tool);
             p.wait(0.6);
-            assert!(p.app.film_shown().is_some(), "tool {i} of {tools}");
+            assert_eq!(p.app.film_shown(), Some(Does::Run(tool)));
         }
     };
-    seen(&mut p, 8);
+    use Command::*;
+    seen(&mut p, &[Pointer, Part, Power, Wire, Bus, Label, Unused, Text]);
     std::fs::remove_dir_all(dir).unwrap();
-    seen(&mut on_a_tool("film-each"), 11);
+    let mut p = on_a_tool("film-each");
+    seen(&mut p, &[Pointer, Track, Lengths, Fanout, Outline, Zone, Line, Arc]);
+    seen(&mut p, &[Rectangle, Circle, Polygon, BoardText]);
 }
 
 /// With the list of a job open and the pointer beside it.
@@ -101,7 +111,9 @@ fn a_list_shows_what_its_lines_do() {
     assert!(p.app.film_shown().is_some() && p.app.film_shown() != first);
     // It goes with the pointer, and stays when that leaves the list.
     let second = p.app.film_shown();
-    p.does(Event::Pointer([400.0, 330.0]));
+    let last = Job::Route.entries().last().unwrap().does;
+    let line = p.app.place_of_line(last).unwrap();
+    p.does(Event::Pointer(line));
     p.wait(0.6);
     let third = p.app.film_shown();
     assert!(third.is_some() && third != second);

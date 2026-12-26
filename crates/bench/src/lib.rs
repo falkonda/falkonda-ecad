@@ -40,6 +40,7 @@ mod noise;
 mod note;
 mod pins;
 mod relay;
+mod sounder;
 mod report;
 mod stand;
 mod state;
@@ -56,6 +57,7 @@ pub use element::{Curve, Does, Element, End};
 pub use input::Input;
 pub use ecad_mcu::{Firmware, open as open_firmware, read as read_firmware};
 pub use live::{
+    Heard, RATE, together,
     Doing, Drive, Edge, Feel, Hand, Light, Likeness, Live, Loose, Mark, Processor, Screen, Sort, Told, Touch, Trace, Turning,
     work_of, Joins, Own, Visit, Wifi, Wireless,
     is_program, programs_near, Lack, Program, Python, Script, is_python, program_changed,
@@ -181,7 +183,12 @@ impl<'a> Bench<'a> {
             _ => false,
         };
         for part in 0..count {
-            if is_chip(part) && !view.is_absent(part) {
+            if view.is_absent(part) && !view.is_entry(part) {
+                b.plain(part);
+            } else if let Some(own) = sounder::of(&view, part) {
+                b.add(part, own.does, own.ends.map(End::Pad));
+                b.say(part, Grade::Guess, own.says);
+            } else if is_chip(part) && !view.is_absent(part) {
                 b.chip(part);
             } else {
                 b.plain(part);

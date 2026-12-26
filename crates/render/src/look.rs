@@ -7,7 +7,9 @@ use std::collections::HashMap;
 
 mod kicad;
 
-pub const BACKGROUND: [f32; 4] = hex(0x121211, 1.0);
+/// A cool dark grey, so that copper is the warmest thing in sight.
+pub const BACKGROUND: [f32; 4] = hex(DARK, 1.0);
+const DARK: u32 = 0x17191C;
 
 const fn hex(rgb: u32, alpha: f32) -> [f32; 4] {
     let [_, r, g, b] = rgb.to_be_bytes();
@@ -19,14 +21,14 @@ const INNER: [u32; 8] =
 
 pub fn color(s: Surface) -> [f32; 4] {
     match s {
-        Surface::PlatedHoles => hex(0x121211, 1.0),
-        Surface::BareHoles => hex(0x34332F, 1.0),
+        Surface::PlatedHoles => hex(DARK, 1.0),
+        Surface::BareHoles => hex(0x0E1012, 1.0),
         Surface::Ink(_, Some(c)) => c.0.map(|v| v as f32 / 255.0),
         Surface::Ink(i, None) => ink(i),
         Surface::Layer(l) => match l {
-            Layer::F_CU => hex(0xE2574C, 0.82),
+            Layer::F_CU => hex(0xE8625C, 0.86),
             Layer::B_CU => hex(0x4C8DE2, 0.82),
-            Layer::F_SILK => hex(0xF0EBDD, 0.95),
+            Layer::F_SILK => hex(0xCDD2D8, 0.95),
             Layer::B_SILK => hex(0xC7A8D8, 0.95),
             Layer::F_MASK => hex(0xB04A8F, 0.35),
             Layer::B_MASK => hex(0x2FA08F, 0.35),
@@ -36,7 +38,7 @@ pub fn color(s: Surface) -> [f32; 4] {
             Layer::B_FAB => hex(0x5D6F8A, 0.7),
             Layer::F_COURTYARD => hex(0xE879C6, 0.6),
             Layer::B_COURTYARD => hex(0x58D0D0, 0.6),
-            Layer::EDGE => hex(0xF2D45C, 1.0),
+            Layer::EDGE => hex(0xB4BBC4, 1.0),
             l => match l.copper_depth() {
                 Some(depth) => hex(INNER[(depth as usize + 7) % INNER.len()], 0.75),
                 None => hex(0x8A94A0, 0.6),
@@ -66,7 +68,7 @@ pub fn layers(scene: &Scene, from_back: bool) -> Vec<Paint> {
     let mut order = vec![layer(far)];
     order.extend(copper.into_iter().map(layer));
     order.extend([Surface::PlatedHoles, Surface::BareHoles, layer(near), layer(Layer::EDGE)]);
-    order.into_iter().map(|surface| Paint { surface, color: color(surface) }).collect()
+    order.into_iter().map(|surface| Paint::new(surface, color(surface))).collect()
 }
 
 pub const PAPER: [f32; 4] = hex(0xF7F5F0, 1.0);
@@ -107,7 +109,7 @@ pub fn inks(scene: &Scene) -> Vec<Paint> {
         })
         .collect();
     surfaces.sort_by_key(|(i, _)| *i);
-    surfaces.into_iter().map(|(_, surface)| Paint { surface, color: color(surface) }).collect()
+    surfaces.into_iter().map(|(_, surface)| Paint::new(surface, color(surface))).collect()
 }
 
 /// How light a colour looks, 0 to 1.
@@ -148,6 +150,10 @@ pub struct Look {
     layers: HashMap<Layer, [f32; 4]>,
     inks: HashMap<Ink, [f32; 4]>,
     bare_holes: [f32; 4],
+    /// The board itself, below its copper, and the bare metal of its pads. Without them only what is on
+    /// the layers is drawn, as KiCad does.
+    pub body: Option<[f32; 4]>,
+    pub pads: Option<[f32; 4]>,
 }
 
 impl Look {
@@ -159,6 +165,8 @@ impl Look {
             layers: HashMap::new(),
             inks: Ink::ALL.into_iter().map(|i| (i, ink(i))).collect(),
             bare_holes: hex(bare, 1.0),
+            body: None,
+            pads: None,
         }
     }
 
@@ -175,17 +183,22 @@ impl Look {
 
     /// Light things on a dark ground.
     pub fn dark() -> Look {
-        Look::new("Dark", 0x121211, 0x121211, 0x34332F, dark_ink)
+        Look {
+            body: Some(hex(0x23282F, 1.0)),
+            pads: Some(hex(0xE3B66A, 1.0)),
+            ..Look::new("Dark", DARK, DARK, 0x0E1012, dark_ink)
+        }
     }
 
     /// Dark things on paper.
     pub fn light() -> Look {
-        let mut out = Look::new("Light", 0xF7F5F0, 0xF7F5F0, 0xCFCBC1, ink);
+        let mut out = Look::new("Light", 0xE9ECEF, 0xF8F9FA, 0xC4CAD1, ink);
+        (out.body, out.pads) = (Some(hex(0xFFFFFF, 1.0)), Some(hex(0xC08A2E, 1.0)));
         // What lies further down gets lighter on paper, so copper begins darker.
         out.layers = [
             (Layer::F_CU, 0xCC352B, 0.86),
             (Layer::B_CU, 0x1F5FBF, 0.86),
-            (Layer::F_SILK, 0x3B3A36, 0.95),
+            (Layer::F_SILK, 0x3A4048, 0.95),
             (Layer::B_SILK, 0x7A5A8C, 0.95),
         ]
         .map(|(l, rgb, a)| (l, hex(rgb, a)))
@@ -196,6 +209,7 @@ impl Look {
     /// For eyes that need it, or a room full of sun.
     pub fn strong() -> Look {
         let mut out = Look::new("High contrast", 0x000000, 0x000000, 0x4A4A4A, dark_ink);
+        (out.body, out.pads) = (Some(hex(0x1C1C1C, 1.0)), Some(hex(0xFFD27A, 1.0)));
         out.layers = [(Layer::F_SILK, 0xFFFFFF, 1.0)].map(|(l, rgb, a)| (l, hex(rgb, a))).into();
         out.stand_out(4.5)
     }
@@ -255,26 +269,26 @@ fn on_dark([r, g, b, a]: [f32; 4]) -> [f32; 4] {
 fn dark_ink(i: Ink) -> [f32; 4] {
     let (rgb, alpha) = match i {
         Ink::Picture => (0xFFFFFF, 1.0),
-        Ink::Frame => (0x5E5C55, 1.0),
-        Ink::SheetFill => (0xB8B2A3, 0.05),
-        Ink::BodyFill => (0x222120, 1.0),
+        Ink::Frame => (0x4A5058, 1.0),
+        Ink::SheetFill => (0xB4BBC4, 0.05),
+        Ink::BodyFill => (0x262A30, 1.0),
         Ink::NoteFill => (0xFFFFFF, 0.0),
         Ink::RuleArea => (0xE0635C, 1.0),
         Ink::Note => (0x93A7BD, 1.0),
-        Ink::Sheet => (0xBDB6A6, 1.0),
-        Ink::Body | Ink::Pin => (0xBDB6A6, 1.0),
-        Ink::SheetName | Ink::Reference => (0xF1EFE8, 1.0),
-        Ink::Value => (0xD9B36C, 1.0),
-        Ink::PinName => (0xD5D1C6, 1.0),
-        Ink::SheetFile => (0x85827A, 1.0),
+        Ink::Sheet => (0xB9C0C8, 1.0),
+        Ink::Body | Ink::Pin => (0xB9C0C8, 1.0),
+        Ink::SheetName | Ink::Reference => (0xECEEF1, 1.0),
+        Ink::Value => (0xAEB6BF, 1.0),
+        Ink::PinName => (0xC5CAD0, 1.0),
+        Ink::SheetFile => (0x7F8791, 1.0),
         Ink::SheetPin | Ink::SheetLabel => (0x9FE0BE, 1.0),
-        Ink::SheetField | Ink::Field => (0x85827A, 1.0),
+        Ink::SheetField | Ink::Field => (0x7F8791, 1.0),
         Ink::Bus => (0x5AA0F2, 1.0),
-        Ink::Wire | Ink::Junction => (0x58C48A, 1.0),
-        Ink::PinNumber => (0x9A978E, 1.0),
-        Ink::LocalLabel => (0x9FE0BE, 1.0),
+        Ink::Wire | Ink::Junction => (0x6DBE92, 1.0),
+        Ink::PinNumber => (0xDDB05C, 1.0),
+        Ink::LocalLabel => (0xA9DDC1, 1.0),
         Ink::GlobalLabel => (0xFF9A7D, 1.0),
-        Ink::Flag => (0x9A978E, 1.0),
+        Ink::Flag => (0x9BA2AB, 1.0),
         Ink::NoConnect => (0xFF9A7D, 1.0),
         Ink::NotFitted => (0xDC4B50, 0.8),
     };

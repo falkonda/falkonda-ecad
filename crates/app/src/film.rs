@@ -130,6 +130,12 @@ impl App {
         film.filter(|_| is_free)
     }
 
+    /// Where a tool of the toolbox is, in pixels.
+    pub fn place_of_tool(&self, tool: Command) -> Option<[f64; 2]> {
+        let r = self.ui.place(id(("tool", tool.name())))?;
+        Some([r.x + r.w / 2.0, r.y + r.h / 2.0].map(|v| f64::from(v * self.ui.scale)))
+    }
+
     /// The tool or line whose picture shows now.
     pub fn film_shown(&self) -> Option<Does> {
         let (does, since) = self.watched.at?;
@@ -153,34 +159,7 @@ impl App {
         (left > 0.0 && self.film_of(does).is_some()).then_some(left)
     }
 
-    /// Shows how the tool works in `area` under the tools. Gives `false` if there is no room.
-    pub(crate) fn show_film(&mut self, mut area: Area) -> bool {
-        let shown = self.film_shown().filter(|_| !self.has_list());
-        let Some(does) = shown else { return true };
-        let Some(film) = self.film_of(does) else { return true };
-        let style = text(theme::SMALL, theme::QUIET);
-        area.cut_top(14.0);
-        let k = area.w / SIZE[0];
-        let inner = area.w - 2.0 * theme::PADDING;
-        let lines = self.ui.wrapped(&film.words, inner, 6, style);
-        if area.h < SIZE[1] * k + 8.0 + lines.len() as f32 * STEP + 6.0 {
-            return false;
-        }
-        let whole = area;
-        self.play(&film, area.cut_top(SIZE[1] * k));
-        area.cut_top(8.0);
-        for line in &lines {
-            self.ui.text(area.cut_top(STEP).inset(theme::PADDING, 0.0), Side::Left, line, style);
-        }
-        // It comes softly, but the next one is there at once.
-        let near = self.ui.appear(id("film"));
-        if near < 1.0 {
-            self.ui.fill(whole, 0.0, theme::PANEL.fade(1.0 - near));
-        }
-        true
-    }
-
-    /// The same beside a tool, where the tools have no names or there is no room under them. Gives
+    /// Shows how a tool works, beside it. Gives
     /// `false` if there is nothing to show yet.
     pub(crate) fn film_beside(&mut self, under: Area, command: Command, window: Area) -> bool {
         if self.film_shown() != Some(Does::Run(command)) {

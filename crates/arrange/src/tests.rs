@@ -957,3 +957,208 @@ fn the_barrel_of_a_lying_socket_stands_in_front_of_the_board() {
     // Half a millimetre of board stays around the pads that hold it.
     assert_eq!((found.quarter, found.at), (1, 7_500_000));
 }
+
+/// The board with these tracks and vias added: ends, net, and whether they are locked.
+fn with_copper(board: &mut Board, tracks: &[(&str, &str, &str, bool)], vias: &[(&str, &str, bool)]) {
+    let locked = |is: bool| if is { "(locked yes) " } else { "" };
+    board.edit("Tracks", |e| {
+        for (a, b, net, lock) in tracks {
+            e.add(&format!(r#"(segment (start {a}) (end {b}) (width 0.2) {}(layer "F.Cu") (net "{net}"))"#, locked(*lock)))?;
+        }
+        for (at, net, lock) in vias {
+            e.add(&format!(r#"(via (at {at}) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") {}(net "{net}"))"#, locked(*lock)))?;
+        }
+        Ok::<_, ecad_board::EditError>(())
+    }).unwrap();
+}
+
+/// The board with all parts placed, each at its best place.
+fn settled() -> Board {
+    let mut board = board();
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    board
+}
+
+fn pad(b: &Board, name: &str, number: &str) -> String {
+    let f = b.footprints.iter().find(|f| f.reference() == name).unwrap();
+    let p = f.pads.iter().find(|p| p.number == number).unwrap().position;
+    format!("{} {}", f64::from(p.x) / 1e6, f64::from(p.y) / 1e6)
+}
+
+#[test]
+fn a_locked_way_to_a_via_goes_with_its_part() {
+    let mut board = settled();
+    let at = pad(&board, "C1", "2");
+    let (x, y) = at.split_once(' ').unwrap();
+    let via = format!("{x} {}", y.parse::<f64>().unwrap() + 0.6);
+    with_copper(&mut board, &[(&at, &via, "GND", true)], &[(&via, "GND", true)]);
+    let options = Options { only: Some([node(&board, "C1")].into()), ..Options::default() };
+    let mut plan = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+    let nodes = [board.tracks[0].node, board.vias[0].node];
+    plan.moves[0].to = plan.moves[0].from + pt(MM, 0);
+    let old = old_tracks(&board, &plan);
+    assert!(nodes.iter().all(|n| old.contains(n)), "{old:?}");
+    // It is still of use while the part stays.
+    plan.moves[0].to = plan.moves[0].from;
+    plan.moves[0].angle = plan.moves[0].from_angle;
+    assert!(old_tracks(&board, &plan).is_empty());
+}
+
+#[test]
+fn locked_tracks_between_parts_hold_them() {
+    let mut board = settled();
+    let (a, b) = (pad(&board, "R1", "2"), pad(&board, "D1", "1"));
+    with_copper(&mut board, &[(&a, &b, "LED_A", true)], &[]);
+    let before = ["R1", "D1"].map(|n| place(&board, n));
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    let old = old_tracks(&board, &best);
+    assert!(old.is_empty(), "{old:?}");
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    assert_eq!(["R1", "D1"].map(|n| place(&board, n)), before);
+    let problem = Problem::new(&board, Roles::of(&board), &Options::default());
+    let held: Vec<&str> = problem.parts.iter().filter(|p| p.is_held).map(|p| p.reference.as_str()).collect();
+    assert_eq!(held, ["R1", "D1"]);
+    // A person who asks for this part in particular gets it moved.
+    let only = Options { only: Some([node(&board, "R1")].into()), ..Options::default() };
+    let problem = Problem::new(&board, Roles::of(&board), &only);
+    assert!(!problem.parts.iter().find(|p| p.reference == "R1").unwrap().is_fixed);
+}
+
+#[test]
+fn parts_keep_off_locked_copper() {
+    let mut board = board();
+    // A long locked track across the middle of the board, and nothing else on its net.
+    with_copper(&mut board, &[("2 20", "30 8", "OTHER", true)], &[]);
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    assert!(best.no_room.is_empty());
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    let track = ecad_shape::Shape::track(board.tracks[0].start, board.tracks[0].end, 200_000);
+    let outlines = ecad_shape::item::Outlines::without_rules(&board, 5000);
+    for f in board.footprints.iter().filter(|f| f.reference() != "R9") {
+        for p in &f.pads {
+            let shape = outlines.shape(ecad_rules::Item::Pad(f, p), Layer::F_CU);
+            assert!(!shape.touches(&track, 0), "{} lies on the track", f.reference());
+        }
+    }
+}
+
+#[test]
+fn loose_tracks_under_a_part_that_moved_are_laid_again() {
+    let mut board = settled();
+    let options = Options { only: Some([node(&board, "R1")].into()), ..Options::default() };
+    let mut plan = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+    let to = pt(20 * MM, 25 * MM);
+    with_copper(&mut board, &[("15 24.4", "25 24.4", "TX", false), ("15 28", "25 28", "TX", false)], &[]);
+    plan.moves[0].to = to;
+    let old = old_tracks(&board, &plan);
+    assert_eq!(old, [board.tracks[0].node]);
+}
+
+/// The board with these texts printed on the front.
+fn with_texts(board: &mut Board, texts: &[(&str, &str)]) {
+    board.edit("Texts", |e| {
+        for (text, at) in texts {
+            e.add(&format!(r#"(gr_text "{text}" (at {at} 0) (layer "F.SilkS") (effects (font (size 0.8 0.8) (thickness 0.12))))"#))?;
+        }
+        Ok::<_, ecad_board::EditError>(())
+    }).unwrap();
+}
+
+/// The middle of a text, and the distance from there to a pad.
+fn from_text(b: &Board, text: &str, part: &str, number: &str) -> f64 {
+    let t = b.texts.iter().find(|t| t.text == text).unwrap();
+    let f = b.footprints.iter().find(|f| f.reference() == part).unwrap();
+    let p = f.pads.iter().find(|p| p.number == number).unwrap().position;
+    f64::from(t.position.x - p.x).hypot(f64::from(t.position.y - p.y)) / 1e6
+}
+
+#[test]
+fn labels_go_with_the_pins_they_speak_of() {
+    let mut board = settled();
+    // J1 stands upright at the right edge: its pins 1 to 3 lie below each other.
+    let pins = ["1", "2", "3"].map(|n| pad(&board, "J1", n));
+    let beside = pins.map(|p| {
+        let (x, y) = p.split_once(' ').unwrap();
+        format!("{} {y}", x.parse::<f64>().unwrap() - 4.5)
+    });
+    with_texts(&mut board, &[("TX", &beside[0]), ("GND", &beside[1]), ("3V3", &beside[2]), ("My board rev C", "20 28")]);
+    let before = from_text(&board, "TX", "J1", "1");
+    let title = board.texts.iter().find(|t| t.text.starts_with("My")).unwrap().position;
+    let j1 = node(&board, "J1");
+    let options = Options { only: Some([j1].into()), ..Options::default() };
+    let mut plan = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+    // To the left edge, the other way round.
+    let m = plan.moves.iter_mut().find(|m| m.node == j1).unwrap();
+    (m.to, m.angle) = (pt(5 * MM, 24 * MM), ecad_geom::Angle(270.0));
+    board.edit("Place", |e| plan.apply(e)).unwrap();
+    for (text, own) in [("TX", "1"), ("GND", "2"), ("3V3", "3")] {
+        let far = from_text(&board, text, "J1", own);
+        assert!(far < before + 2.0, "{text} is {far} mm away");
+        for other in ["1", "2", "3"].into_iter().filter(|o| *o != own) {
+            assert!(from_text(&board, text, "J1", other) > far, "{text} is nearer to pin {other}");
+        }
+        let t = board.texts.iter().find(|t| t.text == text).unwrap();
+        assert!(t.angle.0 == 0.0 || t.angle.0 == 90.0, "{text} lies at {}", t.angle.0);
+    }
+    // The title speaks of no part.
+    assert_eq!(board.texts.iter().find(|t| t.text.starts_with("My")).unwrap().position, title);
+}
+
+#[test]
+fn a_title_under_a_part_moves_to_a_free_place() {
+    let mut board = settled();
+    with_texts(&mut board, &[("Falling water rev 2", "12 26")]);
+    let r1 = node(&board, "R1");
+    let options = Options { only: Some([r1].into()), ..Options::default() };
+    let mut plan = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+    plan.moves.iter_mut().find(|m| m.node == r1).unwrap().to = pt(12 * MM, 26 * MM);
+    board.edit("Place", |e| plan.apply(e)).unwrap();
+    let t = &board.texts[0];
+    let room = ecad_shape::item::text(t, &t.text, 5000).bounds();
+    let outlines = ecad_shape::item::Outlines::without_rules(&board, 5000);
+    for f in &board.footprints {
+        for p in &f.pads {
+            let pad = outlines.shape(ecad_rules::Item::Pad(f, p), Layer::F_CU).bounds();
+            assert!(!pad.touches(&room), "the title lies on {}", f.reference());
+        }
+    }
+    let from = f64::from(t.position.x - 12 * MM).hypot(f64::from(t.position.y - 26 * MM)) / 1e6;
+    assert!((0.5..8.0).contains(&from), "{from}");
+}
+
+#[test]
+fn a_part_that_stands_out_over_the_edge_stays() {
+    // Its left third is off the board, as with the antenna of a radio module.
+    let body = r#"(fp_rect (start -9 -4) (end 5 4) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))"#;
+    let name = r#"(property "Reference" "U1""#;
+    let text = settled().doc.write(Default::default());
+    assert!(text.contains(name));
+    let mut board = Board::parse(text.replace(name, &format!("{body}{name}"))).unwrap();
+    let u1 = node(&board, "U1");
+    let (from, angle) = place(&board, "U1");
+    board.edit("Out", |e| {
+        e.rotate(&[u1], from, ecad_geom::Angle(-angle))?;
+        e.translate(&[u1], pt(6 * MM - from.x, 0))
+    }).unwrap();
+    let at = place(&board, "U1");
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    assert_eq!(place(&board, "U1"), at);
+    let all = Options { move_connectors: true, ..Options::default() };
+    let problem = Problem::new(&board, Roles::of(&board), &all);
+    assert!(!problem.parts.iter().find(|p| p.reference == "U1").unwrap().is_fixed);
+}
+
+#[test]
+fn parts_stay_on_the_front_while_they_fit() {
+    let text = board().doc.write(Default::default());
+    let on_back = |edge: &str| {
+        let board = Board::parse(text.replace("(end 40 30)", edge)).unwrap();
+        let options = Options { move_connectors: true, ..Options::default() };
+        let found = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+        (found.moves.iter().filter(|m| m.flips).count(), found.no_room.len())
+    };
+    assert_eq!(on_back("(end 40 30)"), (0, 0));
+    assert_eq!(on_back("(end 14 13)"), (0, 0));
+}

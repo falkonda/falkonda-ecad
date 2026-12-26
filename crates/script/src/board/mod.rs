@@ -20,7 +20,7 @@ use kern_script::world::{Call, Datum, Refusal, Thing, Words, World};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-const KINDS: [(&str, &str); 9] = [
+const KINDS: [(&str, &str); 10] = [
     ("board", "the board"),
     ("part", "a part"),
     ("pad", "a pad"),
@@ -30,6 +30,7 @@ const KINDS: [(&str, &str); 9] = [
     ("zone", "a zone"),
     ("drawing", "a drawing"),
     ("label", "a text on the board"),
+    crate::words::KIND,
 ];
 const BOARD: u8 = 0;
 const PART: u8 = 1;
@@ -40,11 +41,13 @@ const VIA: u8 = 5;
 const ZONE: u8 = 6;
 const DRAWING: u8 = 7;
 const LABEL: u8 = 8;
+const BOOK: u8 = 9;
 
 pub static WORDS: LazyLock<Words> = LazyLock::new(|| {
     Words::new(
         &KINDS,
-        "
+        crate::words::behind(
+            "
 board board
 selected list
 part(ref:str) part
@@ -128,6 +131,7 @@ net.w() num
 net.clearance() num
 net.via() list
 ",
+        ),
     )
 });
 
@@ -157,6 +161,7 @@ pub struct BoardWorld<'e, 'b> {
     /// With the number of nets they were read for.
     rules: Option<(usize, Rules)>,
     libraries: Option<ecad_library::Libraries>,
+    books: crate::words::Books,
     pub changed: bool,
     /// Copper has changed, or what it has to stay away from.
     copper: bool,
@@ -183,6 +188,7 @@ impl<'e, 'b> BoardWorld<'e, 'b> {
             spots: None,
             rules: None,
             libraries: None,
+            books: Default::default(),
             changed: false,
             copper: false,
         }
@@ -614,6 +620,15 @@ impl World for BoardWorld<'_, '_> {
     }
 
     fn call(&mut self, mut c: Call) -> Result<Datum, Refusal> {
+        match &c.on {
+            Some(Datum::Text(own)) => {
+                let own = own.clone();
+                return crate::words::of_text(&own, c);
+            }
+            Some(Datum::Thing(t)) if t.kind == BOOK => return self.books.call(*t, c),
+            None if c.word() == "book" => return Ok(self.books.open(BOOK)),
+            _ => {}
+        }
         let Some(Datum::Thing(t)) = c.on else { return self.all(c) };
         match t.kind {
             BOARD => return self.of_board(&c),
@@ -635,6 +650,9 @@ impl World for BoardWorld<'_, '_> {
     }
 
     fn show(&mut self, t: Thing, full: bool) -> String {
+        if t.kind == BOOK {
+            return self.books.show(t, full);
+        }
         let shown = match t.kind {
             BOARD => Ok(if full { self.show_board() } else { "the board".to_owned() }),
             NET => Ok(self.show_net(t, full)),

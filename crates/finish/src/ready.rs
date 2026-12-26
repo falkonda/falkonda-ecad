@@ -1,5 +1,6 @@
 //! What a board needs before its parts get their places.
 
+use crate::fine::fit_chips;
 use crate::ground::add_ground;
 use crate::layers::{told, with_planes};
 use ecad_board::{Board, EditError, Footprint, Layer};
@@ -19,7 +20,7 @@ pub struct Ready {
     pub layers: Option<String>,
     /// What its fast signals get. The board goes by it, but no file is written yet.
     pub signals: Plan,
-    /// What was done to pins of a part that are too close for the mains or an isolation.
+    /// What was done for chips with close pins, and to pins that are too close for the mains or an isolation.
     pub rooms: Vec<String>,
     /// Nobody drew tracks on it.
     is_bare: bool,
@@ -54,12 +55,13 @@ pub fn ready(
     if !signals.is_empty() {
         signals.try_on(&mut board);
     }
+    let sizes = if is_bare { fit_chips(&mut board, &roles) } else { None };
     let circuits = ecad_isolation::circuits(&board, &Roles::of(&board));
     let rooms = if is_bare { ecad_isolation::make_room(&mut board, &circuits)? } else { Vec::new() };
     if !rooms.is_empty() {
         roles = Roles::with_hints(&board, drawn);
     }
-    let rooms = rooms.into_iter().map(|r| r.text).collect();
+    let rooms = sizes.into_iter().chain(rooms.into_iter().map(|r| r.text)).collect();
     let gaps = ecad_isolation::gaps(&board, &circuits);
     if !gaps.is_empty() {
         gaps.try_on(&mut board);
@@ -96,6 +98,27 @@ pub fn marked(board: Board) -> Board {
 pub fn is_open(board: &Board) -> bool {
     let is_bare = board.tracks.is_empty() && board.vias.is_empty();
     is_bare && (!has_outline(board) || placed(board).is_empty())
+}
+
+/// The board without its edge and without copper, to see how small it could be, and whether the edge was
+/// a circle. Nothing if no edge was drawn, or if people have reasons for it that we can see: cutouts, an
+/// edge that is locked or belongs to a part, or parts that are locked.
+pub fn with_open_edge(board: &Board) -> Option<(Board, bool)> {
+    let edge: Vec<&ecad_board::Shape> = board.shapes.iter().filter(|s| s.layers.contains(Layer::EDGE)).collect();
+    let closed = board_area(board, 50_000);
+    let is_given = edge.iter().any(|s| s.locked) || board.footprints.iter().any(|f| {
+        f.locked || f.shapes.iter().any(|s| s.layers.contains(Layer::EDGE))
+    });
+    if edge.is_empty() || is_given || !closed.is_good || closed.area.rings().count() != 1 {
+        return None;
+    }
+    let is_round = matches!(edge[..], [s] if matches!(s.geometry, ecad_board::Geometry::Circle { .. }));
+    let tracks = board.tracks.iter().map(|t| t.node).chain(board.vias.iter().map(|v| v.node));
+    let areas = board.zones.iter().filter(|z| z.keepout.is_none()).map(|z| z.node);
+    let gone: Vec<NodeId> = edge.iter().map(|s| s.node).chain(tracks).chain(areas).collect();
+    let mut open = board.clone();
+    open.edit("Leave the edge open", |e| e.delete(&gone)).ok()?;
+    Some((open, is_round))
 }
 
 /// The parts of a board that somebody put there: they are on it, locked, or have tracks. Without an

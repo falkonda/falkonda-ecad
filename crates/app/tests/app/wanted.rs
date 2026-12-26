@@ -4,7 +4,7 @@ use crate::auto::BOARD;
 use crate::person::Person;
 use ecad_app::app::Command;
 use ecad_app::document::Document;
-use ecad_app::input::{Button, Event, Key};
+use ecad_app::input::{Event, Key};
 use ecad_autoroute::wishes::Wishes;
 use std::path::PathBuf;
 
@@ -36,10 +36,7 @@ fn a_net_that_is_left_to_the_person_gets_no_tracks() {
     p.clicks(15.0, 10.0);
     p.wait(0.1);
     assert_eq!(p.app.wishes(), &Wishes::default());
-    // "Leave them to me"
-    p.does(Event::Pointer([200.0, 264.0]));
-    p.does(Event::Press(Button::Left));
-    p.does(Event::Release(Button::Left));
+    p.clicks_button("Leave them to me");
     p.wait(0.1);
     let wished = Wishes { skip: vec!["/A".into()], ..Wishes::default() };
     assert_eq!(p.app.wishes(), &wished);

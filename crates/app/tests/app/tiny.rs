@@ -98,11 +98,8 @@ fn a_schematic_fits_any_window() {
 fn panels_come_back_by_their_button() {
     let file = board_file("tiny-button");
     let mut p = at_board(&file);
-    let size = SIZES[0].map(f64::from);
     for shown in [false, true] {
-        p.does(Event::Pointer([size[0] - 20.0, 20.0]));
-        p.does(Event::Press(Button::Left));
-        p.does(Event::Release(Button::Left));
+        p.clicks_button(Command::Panels.name());
         p.wait(0.02);
         assert_eq!(p.app.panels, shown);
     }

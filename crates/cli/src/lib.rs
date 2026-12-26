@@ -278,7 +278,8 @@ ecad: tools for KiCad boards and schematics
   ecad why BOARD PLACE...       why the things there are as they are: what they join or serve, why
                                 they go that way, and why this wide; as in R5, 120.5,80 or a net
   ecad arrange BOARD [-o FILE]  find the best places for the parts
-      --route                   also route the best few, and take the one that comes out best
+      --route                   also route the best few, and take the one that comes out best;
+                                without -o it goes to BOARD-arranged.kicad_pcb
       --seconds NUMBER          stop routing then
       --why                     say for each part why it goes there
       --all                     also move connectors and holes that are on the board
@@ -319,6 +320,8 @@ ecad: tools for KiCad boards and schematics
                                 out; \"no\" is on the same layer only
       --save                    keep all this in the project, for the next time and the window
       --no-wishes               without what the project holds, this time
+      --costs                   lay it a second time without your wishes, to say what they cost;
+                                done by itself where laying takes less than 20 s
   ecad track BOARD FROM TO...   lay a track between pads and points such as U1.3 and 120.5,80, and
                                 push others aside; \"via\" after a point changes sides there, or
                                 goes to the layer that follows, as in 120.5,80 via In2.Cu
@@ -394,6 +397,13 @@ pub fn run() -> ExitCode {
     end_with_the_reader();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Work of many minutes must not end at a folder that is not there.
+    if let Some(folder) = args.windows(2).find(|w| w[0] == "-o").and_then(|w| std::path::Path::new(w[1]).parent()) {
+        if let Err(e) = std::fs::create_dir_all(folder) {
+            eprintln!("{}: {e}", folder.display());
+            return ExitCode::from(2);
+        }
+    }
     let outcome: Outcome = match args.as_slice() {
         ["roundtrip", "-v", paths @ ..] if !paths.is_empty() => roundtrip::run(paths, true),
         ["roundtrip", paths @ ..] if !paths.is_empty() => roundtrip::run(paths, false),
@@ -470,6 +480,14 @@ pub fn run() -> ExitCode {
             Ok(ExitCode::from(2))
         }
     };
+    // A board under a new name goes by the same rules as the one it came from.
+    let boards = || args.iter().skip(1).filter(|a| a.ends_with(".kicad_pcb"));
+    let out = args.windows(2).find(|w| w[0] == "-o" && w[1].ends_with(".kicad_pcb")).map(|w| w[1]);
+    if let (Ok(_), Some(out), Some(from)) = (&outcome, out, out.and_then(|out| boards().find(|b| **b != out))) {
+        if let Err(e) = ecad_finish::bring(from.as_ref(), out.as_ref()) {
+            eprintln!("{out}: its rules could not be copied: {e}");
+        }
+    }
     outcome.unwrap_or_else(|e| {
         eprintln!("error: {e}");
         ExitCode::FAILURE

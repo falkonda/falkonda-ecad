@@ -3,7 +3,7 @@
 //! `shot BOARD WIDTH HEIGHT SCALE STEP...` where a step is one of
 //! `at X Y`, `press`, `release`, `click`, `middle`, `wheel N`, `key NAME`, `type TEXT`, `new FOLDER/NAME`, `drop FILE`,
 //! `ctrl`, `shift`, `alt`, `up`, `wait SECONDS`, `sleep SECONDS` for work in the background, `models` until all 3D models
-//! are read, `router` until the router is done, `whole` until the whole board is made, `power` until the simulation is, `layouts` until those to choose from are known, `live` until the board runs, `save FILE`, `time`, and `took` for the step before
+//! are read, `router` until the router is done, `whole` until the whole board is made, `power` until the simulation is, `layouts` until those to choose from are known, `layout N` to take one, `live` until the board runs, `save FILE`, `time`, and `took` for the step before
 //! it. `strip X Y WIDTH HEIGHT N SECONDS` takes N pictures of a place while something moves, and `sheet FILE` saves
 //! all strips below each other. Places are in points.
 
@@ -122,6 +122,11 @@ fn main() -> Outcome<()> {
                 }
                 println!("router {:7.1} ms", from.elapsed().as_secs_f64() * 1e3);
             }
+            // Takes a layout by its number, from 0.
+            "layout" => {
+                run.app.choose_layout(next()?.parse()?);
+                run.settle(0.2);
+            }
             // Until the layouts to choose from are known. Says when there are better ones.
             "layouts" => {
                 let from = Instant::now();
@@ -135,6 +140,7 @@ fn main() -> Outcome<()> {
                         old = new;
                     }
                 }
+                run.app.layout_words().iter().for_each(|l| println!("  {l}"));
             }
             // Until the simulation of the board has answered.
             "power" => {
