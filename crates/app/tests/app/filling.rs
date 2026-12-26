@@ -137,6 +137,7 @@ fn an_answer_stays_when_copper_follows() {
     p.clicks(10.0, 10.0);
     p.presses(Key::Letter('m'));
     p.clicks(25.0, 10.0);
+    p.wait(0.01);
     // It asks before the copper has followed.
     p.presses(Key::Letter('?'));
     assert!(p.app.asked().is_some());
