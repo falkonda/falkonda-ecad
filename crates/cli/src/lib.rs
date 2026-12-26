@@ -396,6 +396,9 @@ pub fn run() -> ExitCode {
         ["new", path] => new::run(path),
         ["netlist", schematic] => netlist::run(schematic),
         ["simulate", board, options @ ..] if board.ends_with(".kicad_pcb") => bench::run(board, options),
+        ["simulate", file, options @ ..] if simulate::is_netlist(file) => {
+            simulate::run_netlist(file, options)
+        }
         ["simulate", schematic, options @ ..] => simulate::run(schematic, options),
         ["live", board, words @ ..] => live::run(board, words),
         ["erc", schematic, options @ ..] => erc::run(schematic, options),

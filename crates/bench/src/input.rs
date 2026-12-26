@@ -179,7 +179,10 @@ fn battery_volts(text: &str) -> f64 {
         return volts;
     }
     let is = |words: &[&str]| words.iter().any(|w| text.contains(w));
-    if is(&["CR20", "CR16", "CR12", "CR24", "COIN", "LITHIUM_PRIMARY"]) {
+    if is(&[
+        "CR20", "CR16", "CR12", "CR24", "BR20", "BR12", "ML20", "ML16", "ML12", "ML6", "MS62", "MS92",
+        "VL20", "VL12", "COIN", "LITHIUM_PRIMARY",
+    ]) {
         3.0
     } else if is(&["9V", "PP3"]) {
         9.0

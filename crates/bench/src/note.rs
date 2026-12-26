@@ -305,8 +305,17 @@ impl Bench<'_> {
     /// What the copper takes too much of, or doesn't reach. `most` belongs to `losses`.
     pub fn copper_notes(&self, most: &State, losses: &Losses) -> Vec<Note> {
         let view = self.view();
+        /// More nets than that without their copper, and the board isn't routed yet.
+        const FEW: usize = 6;
         let mut out = Vec::new();
-        for w in losses.ways.iter().filter(|w| !w.apart.is_empty()) {
+        let open = losses.ways.iter().filter(|w| !w.apart.is_empty()).count();
+        if open > FEW {
+            let text = format!(
+                "{open} supplies have no copper yet to some of their parts, so what is lost there is missing."
+            );
+            out.push(Note { part: None, net: None, during: None, is_bad: true, text });
+        }
+        for w in losses.ways.iter().filter(|w| !w.apart.is_empty() && open <= FEW) {
             let names: Vec<String> = w.apart.iter().take(5).map(|&p| view.name(p)).collect();
             let more = if w.apart.len() > names.len() { " and others" } else { "" };
             let text = format!(

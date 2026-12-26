@@ -652,3 +652,54 @@ pub(crate) fn name(unknown: &Unknown) -> String {
         Unknown::Current(element) => format!("i({element})"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ecad_spice::{Dialect, Netlist};
+
+    /// A converter that is short of voltage, and amplifiers in a row that hang on it.
+    #[test]
+    fn letting_go_slowly_comes_to_the_same_rest() {
+        let mut text = "amplifiers
+            Vin in 0 12
+            Rin in vin 0.05
+            Bc xc 0 V=max(0,min(5+20*(5-v(vp)),0.98*v(vin)))
+            Rc xc yc 1e-3
+            Vc yc vp 0
+            Bic vin 0 I=max(0,v(vp)*i(Vc))/0.88/max(0.5,v(vin))*min(1,max(0,2*v(vin)))
+            Rr vp o0 3k
+            Rq o0 0 1k\n"
+            .to_owned();
+        for i in 1..=6 {
+            let before = i - 1;
+            text += &format!(
+                "B{i} x{i} 0 V=v(vp)/2+0.49*v(vp)*tanh(1e4*v(o{before},o{i}))
+                V{i} x{i} y{i} 0
+                Ro{i} y{i} o{i} 50
+                Rl{i} o{i} 0 1k
+                Bh{i} vp 0 I=max(0,i(V{i}))\n"
+            );
+        }
+        let netlist = Netlist::parse(&(text + ".end\n"), Dialect::LTSPICE_PSPICE).unwrap();
+        let circuit = netlist.circuit(27.0).unwrap();
+        let mut found = Vec::new();
+        for is_slow in [false, true] {
+            let mut engine = Engine::new(&circuit, Options::default(), 300.15).unwrap();
+            engine.sim.goal = Goal::OperatingPoint;
+            if is_slow {
+                engine.let_go_slowly(100).unwrap();
+            } else {
+                engine.rest(Goal::OperatingPoint, 100).unwrap();
+            }
+            let at = |node: &str| {
+                engine.unknowns.iter().position(|u| name(u) == format!("v({node})")).unwrap()
+            };
+            found.push([engine.sim.x[at("vp")], engine.sim.x[at("o6")]]);
+        }
+        let [direct, slow] = found[..] else { unreachable!() };
+        // 5 V and a bit, as the loop of the converter has a gain of 20, and a quarter of that.
+        assert!((direct[0] - 5.0).abs() < 0.01 && (direct[1] - 1.25).abs() < 0.01, "{direct:?}");
+        assert!((direct[0] - slow[0]).abs() < 1e-4 && (direct[1] - slow[1]).abs() < 1e-4, "{slow:?}");
+    }
+}

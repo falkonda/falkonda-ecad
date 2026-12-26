@@ -44,6 +44,7 @@ mod report;
 mod stand;
 mod state;
 mod time;
+mod told;
 mod triangle;
 mod view;
 mod warm;
@@ -225,9 +226,11 @@ impl<'a> Bench<'a> {
                 }
             }
         }
+        b.spare_makers();
         b.inputs(&mut rails, &mut inputs, true);
         let (wanted, _) = input::wanted(&b, &rails);
         let switched = b.turn_on(&mut rails, &wanted);
+        told::take(&mut b, &rails);
         for &(part, amps) in &settings.parts {
             set_load(&mut b, part, amps);
         }

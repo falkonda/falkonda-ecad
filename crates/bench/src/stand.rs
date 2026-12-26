@@ -153,6 +153,11 @@ const P_FIELD: [&str; 27] = [
     "SI2301", "SI2305", "SI2307", "SI2323", "SI4435", "DMG2305", "DMP", "IRLML64", "IRLML93",
     "IRLML52", "BSS84", "FDN340", "FDN338", "IRF9", "IRF49", "IRF53", "TP0610",
 ];
+/// Flat ones with their metal on the board, which hold the transistors with the least resistance.
+const POWER_PACKAGES: [&str; 11] = [
+    "TDSON", "TSDSON", "POWERPAK", "LFPAK", "PQFN", "PDFN", "WPAK", "SUPERSO8", "TO-252", "TO-263",
+    "DPAK",
+];
 const PNP: [&str; 29] = [
     "PNP", "BC556", "BC557", "BC558", "BC559", "BC807", "BC856", "BC857", "BC858", "BC859",
     "BC860", "BC327", "BC328", "BC307", "2N3906", "2N2907", "3906", "2907", "S8550", "MPSA92",
@@ -553,6 +558,8 @@ impl Builder<'_> {
                 let (starts, ohms) = match (is_small, is_large) {
                     (true, _) => (1.6, 2.0),
                     (_, true) => (3.0, 0.03),
+                    _ if has(about, &POWER_PACKAGES) => (1.8, 0.006),
+                    _ if has(about, &["SOIC-8", "SO-8", "SOP-8"]) => (1.8, 0.015),
                     _ => (1.2, 0.04),
                 };
                 let does = Does::Field { is_n: !is_p, starts, ohms };
