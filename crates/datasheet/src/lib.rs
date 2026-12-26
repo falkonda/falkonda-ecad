@@ -2,6 +2,7 @@
 
 pub mod balls;
 pub mod book;
+pub mod copper;
 pub mod ecad;
 pub mod electrical;
 pub mod ends;

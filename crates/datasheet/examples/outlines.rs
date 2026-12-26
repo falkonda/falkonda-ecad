@@ -17,6 +17,9 @@ fn main() {
                 .map(|k| format!("{k} {}", o.answer(k).replace("0..", "..")))
                 .collect();
             println!("    {}", all.join("; "));
+            let letters: Vec<String> =
+                o.letters.iter().map(|(l, s)| format!("{l} {}", s.nominal)).collect();
+            println!("    LETTERS {}", letters.join(", "));
             o.doubts.iter().for_each(|d| println!("    DOUBT {d}"));
         }
     }

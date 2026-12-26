@@ -3,6 +3,7 @@
 //! drawing, `TX00055.001`. The table of order numbers names the packages in the same way, so it is
 //! known which product comes in which. The name repeats the size of the body, which is a check.
 
+use crate::copper;
 use crate::ends::Order;
 use crate::outline::{self, Outline, family};
 use crate::page::{Page, Word};
@@ -131,8 +132,7 @@ pub fn read(page: &Page, number: usize) -> Option<Outline> {
             doubts.push(format!("the body is not that in the name {title}"));
         }
     }
-
-    Some(Outline {
+    let mut out = Outline {
         family: name.family.to_owned(),
         code: plain(title.split(" (").next().unwrap_or(&title)),
         title,
@@ -142,7 +142,18 @@ pub fn read(page: &Page, number: usize) -> Option<Outline> {
         sizes,
         doubts,
         page: number,
-    })
+    };
+    // Contacts without leads are often of several lengths or at odd places. The table then has more
+    // letters than a plain footprint, which must not hide that.
+    let is_no_lead = matches!(out.form, Form::NoLeadTwo | Form::NoLeadFour);
+    let differs = match copper::differs(&out, page) {
+        None if is_no_lead && !out.sizes.contains_key("turned") => {
+            Some("the drawing of the copper couldn't be compared".to_owned())
+        }
+        d => d.flatten(),
+    };
+    out.doubts.extend(differs);
+    Some(out)
 }
 
 type Sizes = BTreeMap<&'static str, Vec<Size>>;

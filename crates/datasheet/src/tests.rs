@@ -706,6 +706,50 @@ fn leads_that_lie_flat_go_below_the_body() {
     assert_eq!(o.answer("flat"), "1");
 }
 
+/// The drawing of the copper shows what a table of sizes can hide.
+#[test]
+fn contacts_at_odd_places_are_found_in_the_drawing_of_the_copper() {
+    let rows: [&[&str]; 11] = [
+        &["Symbol", "MIN", "NOM", "MAX"],
+        &["A", "0.700", "0.750", "0.800"],
+        &["A1", "0.000", "0.020", "0.050"],
+        &["b", "0.200", "0.250", "0.300"],
+        &["D", "1.900", "2.000", "2.100"],
+        &["E", "1.900", "2.000", "2.100"],
+        &["D1", "1.100", "1.200", "1.300"],
+        &["E1", "0.500", "0.600", "0.700"],
+        &["e", "0.600", "0.650", "0.700"],
+        &["L", "0.250", "0.300", "0.350"],
+        &["k", "0.200", "0.400", "0.600"],
+    ];
+    // Middles and sizes of the copper in millimetres.
+    let read = |odd: f64, metals: &[f64]| {
+        let mut p = sg_package("TDFN-2×2-6L", &rows);
+        write(&mut p, 380.0, 460.0, 9.0, "RECOMMENDED LAND PATTERN");
+        for x in [-0.65, 0.0, 0.65] {
+            for y in [-0.95, 0.95] {
+                let x = if (x, y) == (0.65, 0.95) { x + odd } else { x };
+                pad(&mut p, [x, y], [0.24, 0.6]);
+            }
+        }
+        metals.iter().for_each(|x| pad(&mut p, [*x, 0.0], [1.2 / metals.len() as f64 - 0.2, 0.6]));
+        outline::read(&[p]).remove(0).doubts
+    };
+    assert_eq!(read(0.0, &[0.0]), [""; 0]);
+    assert!(read(0.3, &[0.0])[0].contains("a pad is"), "{:?}", read(0.3, &[0.0]));
+    assert_eq!(read(0.0, &[-0.35, 0.35]), ["8 pads are drawn"]);
+}
+
+/// A pad of the copper that a maker recommends, at 30 points per millimetre.
+fn pad(page: &mut Page, at: [f64; 2], size: [f64; 2]) {
+    let [x, y] = [430.0 + 30.0 * at[0], 380.0 + 30.0 * at[1]];
+    let [w, h] = size.map(|s| 15.0 * s);
+    for s in [-1.0, 1.0] {
+        page.across.push(Rule { at: y + s * h, from: x - w, to: x + w });
+        page.down.push(Rule { at: x + s * w, from: y - h, to: y + h });
+    }
+}
+
 /// Two drawings with other pins, each with what it is for below it.
 #[test]
 fn two_pin_orders_of_a_package_are_told_apart() {
