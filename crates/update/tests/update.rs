@@ -204,6 +204,33 @@ fn a_changed_footprint_takes_the_place_of_the_old() {
 }
 
 #[test]
+fn a_board_stands_in_for_a_library_that_is_gone() {
+    let p = Project::new("lend");
+    let options = Options::default();
+    let mut board = Board::parse(EMPTY).unwrap();
+    let one = symbol("R1", 1, 50, "10k", "Parts:Small");
+    apply(&mut board, &p.components(&[one.clone()], "MID"), &[], &p.libraries(), &options).unwrap();
+    fs::remove_dir_all(p.0.join("parts.pretty")).unwrap();
+
+    // Another one of the same kind is a copy of the first, which is told.
+    let two = p.components(&[one, symbol("R2", 2, 100, "1k", "Parts:Small")], "MID");
+    let report = apply(&mut board, &two, &[], &p.libraries(), &options).unwrap();
+    assert_eq!(board.footprints.len(), 2);
+    assert_eq!(net(&board, "R2", 0), "/MID");
+    let notes: Vec<String> = report.notes.iter().map(ToString::to_string).collect();
+    assert_eq!(notes, ["No library has the footprint Parts:Small of R2, so it is copied from board.kicad_pcb"]);
+
+    // A new board has them only if the old one is asked.
+    let mut libraries = p.libraries();
+    let mut new = Board::parse(EMPTY).unwrap();
+    let report = preview(&mut new, &two, &[], &libraries, &options).unwrap();
+    assert!(report.notes.iter().filter(|n| n.kind.is_error()).count() == 2);
+    assert_eq!(ecad_update::lend(&mut libraries, &board), ["Parts:Small"]);
+    apply(&mut new, &two, &[], &libraries, &options).unwrap();
+    assert_eq!(new.footprints.len(), 2);
+}
+
+#[test]
 fn parts_without_a_symbol_go_only_when_asked() {
     let p = Project::new("extra");
     let mut board = Board::parse(EMPTY).unwrap();

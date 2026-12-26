@@ -1,16 +1,18 @@
 use crate::Options;
 use crate::arrange::{Yard, extent};
 use crate::follow::Joined;
+use crate::lend::lent;
 use crate::links::paths;
 use crate::parts::{self, quoted_all, text_of};
 use crate::report::{Change, Note, NoteKind, Report, What};
 use ecad_board::{Edit, EditError, Footprint};
 use ecad_edit::values::quoted;
 use ecad_geom::Rect;
-use ecad_library::{Libraries, LibraryError};
+use ecad_library::Libraries;
 use ecad_schematic::{Component, Terminal, Variant};
 use ecad_sexpr::{Doc, NodeId};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 
 /// Before this version, properties held what now has a place of its own.
 const OLD_PROPERTIES: u32 = 20230620;
@@ -78,6 +80,8 @@ struct Placed {
 
 struct Source {
     doc: Doc,
+    /// The board it is from, if no library has it.
+    board: Option<PathBuf>,
     extent: Rect,
 }
 
@@ -281,10 +285,13 @@ impl Run<'_, '_> {
 
     /// Reads a footprint from its library, once.
     fn source(&mut self, id: &str) -> Result<&Source, String> {
-        let libraries = self.libraries;
+        let (libraries, here) = (self.libraries, &*self.e);
         let read = |id: &str| {
-            let f = libraries.footprint(id).map_err(|e: LibraryError| e.to_string())?;
-            Ok(Source { extent: extent(&Footprint::of_library(&f.doc)), doc: f.doc })
+            let f = libraries.footprint(id);
+            // The board may have the same one already.
+            let f = f.or_else(|why| lent(here.board(), id).ok_or(why)).map_err(|e| e.to_string())?;
+            let board = f.path.extension().is_some_and(|e| e == "kicad_pcb").then_some(f.path);
+            Ok(Source { extent: extent(&Footprint::of_library(&f.doc)), doc: f.doc, board })
         };
         self.sources.entry(id.to_owned()).or_insert_with(|| read(id)).as_ref().map_err(Clone::clone)
     }
@@ -333,8 +340,8 @@ impl Run<'_, '_> {
     }
 
     fn add(&mut self, c: &Component, name: &str) -> Result<Option<NodeId>, EditError> {
-        let (doc, extent) = match self.source(name) {
-            Ok(s) => (s.doc.clone(), s.extent),
+        let (doc, extent, board) = match self.source(name) {
+            Ok(s) => (s.doc.clone(), s.extent, s.board.clone()),
             Err(why) => {
                 let kind = NoteKind::FootprintNotFound { footprint: name.to_owned(), why };
                 self.note(None, &c.reference, kind);
@@ -344,6 +351,10 @@ impl Run<'_, '_> {
         let node = self.e.add_footprint(&doc, name)?;
         self.added.push((node, c.sheet, extent));
         self.change(node, &c.reference, What::Added { footprint: name.to_owned() });
+        if let Some(board) = board {
+            let board = board.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.note(Some(node), &c.reference, NoteKind::FromBoard { footprint: name.to_owned(), board });
+        }
         Ok(Some(node))
     }
 

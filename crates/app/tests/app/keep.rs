@@ -68,6 +68,10 @@ fn a_part_is_kept_where_it_is_in_both_halves() {
     assert_eq!((said(&p, "R1"), noted(&mut p, "R1")), (Some(kept.clone()), Some(kept.clone())));
 
     // All parts are placed anew around it, once another layout is picked for the finished board.
+    // The app had put all where they are best, so one of them has to stand worse first.
+    picks(&mut p, "R3");
+    p.app.run(Command::Turn);
+    p.wait(0.1);
     p.app.select(Vec::new());
     let steps = p.doc().board.doc.write(Default::default());
     p.app.run(Command::Arrange);

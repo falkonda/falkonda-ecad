@@ -36,8 +36,11 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     }
     let design = Design::load(schematic)?;
     design.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
-    let libraries = Libraries::for_project(schematic.parent().unwrap_or(Path::new("")));
+    let mut libraries = Libraries::for_project(schematic.parent().unwrap_or(Path::new("")));
     libraries.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
+    crate::parts::lend_beside(&mut libraries, schematic)?;
+    // Before the minutes that the boards take.
+    let missing = crate::parts::tell_missing(&design, &libraries);
     let compute = Compute::new(Choice::default());
     let (all, is_stopped) = follow(seconds, |watch| {
         let mut made = |l: &Layout| println!("{:12} {}", l.name, line(l));
@@ -57,6 +60,10 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
         eprintln!("The time was up before everything was tried");
     }
     println!("All of them are in {}", folder.display());
+    if missing > 0 {
+        eprintln!("None of them is complete: {missing} parts are missing on each, see the top");
+        return Ok(ExitCode::FAILURE);
+    }
     Ok(ExitCode::SUCCESS)
 }
 

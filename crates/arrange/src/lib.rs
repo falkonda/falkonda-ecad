@@ -56,7 +56,7 @@ pub use here::Here;
 pub use tall::broken;
 pub use wish::{Broken, FIELD, Wish};
 pub use proposal::{PartMove, Proposal, old_tracks};
-pub use trial::{Prepare, Trial, place_and_route, place_and_route_with, smallest, try_out, try_out_with};
+pub use trial::{Prepare, Trial, place_and_route, place_and_route_from, place_and_route_with, smallest, try_out, try_out_with};
 
 use anneal::{Found, Plan, Start, search};
 use ecad_board::Board;
