@@ -1,0 +1,39 @@
+# Schematics
+
+| To | Press |
+| --- | --- |
+| place a part | `A`, then search for a name, a value or what it does |
+| draw a wire | `W`, then click one pin and the other |
+| place ground or a supply | `P` |
+| name a net | `L`; wires with the same name belong together |
+| set a value | `V` |
+| mark a pin as unused | `X` |
+| number all parts | `Shift N` |
+
+## Let Falkonda draw the boring parts
+
+**Draw what a chip needs** (`Shift A`) adds the capacitors and resistors that belong around a chip, already
+wired. It says why, and how sure it is:
+
+```text
+$ ecad around weather-station.kicad_sch
+U5 pin 2 VCC: capacitor 100nF to ground
+  feeds the short bursts of current that the chip takes; put it right at the pin
+  72% sure: 51 of 75 open designs with a pin of this name have it
+```
+
+`ecad around FILE --add` draws them.
+
+## Order
+
+- **Tidy up the page** (`Shift T`) puts parts and wires in good order. What is connected stays the same.
+- **Blocks** (`Shift B`) are circuits to use again. A USB-C input and supplies are ready-made.
+- **Follow a signal** (`S`) shows its way through all sheets.
+- **Variants** (`Shift V`) are the same board with other parts on it.
+
+## Mistakes
+
+```sh
+ecad erc my-board.kicad_sch        # electrical check
+ecad mistakes my-board.kicad_sch   # swapped lines, missing pull-ups, levels that are too high
+```

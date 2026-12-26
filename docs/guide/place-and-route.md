@@ -1,0 +1,55 @@
+# Place and route
+
+**Place and route in one go** (`Shift F8`) makes the whole board: the number of layers, the place of each part, the
+tracks and the copper areas. Nothing has to be set. Or take the two steps one by one:
+
+- **Place all parts** (`Shift M`) moves parts and lays no tracks.
+- **Route all connections** (`Shift W`) lays tracks and moves no part.
+
+With a command, from the schematic to factory files:
+
+```sh
+ecad make my-board.kicad_sch
+```
+
+## Choose from several boards
+
+![Three finished boards at the same scale: the coolest, the cheapest and the smallest](../pictures/choose-a-layout.webp)
+
+**Smaller, cheaper or cooler boards** (`Alt F8`) makes several and shows them at the same scale. Beside each stands
+what it gains and what it costs. You say what may be given up for a smaller one, such as parts that are easy to
+solder by hand. As a command: `ecad layouts my-board.kicad_sch`.
+
+## Say what you want
+
+| You want | In the window | As a command |
+| --- | --- | --- |
+| a shape and size | *Place → Shape and size of the board* (`O`) | `ecad shape board.kicad_pcb "circle 30"` |
+| the shape of your case | the same, with its drawing (DXF) | `ecad shape board.kicad_pcb case.dxf` |
+| a part at one place | select it, `Shift K` | `ecad fix my-board.kicad_sch J1 left edge` |
+| parts that are not too tall | | `ecad heights my-board.kicad_sch front 5` |
+| wishes for the tracks | *Route → What I want of the tracks* (`I`) | the options of `ecad route` |
+
+If something cannot be kept, the check says so and why.
+
+## By hand
+
+- `W` lays a track, `Alt W` a pair. Others are pushed aside.
+- `M` moves a part with its tracks.
+- `L` makes tracks equally long.
+- `X` leads all pads of a chip out.
+- `P` draws a copper area, `B` fills all of them again.
+- `J` goes to the next open connection.
+
+## Why is it like this?
+
+![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-here.webp)
+
+Point at a part, a track or a via and press `?`. Or ask with a command:
+
+```text
+$ ecad why weather-station.kicad_pcb U1
+U1
+  + C9 steadies +3V3 for it from 1.3 mm away: 1.3 nH in the way, and up to 9 are fine.
+    Y1, C6 and C7 are close by to serve it.
+```

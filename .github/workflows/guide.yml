@@ -1,0 +1,42 @@
+# Builds the user guide (docs/) and publishes it on GitHub Pages.
+name: Guide
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/**, .github/workflows/guide.yml]
+  pull_request:
+    paths: [docs/**, .github/workflows/guide.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Get mdBook
+        run: |
+          curl -sSfL https://github.com/rust-lang/mdBook/releases/download/v0.5.4/mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz | tar xz -C /usr/local/bin
+      - run: mdbook build docs
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: target/guide
+
+  publish:
+    # Only once Pages is switched on: Settings, Pages, Source: GitHub Actions.
+    if: github.event_name != 'pull_request' && github.event.repository.has_pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4

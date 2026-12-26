@@ -58,6 +58,7 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | Factory files, PDF | [schematic-to-factory](docs/notes/schematic-to-factory.md), [fabrication-output](docs/notes/fabrication-output.md) |
 | 3D | [board-3d](docs/notes/board-3d.md) |
 | Scripts | [scripting](docs/notes/scripting.md) |
+| README, user guide, downloads | [user-guide](docs/notes/user-guide.md) |
 
 ## In work and next
 
