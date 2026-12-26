@@ -121,10 +121,7 @@ fn a_track_makes_way_for_a_part() {
 
 #[test]
 fn a_locked_track_does_not_make_way() {
-    let locked = BOARD.replace(
-        "(width 0.5) (layer \"F.Cu\") (net 3)",
-        "(width 0.5) (locked yes) (layer \"F.Cu\") (net 3)",
-    );
+    let locked = BOARD.replace("(width 0.5) (layer \"F.Cu\") (net 3)", "(width 0.5) (locked yes) (layer \"F.Cu\") (net 3)");
     let board = Board::parse(&locked).unwrap();
     let mut p = Person::at(Document::new(PathBuf::from("test.kicad_pcb"), board));
     p.clicks(10.0, 10.0);

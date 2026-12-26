@@ -148,15 +148,7 @@ impl App {
                             (place[0] - along[1] as f64 * shift) as f32,
                             (place[1] + along[0] as f64 * shift) as f32,
                         ];
-                        out.push(Label {
-                            at,
-                            along,
-                            text: text.to_owned(),
-                            size,
-                            net: p.net,
-                            lit,
-                            bare: bare && p.drill.is_none(),
-                        });
+                        out.push(Label { at, along, text: text.to_owned(), size, net: p.net, lit, bare: bare && p.drill.is_none() });
                     }
                 };
                 if two {
@@ -226,15 +218,7 @@ impl App {
                 free.then(|| point(t))
             });
             if let Some(at) = place {
-                out.push(Label {
-                    at,
-                    along,
-                    text: name.to_owned(),
-                    size,
-                    net: t.net,
-                    lit,
-                    bare: false,
-                });
+                out.push(Label { at, along, text: name.to_owned(), size, net: t.net, lit, bare: false });
             }
         }
     }

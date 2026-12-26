@@ -6,8 +6,8 @@ use super::scope::{SPAN, Seen, Track};
 use super::wifi::Radio;
 use crate::app::Wake;
 use ecad_bench::{
-    Bench, Feel, Hand, Lack, Live, Loose, Mark, Processor, Program, Python, Screen, Settings, Told,
-    Touch, Turning, Wifi, Work, all_pins, filled, program_changed, programs_near,
+    Bench, Feel, Hand, Live, Loose, Mark, Processor, Screen, Settings, Told, Touch, Turning, Wifi, Work,
+    all_pins, filled, programs_near, Lack, Program, Python, program_changed,
 };
 use ecad_board::{Board, NetId};
 use ecad_compute::Compute;
@@ -484,10 +484,7 @@ impl Runner {
                 Err(Lack::Other(why)) => (Some(why), None),
                 Err(Lack::Python(python)) => {
                     let name = name.as_deref().unwrap_or("The program");
-                    (
-                        Some(format!("{name} is written in Python, and that needs MicroPython.")),
-                        Some(python),
-                    )
+                    (Some(format!("{name} is written in Python, and that needs MicroPython.")), Some(python))
                 }
             };
             if is_good {

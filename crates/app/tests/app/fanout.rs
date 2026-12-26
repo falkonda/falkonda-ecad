@@ -18,11 +18,7 @@ fn board(pitch: f64) -> Board {
         let _ = write!(
             balls,
             r#"(pad "{}{}" smd circle (at {} {}) (size {4} {4}) (layers "F.Cu") (net "{net}") (uuid "b{n}"))"#,
-            char::from(b'A' + y as u8),
-            x + 1,
-            at(x),
-            at(y),
-            pitch / 2.0
+            char::from(b'A' + y as u8), x + 1, at(x), at(y), pitch / 2.0
         );
         let _ = write!(
             pads,

@@ -118,9 +118,7 @@ fn reasons(board: &Board, known: &Known, about: Source) -> Vec<Because> {
         Source::Via(i) => board.vias.get(i as usize).map(|v| (v.net, v.node)),
         _ => None,
     };
-    all.extend(
-        laid.into_iter().flat_map(|(net, node)| known.isolation.of_copper(board, net, node)),
-    );
+    all.extend(laid.into_iter().flat_map(|(net, node)| known.isolation.of_copper(board, net, node)));
     all
 }
 

@@ -78,7 +78,10 @@ impl Default for InSpace {
             leaving: false,
             camera: Camera::default(),
             motion: Motion::Still,
-            show: Show { accent: [r, g, b], ..Show::default() },
+            show: Show {
+                accent: [r, g, b],
+                ..Show::default()
+            },
             folder: None,
             space: None,
             finder: None,
@@ -143,8 +146,9 @@ impl InSpace {
         let mut out: Vec<u32> = Vec::new();
         let mut found: Vec<u32> = Vec::new();
         for p in &space.parts {
-            let is_missing =
-                p.source.as_ref().is_none_or(|s| p.is_guess || matches!(shelf.get(s), Some(None)));
+            let is_missing = p.source.as_ref().is_none_or(|s| {
+                p.is_guess || matches!(shelf.get(s), Some(None))
+            });
             let list = if is_missing { &mut out } else { &mut found };
             if list.last() != Some(&p.footprint) {
                 list.push(p.footprint);
@@ -690,12 +694,7 @@ impl App {
                             let edge = if look == now { theme::TEXT } else { theme::CONTROL };
                             ui.frame(ring, ring.w / 2.0, Color::CLEAR, edge);
                         }
-                        ui.frame(
-                            dot,
-                            size / 2.0,
-                            Color::of([red, green, blue, 1.0]),
-                            theme::CONTROL,
-                        );
+                        ui.frame(dot, size / 2.0, Color::of([red, green, blue, 1.0]), theme::CONTROL);
                         if r.clicked && look != now {
                             paint = Some(color);
                         }

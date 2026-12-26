@@ -828,13 +828,7 @@ impl Document {
             Target::Part(p) => match &self.pages {
                 Some(pages) => {
                     let page = pages.page();
-                    has(
-                        p,
-                        page.sheets.len()
-                            + page.symbols.len()
-                            + page.labels.len()
-                            + page.directives.len(),
-                    )
+                    has(p, page.sheets.len() + page.symbols.len() + page.labels.len() + page.directives.len())
                 }
                 None => has(p, self.board.footprints.len()),
             },

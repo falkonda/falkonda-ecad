@@ -463,9 +463,7 @@ fn a_smaller_board_takes_its_rules_and_packages_along() {
 fn a_placed_board_takes_other_layers() {
     let (mut p, dir) = with_signal("placed-layers", "IN");
     p.presses(Key::F8);
-    p.waits_until("the parts came", |p| {
-        !p.doc().is_schematic() && p.doc().board.footprints.len() == 3
-    });
+    p.waits_until("the parts came", |p| !p.doc().is_schematic() && p.doc().board.footprints.len() == 3);
     p.app.run(Command::Arrange);
     p.waits_until("all is known", |p| p.app.layouts_wait() == Some((false, true)));
     p.waits_until("the layers are known", |p| p.app.layers_offered().is_some());
@@ -475,15 +473,8 @@ fn a_placed_board_takes_other_layers() {
     for n in [4, 6, 2] {
         p.clicks_button(&format!("layers {n}"));
         p.wait(0.1);
-        eprintln!(
-            "asked {n}, now {} layouts {:?} notice {:?}",
-            copper(&p),
-            p.app.layouts_wait(),
-            p.app.notice.as_ref().map(|n| n.text.clone())
-        );
-        p.waits_until("it is placed again", |p| {
-            copper(p) == n && p.app.layouts_wait() == Some((false, true))
-        });
+        eprintln!("asked {n}, now {} layouts {:?} notice {:?}", copper(&p), p.app.layouts_wait(), p.app.notice.as_ref().map(|n| n.text.clone()));
+        p.waits_until("it is placed again", |p| copper(p) == n && p.app.layouts_wait() == Some((false, true)));
         assert!(p.app.layers_offered().is_some());
     }
     let _ = std::fs::remove_dir_all(dir);

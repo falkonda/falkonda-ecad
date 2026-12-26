@@ -233,8 +233,7 @@ impl App {
         };
         let told: Vec<Vec<String>> = doubts.iter().map(&mut wrapped).collect();
         let more: usize = told.iter().map(|lines| lines.len() - 1).sum();
-        let lists =
-            doubts.len().max(1) as f32 * ROW + more as f32 * STEP + files.len().max(1) as f32 * ROW;
+        let lists = doubts.len().max(1) as f32 * ROW + more as f32 * STEP + files.len().max(1) as f32 * ROW;
         let h = 36.0 + 22.0 + 22.0 + 14.0 + lists + 14.0 + 10.0 + 20.0 + 24.0 + 20.0 + 34.0;
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         self.ui.panel(area);
