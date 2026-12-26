@@ -646,13 +646,18 @@ impl SheetWorld<'_, '_> {
             return refuse("a power symbol needs a place", "give pins or points, power(\"GND\",u.pin(4))");
         }
         let is_ground = ["GND", "VSS", "VEE", "EARTH"].iter().any(|g| name.to_uppercase().contains(g));
-        let own = self.library("power").ok().and_then(|l| l.symbol(&name).ok());
+        let (plain, drawn) = if is_ground { ("GND", GROUND) } else { ("VCC", SUPPLY) };
+        // A name of one's own gets the library's usual symbol, so that both stay the same.
+        let library = self.library("power").ok();
+        let own = [name.as_str(), plain].into_iter().find_map(|n| {
+            let found = library.as_ref()?.symbol(n).ok()?;
+            Some((found.doc, format!("power:{n}")))
+        });
         let (source, id) = match own {
-            Some(s) => (s.doc, format!("power:{name}")),
+            Some(own) => own,
             None => {
-                let (symbol, id) = if is_ground { (GROUND, "power:GND") } else { (SUPPLY, "power:VCC") };
-                let text = format!("(kicad_symbol_lib (version 20220914) {symbol})");
-                (ecad_sexpr::Doc::parse(text).map_err(|e| failed(e.into()))?, id.to_owned())
+                let text = format!("(kicad_symbol_lib (version 20220914) {drawn})");
+                (ecad_sexpr::Doc::parse(text).map_err(|e| failed(e.into()))?, format!("power:{plain}"))
             }
         };
         let mut nodes = Vec::new();
@@ -735,10 +740,32 @@ fn quarters(deg: f64) -> Result<u32, Refusal> {
     Ok(q.round() as u32 % 4)
 }
 
-/// A pin's name without the marks for a line above it.
+/// A pin's name without the marks for a line above, and for letters set higher or lower.
 pub(super) fn plain(name: &str) -> String {
     let name = unescape(name);
-    if name == "~" { String::new() } else { name.replace("~{", "").replace('}', "") }
+    if name == "~" {
+        return String::new();
+    }
+    let mut out = String::new();
+    // For each bracket that is open, whether it belongs to a mark.
+    let mut open = Vec::new();
+    let mut rest = name.chars().peekable();
+    while let Some(c) = rest.next() {
+        match c {
+            '~' | '^' | '_' if rest.peek() == Some(&'{') => {
+                rest.next();
+                open.push(true);
+            }
+            '}' if open.pop() == Some(true) => {}
+            _ => {
+                if c == '{' {
+                    open.push(false);
+                }
+                out.push(c);
+            }
+        }
+    }
+    out
 }
 
 pub(super) fn pin_name(p: &PinAt) -> String {

@@ -1,5 +1,6 @@
 //! What a board needs before its parts get their places.
 
+use crate::fine::fit_chips;
 use crate::ground::add_ground;
 use crate::layers::{told, with_planes};
 use ecad_board::{Board, EditError, Footprint, Layer};
@@ -19,7 +20,7 @@ pub struct Ready {
     pub layers: Option<String>,
     /// What its fast signals get. The board goes by it, but no file is written yet.
     pub signals: Plan,
-    /// What was done to pins of a part that are too close for the mains or an isolation.
+    /// What was done for chips with close pins, and to pins that are too close for the mains or an isolation.
     pub rooms: Vec<String>,
     /// Nobody drew tracks on it.
     is_bare: bool,
@@ -54,12 +55,13 @@ pub fn ready(
     if !signals.is_empty() {
         signals.try_on(&mut board);
     }
+    let sizes = if is_bare { fit_chips(&mut board, &roles) } else { None };
     let circuits = ecad_isolation::circuits(&board, &Roles::of(&board));
     let rooms = if is_bare { ecad_isolation::make_room(&mut board, &circuits)? } else { Vec::new() };
     if !rooms.is_empty() {
         roles = Roles::with_hints(&board, drawn);
     }
-    let rooms = rooms.into_iter().map(|r| r.text).collect();
+    let rooms = sizes.into_iter().chain(rooms.into_iter().map(|r| r.text)).collect();
     let gaps = ecad_isolation::gaps(&board, &circuits);
     if !gaps.is_empty() {
         gaps.try_on(&mut board);

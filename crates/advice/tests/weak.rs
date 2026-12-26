@@ -160,3 +160,34 @@ fn a_clock_disturbs_a_crystal_beside_it() {
         drawn.tracks.iter().map(|t| Track { net, layer: Layer::F_CU, ..t.clone() }).collect();
     assert_eq!(of_kind("noise", advisor(&board).drawn(&drawn, &[])).len(), 1);
 }
+
+/// Four lines come from the left and four go to the right.
+#[test]
+fn a_chip_stands_the_wrong_way_round() {
+    let chip = |x: f64| -> Vec<(f64, f64, String)> {
+        let side = |x: f64, name: &str| (0..4).map(|i| (x, f64::from(i) * 1.3 - 2.0, format!("/{name}{i}"))).collect::<Vec<_>>();
+        [side(-x, "IN"), side(x, "OUT")].concat()
+    };
+    let with = |x: f64| {
+        let pads = chip(x);
+        let pads: Vec<_> = pads.iter().map(|(x, y, net)| (*x, *y, &**net, "IO")).collect();
+        let far = |net: &str| (0..4).map(|i| format!("/{net}{i}")).collect::<Vec<_>>();
+        let ends = |nets: &[String]| nets.iter().enumerate().map(|(i, n)| (0.0, i as f64 * 1.3 - 2.0, n.clone())).collect::<Vec<_>>();
+        let (left, right) = (ends(&far("IN")), ends(&far("OUT")));
+        let plug = |name: &str, x: f64, pads: &[(f64, f64, String)]| {
+            let pads: Vec<_> = pads.iter().map(|(x, y, n)| (*x, *y, &**n, "Pin")).collect();
+            part("Connector:Pins", name, "Pins", (x, 30.0), &pads)
+        };
+        board(&[part("Package_SO:SOIC-8", "U1", "CHIP", (50.0, 30.0), &pads), plug("J1", 20.0, &left), plug("J2", 80.0, &right)])
+    };
+    let told = |b: &Board| of_kind("turned-chip", advisor(b).places(b));
+    assert!(told(&with(3.0)).is_empty());
+    let wrong = with(-3.0);
+    let tips = told(&wrong);
+    assert_eq!(tips.len(), 1, "{tips:#?}");
+    assert_eq!(tips[0].title, "U1 stands the wrong way round");
+    let Change::Board(change) = tips[0].fix.clone().unwrap().change else { panic!("not of a board") };
+    let mut better = wrong.clone();
+    better.edit("Turn", |e| change(e)).unwrap();
+    assert!(told(&better).is_empty());
+}

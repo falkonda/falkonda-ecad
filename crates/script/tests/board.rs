@@ -256,3 +256,39 @@ c.pad(1).at = [12,29.5]
     assert_eq!(b.footprints.len(), 3);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn takes_texts_apart() {
+    let a = says("t=\"/ddr/DQ_12\"\nt.split(\"/\")\n\"a b  c\".split\n\"-\".join([\"a\",2])\nt.find(\"DQ\")\nt.find(\"x\")\nt.has(\"ddr\")\nt.starts(\"/\")\nt.ends(\"2\")\nt.slice(5,7)\nt.slice(-2).number+1\nt.upper\n\" x \".strip.replace(\"x\",\"yy\")");
+    assert_eq!(a, "\
+t.split(\"/\") = [,ddr,DQ_12]
+\"a b c\".split = [a,b,c]
+a-2
+t.find(\"DQ\") = 5
+t.find(\"x\") = -1
+t.has(\"ddr\") = True
+t.starts(\"/\") = True
+t.ends(\"2\") = True
+DQ
+t.slice(-2).number+1 = 13
+/DDR/DQ_12
+yy
+");
+    assert_eq!(says("\"abc\".number"), "line 1: \"abc\" is not a number\n  fix: give digits, such as \"4.7\"\n");
+}
+
+/// Functions can write in a book of their caller, which they can't in its lists.
+#[test]
+fn keeps_things_in_books() {
+    let a = says("nets=book()\ndef note(p):\n    for q in p.pads:\n        n=q.net.name\n        nets.set(n,nets.get(n,0)+1)\nfor p in parts(): note(p)\nnets\nnets.keys\nnets.count\nnets.drop(\"LED\")\nnets.has(\"LED\")\nb=book().set(1,part(\"R1\")).set(\"1\",[1,\"x\"])\nb.get(1).at\nb.get(\"1\")");
+    assert_eq!(a, "\
+nets: a book with 3 names: \"GND\": 2, \"LED\": 2, \"+3V3\": 2
+nets.keys = [GND,LED,+3V3]
+nets.count = 3
+nets.has(\"LED\") = False
+b.get(1).at = [10,10]
+b.get(\"1\") = [1,x]
+");
+    let missing = "line 1: \"a\" is not in the book\n  fix: ask with .has(key) first, or write .get(key,0) to get 0 then\n";
+    assert_eq!(says("book().get(\"a\")"), missing);
+}

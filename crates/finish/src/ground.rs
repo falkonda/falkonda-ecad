@@ -1,18 +1,23 @@
 //! Copper areas on ground, which give every current a short way back, and on the main supply.
 
 use crate::doubts::CURVES;
-use ecad_board::{Board, EditError, Layer};
+use crate::fine::via_width;
+use crate::share::{hungry, share, thin};
+use ecad_board::{Board, EditError, Layer, NetId};
 use ecad_geom::{Pt, format_mm};
+use ecad_poly::PolySet;
 use ecad_roles::{NetKind, Roles};
 use ecad_shape::closed::board_area;
 use ecad_stackup::{Purpose, planned};
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
 /// Fewer pads than this are joined with tracks alone.
 const FEWEST: usize = 3;
 
 /// Covers a board without any copper areas with ground, up to its edge: the front and the back, and
-/// the inner layers that are meant for it. Those for supplies get the ones with the most pads. Says
+/// the inner layers that are meant for it. Those for supplies get the ones with the most pads, and share
+/// them with the others that chips with a field of pins need. Says
 /// whether it did. The areas still have to be filled.
 pub fn add_ground(board: &mut Board, roles: &Roles) -> Result<bool, EditError> {
     let Some(ground) = largest(board, roles, NetKind::Ground).next() else { return Ok(false) };
@@ -24,13 +29,22 @@ pub fn add_ground(board: &mut Board, roles: &Roles) -> Result<bool, EditError> {
     let is_inner = |i: usize| i > 0 && i + 1 < planned.len();
     let areas = planned.iter().enumerate().filter_map(|(i, (layer, purpose))| match purpose {
         Purpose::Tracks if is_inner(i) => None,
-        Purpose::Tracks | Purpose::Ground => Some((layer.name(), ground.clone())),
+        Purpose::Tracks | Purpose::Ground => Some((*layer, ground)),
         Purpose::Supply => {
-            Some((layer.name(), supplies.next().unwrap_or_else(|| ground.clone())))
+            Some((*layer, supplies.next().unwrap_or(ground)))
         }
     });
     let areas: Vec<_> = areas.collect();
-    lay(board, &areas)
+    let mut areas = whole(board, &areas);
+    let supplied = |(layer, net, _): &(Layer, NetId, PolySet)| (*net != ground).then_some((*layer, *net));
+    let layers: Vec<(Layer, NetId)> = areas.iter().filter_map(supplied).collect();
+    let others: Vec<NetId> = largest(board, roles, NetKind::Supply).filter(|n| layers.iter().all(|l| l.1 != *n)).collect();
+    let others = hungry(board, roles, &others);
+    if !layers.is_empty() && !others.is_empty() {
+        let shares = share(board, &board_area(board, CURVES).area, &layers, &others);
+        areas.extend(shares.into_iter().map(|s| (s.layer, s.net, s.area)));
+    }
+    lay(board, roles, &areas)
 }
 
 /// The same for inner layers that are for tracks, which get ground around these once they are laid.
@@ -41,42 +55,52 @@ pub fn add_ground_inside(board: &mut Board, roles: &Roles) -> Result<bool, EditE
     let inner = planned.iter().take(planned.len().max(1) - 1).skip(1);
     let is_free = |layer: Layer| !board.zones.iter().any(|z| z.keepout.is_none() && z.layers.contains(layer));
     let areas = inner.filter(|(layer, purpose)| *purpose == Purpose::Tracks && is_free(*layer));
-    let areas: Vec<_> = areas.map(|(layer, _)| (layer.name(), ground.clone())).collect();
-    lay(board, &areas)
+    let areas: Vec<_> = areas.map(|(layer, _)| (*layer, ground)).collect();
+    let areas = whole(board, &areas);
+    lay(board, roles, &areas)
 }
 
 /// The nets of a kind that have enough pads, those with the most first. With two grounds, the larger one
 /// gets the area.
-fn largest(board: &Board, roles: &Roles, kind: NetKind) -> impl Iterator<Item = String> + use<> {
-    let nets = roles.nets.iter().zip(&board.nets);
-    let nets = nets.filter(|(n, _)| n.kind == kind && n.pads.len() >= FEWEST);
-    let mut nets: Vec<_> = nets.map(|(n, name)| (Reverse(n.pads.len()), name.clone())).collect();
+fn largest(board: &Board, roles: &Roles, kind: NetKind) -> impl Iterator<Item = NetId> + use<> {
+    let nets = roles.nets.iter().zip(&board.nets).enumerate();
+    let nets = nets.filter(|(_, (n, _))| n.kind == kind && n.pads.len() >= FEWEST);
+    let mut nets: Vec<_> = nets.map(|(i, (n, name))| (Reverse(n.pads.len()), name, NetId(i as u32))).collect();
     nets.sort();
-    nets.into_iter().map(|n| n.1)
+    nets.into_iter().map(|n| n.2).collect::<Vec<_>>().into_iter()
 }
 
-/// Areas up to the edge of the board, each a layer and a net.
-fn lay(board: &mut Board, areas: &[(impl std::fmt::Display, String)]) -> Result<bool, EditError> {
-    if areas.is_empty() {
-        return Ok(false);
-    }
+/// Areas up to the edge of the board, each on a layer for a net.
+fn whole(board: &Board, areas: &[(Layer, NetId)]) -> Vec<(Layer, NetId, PolySet)> {
     let area = board_area(board, CURVES).area;
+    areas.iter().map(|&(layer, net)| (layer, net, area.clone())).collect()
+}
+
+/// Lays areas, each on a layer for a net. Where two overlap, the later one goes first.
+fn lay(board: &mut Board, roles: &Roles, areas: &[(Layer, NetId, PolySet)]) -> Result<bool, EditError> {
     let corner = |p: &Pt| format!("(xy {} {})", format_mm(p.x), format_mm(p.y));
-    let outline = |p: &ecad_poly::Polygon| p.outline.iter().map(corner).collect::<String>();
-    let outlines: Vec<String> = area.polygons.iter().map(outline).collect();
+    let outlines = |(layer, net, area): &(Layer, NetId, PolySet)| -> Vec<(Layer, NetId, String)> {
+        area.polygons.iter().map(|p| (*layer, *net, p.outline.iter().map(corner).collect())).collect()
+    };
+    let outlines: Vec<_> = areas.iter().flat_map(outlines).collect();
     if outlines.is_empty() {
         return Ok(false);
     }
+    let thin = thin(board, roles, via_width(board));
+    let names = board.nets.clone();
+    let mut ranks: HashMap<Layer, usize> = HashMap::new();
     board.edit("Add ground", |e| {
-        for points in &outlines {
-            for (layer, net) in areas {
-                let node = e.add(&format!(
-                    "(zone (net 0) (net_name \"\") (layer \"{layer}\") (hatch edge 0.5) \
-                     (connect_pads (clearance 0.25)) (min_thickness 0.25) \
-                     (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts {points})))"
-                ))?;
-                e.set_net(node, net)?;
-            }
+        for (layer, net, points) in &outlines {
+            let rank = ranks.entry(*layer).or_default();
+            let priority = if *rank > 0 { format!(" (priority {rank})") } else { String::new() };
+            *rank += 1;
+            let node = e.add(&format!(
+                "(zone (net 0) (net_name \"\") (layer \"{}\") (hatch edge 0.5){priority} \
+                 (connect_pads (clearance {thin})) (min_thickness {thin}) \
+                 (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts {points})))",
+                layer.name()
+            ))?;
+            e.set_net(node, &names[net.0 as usize])?;
         }
         Ok(())
     })?;
