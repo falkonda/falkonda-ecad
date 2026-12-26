@@ -42,6 +42,9 @@ const LIGHT: f64 = 2.997_924_58e11;
 /// Steps in a wave in the air, and in the air around the board a part of a wave.
 const IN_A_WAVE: f64 = 16.0;
 const AROUND: f64 = 0.17;
+/// Films thinner than this get no lines of their own, in millimetres, as time goes in steps as short as the
+/// thinnest cell. They count for their part of a cell.
+const THINNEST: f64 = 0.04;
 
 impl Flat {
     /// The corners around everything there is.
@@ -124,16 +127,25 @@ impl Flat {
         (lines, zones)
     }
 
-    /// Lines up and down: through each sheet of copper, with some steps in the insulation between.
+    /// Lines up and down: through each sheet of copper and each face of the insulation, with some steps between.
     fn heights(&self) -> (Vec<f64>, Vec<Fine>) {
         let mut lines: Vec<f64> = self.copper.iter().map(|c| c.height).collect();
-        lines.extend(self.layers.iter().flat_map(|l| [l.from, l.to]));
         lines.sort_by(f64::total_cmp);
         lines.dedup_by(|b, a| *b - *a < 1e-3);
-        let copper = self.copper.iter().map(|c| c.height);
-        let (low, high) = (copper.clone().fold(f64::INFINITY, f64::min), copper.fold(f64::NEG_INFINITY, f64::max));
+        let (low, high) = (lines.first().copied().unwrap_or(0.0), lines.last().copied().unwrap_or(0.0));
         let step = self.steps[0].max((high - low) / 6.0);
-        (lines, vec![Fine { from: low, to: high, step }])
+        for face in self.layers.iter().flat_map(|l| [l.from, l.to]) {
+            if lines.iter().all(|l| (l - face).abs() > THINNEST) {
+                lines.push(face);
+            }
+        }
+        lines.sort_by(f64::total_cmp);
+        // Two sheets of copper must never fall on one line, or they would touch. And next to copper the
+        // field is too strong to take the mean of a film and the air behind it.
+        let close = lines.windows(2).filter(|w| w[1] - w[0] < step);
+        let mut zones: Vec<Fine> = close.map(|w| Fine { from: w[0], to: w[1], step: w[1] - w[0] }).collect();
+        zones.push(Fine { from: low, to: high, step });
+        (lines, zones)
     }
 
     /// Everything on a grid, in enough air that nothing notices its end.
@@ -157,6 +169,36 @@ impl Flat {
             feeds: self.feeds.clone(),
             hertz: (self.hertz[0] * self.hertz[1]).sqrt(),
             is_open: true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn board(heights: &[f64]) -> Flat {
+        let shape = || vec![Area::rectangle([0.0, 0.0], [20.0, 20.0])];
+        let top = heights[heights.len() - 1];
+        Flat {
+            layers: vec![Layer { shape: shape(), from: 0.0, to: top, permittivity: 4.3, loss: 0.02 }],
+            copper: heights.iter().map(|&height| Copper { height, areas: shape() }).collect(),
+            posts: vec![],
+            feeds: vec![],
+            near: [[0.0; 2], [20.0; 2]],
+            steps: [0.4, 1.5],
+            hertz: [1.6e9, 3.2e9],
+            square: 0.0,
+        }
+    }
+
+    #[test]
+    fn layers_of_copper_never_touch() {
+        for heights in [vec![0.0, 0.1, 1.4, 1.5], vec![0.0, 0.05], vec![0.0, 0.21, 1.29, 1.5], vec![0.0, 0.07, 0.17, 0.27]] {
+            let scene = board(&heights).scene();
+            for h in &heights {
+                assert!(scene.axes[2].0.iter().any(|z| (z - h).abs() < 1e-9), "{h} of {heights:?} in {:?}", scene.axes[2].0);
+            }
         }
     }
 }

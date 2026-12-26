@@ -62,3 +62,17 @@ fn rings_where_a_measured_one_did() {
     let (lid, _) = rings(&board, &advisor, &a, 0.4, Some(Case::plastic(0.5, 2.0)));
     assert!(lid < at - 0.05, "{lid}");
 }
+
+/// Most boards of four layers have only about 0.1 mm between the outer copper and the ground below it, far
+/// less than a step of the grid.
+#[test]
+fn ground_close_below_is_no_short() {
+    let text = boards::board([40.0, 40.0], Kind::Part, "");
+    let thin = text.replace("(thickness 0.2)", "(thickness 0.1)").replace("(thickness 1.1)", "(thickness 1.3)");
+    let [usual, thin] = [text, thin].map(|t| {
+        let (board, advisor) = open(&t);
+        let a = copper(find(&advisor, &board));
+        rings(&board, &advisor, &a, 0.4, None)
+    });
+    assert!((thin.0 / usual.0 - 1.0).abs() < 0.01 && thin.1 < 0.6, "{usual:?} {thin:?}");
+}
