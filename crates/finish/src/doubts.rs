@@ -94,13 +94,13 @@ fn loose(board: &Board) -> Vec<[Anchor; 2]> {
     all
 }
 
-/// How many places break the rules, and what lies at the first of them. Without missing
+/// How many places break the rules, which rules, and what lies at the first of them. Without missing
 /// connections, and without copper areas too close to one of `told`, nor the outline if something
 /// was said about it. Also whether the rule file has a mistake.
-fn broken_rules(board: &Board, told: &[NodeId], outline_is_told: bool) -> (usize, Vec<NodeId>, bool) {
+fn broken_rules(board: &Board, told: &[NodeId], outline_is_told: bool) -> (usize, Vec<&'static str>, Vec<NodeId>, bool) {
     let areas: HashSet<NodeId> = board.zones.iter().map(|z| z.node).collect();
     let checked = ecad_drc::check(board.clone(), false);
-    let mut errors = checked.findings.iter().filter(|f| {
+    let errors = checked.findings.iter().filter(|f| {
         let has = |is: &dyn Fn(&NodeId) -> bool| f.items.iter().any(|i| is(&i.node));
         let is_told = match f.kind {
             Kind::Clearance | Kind::HoleClearance => {
@@ -114,9 +114,15 @@ fn broken_rules(board: &Board, told: &[NodeId], outline_is_told: bool) -> (usize
             && f.kind != Kind::UnconnectedItems
             && !is_told
     });
-    let first = errors.next();
-    let nodes = first.iter().flat_map(|f| f.items.iter().map(|i| i.node)).collect();
-    (first.iter().len() + errors.count() + checked.left_out, nodes, checked.rule_error.is_some())
+    let errors: Vec<_> = errors.collect();
+    let nodes = errors.first().iter().flat_map(|f| f.items.iter().map(|i| i.node)).collect();
+    let mut kinds: Vec<&str> = Vec::new();
+    for f in &errors {
+        if !kinds.contains(&f.kind.title()) {
+            kinds.push(f.kind.title());
+        }
+    }
+    (errors.len() + checked.left_out, kinds, nodes, checked.rule_error.is_some())
 }
 
 /// Looks for all that is not finished. `old` if the copper areas may have been filled before the
@@ -142,14 +148,19 @@ pub fn doubts(board: &Board, old: bool) -> Vec<Doubt> {
     let loose = loose(board);
     let [empty, touching] = bad_areas(board);
     let outline_is_told = !edge.faults.is_empty() || edge.area.is_empty();
-    let (broken, places, is_unread) = broken_rules(board, &touching, outline_is_told);
+    let (broken, kinds, places, is_unread) = broken_rules(board, &touching, outline_is_told);
     if is_unread {
         let text = "The file with the rules has a mistake, so none of its rules are used";
         add(About::Rules, text.to_owned(), Vec::new());
     }
     if broken > 0 {
         let n = count(broken, "place breaks", "places break");
-        add(About::Rules, format!("{n} the rules of this board"), places);
+        const FEW: usize = 3;
+        let more = if kinds.len() > FEW { " and others" } else { "" };
+        let which = if kinds.is_empty() { "" } else { ": " };
+        let kinds = kinds[..kinds.len().min(FEW)].join(", ");
+        let text = format!("{n} the rules of this board{which}{kinds}{more}");
+        add(About::Rules, text, places);
     }
     if let Some(first) = loose.first() {
         let n = count(loose.len(), "connection is", "connections are");

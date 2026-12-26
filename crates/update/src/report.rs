@@ -199,6 +199,11 @@ pub enum NoteKind {
         footprint: String,
         why: String,
     },
+    /// No library has the footprint, but this board does.
+    FromBoard {
+        footprint: String,
+        board: String,
+    },
     /// The footprint would have to change or go, but is locked.
     Locked,
     /// The schematic names a footprint without its library.
@@ -240,6 +245,9 @@ impl fmt::Display for Note {
             NoteKind::NoFootprint => write!(f, "{r} has no footprint"),
             NoteKind::FootprintNotFound { footprint, why } => {
                 write!(f, "The footprint {footprint} of {r} cannot be used: {why}")
+            }
+            NoteKind::FromBoard { footprint, board } => {
+                write!(f, "No library has the footprint {footprint} of {r}, so it is copied from {board}")
             }
             NoteKind::Locked => write!(f, "{r} is locked and stays as it is"),
             NoteKind::NoLibrary { footprint } => {

@@ -3,6 +3,7 @@
 //! has the same for the keyboard, and shows each probe over time. The board runs in `live/run.rs`.
 
 mod glass;
+mod keys;
 mod list;
 mod marks;
 mod programs;
@@ -37,6 +38,8 @@ const NOTCH: f64 = 0.04;
 /// The size of what is pressed on the board, in points, and when it is too small to be of use.
 const LARGEST: f32 = 34.0;
 const SMALLEST: f32 = 8.0;
+/// The least size of a button that has its key written on it.
+const LEGIBLE: f32 = 17.0;
 /// A light that takes this much looks as bright as it gets, in amperes.
 const BRIGHT: f64 = 0.01;
 /// Eyes see a hundredth of the light as about a fifth.
@@ -110,6 +113,7 @@ pub struct Live {
     /// The button that is held down, and what is held in this pass.
     pressed: Option<usize>,
     holds: Option<usize>,
+    keys: keys::Keys,
     /// The knob under the pointer.
     knob: Option<usize>,
     /// The project that all this belongs to.
@@ -152,6 +156,7 @@ impl Default for Live {
             grab: None,
             pressed: None,
             holds: None,
+            keys: keys::Keys::default(),
             knob: None,
             project: PathBuf::new(),
             whole: Vec::new(),
@@ -322,7 +327,7 @@ fn glows(lights: &[Shine]) -> Vec<(u32, Color, f32)> {
 }
 
 /// A round thing to press on the board, a switch, a knob, or a plug.
-fn draw_hand(ui: &mut Ui, area: Area, hand: &Hand, is_near: bool) {
+fn draw_hand(ui: &mut Ui, area: Area, hand: &Hand, key: Option<&str>, is_near: bool) {
     let is_on = hand.value >= 0.5;
     let edge = if is_near { theme::TEXT } else { theme::CONTROL };
     let back = theme::PANEL.fade(0.92);
@@ -333,7 +338,14 @@ fn draw_hand(ui: &mut Ui, area: Area, hand: &Hand, is_near: bool) {
         Touch::Button => {
             ui.frame(area, r, back, edge);
             let (r, color) = if is_on { (0.78, theme::TEXT) } else { (0.62, theme::CONTROL) };
-            ui.fill(disc(area.w / 2.0 * r), area.w / 2.0 * r, color);
+            let has_key = key.is_some_and(|k| area.w >= LEGIBLE && k.chars().count() == 1);
+            if is_on || !has_key {
+                ui.fill(disc(area.w / 2.0 * r), area.w / 2.0 * r, color);
+            }
+            if let Some(key) = key.filter(|_| has_key) {
+                let ink = if is_on { theme::INK } else { theme::TEXT };
+                ui.text(area, Side::Center, key, text(theme::SMALL, ink).semibold());
+            }
         }
         Touch::Switch | Touch::Choice => {
             let half = area.w * 0.29;
@@ -362,11 +374,14 @@ fn draw_hand(ui: &mut Ui, area: Area, hand: &Hand, is_near: bool) {
 }
 
 /// What a hand would do there.
-fn says(doc: &Document, hand: &Hand) -> String {
+fn says(doc: &Document, hand: &Hand, key: Option<&str>) -> String {
     let name = name_of(doc, hand);
     let is_on = hand.value >= 0.5;
     match hand.touch {
-        Touch::Button => format!("Press {name}"),
+        Touch::Button => match key {
+            Some(key) => format!("Press {name}, or hold the key {key}"),
+            None => format!("Press {name}"),
+        },
         Touch::Switch if is_on => format!("Open {name}"),
         Touch::Switch => format!("Close {name}"),
         Touch::Choice => format!("Switch {name}"),
@@ -403,6 +418,7 @@ impl App {
         if !is_same && !parts_of(&doc.board).eq(live.parts.iter().map(|(n, p)| (n.as_str(), *p))) {
             live.shown = Shown::default();
             (live.grab, live.pressed, live.knob) = (None, None, None);
+            live.keys.clear();
             live.shone.clear();
         }
     }
@@ -427,6 +443,7 @@ impl App {
         let live = &mut self.live;
         (live.table, live.seen, live.shown) = (None, Weak::new(), Shown::default());
         (live.grab, live.pressed, live.knob) = (None, None, None);
+        live.keys.clear();
         live.shone.clear();
     }
 
@@ -441,8 +458,9 @@ impl App {
         let old = std::mem::take(&mut self.live);
         let new = Live { open: old.open, project: path, ..Live::default() };
         self.live = if old.project == new.project {
-            let Live { pace, before, probes, hands, pins, felt, programs, .. } = old;
-            Live { pace, before, probes, hands, pins, felt, programs, ..new }
+            let Live { pace, before, probes, hands, pins, felt, programs, mut keys, .. } = old;
+            keys.clear();
+            Live { pace, before, probes, hands, pins, felt, programs, keys, ..new }
         } else {
             new
         };
@@ -467,6 +485,7 @@ impl App {
         }
         self.drop_old_live();
         let Some(doc) = &self.doc else { return };
+        self.live.give_keys(doc);
         let is_same = std::ptr::eq(self.live.seen.as_ptr(), Arc::as_ptr(&doc.board));
         if is_same || self.moving.is_some() || self.copper_is_coming() || self.auto.is_busy() {
             return;
@@ -478,6 +497,7 @@ impl App {
         live.parts = parts_of(&doc.board).map(|(name, pads)| (name.to_owned(), pads)).collect();
         live.shown = Shown::default();
         (live.grab, live.pressed) = (None, None);
+        live.keys.clear();
         live.shone.clear();
         // Nets may have other numbers now, or be gone.
         live.probes.retain_mut(|p| {
@@ -576,13 +596,14 @@ impl App {
         let mut near = self.draw_marks(&doc, &live.shown.marks, design, pointer);
         for (i, hand) in live.shown.hands.clone().iter().enumerate() {
             let Some(area) = self.reach(&doc, hand) else { continue };
+            let key = live.keys.of(i).map(keys::cap);
             let r = self.ui.clipped(design, |ui| {
                 let r = if is_free { ui.feel(id(("hand", i)), area) } else { Default::default() };
-                draw_hand(ui, area, hand, r.hovered || r.held);
+                draw_hand(ui, area, hand, key.as_deref(), r.hovered || r.held);
                 r
             });
             if r.hovered || r.held {
-                near = Some((area, says(&doc, hand)));
+                near = Some((area, says(&doc, hand, key.as_deref())));
             }
             match hand.touch {
                 Touch::Button => live.hold(&doc, i, r.held, r.clicked),

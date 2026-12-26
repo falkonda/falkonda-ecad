@@ -88,6 +88,43 @@ fn pads_stay_where_they_are_when_the_footprint_changes() {
     }
 }
 
+#[test]
+fn a_footprint_goes_back_to_what_the_library_had() {
+    let lines = |doc: &Doc| {
+        let f = Footprint::of_library(doc);
+        let texts: Vec<_> = f.texts.iter().map(|t| (t.position, t.angle, t.layer)).collect();
+        let pads: Vec<_> = f.pads.iter().map(|p| (p.number.clone(), p.position, p.angle, p.layers)).collect();
+        (texts, pads, f.side)
+    };
+    for version in [20171130, 20211014, 20221018, 20241229, 20260901] {
+        for back in [false, true] {
+            let mut board = board(version);
+            let library = turned();
+            let node = board.edit("Add", |e| {
+                let node = e.add_footprint(&doc(&library), "Lib:Turned")?;
+                e.rotate(&[node], Pt::default(), ecad_geom::Angle(90.0))?;
+                e.translate(&[node], Pt { x: 50_000_000, y: 40_000_000 })?;
+                if back {
+                    e.flip(&[node], Pt { x: 10_000_000, y: 40_000_000 })?;
+                }
+                Ok::<_, ecad_board::EditError>(node)
+            });
+            let node = node.unwrap();
+            board.edit("Net", |e| e.set_net(board_pad(e.board()), "A")).unwrap();
+            let before = board.doc.write(Style::Normal);
+            let got = board.as_library(node).unwrap();
+            assert_eq!(board.doc.write(Style::Normal), before);
+            let text = got.write(Style::Normal);
+            assert!(!text.contains("(net") && text.starts_with("(footprint \"Turned\""), "{text}");
+            assert_eq!(lines(&doc(&text)), lines(&doc(&library)), "{version} {back}");
+        }
+    }
+}
+
+fn board_pad(board: &Board) -> ecad_sexpr::NodeId {
+    board.footprints[0].pads[0].node
+}
+
 /// Puts the footprints of the files in `ECAD_FOOTPRINTS` on each board of `ECAD_BOARDS`, and
 /// writes the boards to the folder `ECAD_OUT`, for KiCad to read.
 #[test]

@@ -1,6 +1,8 @@
 //! Makes a board of a schematic, or brings one up to date, with all parts placed and connected.
 
 use crate::doubts::{About, Doubt, count, doubts};
+use crate::ground::add_ground_inside;
+use crate::trim::trim_print;
 use crate::ready::{marked, ready};
 use crate::smaller::{Heat, Swap, shrink};
 use ecad_arrange::{Form, Options, Trial, fit, place_and_route_with, place_art, smallest};
@@ -121,6 +123,7 @@ pub fn build_with(
     let nodes = board.footprints.iter().map(|f| f.node);
     let new: HashSet<NodeId> = nodes.filter(|n| !there.contains(n)).collect();
     let mut printed = new.clone();
+    let mut gets_ground = false;
     if !new.is_empty() {
         (wish.show)(&board);
         let only = (!there.is_empty()).then_some(new);
@@ -152,6 +155,7 @@ pub fn build_with(
         };
         layers = ready.layers.clone();
         signals = ready.signals.clone();
+        gets_ground = ready.gets_ground;
         notes = ready.rooms.clone();
         if found.first().is_some_and(|f| !f.proposal.no_room.is_empty()) {
             watch.begin("finding out what would fit");
@@ -160,6 +164,25 @@ pub fn build_with(
         }
         (wish.show)(&board);
     }
+    let (board, homeless) = complete(board, &printed, gets_ground, compute, watch)?;
+
+    watch.begin("checking the board");
+    let mut all: Vec<Doubt> = missing_doubt(&missing_parts(&update)).into_iter().collect();
+    if let Some(fit) = tight {
+        all.push(Doubt { about: About::Outline, text: fit.text(), nodes: Vec::new() });
+    }
+    all.extend(homeless);
+    all.extend(doubts(&board, false));
+    notes.extend(ecad_isolation::hints(&board, &Roles::of(&board)));
+    Ok(Built { board, update, doubts: all, layers, signals, notes, swaps })
+}
+
+/// Does what a board needs once its parts have their places and most of its tracks: lays what is open, gives
+/// ground to inner layers if `gets_ground`, fills the areas, and prints the logos among the parts that were
+/// `placed` where there is room. Says if there is none.
+pub fn complete(
+    mut board: Board, placed: &HashSet<NodeId>, gets_ground: bool, compute: &Compute, watch: &Watch,
+) -> Result<(Board, Option<Doubt>), EditError> {
     if board.footprints.iter().any(|f| !f.pads.is_empty()) {
         watch.begin("laying what is still open");
         let has_areas = board.zones.iter().any(|z| z.keepout.is_none());
@@ -178,6 +201,10 @@ pub fn build_with(
                 break;
             }
         }
+        if gets_ground {
+            let roles = Roles::of(&board);
+            add_ground_inside(&mut board, &roles)?;
+        }
         if has_areas {
             ecad_isolation::free_areas(&mut board)?;
         }
@@ -190,28 +217,26 @@ pub fn build_with(
     if !board.zones.is_empty() {
         crate::spokes::mend(&mut board)?;
     }
-    let homeless = place_art(&mut board, &printed)?;
+    let homeless = place_art(&mut board, placed)?;
+    trim_print(&mut board, placed)?;
+    let of = |n: &NodeId| board.footprints.iter().find(|f| f.node == *n).map(|f| f.reference().to_owned());
+    let names: Vec<String> = homeless.iter().filter_map(of).collect();
+    let text = format!("There is no free place to print {}, so it lies where the schematic left it", names.join(", "));
+    let doubt = (!homeless.is_empty()).then_some(Doubt { about: About::Outline, text, nodes: homeless });
+    Ok((board, doubt))
+}
 
-    watch.begin("checking the board");
-    let missing = missing_parts(&update);
-    let mut all = Vec::new();
-    if !missing.is_empty() {
-        let n = count(missing.len(), "part of the schematic is", "parts of the schematic are");
-        let text = format!("{n} not on the board: {}", missing.join(", "));
-        all.push(Doubt { about: About::Schematic, text, nodes: Vec::new() });
+impl Built {
+    /// The names of the parts of the schematic that are not on the board, as they have no footprint.
+    pub fn missing(&self) -> Vec<&str> {
+        missing_parts(&self.update)
     }
-    if let Some(fit) = tight {
-        all.push(Doubt { about: About::Outline, text: fit.text(), nodes: Vec::new() });
-    }
-    if !homeless.is_empty() {
-        let of = |n: &NodeId| board.footprints.iter().find(|f| f.node == *n).map(|f| f.reference().to_owned());
-        let names: Vec<String> = homeless.iter().filter_map(of).collect();
-        let text = format!("There is no free place to print {}, so it lies where the schematic left it", names.join(", "));
-        all.push(Doubt { about: About::Outline, text, nodes: homeless });
-    }
-    all.extend(doubts(&board, false));
-    notes.extend(ecad_isolation::hints(&board, &Roles::of(&board)));
-    Ok(Built { board, update, doubts: all, layers, signals, notes, swaps })
+}
+
+pub(crate) fn missing_doubt(missing: &[&str]) -> Option<Doubt> {
+    let n = count(missing.len(), "part of the schematic is", "parts of the schematic are");
+    let text = format!("{n} not on the board: {}", missing.join(", "));
+    (!missing.is_empty()).then_some(Doubt { about: About::Schematic, text, nodes: Vec::new() })
 }
 
 /// Parts for which there was no footprint.
