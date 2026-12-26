@@ -4,7 +4,7 @@
 use crate::app::{App, Command};
 use crate::jobs::Does;
 use crate::theme::{self, Color};
-use crate::ui::{Area, Side, Ui, text};
+use crate::ui::{Area, Side, Ui, id, text};
 use ecad_board::Layer;
 use ecad_scene::{Ink, Surface};
 use std::process::{Command as Program, Stdio};
@@ -128,6 +128,12 @@ impl App {
         let is_free = self.films() != Films::Off && !self.ui.is_held() && self.asked.is_none();
         let film = film(does, self.keys_for(Command::Turn));
         film.filter(|_| is_free)
+    }
+
+    /// Where a tool of the toolbox is, in pixels.
+    pub fn place_of_tool(&self, tool: Command) -> Option<[f64; 2]> {
+        let r = self.ui.place(id(("tool", tool.name())))?;
+        Some([r.x + r.w / 2.0, r.y + r.h / 2.0].map(|v| f64::from(v * self.ui.scale)))
     }
 
     /// The tool or line whose picture shows now.

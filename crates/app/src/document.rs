@@ -706,7 +706,9 @@ impl Document {
         // What decides: a real hit, then the kind, then the layer, then the size.
         let mut found: Vec<((bool, u8, usize, i128), Target)> = Vec::new();
         let hidden = if flipped { FRONT } else { BACK }.map(Surface::Layer);
-        for (depth, p) in paints.iter().rev().enumerate() {
+        // Bare pads are drawn once more above their layer.
+        let whole = paints.iter().rev().filter(|p| p.only == Only::All);
+        for (depth, p) in whole.enumerate() {
             self.index.near(&self.scene, p.surface, at, reach, |Hit { item, distance }| {
                 let kind = match self.item(item).source {
                     s if is_zone(s) => 4,
@@ -781,7 +783,7 @@ impl Document {
     /// What a selection box takes: all it touches, or only what is wholly inside.
     pub fn pick_box(&self, area: Rect, touching: bool, flipped: bool) -> Vec<Target> {
         let mut items = HashSet::new();
-        for p in self.paints(flipped) {
+        for p in self.paints(flipped).iter().filter(|p| p.only == Only::All) {
             self.index.touching(&self.scene, p.surface, area, |i| {
                 items.insert(i);
             });
