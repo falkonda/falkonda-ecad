@@ -20,6 +20,7 @@ Crate `ecad-stackup`. It chooses the copper layers of a new board from its parts
 ## How many layers (`needs.rs`)
 - 4: pairs with edges of 300 ps or less, or lines on their own with an impedance and edges of 800 ps or less (antenna, RGMII), or a chip with a field of 100 pins or more.
 - 6: DDR memory.
+- 10: more than four different supplies below chips with a field of pins (`is_crowded`). They share the inner layers for supplies ([supply-areas](supply-areas.md)), and the order of the layers then costs 12 for each of the two that is missing. Comes from an FPGA with 676 pins; vme-wren gets 10 either way.
 - Two for each layer with tracks that a chip with a field of pins needs (`fields.rs`): signals inside of each ring of pins, against the ways out between the vias of that ring. Tracks and gaps of 0.1 mm, vias of 0.4 mm; 0.09 and 0.35 where that leaves no way.
 - As many as it takes for the tracks to fit (`room.rs`). Their length is 0.2 × side of the board × connections (0.14 to 0.31 on 14 finished boards); with the width, gap and vias of the usual net class that is an area. It is compared with the free room of the layers for tracks: the board, less the pads on both sides. With two layers, supplies need tracks too. Fast signals keep away from others, so they count twice. Allowed is 0.17 on two layers, 0.23 on four and 0.15 on more.
 - A board without an outline may become 1.25 times as large before it gets four layers, 1.6 times before six, and twice before eight.

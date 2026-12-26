@@ -108,6 +108,43 @@ pub fn clock_mate(chip: &Chip, pin: &Pin) -> Option<usize> {
         .position(|p| clock(&chip.name, &p.name).is_some_and(|c| c.0 == own.0 && c.1 != own.1))
 }
 
+/// A resistor there sets a current or a frequency, or is what the chip measures itself against.
+fn is_setting(name: &str) -> bool {
+    const SETTINGS: [&str; 22] = [
+        "RSET", "ISET", "REXT", "RBIAS", "IREF", "PROG", "ILIM", "RT", "ROSC", "RREF", "R_EXT", "ILIMIT", "RT/CLK",
+        "RCLAMP", "RBIAS1", "ISENS", "SET", "R-EXT", "RESREF", "USB_REXT", "EXRES", "RSN",
+    ];
+    // Such as MGTRREF of an FPGA.
+    SETTINGS.contains(&name) || name.ends_with("RREF")
+}
+
+/// Modules with their coil inside, which also have the upper half of the divider in them.
+const MODULES: [&str; 2] = ["LTM4", "LTM8"];
+
+/// Whether a pin sends or takes one half of a signal whose other half is on another pin of the chip.
+fn is_half(chip: &Chip, pin: &Pin) -> bool {
+    let is_barred = |p: &Pin| p.name.starts_with("~{");
+    let mate = [("_P", "_N"), ("+", "-"), ("P", "N")].into_iter().flat_map(|(a, b)| [(a, b), (b, a)]);
+    let mates: Vec<String> = mate.filter_map(|(a, b)| Some(format!("{}{b}", pin.short.strip_suffix(a)?))).collect();
+    let is_mate = |p: &&Pin| {
+        let is_other = p.number != pin.number && p.kind == pin.kind;
+        is_other && (p.short == pin.short && is_barred(p) != is_barred(pin) || mates.contains(&p.short))
+    };
+    matches!(pin.kind, PinKind::Input | PinKind::Output) && chip.pins.iter().any(|p| is_mate(&p))
+}
+
+/// What does not belong on a pin, however often it is found on others of the same name.
+pub(crate) fn is_wrong(chip: &Chip, pin: &Pin, kind: Kind, far: &Far) -> bool {
+    let is_module = MODULES.iter().any(|m| chip.name.starts_with(m));
+    match kind {
+        // It would make the two halves unequal, and their line has no such resistor.
+        Kind::Resistor if matches!(far, Far::Signal | Far::Pin(_)) && is_half(chip, pin) => true,
+        Kind::Resistor => is_module && FEEDBACKS.contains(&pin.short.as_str()) && *far != Far::Ground,
+        Kind::Capacitor => pin.short.ends_with("RREF"),
+        _ => false,
+    }
+}
+
 pub fn rules(chip: &Chip, pin: &Pin) -> Vec<Rule> {
     use Far::{Ground, Signal, Supply};
     use Kind::{Capacitor, Crystal, Diode, Inductor, Resistor};
@@ -343,13 +380,7 @@ pub fn rules(chip: &Chip, pin: &Pin) -> Vec<Rule> {
             "carries the coil's current while the switch is off, if the chip has no lower switch",
         ));
     }
-    if [
-        "RSET", "ISET", "REXT", "RBIAS", "IREF", "PROG", "ILIM", "RT", "ROSC", "RREF", "R_EXT",
-        "ILIMIT", "RT/CLK", "RCLAMP", "RBIAS1", "ISENS", "SET", "R-EXT", "RESREF", "USB_REXT",
-        "EXRES", "RSN",
-    ]
-    .contains(&n)
-    {
+    if is_setting(n) {
         out.push(asks(
             Resistor,
             Ground,

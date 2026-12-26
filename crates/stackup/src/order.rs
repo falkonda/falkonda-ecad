@@ -56,6 +56,8 @@ pub struct Goal {
     pub tracks: usize,
     /// How many whole layers for supplies are worth it.
     pub supplies: usize,
+    /// There are more of them below the chips than one layer can hold.
+    pub is_crowded: bool,
     /// There is a chip that needs at least one of them.
     pub is_hungry: bool,
     /// How much the way back of the signals counts, from 0 to 1.
@@ -68,6 +70,8 @@ const NEAR: f64 = 0.1;
 const ALONE: f64 = 60.0;
 /// What it costs if a supply has no layer of its own, and the ground one that it could do without.
 const NO_LAYER: f64 = 3.0;
+/// The same if the supplies below the chips do not fit on one.
+const CROWDED: f64 = 12.0;
 /// The same if a large chip hangs on it.
 const HUNGRY: f64 = 30.0;
 /// What it costs if tracks lie on top of others that are as near as the ground.
@@ -157,7 +161,7 @@ pub fn cost(build: &Build, order: &[Purpose], goal: &Goal) -> f64 {
         }
     }
     let supplies = order.iter().filter(|p| **p == Purpose::Supply).count();
-    cost += NO_LAYER * goal.supplies.abs_diff(supplies) as f64;
+    cost += if goal.is_crowded { CROWDED } else { NO_LAYER } * goal.supplies.abs_diff(supplies) as f64;
     if goal.is_hungry && supplies == 0 {
         cost += HUNGRY;
     }
@@ -204,7 +208,7 @@ mod tests {
     }
 
     fn found(layers: usize, tracks: usize, supplies: usize, speed: f64) -> String {
-        let goal = Goal { tracks, supplies, speed, is_hungry: false };
+        let goal = Goal { tracks, supplies, speed, is_crowded: false, is_hungry: false };
         let builds = Build::with(layers, 1.6);
         let best = builds.iter().filter_map(|b| best(b, &goal)).min_by(|a, b| a.1.total_cmp(&b.1));
         let letter = |p: &Purpose| match p {
