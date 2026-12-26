@@ -30,6 +30,8 @@
 Jitter and noise of the chips, equalizers in receivers, holes beside holes, and tracks on the next signal layer without a plane between. Where a track has no plane at all, it is taken for one of 90 Ω, and the length of that is told.
 
 ## Good to know
+- KiCad keeps an area with holes as one ring that is cut open from hole to hole. A current that has to go around a hole then seems to go past all others (200 nH where there are none), so `Sheet::new` puts such rings together again.
+- KiCad's own proposal for the layers has all insulation equally thick, of 4.5 and 0.02 (`Known::Untouched`). Impedances from it mean nothing: `advice` then says only that the stack is missing, and `eye` and `signals` say it first.
 - The time goes into cuts through neighbours. Gaps are rounded to 6 % and turned cuts count as one, so that many are the same.
 - `Clocking` must be long enough for the echoes of the longest signal of that speed, or they come back at the start.
 - The net between the two resistors that end a clock has no partner, and may have the lowest number. Whether something is a pair has to be asked of all its nets.

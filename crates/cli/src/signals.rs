@@ -24,6 +24,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     let advisor = Advisor::new(&board, &rules);
     let plan = plan_with(&board, &rules, &advisor, scope);
     let height = |from: Layer, to: Layer| advisor.lines.stack.distance(from, to);
+    crate::widths::about_stack(&advisor.lines.stack);
     plan.classes.iter().for_each(|c| list(&board, c, &height));
     groups(&plan);
     chains(&advisor);
