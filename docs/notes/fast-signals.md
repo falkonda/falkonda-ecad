@@ -29,6 +29,10 @@ Crate `ecad-classes`. It finds the fast signals of a board, works out how wide t
 - So lines of memories want room of twice the height above the plane (`Bus::room`, `Line::room`). It is a wish and no rule of KiCad, as it can't be kept between the pins of a chip.
 - A branch gets a tip when the signal needs more than half of an edge to its end: 17 mm with DDR3, 12 with DDR4, 6 with DDR5. Makers ask for 2 mm (TI, SPRABI1D), which is what to aim for.
 
+## Converters and FPGAs (`fpga.rs`, `link.rs` in `ecad-intent`)
+- A name such as `IO_L9P_T1_DQS_15` says what a pin could be used for, so it tells nothing of the signal. But a pair of nets at the two pins of a pair is quick, and counts as LVDS if nothing else is known. The two pins are known by the names of AMD, Lattice, Microchip, Gowin, Efinix, GateMate and Intel. Of the 93,800 such pins in KiCad's libraries, 98 % find exactly one mate.
+- `Intent::links`: two pairs or more that a chip sends to an FPGA with a clock pair. They get a group, equally long within 20 ps: TI asks for 100 mils from 500 Mbit/s on, "approximately 15 ps to 20 ps" (SBAA205, 6.3).
+
 ## Targets (`bus.rs`)
 | | Lines | Pairs | Byte to its strobe | Commands to the clock |
 | --- | --- | --- | --- | --- |
@@ -42,7 +46,7 @@ Impedances lie between those that AMD (UG863), TI (SPRAD06C), NXP (AN5097) and I
 
 ## Sizes
 - A pair gets the smallest gap that is as wide as its lines, or 0.15 mm: there an error of the maker changes the least. Never less than 0.1 mm (0.127 on two layers).
-- A layer where no usual track comes within 10 % gets `disallow track`, if there is a better one.
+- Where a plane is so close that even the thinnest lines have too few ohms, they get more room between them, and the layer stays open as long as the bus still works with what they have (`Fit::works_for`: within 10 %, or in the range of `bus.rs`). A layer where not even that comes out gets `disallow track`, if there is a better one.
 - If chips have their pins in a field, the class gets a clearance of 0.1 mm.
 
 ## How it is written

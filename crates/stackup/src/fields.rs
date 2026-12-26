@@ -12,6 +12,10 @@ pub struct Field {
     pub pads: usize,
     /// From one pin to the next.
     pub pitch: Nm,
+    /// How wide its pads are.
+    pub pad: Nm,
+    /// The supplies that it takes in by several pins.
+    pub supplies: Vec<NetId>,
     /// How many layers with tracks its signals need to get out.
     pub layers: usize,
     /// There is no room for a track between two vias, so vias have to go into the pads.
@@ -28,6 +32,9 @@ const FINE: (Nm, Nm) = (90_000, 350_000);
 const ROWS: usize = 5;
 /// How much of the room between the vias can be used in practice.
 const USED: f64 = 0.8;
+
+/// So many pins of one supply below a chip make an area of copper worth it.
+const PINS: usize = 5;
 
 /// All chips with a field of pins, the one that needs the most layers first.
 pub fn fields(board: &Board, roles: &Roles) -> Vec<Field> {
@@ -65,6 +72,13 @@ fn field(footprint: &Footprint, part: &Part, roles: &Roles) -> Option<Field> {
         deep[depth(p)] += 1;
     }
 
+    let mut supplies: HashMap<NetId, usize> = HashMap::new();
+    for p in places.iter().filter(|p| p.2 != NetId::NONE && roles.kind(p.2) == NetKind::Supply) {
+        *supplies.entry(p.2).or_default() += 1;
+    }
+    let mut supplies: Vec<NetId> = supplies.into_iter().filter(|s| s.1 >= PINS).map(|s| s.0).collect();
+    supplies.sort_unstable_by_key(|n| n.0);
+
     let size = pads.iter().map(|(p, _)| p.stack.on(footprint.side).size);
     let size = size.map(|s| s.x.min(s.y)).max()?;
     let between = |obstacle: Nm, track: Nm, gap: Nm| {
@@ -91,7 +105,7 @@ fn field(footprint: &Footprint, part: &Part, roles: &Roles) -> Option<Field> {
     });
     let most = most.fold(0.0, f64::max);
     let more = most.ceil() as usize;
-    Some(Field { reference: part.reference.clone(), pads: pads.len(), pitch, layers: 1 + more, is_tight })
+    Some(Field { reference: part.reference.clone(), pads: pads.len(), pitch, pad: size, supplies, layers: 1 + more, is_tight })
 }
 
 /// The usual distance to the nearest neighbour.
