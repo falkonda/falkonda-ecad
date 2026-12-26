@@ -66,3 +66,35 @@ fn a_double_click_on_the_download_installs_it() {
     assert!(problem.exists());
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn the_same_program_is_the_command() {
+    let home = home("command");
+    let program = Path::new(PROGRAM);
+    // The system looks nowhere for commands here.
+    let out = run(program, &home, &["--install"]);
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success() && said.contains("not in your PATH"), "{said}");
+
+    let command = home.join(".local/bin/ecad");
+    let help = run(&command, &home, &["help"]);
+    assert!(String::from_utf8(help.stdout).unwrap().starts_with("ecad: tools for KiCad boards"));
+
+    let installed = home.join(".local/share/ecad/ecad-app");
+    let again = || {
+        let mut call = Command::new(&installed);
+        call.arg("--install").env_clear().env("HOME", &home).env("PATH", home.join(".local/bin"));
+        String::from_utf8(call.output().unwrap().stdout).unwrap()
+    };
+    assert!(again().contains("works in every terminal"));
+    assert!(run(&installed, &home, &["--remove"]).status.success());
+    assert!(std::fs::symlink_metadata(&command).is_err());
+
+    // What someone else put there stays.
+    std::fs::write(&command, "their own").unwrap();
+    assert!(run(program, &home, &["--install"]).status.success());
+    assert!(again().contains("Something else is called ecad"));
+    assert!(run(&installed, &home, &["--remove"]).status.success());
+    assert_eq!(std::fs::read_to_string(&command).unwrap(), "their own");
+    std::fs::remove_dir_all(home).unwrap();
+}

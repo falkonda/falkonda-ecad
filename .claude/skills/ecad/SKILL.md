@@ -9,7 +9,7 @@ description: Make, change, check and simulate circuit boards without a window, u
 symbols and footprints of KiCad inside. `ecad help` lists every command and option; where it differs
 from this page, it is right.
 
-**Get it:** `command -v ecad`. If it is missing, build it with Rust (about 10 minutes):
+**Get it:** `command -v ecad`. The download of the app for Linux brings it as `~/.local/bin/ecad`. If it is missing, build it with Rust (about 10 minutes):
 
 ```sh
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16

@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 /// How long the board runs at first, and at the end to see what goes on.
 const SETTLES: f64 = 0.1;
 const LOOKS: f64 = 0.1;
+/// The first part of the look at the end, and the edges in it from which on that part has to do.
+const GLANCE: f64 = 5e-3;
+const BUSY: usize = 20_000;
 /// How long the network of a board may take to come, in seconds.
 const PATIENCE: f64 = 15.0;
 
@@ -492,8 +495,19 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
     let all: Vec<NetId> = all.filter(|&n| leads(n) && live.volts(n).is_some()).collect();
     let shown = if nets.is_empty() { &all } else { &nets };
     live.watch(shown);
-    live.run(LOOKS)?;
-    let last = live.seen();
+    live.run(GLANCE)?;
+    let mut last = live.seen();
+    let is_busy = nets.is_empty() && last.times.len() > BUSY;
+    if is_busy {
+        // A fast bus shows all of itself in a moment, and following each edge of it takes long.
+        live.watch(&[]);
+    }
+    live.run(LOOKS - GLANCE)?;
+    if !is_busy {
+        let more = live.seen();
+        last.times.extend(more.times);
+        last.volts.iter_mut().zip(more.volts).for_each(|(all, new)| all.extend(new));
+    }
     let took = start.elapsed().as_secs_f64();
 
     let supplies = bench.supplies(&rest);

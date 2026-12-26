@@ -77,6 +77,22 @@ pub enum Stop {
     Pins,
     /// It has to know a voltage now: [`Avr::give`].
     Sample(Source, Reference),
+    /// It begins to send bytes over a clock and data, and could do it without the edges:
+    /// [`crate::Core::message`]. If nobody replies, it makes the edges.
+    Bytes,
+}
+
+/// Bytes that go out over a clock and data (SPI), the highest bit first, each taken when the clock rises.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Message {
+    /// Pins.
+    pub clock: usize,
+    pub data: usize,
+    /// The one that the answers come in at, if it wants to know them.
+    pub answers: Option<usize>,
+    pub bytes: Vec<u8>,
+    /// Seconds for each bit.
+    pub bit: f64,
 }
 
 /// A program, ready to run.

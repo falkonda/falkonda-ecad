@@ -286,6 +286,26 @@ impl Parts {
         (0..COUNT).any(|p| self.pins.takes[p] == signal && seen >> p & 1 != 0)
     }
 
+    /// The only pin that shows a signal, if somebody outside sees it and nothing in the chip listens.
+    pub(super) fn only_pin(&self, signal: u8) -> Option<usize> {
+        let mut all = (0..COUNT).filter(|p| self.pins.takes[*p] == signal);
+        let own = all.next().filter(|_| all.next().is_none())?;
+        let is = |set: u32| set >> own & 1 != 0;
+        let level = if self.signal(signal) { Pin::High } else { Pin::Low };
+        (is(self.pins.watched) && !is(self.pins.heard) && self.pins.does[own] == level)
+            .then_some(own)
+    }
+
+    /// The pin that leads a signal into the chip, as it is.
+    pub(super) fn pin_into(&self, signal: u8) -> Option<usize> {
+        let conf = self.get(base::PINS + FROM + u32::from(signal) * 4);
+        match conf >> 6 & 3 {
+            2 => Some((conf & 63) as usize).filter(|p| *p < COUNT),
+            0 | 1 => FAST.iter().find(|f| f.1 == signal).map(|f| f.0),
+            _ => None,
+        }
+    }
+
     /// A part has another level at one of its outputs.
     pub(super) fn put_signal(&mut self, signal: u8, level: bool, now: u64) {
         if self.signal(signal) != level {

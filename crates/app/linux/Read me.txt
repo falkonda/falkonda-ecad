@@ -7,6 +7,9 @@ Falkonda for Linux
 If nothing happens: right-click "Install Falkonda", choose "Run as a program",
 or drag it into a terminal and press Enter.
 
+Without a window: type "ecad help" in a terminal. If it is not found, log out
+and in once, or call ~/.local/bin/ecad.
+
 For a newer version do the same again. Your designs and settings stay.
 To take it away: right-click Falkonda in the app menu and choose "Remove Falkonda".
 

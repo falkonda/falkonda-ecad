@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/falkonda-logo-on-dark.svg">
+  <img src="docs/logo/falkonda-logo-on-light.svg" alt="Falkonda" height="56">
+</picture>
+
 # Falkonda
 
 Circuit boards from the schematic to the factory, in Rust. It began as a native port of KiCad, reads
@@ -110,7 +115,7 @@ cargo run --release -p ecad-cli -- new work/blink   # an empty project; the skil
 cargo run --release -p ecad-cli -- script board.kicad_pcb place-leds.kern
 cargo run --release -p ecad-cli -- script main.kicad_sch add-sensor.kern
 cargo run --release -p ecad-cli -- serve board.kicad_pcb   # for a language model (MCP), also main.kicad_sch
-cargo run -p xtask -- linux-download   # one file for people without Rust: it puts itself into the app menu
+cargo run -p xtask -- linux-download   # one file for people without Rust: it puts itself into the app menu, and is the command ecad too
 cargo run --release -p ecad-compare -- --nets path/to/projects
 cargo run --release -p ecad-compare -- --spice path/to/projects
 cargo run --release -p ecad-compare -- --rules path/to/boards

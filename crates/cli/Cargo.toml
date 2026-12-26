@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[lib]
+name = "ecad_cli"
+
 [[bin]]
 name = "ecad"
 path = "src/main.rs"

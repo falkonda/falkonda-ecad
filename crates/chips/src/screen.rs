@@ -1,6 +1,6 @@
 //! Small displays that glow by themselves (OLED): SSD1306 and SH1106, on I²C or SPI.
 
-use crate::{Act, Bus, Change, Drive, Edge, Model, PLAIN, Screen, Swaps, Talks, Wire};
+use crate::{Act, Bus, Change, Drive, Edge, Model, PLAIN, Screen, Swaps, Talk, Talks, Wire};
 use crate::slave::all_addresses;
 use std::sync::Arc;
 
@@ -438,6 +438,17 @@ impl Act for Panel {
                 }
             }
         }
+    }
+
+    fn talk(&self, clock: usize, data: usize) -> Talk {
+        if !self.is_bus || (clock, data) != (CLOCK, DATA) {
+            return Talk::Edges;
+        }
+        self.bus.talk(false)
+    }
+
+    fn bytes(&mut self, now: f64, bit: f64, bytes: &[u8], answers: &mut [Option<u8>], out: &mut Vec<Change>) {
+        self.bus.bytes(now, bit, bytes, answers, None, &mut self.own, out);
     }
 
     fn addresses(&self) -> Vec<u8> {

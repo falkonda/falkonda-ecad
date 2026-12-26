@@ -534,10 +534,12 @@ impl App {
                     self.tell(format!("{label} did not work: {e}"), true);
                 }
             }
-            Some(Made::Placed) => {
-                self.run(Command::Undo);
-                self.draw_shape(label, &new);
-                self.run(Command::Arrange);
+            Some(Made::Placed(origin)) => {
+                let mut base = Board::clone(&origin.base);
+                match base.edit(label, |e| draw(e, &new)) {
+                    Ok(_) => self.place_on(base, origin),
+                    Err(e) => self.tell(format!("{label} did not work: {e}"), true),
+                }
             }
             _ => self.draw_shape(label, &new),
         }
@@ -713,7 +715,7 @@ impl App {
         rest.cut_top(8.0);
         if (s.form.is_some() || s.plan.is_some()) && !s.is_same() {
             let label = match (&made, s.found.is_some()) {
-                (Some(Made::Whole(_) | Made::Placed), _) => "Make the board again",
+                (Some(Made::Whole(_) | Made::Placed(_)), _) => "Make the board again",
                 (_, true) => "Take this shape",
                 (_, false) => "Draw it",
             };
