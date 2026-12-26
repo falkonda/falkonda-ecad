@@ -32,15 +32,15 @@ const COLUMNS: usize = 2;
 impl App {
     /// How high the list of the usual parts is.
     pub(crate) const FIRST_PARTS: f32 =
-        theme::ROW * (1 + FIRST.len().div_ceil(COLUMNS)) as f32 + 16.0;
+        theme::HEAD_ROW + theme::ROW * FIRST.len().div_ceil(COLUMNS) as f32 + 12.0;
 
     /// The parts that most circuits begin with, each one click away.
     pub(crate) fn first_parts(&mut self, area: Area) {
-        let mut rest = area.inset(0.0, 8.0);
-        let head = rest.cut_top(theme::ROW).inset(14.0, 0.0);
-        self.ui.text(head, Side::Left, "Usual parts", text(theme::SMALL, theme::QUIET));
+        let mut rest = area;
+        let head = rest.cut_top(theme::HEAD_ROW);
+        rest.cut_top(4.0);
         let more = format!("{} for all", self.keys_for(Command::Part));
-        self.ui.text(head, Side::Right, &more, text(theme::SMALL, theme::FAINT));
+        self.ui.head(head, "Usual parts", &more);
         let held = self.drawing.as_ref().and_then(|d| d.part.as_ref());
         let held = held.map(|h| h.id().to_owned());
         let w = rest.w / COLUMNS as f32;
@@ -56,7 +56,7 @@ impl App {
                     self.ui.fill(place, 0.0, theme::HOVER);
                 }
                 let ink = if is_held { self.ui.light.ink() } else { theme::TEXT };
-                self.ui.text(place.inset(14.0, 0.0), Side::Left, name, text(theme::BODY, ink));
+                self.ui.text(place.inset(theme::PADDING, 0.0), Side::Left, name, text(theme::BODY, ink));
                 if r.clicked {
                     self.take_part(part);
                 }

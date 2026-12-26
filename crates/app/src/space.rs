@@ -639,8 +639,9 @@ impl App {
     /// What is shown of the board in 3D, in place of the layers.
     pub(crate) fn space_panel(&mut self, area: Area) {
         let mut rest = area;
-        let head = rest.cut_top(38.0).inset(theme::PADDING, 0.0);
-        self.ui.text(head, Side::Left, "View in 3D", text(theme::BODY, theme::TEXT).semibold());
+        let head = rest.cut_top(theme::HEAD_ROW);
+        self.ui.head(head, "View in 3D", "");
+        rest.cut_top(6.0);
         let mut tabs = rest.cut_top(30.0).inset(theme::PADDING - 2.0, 1.0);
         let width = tabs.w / 3.0;
         for (command, label) in

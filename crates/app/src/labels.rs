@@ -26,6 +26,8 @@ struct Label {
     net: NetId,
     /// On something selected, which is drawn in a light colour.
     lit: bool,
+    /// On bare metal, which is light.
+    bare: bool,
 }
 
 impl App {
@@ -43,6 +45,7 @@ impl App {
             // While some nets are shown, the names of others step back too.
             let dim = !shown.is_empty() && !shown.contains(&l.net);
             // What is selected is lighter than the rest on a dark ground, and darker on a light one.
+            let (usual, lit) = if l.bare { (DARK, lit) } else { (usual, lit) };
             let ink = if dim {
                 usual.fade(DIMMED)
             } else if l.lit {
@@ -85,6 +88,8 @@ impl App {
         let (Some(doc), Some(top)) = (&self.doc, self.top_copper()) else { return };
         let (scale, seen) = (self.camera.scale(), self.seen());
         let selected: HashSet<Target> = doc.selection.iter().copied().collect();
+        let near = if self.camera.flipped() { Layer::B_CU } else { Layer::F_CU };
+        let bare = theme::look().pads.is_some() && top == near;
         let moving = self.moving.as_ref().filter(|m| !m.copy);
         let least = (SMALLEST * self.ui.scale) as f64 / scale;
         for n in doc.wide_pads.iter().take_while(|n| n.width as f64 >= least) {
@@ -104,7 +109,13 @@ impl App {
                 if size[0].min(size[1]) < (SMALLEST * self.ui.scale) as f64 {
                     continue;
                 }
-                let at = (p.position + by).vec() + copper.offset.vec().rotated(p.angle);
+                let mut at = (p.position + by).vec() + copper.offset.vec().rotated(p.angle);
+                // White on gold can't be read, so on bare pads the number is inside of the hole.
+                if let Some(d) = p.drill.filter(|_| bare) {
+                    let hole = d.size.x.min(d.size.y) as f64 * scale;
+                    size = [hole, hole];
+                    at = (p.position + by).vec();
+                }
                 if !seen.contains(at.round()) {
                     continue;
                 }
@@ -137,7 +148,7 @@ impl App {
                             (place[0] - along[1] as f64 * shift) as f32,
                             (place[1] + along[0] as f64 * shift) as f32,
                         ];
-                        out.push(Label { at, along, text: text.to_owned(), size, net: p.net, lit });
+                        out.push(Label { at, along, text: text.to_owned(), size, net: p.net, lit, bare: bare && p.drill.is_none() });
                     }
                 };
                 if two {
@@ -207,7 +218,7 @@ impl App {
                 free.then(|| point(t))
             });
             if let Some(at) = place {
-                out.push(Label { at, along, text: name.to_owned(), size, net: t.net, lit });
+                out.push(Label { at, along, text: name.to_owned(), size, net: t.net, lit, bare: false });
             }
         }
     }

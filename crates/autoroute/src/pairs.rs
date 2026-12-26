@@ -5,15 +5,17 @@
 //! of the pads that both lines can reach. Once all ways are found, [`split`](crate::split) makes two
 //! lines of each.
 
+use crate::grid::STEPS;
 use crate::solid::{Part, Solid, side_to_side};
 use crate::task::{Net, Pin, SLACK, Task, ViaSize};
 use crate::world::{Piece, World};
 use ecad_board::{Board, Layer, NetId, Track};
-use ecad_geom::{Nm, Rect, Vec2};
+use ecad_geom::{Angle, Nm, Rect, Vec2};
 use ecad_intent::{Bus, Intent};
 use ecad_rules::{Checker, Item, Kind, Size};
 use ecad_signal::{Lines, Place, Stack};
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::Arc;
 
 /// What corners need more than the lines and the gap between them.
@@ -22,8 +24,17 @@ const CORNER: f64 = 1.0824;
 const FARTHEST: f64 = 6_000_000.0;
 /// See [`Task::join_pairs`].
 const MUCH_WIDER: f64 = 1.1;
+/// Places where the lines still have to be led to are not worth looking at so close to one where they
+/// are, in nanometres.
+const NEAR: f64 = 1_000_000.0;
+/// As much longer counts a pair that starts side by side farther off, where its lines can leave the pads
+/// together: two lines that look for their own ways take more room, and shut others in more often.
+const APART: f64 = 7e6;
 /// Pairs that are shorter gain nothing.
-const SHORTEST: f64 = 2_000_000.0;
+pub const SHORTEST: f64 = 2_000_000.0;
+
+/// What it costs more in length if the lines do not come to a gate together.
+const OPEN: f64 = 3_000_000.0;
 
 /// How long the straight ends in front of gates are, in pitches. They leave room for a corner there.
 pub const STRAIGHT: f64 = 0.75;
@@ -74,6 +85,10 @@ pub struct Gate {
     pub half: f64,
     /// Half of the width of both lines side by side.
     pub both: f64,
+    /// The middles of the pads.
+    pub pads: [Vec2; 2],
+    /// What the ways from the pads cost if they are not known yet, see [`Gate::is_open`].
+    pub rest: f64,
 }
 
 impl Gate {
@@ -104,8 +119,17 @@ impl Gate {
         })
     }
 
+    /// Whether the lines only start side by side here. Each finds its own way from its pad to there later,
+    /// like other tracks do, maybe through a via.
+    pub fn is_open(&self) -> bool {
+        self.rest > 0.0
+    }
+
     /// How far it is from the pads, and more where that differs between the lines.
     pub fn cost(&self) -> f64 {
+        if self.is_open() {
+            return self.rest;
+        }
         let long = self.fans.each_ref().map(|f| f.windows(2).map(|w| (w[1] - w[0]).length()).sum::<f64>());
         (long[0] + long[1]) / 2.0 + (long[0] - long[1]).abs()
     }
@@ -333,8 +357,9 @@ impl Task {
         let [ps, ns] = pair.nets.map(pads);
         let far = |a: u32, b: u32| (self.pins[a as usize].center - self.pins[b as usize].center).length();
         let mut all: Vec<(f64, u32, u32)> = ps.iter().flat_map(|&p| ns.iter().map(move |&n| (p, n))).map(|(p, n)| (far(p, n), p, n)).collect();
-        all.retain(|&(d, p, n)| d < FARTHEST && self.pins[p as usize].layers() & self.pins[n as usize].layers() != 0);
-        all.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        all.retain(|&(d, ..)| d < FARTHEST);
+        let are_apart = |a: &(f64, u32, u32)| self.pins[a.1 as usize].layers() & self.pins[a.2 as usize].layers() == 0;
+        all.sort_by(|a, b| are_apart(a).cmp(&are_apart(b)).then(a.0.total_cmp(&b.0)).then((a.1, a.2).cmp(&(b.1, b.2))));
         let mut out: Vec<Station> = Vec::new();
         for (_, p, n) in all {
             if out.iter().all(|s| s.pins[0] != p && s.pins[1] != n) {
@@ -363,6 +388,31 @@ impl Task {
                 out.extend([aside, aside.scaled(-1.0)].into_iter().filter_map(|side| look.behind(way, side)));
             }
         }
+        let own = &self.nets[net as usize];
+        let middle = (p.center + n.center).scaled(0.5);
+        let ways = [0, 1].map(|k| Ways::from([p, n][k], middle, self, world, pair.nets[k]));
+        let mut open: Vec<Gate> = Vec::new();
+        for layer in (0..self.layers.len()).filter(|&l| own.barred >> l & 1 == 0) {
+            let is_on_pads = (p.layers() & n.layers()) >> layer & 1 == 1;
+            let look = GateLook { task: self, world, pair, net, pins: [p, n], layer };
+            let directions = || (0..8).map(|turn| Vec2::new(1.0, 0.0).rotated(Angle(45.0 * turn as f64)));
+            let is_new = |out: &[Gate], g: &Gate, far: f64| out.iter().all(|o| o.layer != layer || (o.at - g.at).length() > far);
+            for g in directions().filter(|_| is_on_pads).flat_map(|way| look.bent(way)) {
+                if is_new(&out, &g, 1_000.0) {
+                    out.push(g);
+                }
+            }
+            // Where both lines get to a place side by side, nobody has to look for their ways there.
+            let exact = out.clone();
+            let is_near = |g: &Gate| exact.iter().any(|o| o.layer == layer && o.way.dot(g.way) > 0.9 && (o.at - g.at).length() < NEAR);
+            for g in directions().flat_map(|way| look.open(way, &ways)) {
+                if is_new(&out, &g, 1_000.0) && !is_near(&g) {
+                    open.push(g);
+                }
+            }
+        }
+        let more = if out.is_empty() { 0.0 } else { APART };
+        out.extend(open.into_iter().map(|g| Gate { rest: g.rest + more, ..g }));
         out
     }
 }
@@ -394,6 +444,94 @@ pub fn rivals(task: &Task) -> HashMap<GateId, Vec<(u32, GateId)>> {
         }
     }
     out
+}
+
+/// How far it is from a pad to the places around it for a line of a pair, on all layers, past everything
+/// that cannot move.
+struct Ways {
+    corner: Vec2,
+    /// How many places there are in each direction.
+    count: usize,
+    /// By layers, then rows.
+    far: Vec<f64>,
+}
+
+impl Ways {
+    const STEP: f64 = 125_000.0;
+    /// How far around the middle of both pads.
+    const AROUND: f64 = 4_000_000.0;
+
+    fn from(pin: &Pin, middle: Vec2, task: &Task, world: &World<'_>, net: u32) -> Ways {
+        let count = (2.0 * Ways::AROUND / Ways::STEP) as usize + 1;
+        // One of the places is the middle of the pad.
+        let first = |pad: f64, middle: f64| pad - ((pad - middle + Ways::AROUND) / Ways::STEP).round() * Ways::STEP;
+        let corner = Vec2::new(first(pin.center.x, middle.x), first(pin.center.y, middle.y));
+        let (sheet, own) = (count * count, &task.nets[net as usize]);
+        let class = &task.classes[own.class];
+        let every = (1u32 << task.layers.len()) - 1;
+        let mut out = Ways { corner, count, far: vec![f64::INFINITY; sheet * task.layers.len()] };
+        let place = |i: usize| corner + Vec2::new((i % count) as f64, (i / count) as f64).scaled(Ways::STEP);
+        // Whether there is room for a track and for a via, once it is known.
+        let mut room: Vec<Option<bool>> = vec![None; out.far.len()];
+        let mut room_for_via: Vec<Option<bool>> = vec![None; sheet];
+        let mut heap = BinaryHeap::new();
+        if let Some(start) = out.index(pin.center) {
+            for layer in (0..task.layers.len()).filter(|&l| pin.layers() >> l & 1 == 1) {
+                out.far[layer * sheet + start] = 0.0;
+                heap.push((Reverse(0), layer * sheet + start));
+            }
+        }
+        while let Some((Reverse(cost), i)) = heap.pop() {
+            let (layer, at) = (i / sheet, i % sheet);
+            if cost as f64 > out.far[i] + 1.0 {
+                continue;
+            }
+            let mut go = |to: usize, cost: f64, out: &mut Ways| {
+                if cost + 1.0 < out.far[to] {
+                    out.far[to] = cost;
+                    heap.push((Reverse(cost as u64), to));
+                }
+            };
+            if own.barred >> layer & 1 == 0 {
+                for (dx, dy) in STEPS {
+                    let (x, y) = ((at % count) as i32 + dx, (at / count) as i32 + dy);
+                    if x < 0 || y < 0 || x as usize >= count || y as usize >= count {
+                        continue;
+                    }
+                    let there = y as usize * count + x as usize;
+                    let to = layer * sheet + there;
+                    let half = class.thinnest[layer] / 2.0;
+                    let is_free = || world.fits(&Piece { net, layers: 1 << layer, a: place(there), b: place(there), half, drill: 0.0 });
+                    if *room[to].get_or_insert_with(is_free) {
+                        go(to, cost as f64 + Ways::STEP * f64::hypot(dx as f64, dy as f64), &mut out);
+                    }
+                }
+            }
+            let via = Piece { net, layers: every, a: place(at), b: place(at), half: class.via.width / 2.0, drill: class.via.drill };
+            if !own.no_vias && *room_for_via[at].get_or_insert_with(|| world.fits(&via)) {
+                (0..task.layers.len()).filter(|&l| l != layer).for_each(|l| go(l * sheet + at, cost as f64 + task.via_price * 1e6, &mut out));
+            }
+        }
+        out
+    }
+
+    fn index(&self, p: Vec2) -> Option<usize> {
+        let [x, y] = [p.x - self.corner.x, p.y - self.corner.y].map(|v| (v / Ways::STEP).round());
+        let is_inside = |v: f64| v >= 0.0 && v < self.count as f64;
+        (is_inside(x) && is_inside(y)).then_some(y as usize * self.count + x as usize)
+    }
+
+    fn to(&self, layer: usize, p: Vec2) -> f64 {
+        self.index(p).map_or(f64::INFINITY, |i| self.far[layer * self.count * self.count + i])
+    }
+
+    /// Some of the places, spread evenly.
+    fn places(&self) -> impl Iterator<Item = Vec2> {
+        const EVERY: usize = 2;
+        let at = |i: usize| (i * EVERY) as f64 * Ways::STEP;
+        let count = self.count.div_ceil(EVERY);
+        (0..count * count).map(move |i| (self.corner + Vec2::new(at(i % count), at(i / count))).round().vec())
+    }
 }
 
 /// Looks for gates of two pads on one layer.
@@ -473,6 +611,69 @@ impl GateLook<'_> {
         })
     }
 
+    /// The first place in a direction that both lines reach from their pads with one or two bends.
+    fn bent(&self, way: Vec2) -> Option<Gate> {
+        let [p, n] = self.pins;
+        let middle = (p.center + n.center).scaled(0.5);
+        let across = self.across(middle + way, way);
+        let end = way.scaled(STRAIGHT * self.pair.pitch(self.layer));
+        (0..(self.farthest() / GateLook::STEP) as usize).map(|i| (middle + way.scaled(i as f64 * GateLook::STEP)).round().vec()).find_map(|at| {
+            if !self.has_room(at, way, across) {
+                return None;
+            }
+            let ways = [(0, 1.0), (1, -1.0)].map(|(k, side): (usize, f64)| {
+                let (from, to) = (self.pins[k].center, at + across.scaled(side) - end);
+                let mut ways: Vec<Vec<Vec2>> = crate::tidy::elbows(from, to).into_iter().map(|e| vec![from, e, to]).collect();
+                ways.retain(|w| (w[2] - w[1]).dot(way) > -1.0);
+                ways
+            });
+            let both = ways[0].iter().flat_map(|a| ways[1].iter().map(move |b| [a.clone(), b.clone()]));
+            both.filter_map(|fans| self.gate(at, way, across, || fans.clone())).min_by(|a, b| a.cost().total_cmp(&b.cost()))
+        })
+    }
+
+    /// The best places for both lines to come together that head into a direction, by how far it is there
+    /// from the pads for each of them.
+    fn open(&self, way: Vec2, ways: &[Ways; 2]) -> Vec<Gate> {
+        const MOST: usize = 2;
+        /// How far they have to be apart.
+        const APART: f64 = 1_000_000.0;
+        let end = way.scaled(STRAIGHT * self.pair.pitch(self.layer));
+        let half = self.pair.width[self.layer] / 2.0;
+        let mut all: Vec<(f64, Vec2, Vec2)> = ways[0].places().filter_map(|at| {
+            let across = self.across(at, way);
+            let long = [(0, 1.0), (1, -1.0)].map(|(k, side): (usize, f64)| ways[k].to(self.layer, at + across.scaled(side) - end));
+            let cost = OPEN + long[0] + long[1] + (long[0] - long[1]).abs();
+            cost.is_finite().then_some((cost, at, across))
+        }).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut out: Vec<Gate> = Vec::new();
+        for (rest, at, across) in all {
+            if out.iter().all(|g| (g.at - at).length() >= APART) && self.has_room(at, way, across) {
+                let fans = [1.0, -1.0].map(|side| vec![(at + across.scaled(side) - end).round().vec()]);
+                out.push(Gate { layer: self.layer, at, way, across, outside: fans.clone(), fans, half, both: self.pair.pitch(self.layer) / 2.0 + half, pads: self.pins.map(|p| p.center), rest });
+                if out.len() == MOST {
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// Towards the positive line, so that the lines do not cross on their ways to a place.
+    fn across(&self, at: Vec2, way: Vec2) -> Vec2 {
+        let [p, n] = self.pins.map(|p| p.center);
+        let left = Vec2::new(-way.y, way.x).scaled(self.pair.pitch(self.layer) / 2.0);
+        // How far the positive one is on the left, seen from there.
+        let is_left = (p - at).cross(n - at) < 0.0;
+        let is_ahead = ((p + n).scaled(0.5) - at).dot(way) > 0.0;
+        if (p - n).dot(left).abs() > 0.01 * (p - n).length() * left.length() {
+            left.scaled((p - n).dot(left).signum())
+        } else {
+            left.scaled(if is_left != is_ahead { 1.0 } else { -1.0 })
+        }
+    }
+
     /// The widths that lines may have at the pads, halved, the best first.
     fn halves(&self) -> Vec<f64> {
         let width = self.pair.width[self.layer];
@@ -482,19 +683,24 @@ impl GateLook<'_> {
         out
     }
 
+    /// Whether both lines fit side by side at a place and a bit before it.
+    fn has_room(&self, at: Vec2, way: Vec2, across: Vec2) -> bool {
+        let (layer, pair, world) = (self.layer, self.pair, self.world);
+        let half = self.task.nets[self.net as usize].width[layer] / 2.0;
+        self.task.area.contains(at)
+            && world.fits(&Piece { net: self.net, layers: 1 << layer, a: at, b: at + way.scaled(GateLook::STEP), half, drill: 0.0 })
+            && [1.0, -1.0].iter().zip(pair.nets).all(|(&side, net)| {
+                let to = at + across.scaled(side);
+                let from = to - way.scaled(STRAIGHT * pair.pitch(layer));
+                world.fits(&Piece { net, layers: 1 << layer, a: from, b: to, half: pair.width[layer] / 2.0, drill: 0.0 })
+            })
+    }
+
     /// A gate at a place, if there is room for it.
     fn gate(&self, at: Vec2, way: Vec2, across: Vec2, fans: impl Fn() -> [Vec<Vec2>; 2]) -> Option<Gate> {
         let (layer, pair, world) = (self.layer, self.pair, self.world);
         let (layers, pitch) = (1 << layer, pair.pitch(layer));
-        let half = self.task.nets[self.net as usize].width[layer] / 2.0;
-        if !world.fits(&Piece { net: self.net, layers, a: at, b: at + way.scaled(GateLook::STEP), half, drill: 0.0 }) {
-            return None;
-        }
-        let is_straight = [1.0, -1.0].iter().zip(pair.nets).all(|(&side, net)| {
-            let to = at + across.scaled(side);
-            world.fits(&Piece { net, layers, a: to - way.scaled(STRAIGHT * pitch), b: to, half: pair.width[layer] / 2.0, drill: 0.0 })
-        });
-        if !is_straight {
+        if !self.has_room(at, way, across) {
             return None;
         }
         let fans = fans().map(|f| f.iter().map(|p| p.round().vec()).collect::<Vec<_>>());
@@ -513,7 +719,7 @@ impl GateLook<'_> {
             let pad = self.pins[k].on(layer);
             far_part(&fans[k], |q| pad.is_none_or(|s| s.distance(q, 1.0) > 0.0))
         });
-        Some(Gate { layer, at, way, across, fans, outside, half, both: (pitch + pair.width[layer]) / 2.0 })
+        Some(Gate { layer, at, way, across, fans, outside, half, both: (pitch + pair.width[layer]) / 2.0, pads: self.pins.map(|p| p.center), rest: 0.0 })
     }
 }
 

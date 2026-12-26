@@ -31,6 +31,9 @@ pub enum Way {
     Linear,
     /// The same, but the feedback pin is held against the output.
     Adjust,
+    /// The same, and a set current through one resistor to ground says how much it makes. That current
+    /// stands in place of the feedback voltage.
+    Set,
     /// With a coil.
     Switching,
     /// Only passes its input on.
@@ -87,6 +90,7 @@ static REGULATORS: Table<Regulator> = LazyLock::new(|| {
         let way = match way {
             "linear" => Way::Linear,
             "adjust" => Way::Adjust,
+            "set" => Way::Set,
             "switching" => Way::Switching,
             "switch" => Way::Switch,
             "mirror" => Way::Mirror,

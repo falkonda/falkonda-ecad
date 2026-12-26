@@ -42,6 +42,8 @@ pub struct Tidy<'a> {
     pub vias: Vec<PlacedVia>,
     /// What pairs need between their pads and gates, by their nets.
     fans: Vec<(u32, Handle)>,
+    /// The gates they use, and which way they leave them, by net and layer.
+    gates: Vec<(u32, usize, Vec2, Vec2)>,
     /// Where tracks of a net end in a plane.
     plane_ends: Vec<(u32, Vec2)>,
 }
@@ -180,8 +182,8 @@ pub(crate) fn draw<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>, nets: &[u32
 pub(crate) fn finished<'a>(router: &mut Router<'a>) -> Tidy<'a> {
     let mut tidy = Tidy::new(router);
     tidy.mend();
-    let nets = router.nets();
-    let (with_planes, others): (Vec<u32>, Vec<u32>) = nets.into_iter().partition(|&n| router.has_planes(n));
+    let nets: Vec<u32> = router.nets().into_iter().filter(|n| !router.stay.contains(n)).collect();
+    let (with_planes, others): (Vec<u32>, Vec<u32>) = nets.iter().partition(|&&n| router.has_planes(n));
     let open = count_open(router);
     tidy.shorten_nets(router, &others, &with_planes, open);
     let mut open = count_open(router);
@@ -205,11 +207,10 @@ pub(crate) fn finished<'a>(router: &mut Router<'a>) -> Tidy<'a> {
         router.mend(&lost);
         lost.iter().for_each(|&n| tidy.renew(router, n));
         tidy.mend();
-        tidy.run(|n| lost.contains(&n));
+        tidy.run(|n| lost.contains(&n) && nets.contains(&n));
         lost.iter().for_each(|&n| tidy.tell(router, n));
     }
     guard(router, &mut tidy);
-    let nets: Vec<u32> = router.nets();
     let open = count_open(router);
     let board = router.task.bounds.grown(1_000_000);
     tidy.change(router, &nets, open, board, "polished", &|t, nets, area| t.polish(nets, area));
@@ -269,7 +270,7 @@ fn guard<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>) -> Vec<u32> {
 impl<'a> Tidy<'a> {
     pub fn new(router: &Router<'a>) -> Tidy<'a> {
         let task = router.task;
-        let mut t = Tidy { task, world: World::new(task), strands: Vec::new(), vias: Vec::new(), fans: Vec::new(), plane_ends: Vec::new() };
+        let mut t = Tidy { task, world: World::new(task), strands: Vec::new(), vias: Vec::new(), fans: Vec::new(), gates: Vec::new(), plane_ends: Vec::new() };
         (0..router.routes.len()).for_each(|net| t.add(router, net as u32));
         t
     }
@@ -282,11 +283,16 @@ impl<'a> Tidy<'a> {
             v.handle = Some(self.world.add(via_piece(self.task, v)));
         }
         self.drop_fans(net);
+        self.gates.retain(|g| g.0 != net);
         for g in router.gates_of(&router.routes[net as usize].wires) {
             for (a, b, half) in g.pieces() {
                 let piece = Piece { net, layers: 1 << g.layer, a, b, half, drill: 0.0 };
                 self.fans.push((net, self.world.add(piece)));
             }
+            self.gates.push((net, g.layer, g.at, g.way));
+        }
+        for p in router.leads_of(&router.routes[net as usize].wires) {
+            self.fans.push((net, self.world.add(Piece { net, ..p })));
         }
     }
 
@@ -718,7 +724,18 @@ impl<'a> Tidy<'a> {
     }
 
     pub(crate) fn fits(&self, s: &Strand, points: &[Vec2]) -> bool {
-        points.windows(2).all(|w| w[0] == w[1] || self.world.fits(&track_piece(s, w[0], w[1])))
+        self.leaves_gates(s, points) && points.windows(2).all(|w| w[0] == w[1] || self.world.fits(&track_piece(s, w[0], w[1])))
+    }
+
+    /// Whether the track of a pair does not turn back at its gates, over the ways from its own pads.
+    fn leaves_gates(&self, s: &Strand, points: &[Vec2]) -> bool {
+        self.task.nets[s.net as usize].of_pair.is_none() || self.gates.iter().filter(|g| (g.0, g.1) == (s.net, s.layer)).all(|&(_, _, at, way)| {
+            let turns_back = |mut from: std::slice::Iter<'_, Vec2>, first: Option<&Vec2>| {
+                first == Some(&at) && from.find(|p| **p != at).is_some_and(|&p| (p - at).dot(way) < -0.01 * (p - at).length())
+            };
+            let last: Vec<Vec2> = points.iter().rev().copied().collect();
+            !turns_back(points.iter(), points.first()) && !turns_back(last.iter(), last.first())
+        })
     }
 
     /// What a part of a track costs.

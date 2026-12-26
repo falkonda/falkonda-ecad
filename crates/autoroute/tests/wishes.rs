@@ -175,14 +175,14 @@ fn names_that_do_not_exist_are_said() {
 
 #[test]
 fn wishes_are_kept_as_text_variables() {
-    let texts = ["USB_*, CLK", "ANT", "DDR_*: In2.Cu In4.Cu; SPI: B.Cu", "RF", "F.Cu across, B.Cu down", "3.5 mm", "yes", "6 mm", "VDD_*: 1.2 mm; USB_VBUS: 0.8 mm", "no"];
+    let texts = ["USB_*, CLK", "ANT", "DDR_*: In2.Cu In4.Cu; SPI: B.Cu", "RF", "F.Cu across, B.Cu down", "3.5 mm", "yes", "6 mm", "VDD_*: 1.2 mm; USB_VBUS: 0.8 mm", "no", "CAN*", "no"];
     let (wishes, wrong) = Wishes::read(&texts);
     assert!(wrong.is_empty() && wishes.vias_in_pads && wishes.shape_tracks());
     assert_eq!((wishes.layers.len(), wishes.ways[1].1, wishes.via_price), (2, Way::Down, Some(3.5)));
-    assert_eq!((wishes.widths[1].clone(), wishes.no_ground_vias), (("USB_VBUS".into(), 0.8), true));
+    assert_eq!((wishes.widths[1].clone(), wishes.no_ground_vias, wishes.no_lengths), (("USB_VBUS".into(), 0.8), true, true));
     assert_eq!(wishes.texts(), texts);
-    let (wishes, wrong) = Wishes::read(&["", "", "B.Cu", "", "F.Cu", "far", "maybe", "wide", "1 mm; VDD: 0; VDD: thick", "many"]);
-    assert_eq!((wishes, wrong.len()), (Wishes::default(), 9), "{wrong:?}");
+    let (wishes, wrong) = Wishes::read(&["", "", "B.Cu", "", "F.Cu", "far", "maybe", "wide", "1 mm; VDD: 0; VDD: thick", "many", "", "short"]);
+    assert_eq!((wishes, wrong.len()), (Wishes::default(), 10), "{wrong:?}");
     // As in the project of a board.
     let mut b = board(&PADS);
     b.beside.settings = Some(r#"{"text_variables": {"ROUTE_SKIP": "X"}}"#.into());
@@ -227,4 +227,19 @@ fn a_via_in_the_pad_leads_off_a_forbidden_layer() {
     assert_eq!(found.open, []);
     assert_eq!(on(&b, &found, "DATA", Layer::F_CU), 0.0);
     assert_eq!(found.copper.vias.iter().filter(|v| v.in_pad.is_some()).count(), 2);
+}
+
+#[test]
+fn pairs_may_run_on_their_own() {
+    let b = board(&[(3.0, 9.0, "USB_P"), (3.0, 10.4, "USB_N"), (17.0, 9.0, "USB_P"), (17.0, 10.4, "USB_N")]);
+    let long = |wishes: &Wishes| {
+        let found = routed(&b, "", wishes);
+        assert_eq!(found.open, []);
+        ["USB_P", "USB_N"].map(|n| tracks(&b, &found, n).map(|t| t.a.distance(t.b)).sum::<f64>() / 1e6)
+    };
+    // Lines that lie side by side first have to come together.
+    let together = long(&Wishes::default());
+    assert!(together.iter().all(|l| *l > 14.1 && *l < 16.0), "{together:?}");
+    let apart = long(&Wishes { apart: names(&["USB_N"]), ..Wishes::default() });
+    assert_eq!(apart, [14.0, 14.0]);
 }

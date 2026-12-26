@@ -160,6 +160,9 @@ ecad live X.kicad_pcb press SW1 wait 0.5           # runs the board: buttons, kn
 ecad live X.kicad_pcb --watch OUT --table out.csv wait 3
 ```
 
+What a part takes is guessed by its size where nobody knows it. Its field `Load` tells it: `2A`, `5W`, `1A 3A`
+(normally and at most), or `+1V0=3A +1V8=1A` for each supply.
+
 `live` shows the lights at the **last** moment only, so for something that blinks look at the table. An
 ATmega328P, STM32F103 or ESP32-C6 runs its real program: `--program FILE.hex` (or
 `.elf`, `.bin`; on an ESP32-C6 also `.py`, for which MicroPython is loaded once from its site).

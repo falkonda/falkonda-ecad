@@ -67,6 +67,15 @@ impl Circuit {
         reader.out
     }
 
+    /// A netlist that was written by hand or by another program. Its first line is a title.
+    pub fn of_netlist(text: &str) -> Circuit {
+        let text = match text.split_once('\n') {
+            Some((title, rest)) if !title.trim_start().starts_with('.') => rest,
+            _ => text,
+        };
+        Circuit { directives: vec![text.to_owned()], ..Circuit::default() }
+    }
+
     /// The item of a part.
     pub fn find(&self, reference: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.reference.eq_ignore_ascii_case(reference))
@@ -91,8 +100,11 @@ impl Circuit {
             }
         }
         // ngspice crashes if there are commands but no parts.
-        if !self.items.is_empty() {
-            self.directives.iter().for_each(|text| out.extend([text, "\n"]));
+        if !self.items.is_empty() || self.directives.iter().any(|text| has_parts(text)) {
+            // The end of a text is not that of the circuit.
+            let is_end = |line: &str| line.trim().eq_ignore_ascii_case(".end");
+            let lines = self.directives.iter().flat_map(|text| text.lines());
+            lines.filter(|line| !is_end(line)).for_each(|line| out.extend([line, "\n"]));
         }
         out.extend(self.items.iter().map(Item::line));
         out + ".end\n"
@@ -498,6 +510,22 @@ const COMMANDS: [&str; 41] = [
     "sens", "sp", "subckt", "temp", "tf", "title", "tran", "width",
 ];
 
+/// Whether a text has parts of its own, `R1 in out 1k`, and not only commands and models.
+fn has_parts(text: &str) -> bool {
+    let mut inside = 0;
+    text.lines().any(|line| {
+        let word = line.split_whitespace().next().unwrap_or("").to_lowercase();
+        match word.as_str() {
+            ".subckt" | ".control" => inside += 1,
+            ".ends" | ".endc" => inside -= 1,
+            _ => {}
+        }
+        inside == 0
+            && word.starts_with(|c: char| c.is_ascii_alphabetic())
+            && line.split_whitespace().count() >= 4
+    })
+}
+
 fn has_command(text: &str) -> bool {
     text.lines().any(|line| {
         let mut words = line.split_whitespace();
@@ -527,6 +555,13 @@ mod tests {
         assert!(!has_command("Known Limits Listed here"));
         assert!(!has_command("...and more"));
         assert!(!has_command("K1 L1 L2"));
+    }
+
+    #[test]
+    fn finds_parts_in_texts() {
+        assert!(has_parts("* divider\nR1 in out 1k\n.op"));
+        assert!(!has_parts(".subckt half in out\nR1 in out 1k\n.ends\n.op"));
+        assert!(!has_parts("Half of it\n.tran 1u 10m"));
     }
 
     #[test]

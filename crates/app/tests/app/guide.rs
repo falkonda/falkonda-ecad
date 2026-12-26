@@ -4,7 +4,6 @@ use crate::person::Person;
 use ecad_app::app::Command;
 use ecad_app::document::Document;
 use ecad_app::input::{Event, Key};
-use ecad_app::origin::Origin;
 use ecad_board::Board;
 use ecad_guide::{Do, Stage, State};
 use std::time::Duration;
@@ -399,8 +398,8 @@ fn everything_on_the_start_screen_can_be_reached_with_keys() {
         }
         stops += 1;
     }
-    // New, open, a folder, back, about, tools one may know, colours, preferences, and the courses.
-    assert_eq!(stops, 5 + Origin::ALL.len() + 2 + ecad_guide::courses().len());
+    // New, open, a folder, back, about, the keys, colours, preferences, and the courses.
+    assert_eq!(stops, 5 + 3 + ecad_guide::courses().len());
 
     // From "Open" to the right is the first course.
     p.presses(Key::Down);

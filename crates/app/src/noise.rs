@@ -743,12 +743,11 @@ impl Signals {
     fn show(&mut self, ui: &mut Ui, area: Area) -> Option<Pressed> {
         let mut pressed = None;
         let mut rest = area;
-        let mut top = rest.cut_top(40.0).inset(14.0, 5.0);
-        if ui.icon_button("close signals", top.cut_right(30.0), Icon::Close, false) {
+        let top = rest.cut_top(theme::HEAD_ROW);
+        if ui.closable(top, "Signals and radio noise", "", "close signals") {
             pressed = Some(Pressed::Close);
         }
-        let title = text(theme::BODY, theme::TEXT).semibold();
-        ui.text(top, Side::Left, "Signals and radio noise", title);
+        rest.cut_top(8.0);
         self.hear(ui);
         self.fields.clear();
         if self.is_old && self.running.is_none() {

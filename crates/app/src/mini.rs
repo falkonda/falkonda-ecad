@@ -5,34 +5,74 @@ use crate::theme::{self, Color};
 use crate::ui::{Area, Ui};
 use ecad_board::{Board, Layer};
 use ecad_geom::{Pt, Rect, pt};
-use ecad_render::look;
-use ecad_scene::{Bar, Ink, Scene, Surface};
+use ecad_scene::{Bar, Ink, Scene, Source, Surface};
 use ecad_schematic::{Classes, Design, Nets};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::SystemTime;
 
 /// More than this cannot be told apart at such a size.
-const MOST: usize = 2500;
+const MOST: usize = 6000;
 /// Strips that a board is filled with.
 const STRIPS: usize = 90;
-const BODY: Color = Color::hex(0x1C3A2E);
+
+/// What a stroke is part of. Its colour is looked up when it is drawn, as drawings are made on
+/// other threads and stay when somebody chooses other colours.
+#[derive(Clone, Copy)]
+enum What {
+    Body,
+    /// Copper of the other side, seen through the board.
+    Behind,
+    On(Surface),
+    /// Pads are bare metal.
+    Metal,
+    Hole,
+}
+
+impl What {
+    fn color(self) -> Color {
+        let look = theme::look();
+        let body = look.body.map_or(theme::BOARD, Color::of);
+        let layer = |l: Layer| theme::surface(Surface::Layer(l));
+        match self {
+            What::Body => body,
+            What::Behind => layer(Layer::B_CU).fade(0.55).on(body),
+            // Pages take their colours from the theme, which may be for paper of another kind.
+            What::On(s @ Surface::Ink(..)) => theme::surface(s).on(theme::FIELD),
+            What::On(s) => theme::surface(s).on(body),
+            What::Metal => look.pads.map_or(layer(Layer::F_CU).on(body), Color::of),
+            What::Hole => theme::BOARD,
+        }
+    }
+}
 
 struct Stroke {
     center: [f32; 2],
     /// From the middle to the end.
     along: [f32; 2],
     across: f32,
-    color: Color,
+    what: What,
 }
 
 /// The longer side is 1, the middle is at 0, 0.
 pub(crate) struct Mini {
     pub size: [f32; 2],
-    /// A schematic, whose ink has to stand out from the ground.
-    is_page: bool,
     strokes: Vec<Stroke>,
+}
+
+/// The finished boards of the courses, by what the course is called in its file.
+static COURSES: LazyLock<[(&str, Option<Mini>); 2]> = LazyLock::new(|| {
+    let mini = |text: &str| Mini::of_board(&Board::parse(text.to_owned()).ok()?);
+    [
+        ("light", mini(include_str!("../courses/light.kicad_pcb"))),
+        ("blinker", mini(include_str!("../courses/blinker.kicad_pcb"))),
+    ]
+});
+
+/// What one has made at the end of a course.
+pub(crate) fn of_course(id: &str) -> Option<&'static Mini> {
+    COURSES.iter().find(|c| c.0 == id)?.1.as_ref()
 }
 
 /// The drawings that were made, with the time of the file.
@@ -57,7 +97,7 @@ impl Mini {
         let kinds = [Ink::Note, Ink::Sheet, Ink::Bus, Ink::Wire, Ink::Body, Ink::Pin];
         let bars = |i: Ink| of(&scene, Surface::Ink(i, None));
         let all: Vec<_> =
-            kinds.into_iter().map(|i| (bars(i), theme::surface(Surface::Ink(i, None)))).collect();
+            kinds.into_iter().map(|i| (bars(i), What::On(Surface::Ink(i, None)))).collect();
         let mut bounds = Rect::EMPTY;
         for b in all.iter().flat_map(|(bars, _)| *bars) {
             bounds.add(middle(b));
@@ -81,21 +121,28 @@ impl Mini {
         if bounds.is_empty() {
             bounds = scene.bounds;
         }
-        let color = |l| {
-            let [r, g, b, _] = look::color(Surface::Layer(l));
-            Color::of([r, g, b, 1.0])
-        };
+        let on = |l| (layer(l), What::On(Surface::Layer(l)));
+        let front = layer(Layer::F_CU);
+        let is_pad = |b: &&Bar| matches!(scene.items[b.item as usize].source, Source::Pad { .. });
+        let pads: Vec<Bar> = front.iter().filter(is_pad).copied().collect();
+        // Print in pieces is worse than none.
+        let print = on(Layer::F_SILK);
+        let count = layer(Layer::B_CU).len() + front.len() + print.0.len();
         let all = [
-            (layer(Layer::B_CU), color(Layer::B_CU)),
-            (layer(Layer::F_CU), color(Layer::F_CU)),
-            (edge, color(Layer::EDGE).fade(0.8)),
+            (layer(Layer::B_CU), What::Behind),
+            on(Layer::F_CU),
+            if count < MOST { print } else { (&[], What::Hole) },
+            (&pads, What::Metal),
+            (of(&scene, Surface::PlatedHoles), What::Hole),
+            (of(&scene, Surface::BareHoles), What::Hole),
+            on(Layer::EDGE),
         ];
         Mini::new(bounds, &all, Some(edge), 0.0)
     }
 
     fn new(
         bounds: Rect,
-        all: &[(&[Bar], Color)],
+        all: &[(&[Bar], What)],
         edge: Option<&[Bar]>,
         least: f32,
     ) -> Option<Mini> {
@@ -121,12 +168,12 @@ impl Mini {
             fill(&lines, h as f32 / long, &mut strokes);
         }
         let body = strokes.len();
-        for (bars, color) in all {
+        for (bars, what) in all {
             strokes.extend(bars.iter().map(|b| Stroke {
                 center: place(b),
                 along: b.along.map(|v| v / long),
                 across: (b.across / long).max(least),
-                color: *color,
+                what: *what,
             }));
         }
         if strokes.len() - body > MOST {
@@ -141,7 +188,7 @@ impl Mini {
                 i <= body || size(s) > least
             });
         }
-        Some(Mini { size: [w as f32 / long, h as f32 / long], is_page: edge.is_none(), strokes })
+        Some(Mini { size: [w as f32 / long, h as f32 / long], strokes })
     }
 
     /// Draws it as large as it fits into `area`.
@@ -152,9 +199,7 @@ impl Mini {
         ui.clipped(area, |ui| {
             for s in &self.strokes {
                 let at = [x + s.center[0] * k, y + s.center[1] * k];
-                // Pages take their colours from the theme, which may be for paper of another kind.
-                let color = if self.is_page { s.color.on(theme::FIELD) } else { s.color };
-                ui.bar(at, s.along.map(|v| v * k), s.across * k, color);
+                ui.bar(at, s.along.map(|v| v * k), s.across * k, s.what.color());
             }
         });
     }
@@ -185,7 +230,7 @@ fn fill(lines: &[[[f32; 2]; 2]], h: f32, out: &mut Vec<Stroke>) {
                 along: [(pair[1] - pair[0]) / 2.0, 0.0],
                 // A little more, so that no gap is seen between two.
                 across: step * 0.56,
-                color: BODY,
+                what: What::Body,
             });
         }
     }

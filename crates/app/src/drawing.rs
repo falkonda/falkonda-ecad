@@ -1117,39 +1117,38 @@ impl App {
         self.dock(area);
         let used = self.drawing.as_ref().filter(|_| !self.is_dragging_copper()).map(|d| d.tool);
         let tools = [
-            (Icon::Part, Tool::Part, Command::Part, "Part"),
-            (Icon::Power, Tool::Power, Command::Power, "Power"),
-            (Icon::Wire, Tool::Wire, Command::Wire, "Wire"),
-            (Icon::Bus, Tool::Bus, Command::Bus, "Bus"),
-            (Icon::Label, Tool::Label, Command::Label, "Label"),
-            (Icon::Unused, Tool::Unused, Command::Unused, "Not used"),
-            (Icon::Text, Tool::Text, Command::Text, "Text"),
+            (Icon::Part, Tool::Part, Command::Part),
+            (Icon::Power, Tool::Power, Command::Power),
+            (Icon::Wire, Tool::Wire, Command::Wire),
+            (Icon::Bus, Tool::Bus, Command::Bus),
+            (Icon::Label, Tool::Label, Command::Label),
+            (Icon::Unused, Tool::Unused, Command::Unused),
+            (Icon::Text, Tool::Text, Command::Text),
         ];
         let for_boards = [
-            (Icon::Track, Tool::Track, Command::Track, "Track"),
-            (Icon::Lengths, Tool::Lengths, Command::Lengths, "Lengths"),
-            (Icon::Fanout, Tool::Fanout, Command::Fanout, "Pads out"),
-            (Icon::Outline, Tool::Outline, Command::Outline, "Board edge"),
-            (Icon::Zone, Tool::Zone, Command::Zone, "Filled area"),
-            (Icon::Line, Tool::Line, Command::Line, "Line"),
-            (Icon::Arc, Tool::Arc, Command::Arc, "Arc"),
-            (Icon::Rectangle, Tool::Rectangle, Command::Rectangle, "Rectangle"),
-            (Icon::Circle, Tool::Circle, Command::Circle, "Circle"),
-            (Icon::Polygon, Tool::Polygon, Command::Polygon, "Polygon"),
-            (Icon::Text, Tool::BoardText, Command::BoardText, "Text"),
+            (Icon::Track, Tool::Track, Command::Track),
+            (Icon::Lengths, Tool::Lengths, Command::Lengths),
+            (Icon::Fanout, Tool::Fanout, Command::Fanout),
+            (Icon::Outline, Tool::Outline, Command::Outline),
+            (Icon::Zone, Tool::Zone, Command::Zone),
+            (Icon::Line, Tool::Line, Command::Line),
+            (Icon::Arc, Tool::Arc, Command::Arc),
+            (Icon::Rectangle, Tool::Rectangle, Command::Rectangle),
+            (Icon::Circle, Tool::Circle, Command::Circle),
+            (Icon::Polygon, Tool::Polygon, Command::Polygon),
+            (Icon::Text, Tool::BoardText, Command::BoardText),
         ];
         let tools: &[_] = if self.on_schematic() { &tools } else { &for_boards };
-        let named = area.w > 60.0;
         let mut rest = area;
         rest.cut_top(4.0);
-        let first = [(Icon::Pointer, used.is_none(), Command::Pointer, "Select")];
-        let all = tools.iter().map(|&(icon, tool, c, word)| (icon, used == Some(tool), c, word));
+        let first = [(Icon::Pointer, used.is_none(), Command::Pointer)];
+        let all = tools.iter().map(|&(icon, tool, c)| (icon, used == Some(tool), c));
         let mut pointed = None;
-        for (i, (icon, lit, command, word)) in first.into_iter().chain(all).enumerate() {
+        for (i, (icon, lit, command)) in first.into_iter().chain(all).enumerate() {
             if i == 1 {
                 rest.cut_top(9.0);
             }
-            let place = rest.cut_top(30.0);
+            let place = rest.cut_top(33.0);
             let own = id(("tool", command.name()));
             let r = self.ui.sense(own, place);
             if self.ui.hovers(place) || pointed.is_none() && self.ui.focus() == Some(own) {
@@ -1160,25 +1159,14 @@ impl App {
                 true => (self.ui.light, self.ui.light.ink()),
                 false => (theme::HOVER.fade(near), theme::QUIET.mix(theme::TEXT, near)),
             };
-            self.ui.fill(place, 0.0, back);
-            let mut inner = place;
-            self.ui.icon(inner.cut_left(40.0), icon, 18.0, ink);
-            if named {
-                inner.cut_right(10.0);
-                let keys = self.keys_for(command);
-                let faint = if lit { ink } else { theme::FAINT };
-                self.ui.text(inner, Side::Right, keys, text(theme::SMALL, faint));
-                let style = text(theme::BODY, if lit { ink } else { theme::TEXT });
-                self.ui.text(inner, Side::Left, word, if lit { style.semibold() } else { style });
-            } else if self.ui.hovers(place) {
-                self.tip = Some((place, command));
-            }
+            self.ui.fill(place.inset(5.0, 1.0), theme::SMALL_RADIUS, back);
+            self.ui.icon(place, icon, 18.0, ink);
             if r.clicked {
                 self.run(command);
             }
         }
         self.watch_tool(pointed.map(|p| p.1));
-        if named && !self.show_film(rest) {
+        if pointed.is_some() {
             self.tip = pointed;
         }
     }

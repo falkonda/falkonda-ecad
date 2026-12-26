@@ -201,6 +201,18 @@ impl Pattern {
         range.map(|at| (self.rows[at], self.places[at]))
     }
 
+    /// One over the largest entry of each row. Sizes of entries in different rows only compare with
+    /// these: the equation of a node that nothing holds but its leakage has no entry above a
+    /// nanosiemens, and is still the one that says its voltage.
+    fn weights<T: Scalar>(&self, values: &[T]) -> Vec<f64> {
+        let mut largest = vec![0.0f64; self.size];
+        for (&row, &place) in self.rows.iter().zip(&self.places) {
+            largest[row] = largest[row].max(values[place].size());
+        }
+        let one_over = |size: f64| if size > 0.0 { 1.0 / size } else { 0.0 };
+        largest.into_iter().map(one_over).collect()
+    }
+
     /// Finds a row for each column such that the entries there are not zero.
     fn matching(&self) -> Result<Vec<usize>, Singular> {
         const NONE: usize = usize::MAX;
@@ -341,6 +353,8 @@ pub struct Factors<T> {
     /// The column of the matrix that is taken at each step, and the row its pivot is in.
     columns: Vec<usize>,
     pivots: Vec<usize>,
+    /// The weight of the row at each step.
+    weights: Vec<f64>,
     /// Entries of the matrix with the step of their row, for each step.
     input: Lists<Entry>,
     lower: Lists<T>,
@@ -387,6 +401,7 @@ impl<T: Scalar> Factors<T> {
         let mut diagonal = Vec::with_capacity(size);
         let mut work = vec![T::default(); size];
         let mut seen = vec![NONE; size];
+        let weights = pattern.weights(values);
         for (step, &column) in columns.iter().enumerate() {
             // The rows that this column fills, in an order in which they can be worked off.
             let mut rows = Vec::new();
@@ -417,14 +432,10 @@ impl<T: Scalar> Factors<T> {
             for (row, place) in pattern.column(column) {
                 work[row] = values[place];
             }
-            let mut largest = (0.0, NONE);
             for &row in rows.iter().rev() {
                 let value = work[row];
                 let done = step_of[row];
                 if done == NONE {
-                    if value.size() > largest.0 {
-                        largest = (value.size(), row);
-                    }
                     continue;
                 }
                 work[row] = T::default();
@@ -435,15 +446,16 @@ impl<T: Scalar> Factors<T> {
                     }
                 }
             }
-            // The sizes above were taken before all rows were worked off.
+            let mut largest = (0.0, NONE);
             for &row in &rows {
-                if step_of[row] == NONE && work[row].size() > largest.0 {
-                    largest = (work[row].size(), row);
+                let size = work[row].size() * weights[row];
+                if step_of[row] == NONE && size > largest.0 {
+                    largest = (size, row);
                 }
             }
             let own = row_of[column];
             let own_size = if step_of[own] == NONE { work[own].size() } else { 0.0 };
-            let pivot = if own_size > TINY_PIVOT && own_size >= GOOD_PIVOT * largest.0 {
+            let pivot = if own_size > TINY_PIVOT && own_size * weights[own] >= GOOD_PIVOT * largest.0 {
                 own
             } else {
                 largest.1
@@ -479,7 +491,8 @@ impl<T: Scalar> Factors<T> {
             input.items.extend(entries.map(|(row, place)| (step_of[row] as u32, place)));
             input.close();
         }
-        Ok(Factors { size, columns, pivots, input, lower, upper, diagonal, work })
+        let weights = pivots.iter().map(|&row| weights[row]).collect();
+        Ok(Factors { size, columns, pivots, weights, input, lower, upper, diagonal, work })
     }
 
     /// Factors another matrix with the same pattern in the same order. Fails if that order does
@@ -501,12 +514,12 @@ impl<T: Scalar> Factors<T> {
                 }
             }
             let pivot = std::mem::take(&mut work[step]);
-            let inverse_size = 1.0 / pivot.size();
+            let inverse_size = 1.0 / (pivot.size() * self.weights[step]);
             let mut largest = 0.0f64;
             for at in self.lower.range(step) {
                 let item = &mut self.lower.items[at];
                 let value = std::mem::take(&mut work[item.0 as usize]);
-                largest = largest.max(value.size());
+                largest = largest.max(value.size() * self.weights[item.0 as usize]);
                 item.1 = value / pivot;
             }
             let usable = inverse_size.is_finite() && largest * inverse_size <= 1.0 / USABLE_PIVOT;
@@ -644,6 +657,28 @@ mod tests {
         let factors = Factors::new(&pattern, &values).unwrap();
         // Without a good order it would be about 2 * 1600 * 40.
         assert!(factors.entries() < 50_000, "{}", factors.entries());
+    }
+
+    /// A node with nothing but its leakage at it, whose voltage many amplifiers look at.
+    #[test]
+    fn a_small_equation_keeps_its_own_unknown() {
+        let mut entries = Entries::default();
+        entries.at(1, 1);
+        let mut values = vec![0.0, 1e-12];
+        for row in 2..=9 {
+            entries.at(row, 1);
+            entries.at(row, row);
+            values.extend([2.5e4, 1.0]);
+        }
+        let mut factors = Factors::new(&entries.pattern(9), &values).unwrap();
+        let step = factors.columns.iter().position(|&column| column == 0).unwrap();
+        assert_eq!(factors.pivots[step], 0);
+        // The order suits the matrix, so it stays.
+        factors.again(&values).unwrap();
+        let mut right = vec![0.0, 0.3e-12];
+        right.extend([7501.5; 8]);
+        factors.solve(&mut right);
+        assert!((right[1] - 0.3).abs() < 1e-15 && (right[5] - 1.5).abs() < 1e-11, "{right:?}");
     }
 
     #[test]

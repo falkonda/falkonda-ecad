@@ -30,6 +30,15 @@ impl Sources {
         }
     }
 
+    /// The usual places for a netlist in a folder.
+    pub fn beside(folder: &Path) -> Sources {
+        Sources {
+            places: Places::of_user(folder),
+            shared: std::env::var_os("SPICE_LIB_DIR").map(PathBuf::from),
+            embedded: HashMap::new(),
+        }
+    }
+
     /// The project's folder.
     pub fn folder(&self) -> &Path {
         &self.places.project

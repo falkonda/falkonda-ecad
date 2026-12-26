@@ -36,6 +36,8 @@ struct Found {
     notes: Vec<String>,
     /// Copper areas came with the tracks.
     has_ground: bool,
+    /// How many fast connections are as long as they should be, and how many there are.
+    lengths: (usize, usize),
     /// Vias in small pads, which the factory has to fill.
     in_pads: usize,
     ground_vias: usize,
@@ -73,6 +75,7 @@ pub struct Outcome {
     in_pads: usize,
     ground_vias: usize,
     has_ground: bool,
+    lengths: (usize, usize),
     /// What is wrong with a wish.
     pub notes: Vec<String>,
     cost: Cost,
@@ -152,10 +155,15 @@ fn work(
     }
     let rules = Rules::load(&bare, &Places::new(&bare));
     let found = route_as_wished(&bare, &rules, &wishes, compute, watch);
+    let mut lengths = (0, 0);
     board.edit(LABEL, |e| {
         e.delete(&old)?;
         found.copper.store(e, &bare.nets)
     })?;
+    if !wishes.no_lengths && !watch.is_stopped() {
+        watch.begin("matching the lengths of fast signals");
+        lengths = ecad_tune::tune_new(&mut board, found.copper.nets())?;
+    }
     // All of it is one step to undo.
     if let Some(was) = was {
         board = board.in_place_of(was, LABEL);
@@ -170,6 +178,7 @@ fn work(
         in_pads: found.copper.vias.iter().filter(|v| v.in_pad.is_some()).count(),
         notes: found.notes,
         has_ground,
+        lengths,
         open: found.open,
         wanted: found.wanted as usize,
         took: start.elapsed(),
@@ -323,6 +332,7 @@ impl App {
             in_pads: found.in_pads,
             ground_vias: found.ground_vias,
             has_ground: found.has_ground,
+            lengths: found.lengths,
             notes: found.notes,
             cost,
             shown: None,
@@ -384,6 +394,16 @@ impl App {
         if o.has_ground {
             let words = "Ground copper fills the free room, as short ways back make a quiet board.";
             more.push((words.to_owned(), theme::QUIET));
+        }
+        match o.lengths {
+            (_, 0) => {}
+            (right, all) if right == all => {
+                more.push(("The lines of fast signals are equally long.".into(), theme::TEXT))
+            }
+            (right, all) => more.push((
+                format!("{right} of {all} fast connections are as long as they should be."),
+                theme::WARNING,
+            )),
         }
         match o.ground_vias {
             0 => {}

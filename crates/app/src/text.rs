@@ -14,11 +14,11 @@ pub const ATLAS: u32 = 2048;
 const KEPT_RUNS: usize = 8192;
 
 const FONTS: [&[u8]; 5] = [
-    include_bytes!("../fonts/DINish-Regular.ttf"),
-    include_bytes!("../fonts/DINish-Medium.ttf"),
-    include_bytes!("../fonts/DINish-SemiBold.ttf"),
+    include_bytes!("../fonts/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../fonts/IBMPlexSans-Medium.ttf"),
+    include_bytes!("../fonts/IBMPlexSans-SemiBold.ttf"),
     include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
-    // For letters that DINish lacks.
+    // For letters that Plex lacks.
     include_bytes!("../fonts/Inter-Regular.otf"),
 ];
 
@@ -160,7 +160,7 @@ impl Letters {
         // Digits of equal width, so that running coordinates do not wobble.
         let mut features = FontFeatures::new();
         features.enable(FeatureTag::new(b"tnum"));
-        let mut family = "DINish";
+        let mut family = "IBM Plex Sans";
         if font.boldness == Boldness::Code {
             // Signs stay as they are typed, `!=` too.
             features.disable(FeatureTag::new(b"calt"));

@@ -9,8 +9,8 @@ use crate::project::new_name;
 use crate::theme::{self, Color};
 use ecad_board::{Board, Layer, NetId, PadKind};
 use ecad_geom::{Pt, Rect};
-use ecad_render::{Paint, look};
-use ecad_scene::{Item, Memory, Scene, Sheet, Source, Surface};
+use ecad_render::{Only, Paint, look};
+use ecad_scene::{Bar, Item, Memory, Scene, Sheet, Source, Surface, Vertex};
 use ecad_schematic::{Design, Others};
 use ecad_sexpr::markup::unescape;
 use rayon::prelude::*;
@@ -44,9 +44,44 @@ pub struct LayerRow {
     pub surface: Surface,
     pub name: String,
     pub visible: bool,
+    /// The net that fills most of it, as ground does.
+    pub role: String,
 }
 
 impl LayerRow {
+    /// Whether KiCad named it, and not a person.
+    fn is_usual(&self) -> bool {
+        const USUAL: [&str; 4] = ["F.Silkscreen", "B.Silkscreen", "F.Courtyard", "B.Courtyard"];
+        USUAL.contains(&self.name.as_str())
+    }
+
+    /// What it is, in plain words. The name in the file stands beside it.
+    pub fn title(&self) -> String {
+        let Some(l) = self.layer().filter(|l| l.name() == self.name || self.is_usual()) else {
+            return self.name.clone();
+        };
+        let words = match l {
+            Layer::F_CU => "Front",
+            Layer::B_CU => "Back",
+            Layer::EDGE => "Board edge",
+            Layer::F_SILK => "Front print",
+            Layer::B_SILK => "Back print",
+            Layer::F_MASK => "Front mask",
+            Layer::B_MASK => "Back mask",
+            Layer::F_PASTE => "Front paste",
+            Layer::B_PASTE => "Back paste",
+            Layer::F_FAB => "Front assembly",
+            Layer::B_FAB => "Back assembly",
+            Layer::F_COURTYARD => "Front room",
+            Layer::B_COURTYARD => "Back room",
+            l => match l.copper_depth() {
+                Some(n) => return format!("Inner {n}"),
+                None => return self.name.clone(),
+            },
+        };
+        words.to_owned()
+    }
+
     pub fn color(&self) -> Color {
         theme::surface(self.surface)
     }
@@ -569,13 +604,30 @@ impl Document {
             order.retain(|s| *s != active);
             order.push(active);
         }
+        // What is printed on the other side would be read backwards.
+        let print = [Layer::F_SILK, Layer::B_SILK].map(Surface::Layer);
+        let [print, behind] = if flipped { [print[1], print[0]] } else { print };
+        if self.is_visible(print) && self.active != Some(behind) {
+            order.retain(|s| *s != behind);
+        }
         // Holes go through all copper but leave the drawings above it alone.
         let is_copper = |s: &Surface| matches!(s, Surface::Layer(l) if l.is_copper());
         let above = order.iter().rposition(is_copper).map_or(order.len(), |i| i + 1);
         order.splice(above..above, [Surface::PlatedHoles, Surface::BareHoles]);
         order.retain(|s| self.is_visible(*s));
         let top = order.iter().rfind(|s| is_copper(s)).copied();
-        order.into_iter().map(|s| self.paint(s, top)).collect()
+        // What one solders to is bare metal, on the side that is seen.
+        let near = Surface::Layer(if flipped { Layer::B_CU } else { Layer::F_CU });
+        let bare = theme::look().pads;
+        let paints = order.into_iter().flat_map(|s| {
+            let own = self.paint(s, top);
+            let pads = bare.filter(|_| s == near).map(|[r, g, b, _]| {
+                let part = if top == Some(near) { 1.0 } else { own.color[3] };
+                Paint { surface: s, color: [r, g, b, part], only: Only::Pads }
+            });
+            [Some(own), pads].into_iter().flatten()
+        });
+        paints.collect()
     }
 
     fn paint(&self, surface: Surface, top: Option<Surface>) -> Paint {
@@ -585,9 +637,12 @@ impl Document {
             color[3] = color[3].max(0.95);
         } else if row.is_some_and(LayerRow::is_copper) && top != Some(surface) {
             // Copper further down steps back, so that the top layer can be read.
-            color[3] *= if self.active.is_some() { 0.5 } else { 0.75 };
+            let is_outer = matches!(surface, Surface::Layer(Layer::F_CU | Layer::B_CU));
+            // The more of them there are, the fainter each is, or they add up to a haze.
+            let inner = self.layers.iter().filter(|r| r.is_copper()).count().saturating_sub(2);
+            color[3] *= if is_outer { 0.5 } else { 0.32 * (2.0 / inner.max(2) as f32) };
         }
-        Paint { surface, color }
+        Paint::new(surface, color)
     }
 
     pub fn is_visible(&self, s: Surface) -> bool {
@@ -653,7 +708,9 @@ impl Document {
         // What decides: a real hit, then the kind, then the layer, then the size.
         let mut found: Vec<((bool, u8, usize, i128), Target)> = Vec::new();
         let hidden = if flipped { FRONT } else { BACK }.map(Surface::Layer);
-        for (depth, p) in paints.iter().rev().enumerate() {
+        // Bare pads are drawn once more above their layer.
+        let whole = paints.iter().rev().filter(|p| p.only == Only::All);
+        for (depth, p) in whole.enumerate() {
             self.index.near(&self.scene, p.surface, at, reach, |Hit { item, distance }| {
                 let kind = match self.item(item).source {
                     s if is_zone(s) => 4,
@@ -728,7 +785,7 @@ impl Document {
     /// What a selection box takes: all it touches, or only what is wholly inside.
     pub fn pick_box(&self, area: Rect, touching: bool, flipped: bool) -> Vec<Target> {
         let mut items = HashSet::new();
-        for p in self.paints(flipped) {
+        for p in self.paints(flipped).iter().filter(|p| p.only == Only::All) {
             self.index.touching(&self.scene, p.surface, area, |i| {
                 items.insert(i);
             });
@@ -894,26 +951,48 @@ pub(crate) fn only(scene: &Scene, items: &[u32]) -> Scene {
     Scene {
         sheets,
         tiles: Vec::new(),
-        items: Vec::new(),
+        items: items.iter().filter_map(|&i| scene.items.get(i as usize).copied()).collect(),
         bounds: Rect::EMPTY,
         bad_outlines: Vec::new(),
     }
 }
 
-/// Shapes lie in a sheet in the order of their items, so each item is one piece of it.
+/// Shapes lie in a sheet in the order of their items, so each item is one piece of it. They are
+/// counted anew.
 fn extract(s: &Sheet, items: &[u32]) -> Sheet {
     let mut out =
         Sheet { surface: s.surface, bars: Vec::new(), vertices: Vec::new(), indices: Vec::new() };
-    for &item in items {
-        out.bars.extend(&s.bars[s.bars_of(item)]);
+    for (new, &item) in (0..).zip(items) {
+        out.bars.extend(s.bars[s.bars_of(item)].iter().map(|b| Bar { item: new, ..*b }));
         let from = s.vertices.partition_point(|v| v.item < item);
         let base = out.vertices.len();
-        out.vertices.extend(s.vertices[from..].iter().take_while(|v| v.item == item));
+        let own = s.vertices[from..].iter().take_while(|v| v.item == item);
+        out.vertices.extend(own.map(|v| Vertex { item: new, ..*v }));
         let triangles = s.triangles_of(item);
         let corners = &s.indices[triangles.start * 3..triangles.end * 3];
         out.indices.extend(corners.iter().map(|&i| (i as usize - from + base) as u32));
     }
     out
+}
+
+/// The net whose copper fills more than half of a layer.
+fn role(board: &Board, scene: &Scene, layer: Layer) -> String {
+    let edge = scene.sheet(Surface::Layer(Layer::EDGE)).map_or(&[][..], |s| &s.bars);
+    let (w, h) = edge.iter().fold(Rect::EMPTY, |r, b| r.union(b.bounds())).size();
+    let whole = w as f64 * h as f64;
+    let mut areas: Vec<(NetId, f64)> = Vec::new();
+    for z in board.zones.iter().filter(|z| z.net != NetId::NONE) {
+        let own = z.fills.iter().filter(|f| f.layer == layer);
+        let own: f64 = own.map(|f| ecad_poly::ring_area(&f.outline.flat(50_000.0)).abs()).sum();
+        match areas.iter_mut().find(|a| a.0 == z.net) {
+            Some(a) => a.1 += own,
+            None => areas.push((z.net, own)),
+        }
+    }
+    let most = areas.into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
+    let most = most.filter(|(_, own)| whole > 0.0 && *own > 0.5 * whole);
+    let name = most.and_then(|(net, _)| board.nets.get(net.0 as usize));
+    name.map_or(String::new(), |n| n.rsplit('/').next().unwrap_or(n).to_owned())
 }
 
 fn rows(board: &Board, scene: &Scene, all: bool) -> Vec<LayerRow> {
@@ -929,6 +1008,7 @@ fn rows(board: &Board, scene: &Scene, all: bool) -> Vec<LayerRow> {
                     surface: s.surface,
                     name: def.and_then(|d| d.user_name.clone()).unwrap_or_else(|| l.name()),
                     visible: start.iter().any(|p| p.surface == s.surface),
+                    role: role(board, scene, l),
                 })
             }
             _ => None,
@@ -939,7 +1019,7 @@ fn rows(board: &Board, scene: &Scene, all: bool) -> Vec<LayerRow> {
             let surface = Surface::Layer(def.layer);
             if !rows.iter().any(|r| r.surface == surface) {
                 let name = def.user_name.clone().unwrap_or_else(|| def.layer.name());
-                rows.push(LayerRow { surface, name, visible: true });
+                rows.push(LayerRow { surface, name, visible: true, role: String::new() });
             }
         }
     }

@@ -366,7 +366,7 @@ impl App {
             Some(t) if t.line.tall => t.line.text().split('\n').count().min(8) as f32,
             _ => 0.0,
         };
-        let head_height = if card.kind.is_empty() { 48.0 } else { 62.0 };
+        let head_height = if card.kind.is_empty() { 48.0 } else { 58.0 };
         // The words get more room while they are typed, and a line that says how.
         let extra = if lines > 0.0 { (lines - 1.0) * LINE + 27.0 } else { 0.0 };
         let mut wanted = head_height + extra + actions + card.rows.len() as f32 * FACT + 12.0;
@@ -378,7 +378,7 @@ impl App {
             wanted += theme::BUTTON + 8.0;
         }
         if !card.links.is_empty() {
-            wanted += 34.0 + card.links.len() as f32 * theme::ROW;
+            wanted += theme::HEAD_ROW + 18.0 + card.links.len() as f32 * theme::ROW;
         }
         let fans = !looks_only && self.is_worth_fanning();
         if fans {
@@ -389,9 +389,9 @@ impl App {
         let head = rest.cut_top(head_height + extra).inset(theme::PADDING, 0.0);
         let mut title = Area { h: 48.0, ..head };
         if !card.kind.is_empty() {
-            let kind = Area { y: head.y + 10.0, h: 18.0, ..head };
+            let kind = Area { y: head.y + 34.0, h: 16.0, ..head };
             self.ui.text(kind, Side::Left, &card.kind, text(theme::SMALL, theme::QUIET));
-            title = Area { y: head.y + 29.0, h: 22.0, ..head };
+            title = Area { y: head.y + 11.0, h: 22.0, ..head };
         }
         let (mut begin, mut reset) = (None, None);
         let style = text(theme::TITLE, theme::TEXT).semibold();
@@ -577,9 +577,11 @@ impl App {
 
     /// What belongs to the selection, or leads on from it.
     fn links(&mut self, mut rest: Area, card: &Card) {
-        let head = rest.cut_top(34.0).inset(theme::PADDING, 0.0);
-        let head = Area { y: head.y + 8.0, h: 22.0, ..head };
-        self.ui.text(head, Side::Left, &card.links_title, text(theme::SMALL, theme::QUIET));
+        rest.cut_top(6.0);
+        let count = card.links.len();
+        let count = if count > 1 { count.to_string() } else { String::new() };
+        self.ui.head(rest.cut_top(theme::HEAD_ROW), &card.links_title, &count);
+        rest.cut_top(4.0);
         rest.h -= 8.0;
         let (mut go, mut over) = (None, None);
         self.ui.scrolled("links", rest, |ui, at| {
