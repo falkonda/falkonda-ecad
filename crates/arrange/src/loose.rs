@@ -299,16 +299,25 @@ impl Loose {
         out
     }
 
-    /// Takes labels along with the parts that moved. For before their names look for a place.
+    /// Takes labels along with the parts that moved, and makes way with others where these came to lie on
+    /// them. For before the names of the parts look for a place.
     pub fn follow(&self, e: &mut Edit, moves: &[PartMove]) -> Result<(), EditError> {
         let moves: HashMap<NodeId, &PartMove> = moves.iter().filter(|m| m.is_change()).map(|m| (m.node, m)).collect();
-        let own: Vec<(&Label, &PartMove)> = self.labels.iter().filter_map(|l| Some((l, *moves.get(&l.part)?))).collect();
-        if own.is_empty() {
+        if self.labels.is_empty() || moves.is_empty() {
             return Ok(());
         }
-        let moving = own.iter().flat_map(|(l, _)| l.piece.nodes.iter().copied()).collect();
+        let moving = self.labels.iter().flat_map(|l| l.piece.nodes.iter().copied()).collect();
         let mut taken = Taken::new(e.refresh(), &moving, &moves.keys().copied().collect());
-        for (l, m) in own {
+        let (own, others): (Vec<&Label>, Vec<&Label>) = self.labels.iter().partition(|l| moves.contains_key(&l.part));
+        let (free, hit): (Vec<&Label>, Vec<&Label>) = others.into_iter().partition(|l| taken.is_free(&l.piece.room, l.piece.side));
+        free.iter().for_each(|l| taken.things[l.piece.side].push((l.piece.room, ON_PRINT)));
+        for l in hit {
+            let (center, side) = (middle(&l.piece.room), l.piece.side);
+            let place = l.best(e.board(), &taken, side, center, Angle(0.0));
+            l.piece.put(e, &mut taken, center, side, place)?;
+        }
+        for l in own {
+            let m = moves[&l.part];
             let mut old = m.from_angle.0;
             let mut center = middle(&l.piece.room);
             let mut side = l.piece.side;
@@ -322,15 +331,7 @@ impl Loose {
             let by = Angle(m.angle.0 - old).normalized();
             let wanted = (center - m.from).rotated(by) + m.to;
             let place = l.best(e.board(), &taken, side, wanted, by);
-            let Place { at, turn, small } = place;
-            l.piece.turn(e, center, turn)?;
-            if let Some((size, thickness)) = small {
-                e.set_text_size(l.piece.nodes[0], size, thickness)?;
-            }
-            // Letters of another size may not be around the same middle.
-            let now = room_of(e.refresh(), &l.piece.nodes, side);
-            e.translate(&l.piece.nodes, at - middle(&now))?;
-            taken.things[side].push((shifted(&now, at - middle(&now)), ON_PRINT));
+            l.piece.put(e, &mut taken, center, side, place)?;
         }
         Ok(())
     }
@@ -449,6 +450,19 @@ fn small_is(piece: &Piece, times: f64) -> bool {
 }
 
 impl Piece {
+    /// Moves it from around `center` to a place, which is taken then.
+    fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place) -> Result<(), EditError> {
+        self.turn(e, center, to.turn)?;
+        if let Some((size, thickness)) = to.small {
+            e.set_text_size(self.nodes[0], size, thickness)?;
+        }
+        // Letters of another size may not be around the same middle.
+        let now = room_of(e.refresh(), &self.nodes, side);
+        e.translate(&self.nodes, to.at - middle(&now))?;
+        taken.things[side].push((shifted(&now, to.at - middle(&now)), ON_PRINT));
+        Ok(())
+    }
+
     /// Turns it. A text gets the angle that it had at first and so much more, however it was turned over.
     fn turn(&self, e: &mut Edit, about: Pt, by: Angle) -> Result<(), EditError> {
         let mut by = by;

@@ -11,6 +11,7 @@ use ecad_geom::{Angle, Nm, Pt, Rect, format_mm, pt};
 use ecad_intent::Bus;
 use ecad_roles::{BondKind, Kind};
 use ecad_sexpr::NodeId;
+use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
 pub struct PartMove {
@@ -142,8 +143,9 @@ impl Proposal {
             }
         }
         loose.follow(e, &self.moves)?;
-        let changed = self.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
-        let labels = labels::labels(e.refresh(), &changed);
+        let mut changed: HashSet<NodeId> = self.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
+        changed.extend(labels::covered(e.refresh(), &changed));
+        let labels = labels::labels(e.board(), &changed);
         labels::apply(&labels, e)?;
         loose.make_room(e)
     }

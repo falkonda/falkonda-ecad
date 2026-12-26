@@ -822,6 +822,18 @@ impl App {
         all.map(|l| format!("{:.0} × {:.0} mm", l.size[0], l.size[1])).collect()
     }
 
+    /// What is said about each layout, for tests and trials without a screen.
+    pub fn layout_words(&self) -> Vec<String> {
+        let word = |l: &Layout| {
+            let r = l.routed.as_ref();
+            let tracks = r.map(|r| format!(", {} open, {:.0} mm, {} vias", r.open, r.length, r.vias));
+            let wrong = l.doubts.iter().flatten().map(|d| d.text.as_str()).collect::<Vec<_>>();
+            let [w, h] = l.size;
+            format!("{w:.0} × {h:.0} mm{} [{}]", tracks.unwrap_or_default(), wrong.join("; "))
+        };
+        self.layouts.choice.iter().flat_map(|c| &c.all).map(word).collect()
+    }
+
     pub(crate) fn layouts_panel(&mut self, area: Area) {
         let mut rest = area.inset(theme::PADDING, 10.0);
         let title = text(theme::TITLE, theme::TEXT).semibold();

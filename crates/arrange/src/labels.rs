@@ -143,6 +143,29 @@ pub(crate) fn names_of(f: &Footprint) -> impl Iterator<Item = &Text> {
     f.texts.iter().filter(move |t| t.field.is_some() && t.visible && !t.knockout && printed.contains(t.layer))
 }
 
+/// The parts that stayed, but whose names have pads, holes or lines of `moved` parts on them now.
+pub fn covered(board: &Board, moved: &HashSet<NodeId>) -> HashSet<NodeId> {
+    let sides = [(Layer::F_SILK, Layer::F_CU), (Layer::B_SILK, Layer::B_CU)];
+    let mut things: [Vec<Rect>; 2] = Default::default();
+    for f in board.footprints.iter().filter(|f| moved.contains(&f.node)) {
+        for ((silk, copper), things) in sides.into_iter().zip(&mut things) {
+            for p in f.pads.iter().filter(|p| p.layers.contains(copper) || p.drill.is_some()) {
+                let hole = p.drill.map_or(0, |d| d.size.x.max(d.size.y) / 2);
+                let pad = pad_copper(p, p.stack.on(copper), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds()));
+                things.push(pad.union(Rect::of([p.position]).grown(hole)).grown(GAP / 2));
+            }
+            let lines = f.shapes.iter().filter(|s| s.layers.contains(silk));
+            things.extend(lines.flat_map(|s| drawing(&s.geometry, s.width, false, MAX_ERROR)).map(|s| s.bounds().grown(GAP / 2)));
+        }
+    }
+    let is_covered = |t: &Text| {
+        let room = item::text(t, &t.text, MAX_ERROR).bounds();
+        things[usize::from(t.layer == Layer::B_SILK)].iter().any(|r| common(r, &room) > 0.0)
+    };
+    let others = board.footprints.iter().filter(|f| !moved.contains(&f.node) && !f.locked);
+    others.filter(|f| names_of(f).any(is_covered)).map(|f| f.node).collect()
+}
+
 /// Finds places for the names of some parts. The others are left alone.
 pub fn labels(board: &Board, of: &HashSet<NodeId>) -> Vec<Label> {
     // What is in the way on the front and on the back.
