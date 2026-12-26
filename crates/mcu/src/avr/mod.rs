@@ -80,6 +80,30 @@ pub enum Stop {
     /// It begins to send bytes over a clock and data, and could do it without the edges:
     /// [`crate::Core::message`]. If nobody replies, it makes the edges.
     Bytes,
+    /// It is about to send sound. Those on its wires may take it all at once, see [`crate::Core::tones`].
+    /// If nobody does, it makes the edges.
+    Tones,
+}
+
+/// Some frames of sound, each a number for each side, over a clock, a wire for the side and one for
+/// the data (I2S). The data are taken when the clock rises.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Tones {
+    /// Pins.
+    pub clock: usize,
+    pub side: usize,
+    pub data: usize,
+    /// The bits as they go out, the first one highest, for one place after the other.
+    pub words: Vec<u32>,
+    /// Places in each frame, and the bits of each.
+    pub slots: usize,
+    pub room: u32,
+    /// The first bit of a place comes one clock after the side has changed, as the standard has it.
+    pub is_late: bool,
+    /// The wire for the side is low first.
+    pub is_left_first: bool,
+    /// Seconds for each frame.
+    pub frame: f64,
 }
 
 /// Bytes that go out over a clock and data (SPI), the highest bit first, each taken when the clock rises.
