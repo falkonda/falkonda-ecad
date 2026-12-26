@@ -85,6 +85,9 @@ pub struct Options {
     /// All parts may go to the other side of the board. Otherwise only capacitors do, to be right under
     /// a chip with a field of pins.
     pub both_sides: bool,
+    /// Small parts may do so on a drawn board that is nearly full, once it is known that the front alone
+    /// does not do. [`arrange`] sees by itself if they have no room there.
+    pub spills: bool,
     /// How much larger than its parts a board gets that nobody drew an edge for. Boards of people lie
     /// around 1.8.
     pub room: f64,
@@ -117,6 +120,7 @@ impl Default for Options {
             stay: HashSet::new(),
             move_connectors: false,
             both_sides: false,
+            spills: false,
             room: 1.6,
             area: None,
             form: Form::Rectangle,
@@ -147,8 +151,14 @@ const TIDY_TRIES: f64 = 800.0;
 /// Finds places for all parts that may move. Gives the best layouts, the best one first. Empty if
 /// nothing may move, or if the search was ended early.
 pub fn arrange(board: &Board, roles: Roles, options: &Options, goes_on: Progress) -> Vec<Proposal> {
-    let problem = Problem::new(board, roles, options);
-    find(&problem, options, Start::Anywhere, goes_on)
+    let problem = Problem::new(board, roles.clone(), options);
+    let found = find(&problem, options, Start::Anywhere, goes_on);
+    if !problem.could_spill || found.is_empty() || found.iter().any(|p| p.no_room.is_empty()) {
+        return found;
+    }
+    let options = Options { spills: true, ..options.clone() };
+    let other = find(&Problem::new(board, roles, &options), &options, Start::Anywhere, goes_on);
+    if other.is_empty() { found } else { other }
 }
 
 /// Makes the other parts follow after some were moved by hand. Those in `moved` stay where they are

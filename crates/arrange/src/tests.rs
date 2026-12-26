@@ -1103,3 +1103,39 @@ fn a_title_under_a_part_moves_to_a_free_place() {
     let from = f64::from(t.position.x - 12 * MM).hypot(f64::from(t.position.y - 26 * MM)) / 1e6;
     assert!((0.5..8.0).contains(&from), "{from}");
 }
+
+#[test]
+fn a_part_that_stands_out_over_the_edge_stays() {
+    // Its left third is off the board, as with the antenna of a radio module.
+    let body = r#"(fp_rect (start -9 -4) (end 5 4) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))"#;
+    let name = r#"(property "Reference" "U1""#;
+    let text = settled().doc.write(Default::default());
+    assert!(text.contains(name));
+    let mut board = Board::parse(text.replace(name, &format!("{body}{name}"))).unwrap();
+    let u1 = node(&board, "U1");
+    let (from, angle) = place(&board, "U1");
+    board.edit("Out", |e| {
+        e.rotate(&[u1], from, ecad_geom::Angle(-angle))?;
+        e.translate(&[u1], pt(6 * MM - from.x, 0))
+    }).unwrap();
+    let at = place(&board, "U1");
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    assert_eq!(place(&board, "U1"), at);
+    let all = Options { move_connectors: true, ..Options::default() };
+    let problem = Problem::new(&board, Roles::of(&board), &all);
+    assert!(!problem.parts.iter().find(|p| p.reference == "U1").unwrap().is_fixed);
+}
+
+#[test]
+fn parts_stay_on_the_front_while_they_fit() {
+    let text = board().doc.write(Default::default());
+    let on_back = |edge: &str| {
+        let board = Board::parse(text.replace("(end 40 30)", edge)).unwrap();
+        let options = Options { move_connectors: true, ..Options::default() };
+        let found = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+        (found.moves.iter().filter(|m| m.flips).count(), found.no_room.len())
+    };
+    assert_eq!(on_back("(end 40 30)"), (0, 0));
+    assert_eq!(on_back("(end 14 13)"), (0, 0));
+}

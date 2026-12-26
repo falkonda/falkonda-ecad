@@ -132,6 +132,8 @@ pub struct Pull {
 
 #[derive(Clone, Debug)]
 pub struct Problem {
+    /// The front is nearly full, so small parts may go to the back if it does not do.
+    pub could_spill: bool,
     pub parts: Vec<Part>,
     pub region: Region,
     /// The same for parts that are too tall for some places: without the areas of the lowest limit, of
@@ -699,10 +701,13 @@ impl Problem {
             let on = |side: usize| parts.iter().filter(|p| p.stands_on() == side).map(|p| p.area).sum::<f64>();
             on(FRONT).max(on(BACK)) / (size / f64::from(MM).powi(2))
         };
+        let mut could_spill = false;
         if covered(&parts) > CROWDED {
             parts = parts_of(board, &roles, options, &stays, &builder, has_no_outline);
             heights.choose_sides(&mut parts);
-            if options.only.is_none() && covered(&parts) > FULL {
+            let is_full = options.only.is_none() && covered(&parts) > FULL;
+            could_spill = is_full && !options.spills && covered(&parts) < 1.0;
+            if is_full && !could_spill {
                 let may = |p: &&mut Part| !p.is_fixed && p.may_flip() && p.area < LIGHT && !matches!(p.kind, Kind::Connector | Kind::Switch | Kind::Battery | Kind::TestPoint | Kind::Led);
                 parts.iter_mut().filter(may).for_each(|p| p.flip = Some(FLIPPED));
             }
@@ -808,6 +813,7 @@ impl Problem {
             pulls: Vec::new(),
             roles,
             buses,
+            could_spill,
             staying: 0.0,
             apart,
             has_no_outline,
@@ -1077,10 +1083,20 @@ fn what_stays(board: &Board, roles: &Roles, options: &Options, area: Option<&Pol
         if role.kind == Kind::Graphic || held.contains(&f.node) && !heaped {
             return true;
         }
+        // An antenna or a socket that somebody let stand out over the edge.
+        if !heaped && !options.move_connectors && is_on_board(f) && area.is_some_and(|a| stands_out(f, a)) {
+            return true;
+        }
         let is_for_hands = matches!(role.kind, Kind::Connector | Kind::Switch | Kind::Battery);
         (role.kind.is_mechanical() || (is_for_hands && !options.move_connectors)) && !heaped && is_on_board(f)
     };
     board.footprints.iter().zip(&roles.parts).zip(heaped).map(stays).collect()
+}
+
+/// Whether the body of a part reaches over the edge of the board.
+fn stands_out(f: &Footprint, area: &PolySet) -> bool {
+    let r = crate::labels::body(f).into_iter().fold(Rect::EMPTY, Rect::union).grown(-MM);
+    !r.is_empty() && [r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)].iter().any(|&p| !area.contains(p))
 }
 
 fn first_is_empty(s: &Shape) -> bool {
