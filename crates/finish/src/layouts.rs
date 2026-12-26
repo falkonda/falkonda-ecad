@@ -1,7 +1,7 @@
 //! Several finished boards of one schematic to choose from: the usual one, the smallest, the cheapest
 //! to make and the coolest. All are placed and routed to the end, so what they are called is measured.
 
-use crate::build::{Built, How, Wish, build_with};
+use crate::build::{Built, How, Wish, build_with, missing_doubt, missing_parts};
 use crate::doubts::{About, doubts};
 use crate::facts::Facts;
 use crate::fine::{can_be_finer, make_fine};
@@ -12,7 +12,7 @@ use ecad_board::{BLANK, Board};
 use ecad_compute::{Compute, Watch};
 use ecad_library::Libraries;
 use ecad_roles::{Drawn, Roles};
-use ecad_schematic::Design;
+use ecad_schematic::{Audience, Design, Nets};
 use ecad_sexpr::NodeId;
 use serde_json::json;
 use std::error::Error;
@@ -185,13 +185,24 @@ pub fn layouts(
 ) -> Result<Vec<Layout>, Failure> {
     let Ask { form, allowed, begin, only_smaller } = ask;
     let blank = begin.map_or(Ok(BLANK.to_owned()), emptied)?;
+    // What the finished board has, the others get too, whether its library is there or not.
+    let mut libraries = libraries.clone();
+    if let Some(board) = begin {
+        ecad_update::lend(&mut libraries, board);
+    }
+    let libraries = &libraries;
     let maker = Maker { design, libraries, project, folder, blank: &blank, compute, watch };
     let how = How { form, ..How::default() };
     let mut usual = Plan { name: "usual".into(), how, layers: None, fine: false };
     let first = match begin {
         Some(board) => {
-            let (board, update) = (board.clone(), Default::default());
-            let doubts = doubts(&board, false);
+            let mut board = board.clone();
+            let components = design.components(&Nets::new(design), Audience::Board);
+            let wish = ecad_update::Options::default();
+            let update = ecad_update::preview(&mut board, &components, &design.variants(), libraries, &wish)?;
+            let mut all: Vec<_> = missing_doubt(&missing_parts(&update)).into_iter().collect();
+            all.extend(doubts(&board, false));
+            let doubts = all;
             let first = maker.judged("usual", Built { board, update, doubts, layers: None, signals: Default::default(), notes: Vec::new(), swaps: Vec::new() });
             usual.layers = Some(first.facts.layers);
             first

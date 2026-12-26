@@ -3,10 +3,13 @@
 use crate::book;
 use crate::ends::{self, Order};
 use crate::facts;
+use crate::jeita;
 use crate::outline::{self, Outline};
-use crate::page::Page;
+use crate::page::{Page, Word};
 use crate::part::{self, Part, Sure};
+use crate::pinout;
 use crate::power;
+use crate::sgmicro;
 use crate::sold::{self, Sold};
 use crate::standard;
 use ecad_package::{Density, Form, Inside, Kind, Made, MadeSymbol, Pin, Symbol, match_pads};
@@ -34,6 +37,21 @@ pub struct Ready {
     pub is_sold: bool,
     /// The size of its package is the one in that list.
     pub is_listed: bool,
+    /// `L-Type`, where the maker sells one package with two orders of pins.
+    pub variant: Option<String>,
+}
+
+/// How the note begins that tells two drawings of one package apart. It is nothing to look at, but
+/// whoever takes the part has to know it.
+pub const ORDERS: &str = "pin orders of this package:";
+
+impl Ready {
+    /// Gives the symbol another name.
+    fn rename(&mut self, name: &str) {
+        let old = std::mem::replace(&mut self.symbol.name, name.to_owned());
+        let text = self.symbol.text.replace(&format!("\"{old}\""), &format!("\"{name}\""));
+        self.symbol.text = text.replace(&format!("\"{old}_"), &format!("\"{name}_"));
+    }
 }
 
 /// Whether it looks like the name of a part: `ISL6622A`, `74HC595`, not `10-LEAD` or `2012`.
@@ -404,6 +422,7 @@ fn ready(
         orders: Vec::new(),
         is_sold: false,
         is_listed: false,
+        variant: None,
     })
 }
 
@@ -435,7 +454,15 @@ fn fits(part: &Part, o: &Outline) -> bool {
     let count = part.pins.iter().filter(|(p, _)| p.number != "EP").count();
     let pins = o.pins as usize;
     let families = families(&part.package);
-    (pins == count || pins + usize::from(is_metal_last(part) && has_tab(o)) == count)
+    // `G2` is a ball or a contact in a field of them.
+    let is_field = |n: &str| {
+        n != "EP"
+            && n.starts_with(|c: char| c.is_ascii_uppercase())
+            && n.ends_with(|c: char| c.is_ascii_digit())
+    };
+    let fields = part.pins.iter().filter(|(p, _)| is_field(&p.number)).count();
+    (fields * 2 <= count || o.form == Form::Balls)
+        && (pins == count || pins + usize::from(is_metal_last(part) && has_tab(o)) == count)
         && (families.is_empty() || families.iter().any(|f| is_family(f.0, &o.family)))
         && part.sides.is_none_or(|s| {
             let four = matches!(o.form, Form::FourSides | Form::NoLeadFour);
@@ -443,6 +470,82 @@ fn fits(part: &Part, o: &Outline) -> bool {
             let first = rows.split_once(" x ").and_then(|r| r.0.parse().ok());
             four == (s[1] > 0) && first.is_none_or(|n: usize| n == s[0])
         })
+}
+
+/// What stands beside a drawing of the pins about the package: the pitch in the maker's own code
+/// `PRQP0100JD-B`, and the body and the pitch in `100-pin plastic LQFP (14 × 20 mm, 0.65 mm pitch)`.
+#[derive(Default)]
+pub(crate) struct Beside {
+    pitch: Option<f64>,
+    body: Option<[f64; 2]>,
+}
+
+impl Beside {
+    pub(crate) fn read(page: &Page, count: usize) -> Beside {
+        let words = page.words.iter().filter(|w| w.turns == 0);
+        let own = words.map(|w| w.text.trim_matches(['(', ')', ',', ':']));
+        let is_whole = |c: &&str| jeita::own_code(c).is_some_and(|k| k.pins as usize == count);
+        let mut own: Vec<&str> = own.filter(is_whole).collect();
+        own.sort_unstable();
+        own.dedup();
+        let bodies = outline::lines(page).into_iter().filter_map(|(_, text)| {
+            let (before, rest) = text.split_once('(')?;
+            let (size, pitch) = rest.split_once(" mm, ")?;
+            let (a, b) = size.split_once('×')?;
+            let pitch = pitch.split_once(" mm pitch")?.0.trim().parse().ok()?;
+            let is_mine = before.contains(&format!("{count}-pin"));
+            is_mine.then_some(([a.trim().parse().ok()?, b.trim().parse().ok()?], pitch))
+        });
+        let mut bodies: Vec<([f64; 2], f64)> = bodies.collect();
+        bodies.dedup();
+        match (&own[..], &bodies[..]) {
+            ([], [(body, pitch)]) => Beside { pitch: Some(*pitch), body: Some(*body) },
+            ([code], _) => Beside { pitch: jeita::own_pitch(code), body: None },
+            _ => Beside::default(),
+        }
+    }
+
+    pub(crate) fn fits(&self, o: &Outline) -> bool {
+        let is_near = |a: f64, b: f64| (a - b).abs() < 0.03;
+        let is_body = |b: [f64; 2]| {
+            let [x, y] = o.sizes["body"][..] else { return true };
+            let (x, y) = (x.nominal, y.nominal);
+            (is_near(x, b[0]) && is_near(y, b[1])) || (is_near(x, b[1]) && is_near(y, b[0]))
+        };
+        self.pitch.is_none_or(|p| is_near(p, o.sizes["pitch"][0].nominal))
+            && self.body.is_none_or(is_body)
+    }
+}
+
+/// What stands below a drawing of the pins: `Pin Assignment (100-pin LFQFP) with USB pin`.
+fn caption(page: &Page) -> String {
+    let starts = page.words.iter().filter(|w| w.turns == 0 && w.text == "Figure");
+    let lines = starts.map(|f| {
+        let is_beside =
+            |w: &&Word| w.turns == 0 && (w.base - f.base).abs() < 1.0 && w.from >= f.from;
+        let mut line: Vec<&Word> = page.words.iter().filter(is_beside).collect();
+        line.sort_by(|a, b| a.from.total_cmp(&b.from));
+        line.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")
+    });
+    let mut all = lines.filter(|t| {
+        let t = t.to_lowercase();
+        t.starts_with("figure") && ["assignment", "configuration"].iter().any(|w| t.contains(w))
+    });
+    // `Figures 1.3 and 1.4 show the pin assignments` is none.
+    let one = all.find(|t| !t.starts_with("Figures") && !t.contains(" show"));
+    let one = one.unwrap_or_default().replace('_', " ");
+    one.split_whitespace().skip(2).collect::<Vec<_>>().join(" ")
+}
+
+/// What only this one of the captions says, up to its end: `with USB pin`.
+fn own_words(own: &str, all: &[&str]) -> Option<String> {
+    let own: Vec<&str> = own.split_whitespace().collect();
+    let same =
+        |t: &&str| own.iter().zip(t.split_whitespace()).take_while(|(a, b)| **a == *b).count();
+    let start = all.iter().map(same).min()?;
+    let rest = own.get(start..)?.join(" ").replace(['(', ')'], "").replace(" top view", "");
+    let is_more = all.iter().filter(|t| t.replace(['(', ')'], "").contains(&rest)).count() == 1;
+    (is_more && !rest.is_empty()).then_some(rest)
 }
 
 /// All parts in a data sheet, in each of their packages.
@@ -486,12 +589,12 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
     // Some makers name the package at the end of the order number.
     let orders = ends::orders(pages);
     let mut known: Vec<Outline> = Vec::new();
-    for code in orders.iter().filter_map(|o| o.code) {
+    for code in orders.iter().filter_map(|o| o.code.as_deref()) {
         if !known.iter().any(|o| o.code == code) {
             known.extend(ends::find(code));
         }
     }
-    let has_ends = !known.is_empty();
+    let has_ends = orders.iter().any(|m| sizes.iter().chain(&known).any(|o| m.is_in(o)));
     sizes.extend(known);
     let figures = facts::lines(pages, &names);
     let read = part::read(pages);
@@ -517,6 +620,12 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
     let drawings = |o: &Outline| read.iter().filter(|p| p.sides.is_some() && fits(p, o)).count();
     let lone: Vec<String> =
         sizes.iter().filter(|o| has_ends && drawings(o) == 1).map(|o| o.code.clone()).collect();
+    let is_drawn = |p: &&Part| p.sides.is_some();
+    let count_of = |p: &Part| p.pins.iter().filter(|(p, _)| p.number != "EP").count();
+    let counts: Vec<usize> = read.iter().filter(is_drawn).map(count_of).collect();
+    // The pages of the drawings.
+    let drawn: Vec<usize> =
+        read.iter().filter(is_drawn).filter_map(|p| p.pages.first().copied()).collect();
     for mut part in read {
         let is_for_all = has_one && part.sides.is_some();
         let mut mine: Vec<String> = names_in(&part.title);
@@ -554,6 +663,13 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
             }
         }
         let part = &part;
+        // A page with more than one drawing doesn't tell whose package it names.
+        let own = part.pages.first().copied().unwrap_or(0);
+        let is_alone = part.sides.is_some() && drawn.iter().filter(|p| **p == own).count() == 1;
+        let written = pages.get(own.wrapping_sub(1)).filter(|_| is_alone);
+        let written = written.map_or_else(Beside::default, |p| Beside::read(p, count));
+        let has_rival = counts.iter().filter(|c| **c == count).count() > 1;
+        let variant = sgmicro::variant(&part.title);
         let beside = families(&beside);
         let families = families(&part.package);
         let mut fitting: Vec<&Outline> = sizes.iter().filter(|o| fits(part, o)).collect();
@@ -614,7 +730,7 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
                 continue;
             }
             if has_ends && mine.iter().all(|o| o.code.is_some()) && !mine.is_empty() {
-                fitting.retain(|o| mine.iter().any(|m| m.code == Some(o.code.as_str())));
+                fitting.retain(|o| mine.iter().any(|m| m.is_in(o)));
                 // Another product of this sheet has these pins.
                 if fitting.is_empty() && !is_named {
                     continue;
@@ -628,11 +744,19 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
                     fitting.push(o);
                 }
             }
+            // Another body with as many pins at each side has the same pins, if no other drawing
+            // is there for it.
+            let own: Vec<String> =
+                fitting.iter().filter(|o| written.fits(o)).map(|o| o.answer("pins")).collect();
+            fitting.retain(|o| {
+                written.fits(o) || !has_rival && own.contains(&o.answer("pins")) && o.pins > 0
+            });
             let mut add = |o: Option<&Outline>| {
                 let is_taken = |s: &str| out.iter().any(|q: &Ready| q.symbol.name == s);
-                let mut symbol = name.clone();
+                let mut symbol = variant.map_or(name.clone(), |v| format!("{name}_{v}"));
+                let start = symbol.clone();
                 if let Some(o) = o.filter(|_| is_taken(&symbol)) {
-                    symbol = format!("{name}_{}-{}", o.family, o.pins);
+                    symbol = format!("{start}_{}-{}", o.family, o.pins);
                     if is_taken(&symbol) {
                         // An SO of 14 pins comes in two widths.
                         let wide = o.sizes["body"][0].nominal;
@@ -643,11 +767,11 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
                 let Some(mut r) = ready(name, &symbol, part, o, density, own) else { return };
                 // No other product of the sheet comes in this package.
                 let comes = |n: &&String| {
-                    let code = o.map(|o| o.code.as_str());
-                    orders.iter().any(|m| m.code.is_some() && m.code == code && is_of(m, n))
+                    orders.iter().any(|m| o.is_some_and(|o| m.is_in(o)) && is_of(m, n))
                 };
                 let is_only = has_ends && names.iter().filter(comes).eq([name])
                     || part.sides.is_some() && o.is_some_and(|o| lone.contains(&o.code));
+                r.variant = variant.map(str::to_owned);
                 if !is_named && names.len() > 1 && sold.is_empty() && !is_for_all && !is_only {
                     r.open.push(format!(
                         "the drawing does not say which of {} it is",
@@ -656,7 +780,7 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
                 }
                 if let Some(o) = o {
                     look_up(&mut r, o, &sold, is_whole);
-                    let own = mine.iter().filter(|m| m.code == Some(o.code.as_str()));
+                    let own = mine.iter().filter(|m| m.is_in(o) && m.variant.as_deref() == variant);
                     for m in own {
                         r.orders.push(m.order.clone());
                         r.is_sold |= m.is_sold;
@@ -676,6 +800,65 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
             }
             fitting.iter().for_each(|o| add(Some(o)));
         }
+    }
+    // Which of two orders of pins one gets can't be told by the name of the package.
+    let foot = |r: &Ready| r.footprint.as_ref().map(|f| f.name.clone());
+    let order = |r: &Ready| -> Vec<(String, String)> {
+        let mut all: Vec<_> =
+            r.pins.iter().map(|p| (p.number.clone(), pinout::plain(&p.name))).collect();
+        all.sort();
+        all
+    };
+    let is_like = |r: &Ready, q: &Ready| {
+        r.footprint.is_some()
+            && (&q.name, foot(q), &q.variant) == (&r.name, foot(r), &r.variant)
+            && r.open.is_empty()
+            && q.open.is_empty()
+    };
+    let captions: Vec<String> = pages.iter().map(caption).collect();
+    let mut told: Vec<(usize, String, String)> = Vec::new();
+    for (i, r) in out.iter().enumerate() {
+        let like: Vec<&Ready> = out.iter().filter(|q| is_like(r, q)).collect();
+        let mine = order(r);
+        let Some(other) = like.iter().find(|q| order(q) != mine) else { continue };
+        let page = |r: &Ready| r.pages.first().copied().unwrap_or(0);
+        let shown = |r: &Ready, n: &str| {
+            r.pins.iter().find(|p| p.number == n).map_or(String::new(), |p| p.name.clone())
+        };
+        // One pin for each of the others.
+        let mut apart: Vec<String> = Vec::new();
+        for q in std::iter::once(other).chain(&like).filter(|q| order(q) != mine) {
+            let theirs = order(q);
+            let pin = mine.iter().find(|m| theirs.iter().any(|t| t.0 == m.0 && t.1 != m.1));
+            let Some((n, _)) = pin else { continue };
+            let text = format!("pin {n} is {} and not {}", shown(r, n), shown(q, n));
+            if !apart.contains(&text) {
+                apart.push(text);
+            }
+        }
+        let is_apart = like.iter().filter(|q| page(q) == page(r)).count() == 1;
+        let (note, name) = match apart.is_empty() {
+            // A sheet about one product: its order number tells.
+            false if names.len() == 1 && is_apart => {
+                let at = like.iter().position(|q| std::ptr::eq(*q, r)).unwrap_or(0) + 1;
+                let whole = format!("{}_{}_pinout{at}", r.name, r.package);
+                let of = |r: &Ready| captions.get(page(r).wrapping_sub(1)).map_or("", |c| c);
+                let all: Vec<&str> = like.iter().map(|q| of(q)).collect();
+                let own = own_words(of(r), &all).map_or(String::new(), |w| format!(" {w},"));
+                (format!("{ORDERS}{own} page {}, {}", page(r), apart.join(", ")), whole)
+            }
+            _ => ("two drawings of this package have different pins".to_owned(), String::new()),
+        };
+        told.push((i, note, name));
+    }
+    for (i, note, name) in told {
+        if !name.is_empty() {
+            let is_taken = out.iter().any(|r| r.symbol.name == name);
+            let wide = foot(&out[i]).and_then(|f| Some(f.split('_').nth(1)?.to_owned()));
+            let more = wide.filter(|_| is_taken).map_or(String::new(), |w| format!("_{w}"));
+            out[i].rename(&format!("{name}{more}"));
+        }
+        out[i].open.push(note);
     }
     if has_ends {
         // A drawing without a title, or the one in the circuit, shows such a part once more.

@@ -12,6 +12,10 @@
 - The panel says what the present board has and the other one lacks, such as drawings that somebody made.
 - Checked with KiCad 11: taken and saved, the lamp (8.5 × 6 mm) and ecc83 (55.5 × 25.5 mm) have no errors.
 
+## Parts without a library
+- `ecad_update::lend` lets the footprints of a board stand in for libraries that are not there (`Board::as_library`, `Libraries::spare`): for `layouts` from the present board, for `ecad make` and `ecad layouts` from the board beside the schematic, and for an update from the board itself. It is always said (`NoteKind::FromBoard`). A footprint that was scaled cannot be had.
+- What still has no footprint is told before the boards are made, on each of them (`Built::missing`), and `ecad layouts` ends with a failure.
+
 ## Steps to a smaller board
 - In this order: closer parts, smaller packages for resistors and capacitors, parts on both sides, tracks of 0.12 mm with vias of 0.45/0.2, two layers more. A person says what may be given up (`Allowed`).
 - A step is kept if it saves at least 4 % of the area (`WORTH`), everything is connected, and no more rules are broken than on the usual board. Otherwise it is left out and the next step starts from the last good one.

@@ -190,11 +190,14 @@ fn a_schematic_gives_several_boards_to_choose_from() {
     let again = folder.0.join("again");
     let ask = Ask { allowed: Allowed::NONE, begin: Some(&begin), only_smaller: true, ..Ask::default() };
     let (compute, watch) = (Compute::new(Choice::default()), Watch::default());
+    // The library is gone, but the board has the parts.
+    let libraries = Libraries::default();
     let smaller = layouts(&design, &path, &again, &libraries, ask, &compute, &watch, &mut |_| ()).unwrap();
     assert_eq!(smaller[0].facts, all[0].facts);
     assert!(smaller.len() == 2 && smaller[1].uses == Allowed::NONE);
     assert!(smaller[1].built.board.doc.write(Default::default()).contains("\"A3\""));
     assert_eq!(fs::read_dir(&again).unwrap().count(), 1);
+    assert!(smaller.iter().all(|l| l.built.missing().is_empty() && l.built.board.footprints.len() == 12));
     // Nothing is left of tries that were not worth it.
     assert_eq!(fs::read_dir(&to).unwrap().count(), all.len());
 }
