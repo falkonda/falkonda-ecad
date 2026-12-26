@@ -561,6 +561,51 @@ fn module() -> Table {
     ])
 }
 
+/// The same module with a memory at its bus.
+fn with_memory() -> Table {
+    let numbers: Vec<String> = (1..=29).map(|n| n.to_string()).collect();
+    let pads: Vec<_> = (1..=29)
+        .zip(&numbers)
+        .map(|(n, name)| match n {
+            1 | 28 | 29 => (&**name, "GND", "GND", "power_in"),
+            2 => (&**name, "+3.3V", "3V3", "power_in"),
+            3 => (&**name, "+3.3V", "", "passive"),
+            6 => (&**name, "/CLOCK", "", "passive"),
+            7 => (&**name, "/OUT", "", "passive"),
+            16 => (&**name, "/CHOICE", "", "passive"),
+            27 => (&**name, "/IN", "", "passive"),
+            _ => (&**name, "", "", "passive"),
+        })
+        .collect();
+    let so8 = "Package_SO:SOIC-8";
+    Table::new(&[
+        plug("3.3V"),
+        part("RF_Module:ESP32-C6-WROOM-1", "U1", "ESP32-C6-WROOM-1-N8", &pads),
+        capacitor("C1", "10uF", "+3.3V"),
+        chip("U2", "W25Q32JVSS", so8, &["/CHOICE", "/IN", "+3.3V", "GND", "/OUT", "/CLOCK", "+3.3V", "+3.3V"]),
+    ])
+}
+
+/// Bytes go to a chip at once where nobody looks at the wires. It has to say the same as with each edge.
+#[test]
+fn a_bus_does_the_same_with_bytes_and_with_edges() {
+    let run = |is_probed: bool| {
+        let mut t = with_memory();
+        let part = t.live.processors()[0].part;
+        t.live.load(part, &read_firmware(&flash::flash_with(&flash::READER)).unwrap()).unwrap();
+        if is_probed {
+            t.live.watch(&[t.net("/CLOCK")]);
+        }
+        t.run(0.04);
+        let edges = t.live.seen().times.len();
+        (String::from_utf8(t.live.said(part)).unwrap(), edges)
+    };
+    let ((bytes, _), (edges, count)) = (run(false), run(true));
+    assert!(bytes.contains("1640ef\r\n44332211") || bytes.contains("1640ef\n44332211"), "{bytes}");
+    assert_eq!(bytes, edges);
+    assert!(count > 200);
+}
+
 #[test]
 fn an_esp32_sleeps_deeply_and_wakes() {
     let mut t = module();

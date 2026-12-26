@@ -122,6 +122,20 @@ impl Screen {
     }
 }
 
+/// How a chip takes whole bytes, instead of the edges of a clock and data.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Talk {
+    /// It has to see each edge.
+    #[default]
+    Edges,
+    /// They aren't for it.
+    Deaf,
+    /// It takes them and says nothing.
+    Listens,
+    /// It takes them, and may say something.
+    Answers,
+}
+
 /// What a chip does. Moments are in seconds, pins by their places in [`Model::pins`].
 pub trait Act: Debug + Send + Sync {
     /// The same chip in the same state.
@@ -132,6 +146,17 @@ pub trait Act: Debug + Send + Sync {
 
     /// The level at one of its pins has changed, or is told for the first time.
     fn edge(&mut self, now: f64, pin: usize, is_high: bool, out: &mut Vec<Change>);
+
+    /// Whether it can do with whole bytes now, where a clock and data are at these pins. Each bit is
+    /// taken when the clock rises.
+    fn talk(&self, _clock: usize, _data: usize) -> Talk {
+        Talk::Edges
+    }
+
+    /// Takes such bytes, which begin now, with so many seconds for each bit. What it gives to each of
+    /// them is put in `answers`.
+    fn bytes(&mut self, _now: f64, _bit: f64, _bytes: &[u8], _answers: &mut [Option<u8>], _out: &mut Vec<Change>) {
+    }
 
     /// Which of its pins lead anywhere, so that it needn't bother with the others. Told once.
     fn wires(&mut self, _used: &[bool]) {}

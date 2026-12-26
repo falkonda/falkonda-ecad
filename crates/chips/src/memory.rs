@@ -1,7 +1,7 @@
 //! Memories that keep what they hold without power: EEPROMs on I²C and flash on SPI.
 
 use crate::slave::{Slave, on};
-use crate::{Act, Bus, Change, Drive, Model, PLAIN, Swaps, Talks, number_behind};
+use crate::{Act, Bus, Change, Drive, Model, PLAIN, Swaps, Talk, Talks, number_behind};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -450,6 +450,17 @@ impl Act for Flash {
             HOLDS => self.is_held = !is_high && self.own.state[1] & 2 == 0 && self.bus.is_selected(),
             _ => {}
         }
+    }
+
+    fn talk(&self, clock: usize, data: usize) -> Talk {
+        if self.is_held || (clock, data) != (CLOCK, IN) {
+            return Talk::Edges;
+        }
+        self.bus.talk(true)
+    }
+
+    fn bytes(&mut self, now: f64, bit: f64, bytes: &[u8], answers: &mut [Option<u8>], out: &mut Vec<Change>) {
+        self.bus.bytes(now, bit, bytes, answers, Some(OUT), &mut self.own, out);
     }
 
     fn misses(&self) -> Option<&'static str> {
