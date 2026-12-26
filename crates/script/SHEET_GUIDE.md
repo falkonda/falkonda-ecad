@@ -1,7 +1,7 @@
 # Scripts for schematics
 
 Python syntax: `=`, `def`, `for`, `while`, `if`, lists, f-strings, `print`, `assert`; no imports,
-classes or dicts. A line with only a value prints it. A result that nothing uses is an error.
+classes or dicts (use `book()`). A line with only a value prints it. A result that nothing uses is an error.
 
 A script runs as a whole: with a mistake nothing changes, otherwise it is one step to undo, also over
 several sheets. A comment in the first line names that step. Variables end with the script.
@@ -41,7 +41,7 @@ relative, `.rot(deg)` and `.mirror(True)` absolute. **Its wires follow**, and it
 the parts list, `.lib` `.unit` `.units` `.sheet` `.pins` `.pin(1)` `.nets` `.box` `.size` `.delete()`.
 
 **Pin** by number, or by name if only one has it: `u.pin("SDA")`; `u.pins("GND*")` finds all. `.at`, `.out`
-is the way that a wire leaves, as `[1,0]` for right; `.name` `.number` `.kind` `.part` `.net` `.nc`.
+is the way that a wire leaves, as `[1,0]` for right; `.low`: its name has a line above; `.name` `.number` `.kind` `.part` `.net` `.nc`.
 
 **Connect** `wire(a,b)` finds its own way around parts and other nets. With points between them it goes
 straight from one to the next: `wire(a,[70,82],b)`. `label("SDA",a,b)` connects by name on one sheet, and
@@ -72,6 +72,12 @@ print(net("+3V3").pins)
 **Checks** `unconnected()`: pins that nothing else is connected to, also when they have a label that no
 other pin has. `overlaps()`: pairs of parts on top of each other. A thing alone in a line prints all
 about it.
+
+**Texts** `"U1.A5".split(".")`, without a text at blanks and with `""` into letters; `",".join(list)` `.replace(a,b)`
+`.find(a)` (-1 if it is not there) `.has(a)` `.starts(a)` `.ends(a)` `.slice(from,to)` `.upper` `.lower` `.strip` `.number`.
+
+**Books** keep values under names, and functions can write in them: `b=book()`, `b.set("U1",5)`, `b.get("U1")`,
+`b.get("U2",0)` gives 0 if it is not there, `b.has(k)` `b.drop(k)` `b.keys` `b.count`.
 
 **Good habits** Look first, with short scripts that only print: `sheet()`, `parts()`, then
 `part("U1").pins`. Leave room: 8 steps between small parts, 20 around a chip. Put inputs left, outputs

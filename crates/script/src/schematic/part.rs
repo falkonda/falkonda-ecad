@@ -740,10 +740,32 @@ fn quarters(deg: f64) -> Result<u32, Refusal> {
     Ok(q.round() as u32 % 4)
 }
 
-/// A pin's name without the marks for a line above it.
+/// A pin's name without the marks for a line above, and for letters set higher or lower.
 pub(super) fn plain(name: &str) -> String {
     let name = unescape(name);
-    if name == "~" { String::new() } else { name.replace("~{", "").replace('}', "") }
+    if name == "~" {
+        return String::new();
+    }
+    let mut out = String::new();
+    // For each bracket that is open, whether it belongs to a mark.
+    let mut open = Vec::new();
+    let mut rest = name.chars().peekable();
+    while let Some(c) = rest.next() {
+        match c {
+            '~' | '^' | '_' if rest.peek() == Some(&'{') => {
+                rest.next();
+                open.push(true);
+            }
+            '}' if open.pop() == Some(true) => {}
+            _ => {
+                if c == '{' {
+                    open.push(false);
+                }
+                out.push(c);
+            }
+        }
+    }
+    out
 }
 
 pub(super) fn pin_name(p: &PinAt) -> String {

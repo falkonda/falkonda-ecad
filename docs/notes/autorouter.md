@@ -29,7 +29,7 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 - Nothing is needed. `Wishes`: only some nets, parts or an area; nets first or left out; layers of a net or class; no vias; main direction of a layer; price of a via; vias in pads; from when on gaps hold through all layers; widths; no vias between ground areas; pairs that may run apart; lengths left as they are. Names are those of nets or classes, with `*` and `?`; a pattern does not mean the class `Default`. Kept in the project as text variables (`VARIABLES`, `ROUTE_...`), so KiCad keeps them, too.
 - They become a `Plan` with all names looked up, which each `Task` carries (`Task::planned`). `first` works in stages: those nets are routed alone, their copper is added, the rest goes around it.
 - Wished layers are 8 times cheaper than others and not forbidden, or pads on other layers could not be left. A rule is what forbids.
-- `Outcome.notes` says which names do not exist, `Open.why` why something is open. The command routes a second time without the wishes that shape tracks and says what they cost (`Sum::costs`).
+- `Outcome.notes` says which names do not exist, `Open.why` why something is open. The command routes a second time without the wishes that shape tracks and says what they cost (`Sum::costs`), if the first time took less than 20 s or with `--costs`. `--only`, `--without` and others that take names may be given several times and add up; the rest only once.
 - In the window: "What I want", see [app-window](app-window.md). `wishes::means` tells whether a name means a net, for all who show wishes.
 - These worked before: locked tracks stay, others stay unless asked, keepout areas, stopping with what is good so far and going on by hand or again.
 

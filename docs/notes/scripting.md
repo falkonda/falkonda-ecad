@@ -15,6 +15,8 @@ Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT 
 - A second model with the mended skill made a kitchen timer (ATmega328P, USB-C, 60 x 35 mm, 34 parts): KiCad 11 finds no errors and nothing open. Mended after it: new projects are KiCad 9 files (a page of KiCad 8 has no private fields, so symbols seemed changed), a part alone in a line lists up to 100 pins, `live` knows pins by names such as `PC0` also where KiCad wrote `PC0_23`, and connectors no longer stay where they lay when `shape` drew the board around parts that nobody had placed. Left for the program: `ecad names` misses names on the pads of others, buzzers are not simulated, scripts cannot move the box of a sheet.
 - The warning about the mains in the skill goes once those gaps are kept, see [isolation](isolation.md).
 
+- 2026-12-26: texts can be taken apart (`.split`, `.join`, `.replace`, `.slice`, ...) and `book()` keeps values under names, also from inside of functions, which get copies of lists. Both are words of the host (`words.rs`), the same on boards and schematics; PartScript is unchanged. Pins show their plain name also where letters stand higher or lower (`V_{DD}` was `V_{DD`), and `.low` says that there is a line above. Still not there: texts over several lines.
+
 ## Design
 - PartScript stays free of board things. A host adds words with `Words::new`, implements `World`, and runs `Runner::run_in`.
 - The whole script runs in one `Board::edit` or `Design::edit_all`, so it is one undo step, named after the first-line comment. A mistake changes nothing.

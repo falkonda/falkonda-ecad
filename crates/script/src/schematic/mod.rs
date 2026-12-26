@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
-const KINDS: [(&str, &str); 7] = [
+const KINDS: [(&str, &str); 8] = [
     ("sheet", "a sheet"),
     ("part", "a part"),
     ("pin", "a pin"),
@@ -26,6 +26,7 @@ const KINDS: [(&str, &str); 7] = [
     ("wire", "a wire"),
     ("label", "a label"),
     ("note", "a text on the sheet"),
+    crate::words::KIND,
 ];
 const SHEET: u8 = 0;
 const PART: u8 = 1;
@@ -34,11 +35,13 @@ const NET: u8 = 3;
 const WIRE: u8 = 4;
 const LABEL: u8 = 5;
 const NOTE: u8 = 6;
+const BOOK: u8 = 7;
 
 pub static WORDS: LazyLock<Words> = LazyLock::new(|| {
     Words::new(
         &KINDS,
-        "
+        crate::words::behind(
+            "
 sheet(name:str|num=) sheet
 sheets() list
 on(sheet:sheet|str|num) +sheet
@@ -95,6 +98,7 @@ part|wire|label|note.delete() +none
 
 pin.number() str
 pin.kind() str
+pin.low() bool
 pin.part() part
 pin.at() list
 pin.out() list
@@ -113,6 +117,7 @@ label|note.text(to:str=) str/same
 label|note.at(x:num|list|pin=,y:num=) list/same
 label|note.rot() num
 ",
+        ),
     )
 });
 
@@ -212,6 +217,7 @@ pub struct SheetWorld<'e, 'd> {
     turned: BTreeMap<usize, Vec<NodeId>>,
     libraries: Option<Libraries>,
     known: HashMap<String, ecad_library::SymbolLibrary>,
+    books: crate::words::Books,
     pub changed: bool,
 }
 
@@ -240,6 +246,7 @@ impl<'e, 'd> SheetWorld<'e, 'd> {
             turned: BTreeMap::new(),
             libraries: None,
             known: HashMap::new(),
+            books: Default::default(),
             changed: false,
         }
     }
@@ -655,11 +662,21 @@ impl World for SheetWorld<'_, '_> {
     }
 
     fn call(&mut self, mut c: Call) -> Result<Datum, Refusal> {
+        match &c.on {
+            Some(Datum::Text(own)) => {
+                let own = own.clone();
+                return crate::words::of_text(&own, c);
+            }
+            Some(Datum::Thing(t)) if t.kind == BOOK => return self.books.call(*t, c),
+            None if c.word() == "book" => return Ok(self.books.open(BOOK)),
+            _ => {}
+        }
         let Some(Datum::Thing(t)) = c.on else { return self.all(c) };
         match (t.kind, c.word()) {
             (SHEET, _) => return self.of_sheet(t, &c),
             (NET, _) => return self.of_net(t, &c),
             (PIN, "name") => return Ok(text(&part::plain(&self.pin(t)?.name))),
+            (PIN, "low") => return Ok(Datum::Bool(self.pin(t)?.name.starts_with("~{"))),
             (_, "name") => return Ok(text(self.show(t, false))),
             (_, "delete") => {
                 let place = self.place_of(t)?;
@@ -690,6 +707,9 @@ impl World for SheetWorld<'_, '_> {
     }
 
     fn show(&mut self, t: Thing, full: bool) -> String {
+        if t.kind == BOOK {
+            return self.books.show(t, full);
+        }
         let shown = match t.kind {
             SHEET => match self.keys[t.id as usize] {
                 Key::Sheet(path) => self.sheet_at(path).and_then(|s| self.show_sheet(s, full)),
