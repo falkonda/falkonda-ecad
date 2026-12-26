@@ -11,6 +11,7 @@ mod clocks;
 mod counts;
 mod flash;
 mod guard;
+mod hunger;
 mod light;
 mod lines;
 mod missing;
@@ -205,6 +206,7 @@ pub struct Parts {
     pub changed: u64,
     pub wants_reset: Option<u32>,
     pub rest: sleep::Rest,
+    pub hunger: hunger::Hunger,
     /// What the program says, in the order in which it says it.
     pub said: Vec<u8>,
     /// Lines that it said over one way and may say again over the other.
@@ -267,6 +269,7 @@ impl Parts {
             changed: 0,
             wants_reset: None,
             rest: Default::default(),
+            hunger: Default::default(),
             said: Vec::new(),
             twice: VecDeque::new(),
             line: Vec::new(),
@@ -498,7 +501,12 @@ impl Parts {
             }
             0x600A_4000..=0x600A_5000 => self.write_air(at, value, now, space),
             0x600A_D000 => self.write_beat(at, value, now),
-            0x600A_0000..=0x600A_E000 => self.write_radio(at, value),
+            0x600A_0000..=0x600A_E000 => {
+                self.write_radio(at, value);
+                if Parts::feeds(at) {
+                    (self.hunger.is_new, self.is_urgent) = (true, true);
+                }
+            }
             _ => self.set(at, value),
         }
         Some(())

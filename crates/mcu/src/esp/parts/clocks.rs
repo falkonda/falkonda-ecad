@@ -32,6 +32,7 @@ impl Parts {
                 let step = self.processor_step();
                 if step != self.step {
                     self.step = step;
+                    self.hunger.is_new = true;
                     self.is_urgent = true;
                 }
             }

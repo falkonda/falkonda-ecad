@@ -69,6 +69,31 @@ fn it_sleeps_and_its_clock_wakes_it() {
     assert!(!core.sleeps());
 }
 
+/// The figures are those of its data sheet: 27 mA with the processor at work, 180 µA in light sleep, 7 µA in deep.
+#[test]
+fn its_current_follows_what_it_does() {
+    let mut core = start_with("ESP32-C6", &flash_with(&SLEEPER));
+    let mut steps = Vec::new();
+    run(&mut core, 0.07, |core, until| {
+        let stop = core.run(until);
+        if stop == Stop::Power {
+            steps.push((core.now(), core.charge()));
+        }
+        stop
+    });
+    let asleep: Vec<_> = steps.iter().filter(|s| s.1.1 < 1e-3).collect();
+    let [light, deep] = asleep[..] else { panic!("{steps:?}") };
+    assert_eq!((light.1.1, deep.1.1), (180e-6, 7e-6));
+    let woke = steps.iter().find(|s| s.0 > light.0).unwrap();
+    assert!(((woke.1.0 - light.1.0) - 180e-6 * (woke.0 - light.0)).abs() < 1e-9);
+    // Between both it works, with the clocks of some parts on.
+    assert!((0.012..0.038).contains(&woke.1.1), "{woke:?}");
+    let before = core.charge().0;
+    let from = core.now();
+    core.run(from + 0.01);
+    assert!((core.charge().0 - before - 7e-8).abs() < 1e-12);
+}
+
 /// It asks whether whole bytes will do, and takes the answer to them.
 #[test]
 fn a_bus_hands_over_whole_bytes() {

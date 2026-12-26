@@ -619,6 +619,27 @@ fn an_esp32_sleeps_deeply_and_wakes() {
     assert!(t.does() == Doing::Runs && said.contains("slept") && said.contains("woke"), "{said}");
 }
 
+/// While it sleeps the capacitor beside it is enough. At 3.3 V some 7 µF of its 10 µF are left, from which 7 µA
+/// take 1 V a second.
+#[test]
+fn a_sleeping_chip_lives_on_a_capacitor() {
+    let mut t = module();
+    let part = t.live.processors()[0].part;
+    let program = flash::flash_with(&flash::SLEEPER);
+    t.live.load(part, &read_firmware(&program).unwrap()).unwrap();
+    t.run(0.08);
+    assert_eq!(t.does(), Doing::Sleeps);
+    let supply = t.net("+3.3V");
+    let plug = t.live.hands().iter().position(|h| h.touch == Touch::Plug).unwrap();
+    t.live.set(plug, 0.0);
+    t.run(0.005);
+    let before = t.live.volts(supply).unwrap();
+    t.run(0.03);
+    let lost = before - t.live.volts(supply).unwrap();
+    assert!((lost - 0.030).abs() < 0.004, "{lost}");
+    assert_eq!(t.does(), Doing::Sleeps);
+}
+
 #[test]
 fn an_esp32_runs_its_program() {
     let mut t = module();

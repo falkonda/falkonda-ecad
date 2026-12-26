@@ -549,11 +549,12 @@ impl Avr {
         if self.sleep_kind() >= 2 {
             self.settle_timers(self.now);
             self.is_frozen = true;
+            self.is_turned = true;
         }
         self.look_ahead();
     }
 
-    fn sleep_kind(&self) -> u8 {
+    pub(super) fn sleep_kind(&self) -> u8 {
         self.data[SMCR] >> 1 & 7
     }
 
@@ -581,6 +582,7 @@ impl Avr {
                 t.skip(self.now);
             }
             self.is_frozen = false;
+            self.is_turned = true;
             self.look_ahead();
         }
     }

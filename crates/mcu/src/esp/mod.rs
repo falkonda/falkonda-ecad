@@ -239,6 +239,9 @@ impl Esp {
                 return stop;
             }
             self.parts.is_urgent = false;
+            if std::mem::take(&mut self.parts.hunger.is_new) && self.weigh() {
+                return Stop::Power;
+            }
             if let Some(why) = self.parts.wants_reset.take() {
                 self.reset(why);
                 continue;
@@ -247,10 +250,12 @@ impl Esp {
                 if self.parts.fall_asleep() {
                     self.reset_for_sleep();
                 }
+                self.parts.hunger.is_new = true;
                 continue;
             }
             if self.parts.is_asleep() {
                 if self.parts.wakes_up() {
+                    self.parts.hunger.is_new = true;
                     continue;
                 }
                 let left = self.ticks(until).saturating_sub(self.cpu.now);
@@ -282,11 +287,31 @@ impl Esp {
             }
             let limit = self.parts.next.min(last);
             if self.cpu.sleeps {
+                self.parts.hunger.waited += limit.saturating_sub(self.cpu.now);
                 self.cpu.now = limit.max(self.cpu.now);
                 continue;
             }
             self.cpu.piece(&mut self.code, &mut self.space, &mut self.parts, limit);
         }
+    }
+
+    /// Looks anew at how much current it takes. Whether that has changed much.
+    fn weigh(&mut self) -> bool {
+        let need = self.parts.need();
+        let (now, waited) = (self.now(), self.waited());
+        self.parts.hunger.meter.change(now, waited, need)
+    }
+
+    fn waited(&self) -> f64 {
+        self.parts.hunger.waited as f64 / self.speed()
+    }
+
+    /// The charge that it has taken since its first start, in ampere seconds, and its current now.
+    pub fn charge(&mut self) -> (f64, f64) {
+        self.weigh();
+        let need = self.parts.hunger.meter.need;
+        let amps = if self.cpu.sleeps { need.waits } else { need.works };
+        (self.parts.hunger.meter.charge(self.now(), self.waited()), amps)
     }
 
     /// Whether nearly all of it is off until something wakes it.

@@ -79,6 +79,8 @@ pub struct Air {
     comes: VecDeque<Frame>,
     /// What goes out now: when it ends, and from which queue.
     goes: Option<(u64, u32, Frame)>,
+    /// When it begins, as long as that is to come.
+    begins: Option<u64>,
     /// Queues that wait.
     waits: u32,
     sent: Vec<Frame>,
@@ -105,7 +107,7 @@ impl Parts {
     fn plan_air(&mut self, now: u64) {
         let goes = self.air.goes.as_ref().map(|g| g.0);
         let comes = self.air.comes.front().map(|f| ((f.at * HZ as f64) as u64).max(now + 1));
-        self.set_due(due::AIR, goes.or(comes).unwrap_or(u64::MAX));
+        self.set_due(due::AIR, self.air.begins.or(goes).or(comes).unwrap_or(u64::MAX));
     }
 
     fn tell_air(&mut self) {
@@ -190,9 +192,11 @@ impl Parts {
             at: 0.0,
         };
         // Some time to listen first, and then the frame.
-        let ends = now + 50 * HZ / 1_000_000 + (frame.seconds() * HZ as f64) as u64;
+        let begins = now + 50 * HZ / 1_000_000;
+        let ends = begins + (frame.seconds() * HZ as f64) as u64;
         frame.at = ends as f64 / HZ as f64;
         self.air.goes = Some((ends, q, frame));
+        self.air.begins = Some(begins);
         self.plan_air(now);
     }
 
@@ -233,8 +237,15 @@ impl Parts {
         Some([&bytes[..head + 8], &plain[head..], &bytes[end..]].concat())
     }
 
+    /// Bits per microsecond of the frame that is on its way out.
+    pub(super) fn sends_now(&self) -> Option<f64> {
+        self.air.goes.as_ref().filter(|_| self.air.begins.is_none()).map(|g| g.2.rate)
+    }
+
     pub(super) fn air_moves(&mut self, now: u64, space: &mut Space) {
+        self.hunger.is_new |= self.air.begins.take_if(|b| *b <= now).is_some();
         if let Some((ends, q, frame)) = self.air.goes.take_if(|g| g.0 <= now) {
+            self.hunger.is_new = true;
             let to = frame.bytes.get(4..10).unwrap_or(&[1; 6]);
             let is_heard = to[0] & 1 != 0 || self.air.near.iter().any(|n| n == to);
             let block = q * 116;

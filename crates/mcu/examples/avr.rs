@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match stop {
             Stop::Time => break,
             Stop::Sample(..) => avr.give(0.5),
-            Stop::Pins | Stop::Bytes | Stop::Tones => {}
+            Stop::Pins | Stop::Bytes | Stop::Tones | Stop::Power => {}
         }
     }
     let took = begun.elapsed().as_secs_f64();
