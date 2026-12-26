@@ -310,6 +310,8 @@ ecad: tools for KiCad boards and schematics
                                 \"+24V: 1 mm; LED*: 0.8 mm\"; with --again, those that were wider
                                 than usual stay so without this
       --ground-vias no          none that only join the ground areas of all layers
+      --pairs-apart CAN*        pairs whose lines need not lie side by side
+      --lengths no              leaves the lengths of fast signals as they come out
       --gaps-through MM         gaps from so many millimetres on hold through all layers, 4 if left
                                 out; \"no\" is on the same layer only
       --save                    keep all this in the project, for the next time and the window

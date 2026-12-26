@@ -48,9 +48,9 @@ pub fn follow<T>(most: Option<Duration>, work: impl FnOnce(&Watch) -> T) -> (T, 
 }
 
 /// Options for what a person wants. Those from the fourth on are in the order of [`VARIABLES`].
-const WISHES: [&str; 13] = [
+const WISHES: [&str; 15] = [
     "--only", "--parts", "--area", "--first", "--skip", "--layers", "--no-vias", "--ways", "--via-price", "--vias-in-pads", "--gaps-through", "--widths",
-    "--ground-vias",
+    "--ground-vias", "--pairs-apart", "--lengths",
 ];
 
 /// Names after an option, with commas between them.
@@ -119,7 +119,9 @@ pub fn run(words: &[&str]) -> crate::Outcome {
                         9 => wishes.vias_in_pads = new.vias_in_pads,
                         10 => wishes.gaps_through = new.gaps_through,
                         11 => wishes.widths = new.widths,
-                        _ => wishes.no_ground_vias = new.no_ground_vias,
+                        12 => wishes.no_ground_vias = new.no_ground_vias,
+                        13 => wishes.apart = new.apart,
+                        _ => wishes.no_lengths = new.no_lengths,
                     }
                 }
             }
@@ -147,6 +149,10 @@ pub fn run(words: &[&str]) -> crate::Outcome {
     let compute = Compute::new(Choice { cores });
     let (found, is_stopped) = follow(seconds, |watch| route_as_wished(&board, &rules, &wishes, &compute, watch));
     found.copper.add_to(&mut board)?;
+    let mut lengths = None;
+    if !wishes.no_lengths && !is_stopped {
+        lengths = Some(ecad_tune::tune_new(&mut board, found.copper.nets())?).filter(|l| l.1 > 0);
+    }
     let poured = ecad_fill::refill(board.clone());
     board.edit("Fill zones", |e| poured.store(e))?;
     std::fs::write(out, board.doc.write(Default::default()))?;
@@ -162,6 +168,9 @@ pub fn run(words: &[&str]) -> crate::Outcome {
         if found.ground_vias > 0 { format!(", {} of them between areas of copper", found.ground_vias) } else { String::new() },
         start.elapsed().as_secs_f32(),
     );
+    if let Some((right, all)) = lengths {
+        println!("{right} of {all} fast connections are as long as they should be");
+    }
     let at = |p: Pt| format!("{:.2}, {:.2}", p.x as f64 / 1e6, p.y as f64 / 1e6);
     for &Open { net, from, to, why } in &found.open {
         let why = match why {
