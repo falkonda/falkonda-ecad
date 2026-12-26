@@ -1,0 +1,41 @@
+# Commands and scripts
+
+Everything the window does is also a command. `ecad help` lists all of them. The most useful:
+
+| Command | What it does |
+| --- | --- |
+| `ecad new FOLDER/NAME` | a new project |
+| `ecad make SCHEMATIC` | the whole way: placed, routed, checked, factory files |
+| `ecad layouts SCHEMATIC` | several finished boards to choose from |
+| `ecad arrange BOARD` | place the parts |
+| `ecad route BOARD` | lay the missing tracks |
+| `ecad erc SCHEMATIC`, `ecad drc BOARD` | check; `--json` for programs |
+| `ecad repair BOARD` | repair what tracks and vias can repair |
+| `ecad why BOARD [PLACE]` | why things are as they are |
+| `ecad simulate BOARD` | volts, amps and heat |
+| `ecad live BOARD STEP...` | run the board |
+| `ecad draw FILE PICTURE.png` | a picture of a board or a page |
+| `ecad fab BOARD FOLDER` | files for the factory |
+
+Many commands take `--try`, which changes nothing and only tells you what would happen.
+
+## Scripts
+
+Scripts are written in [PartScript](https://github.com/roskuttan/PartScript). They draw schematics and change boards.
+[blinker.kern](https://github.com/roskuttan/kicad-rust/blob/main/examples/blinker.kern) draws a whole circuit.
+
+```sh
+ecad script my-board.kicad_sch my-script.kern --try
+```
+
+In the window, `F9` opens the page for scripts. The full guides:
+[boards](https://github.com/roskuttan/kicad-rust/blob/main/crates/script/GUIDE.md) and [schematics](https://github.com/roskuttan/kicad-rust/blob/main/crates/script/SHEET_GUIDE.md).
+
+## With a language model
+
+Falkonda needs none. If you want one to help, there are two ways:
+
+- `ecad serve FILE` is a server (MCP) through which it works on a board or a schematic.
+- [This skill](https://github.com/roskuttan/kicad-rust/blob/main/.claude/skills/ecad/SKILL.md) tells it how to use the commands.
+
+Look through what it makes, as you would with your own work.

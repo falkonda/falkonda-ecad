@@ -105,11 +105,8 @@ target/release/ecad-app
 ```
 
 The start screen has two courses that go from an empty page to a finished board: an LED (15 minutes) and a
-lamp that blinks (45 minutes). Or open a KiCad project you already have:
-
-```sh
-target/release/ecad-app my-board.kicad_pro
-```
+lamp that blinks (45 minutes). Or open a KiCad project you already have. The [user guide](docs/README.md) shows
+the rest.
 
 ### A board in ten seconds, without a window
 
@@ -160,6 +157,7 @@ If it helps you, you can support its development on [GitHub Sponsors](https://gi
 
 | | |
 | --- | --- |
+| [The user guide](docs/README.md) | From your first board to the files for the factory |
 | [docs/what-works.md](docs/what-works.md) | Everything it can do today |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Building, testing, sending a change |
 | [docs/crates.md](docs/crates.md) | What each crate does |

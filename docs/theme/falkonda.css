@@ -1,0 +1,142 @@
+/* The look of the guide: Falkonda's paper and ink, with the stone of its logo as the only accent.
+   "Light" and "Navy" are mdBook's usual themes; the other dark ones look like Navy. */
+
+:root {
+  --sidebar-target-width: 270px;
+  --content-max-width: 780px;
+}
+
+.light,
+.rust,
+html:not(.js) {
+  --bg: #fbfaf6;
+  --fg: #1d1d1b;
+  --sidebar-bg: #f1efe8;
+  --sidebar-fg: #3b3a36;
+  --sidebar-active: #c4360f;
+  --sidebar-spacer: #dedbd1;
+  --sidebar-header-border-color: #f24a1d;
+  --icons: #6b6962;
+  --icons-hover: #141413;
+  --links: #c4360f;
+  --inline-code-color: #1d1d1b;
+  --theme-popup-bg: #fbfaf6;
+  --theme-popup-border: #dedbd1;
+  --theme-hover: #e8e5db;
+  --quote-bg: #fdf0ea;
+  --quote-border: #f24a1d;
+  --table-border-color: #e3e0d6;
+  --table-header-bg: #f1efe8;
+  --table-alternate-bg: transparent;
+  --searchbar-bg: #fff;
+  --searchbar-fg: #1d1d1b;
+  --searchbar-border-color: #c9c5b8;
+  --searchbar-shadow-color: #f24a1d40;
+  --searchresults-li-bg: #f1efe8;
+  --search-mark-bg: #ffd2c2;
+  --block: #f1efe8;
+  --rule: #dedbd1;
+}
+
+.navy,
+.coal,
+.ayu {
+  --bg: #141413;
+  --fg: #dcd9d0;
+  --sidebar-bg: #1b1b1a;
+  --sidebar-fg: #b7b4aa;
+  --sidebar-active: #ff7a54;
+  --sidebar-spacer: #2e2d2a;
+  --sidebar-header-border-color: #f24a1d;
+  --icons: #8d8a81;
+  --icons-hover: #f1efe8;
+  --links: #ff7a54;
+  --inline-code-color: #f1efe8;
+  --theme-popup-bg: #1b1b1a;
+  --theme-popup-border: #3a3935;
+  --theme-hover: #2a2927;
+  --quote-bg: #251a16;
+  --quote-border: #f24a1d;
+  --table-border-color: #2e2d2a;
+  --table-header-bg: #1f1f1d;
+  --table-alternate-bg: transparent;
+  --searchbar-bg: #1f1f1d;
+  --searchbar-fg: #f1efe8;
+  --searchbar-border-color: #3a3935;
+  --searchbar-shadow-color: #f24a1d55;
+  --searchresults-li-bg: #1f1f1d;
+  --search-mark-bg: #f24a1d;
+  --block: #1f1f1d;
+  --rule: #2e2d2a;
+}
+
+html {
+  font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+
+.content main {
+  line-height: 1.6;
+}
+
+.content h1 {
+  font-size: 3.6rem;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.content h2 {
+  font-size: 2.3rem;
+  margin-block-start: 4.4rem;
+}
+
+.content h1 a.header,
+.content h2 a.header,
+.content h3 a.header {
+  color: var(--fg);
+}
+
+.content img {
+  border-radius: 10px;
+  margin-block: 1rem;
+}
+
+.content table {
+  margin: 1.6rem 0;
+  width: 100%;
+}
+
+.content table td,
+.content table th {
+  border-inline: 0;
+  text-align: start;
+  vertical-align: top;
+}
+
+/* Tables whose first row is empty have no head. */
+.content table thead:not(:has(th:not(:empty))) {
+  display: none;
+}
+
+.content blockquote {
+  border: 0;
+  border-inline-start: 3px solid var(--quote-border);
+  border-radius: 0 8px 8px 0;
+}
+
+.content pre > code,
+.content :not(pre) > code {
+  background: var(--block);
+  color: var(--inline-code-color);
+}
+
+.content pre > code {
+  border-radius: 8px;
+  padding: 1.4rem 1.6rem;
+}
+
+.sidebar .part-title {
+  color: var(--icons);
+  font-size: 1.3rem;
+  font-weight: 600;
+}

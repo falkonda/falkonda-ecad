@@ -1,0 +1,24 @@
+# Falkonda
+
+[Welcome](README.md)
+
+# Start
+
+- [Install](guide/install.md)
+- [Your first board](guide/first-board.md)
+
+# Make a board
+
+- [Schematics](guide/schematics.md)
+- [Parts](guide/parts.md)
+- [Place and route](guide/place-and-route.md)
+- [Check and repair](guide/check.md)
+- [Run your board](guide/run.md)
+- [Files for the factory](guide/make.md)
+
+# Look up
+
+- [Other programs](guide/import.md)
+- [Commands and scripts](guide/commands.md)
+- [Keys](guide/keys.md)
+- [What works today](what-works.md)
