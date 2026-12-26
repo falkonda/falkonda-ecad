@@ -5,7 +5,7 @@
 //! one sees. Then that one goes back to where both were together, and comes again with the new input.
 
 use super::ports::{Drive, Sense};
-use ecad_mcu::{Chip, Core, Firmware, Frame, Kept, Message, Pin, Reference, Source, Stop};
+use ecad_mcu::{Chip, Core, Firmware, Frame, Kept, Message, Pin, Reference, Source, Stop, Tones};
 use std::sync::Arc;
 
 /// A pin where something is simulated.
@@ -187,6 +187,20 @@ impl Brain {
         is_now.then(|| self.core.as_ref()?.message()).flatten()
     }
 
+    /// The sound that it is about to send, if it could do so without the edges.
+    pub fn tones(&self, now: f64) -> Option<Tones> {
+        let run = self.run.as_ref().filter(|r| r.waits.is_none())?;
+        let is_now = matches!(run.next, Some((at, Stop::Tones)) if at <= now);
+        is_now.then(|| self.core.as_ref()?.tones()).flatten()
+    }
+
+    /// Those on the wires have taken it.
+    pub fn tones_are_taken(&mut self) {
+        if let Some(core) = &mut self.core {
+            core.tones_are_taken();
+        }
+    }
+
     /// Those on the wires have taken them, and gave this back.
     pub fn reply(&mut self, answers: &[Option<u8>]) {
         if let Some(core) = &mut self.core {
@@ -292,7 +306,7 @@ impl Brain {
                 Vec::new()
             }
             // The world has replied already, or it makes the edges.
-            Stop::Bytes => Vec::new(),
+            Stop::Bytes | Stop::Tones => Vec::new(),
             Stop::Pins => {
                 let mut out = Vec::new();
                 for (j, did) in self.joints.iter().zip(&mut run.did) {

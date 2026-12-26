@@ -33,6 +33,8 @@ pub struct Prefs {
     pub paints: Paints,
     /// The parts that a project uses are copied into its folder when it is saved.
     pub keep_parts: bool,
+    /// How loud a running board is played, in percent.
+    pub volume: u8,
 }
 
 impl Default for Prefs {
@@ -46,6 +48,7 @@ impl Default for Prefs {
             shade: Shade::default(),
             paints: Paints::default(),
             keep_parts: true,
+            volume: 80,
         }
     }
 }
@@ -79,6 +82,7 @@ impl Prefs {
                     p.shade = shade.unwrap_or_default();
                 }
                 "design" => p.paints = Paints::read(value),
+                "volume" => p.volume = value.parse().ok().filter(|v| *v <= 100).unwrap_or(p.volume),
                 "parts" => p.keep_parts = value != "elsewhere",
                 _ => {}
             }
@@ -93,7 +97,8 @@ impl Prefs {
         let colors = format!("colors {}\n{}", self.shade.code(), self.paints.write());
         let (unit, size) = (self.unit.name(), self.size);
         let parts = if self.keep_parts { "" } else { "parts elsewhere\n" };
-        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\n{films}{parts}{colors}")
+        let volume = self.volume;
+        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{films}{parts}{colors}")
     }
 }
 
@@ -304,6 +309,7 @@ mod tests {
                 shade: Shade::Light,
                 paints: Paints::File("/a b/c d.json".into()),
                 keep_parts: true,
+                volume: 0,
             },
             Prefs {
                 shade: Shade::Strong,

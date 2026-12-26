@@ -209,3 +209,33 @@ fn says_so_where_a_memory_has_pins_without_names() {
     let doubts = read(&board).doubts;
     assert!(matches!(&doubts[..], [Doubt::Nets(_, 20, parts)] if parts == &[0, 1]), "{doubts:?}");
 }
+
+/// A converter that sends its numbers to an FPGA on pairs, with their clock.
+#[test]
+fn knows_the_pairs_of_a_converter() {
+    let lanes = [("D1A", "L16"), ("D1B", "L9"), ("D2A", "L18"), ("LCLK", "L14")];
+    let sides = || lanes.iter().zip(1..).flat_map(|(l, i)| [(l, 2 * i, "P"), (l, 2 * i + 1, "N")]);
+    let nets: Vec<[String; 4]> = sides()
+        .map(|((lane, place), pad, side)| {
+            // Each third pair of AMD's could be a strobe.
+            let more = if *place == "L9" { "DQS_" } else { "" };
+            [pad.to_string(), format!("/ADC1_{lane}_{side}"), format!("{lane}_{side}"), format!("IO_{place}{side}_T2_{more}15_{pad}")]
+        })
+        .collect();
+    let chip = |name: &str, value: &str, pin: usize, kind: &str| {
+        let mut pads: Vec<_> = nets.iter().map(|n| (&*n[0], &*n[1], &*n[pin], kind)).collect();
+        pads.extend([("90", "GND", "GND", "power_in"), ("91", "+1V8", "VDD", "power_in")]);
+        pads.extend([("92", if pin == 2 { "/SENSE_P" } else { "" }, "INP", "input")]);
+        part("Package_BGA:BGA", name, value, &pads)
+    };
+    let parts = [chip("U1", "HMCAD1520", 2, "output"), chip("U2", "XC7K160T", 3, "bidirectional")];
+    let board = Board::parse(format!(r#"(kicad_pcb (version 20260206) (generator "x") {})"#, parts.concat())).unwrap();
+    let intent = read(&board);
+    for lane in ["D1A", "D1B", "D2A"] {
+        assert_eq!(intent.net(id(&board, &format!("/ADC1_{lane}_N"))).bus, Bus::Lvds, "{lane}");
+    }
+    assert_eq!(intent.net(id(&board, "/ADC1_LCLK_P")).bus, Bus::ClockPair);
+    let [link] = &intent.links[..] else { panic!("{:?}", intent.links) };
+    assert_eq!((link.from, link.to, link.nets.len()), (0, 1, 8));
+    assert_eq!(link.nets[0], id(&board, "/ADC1_LCLK_P"));
+}

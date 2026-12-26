@@ -1,4 +1,4 @@
-//! Signals that have to be equally long, because a memory looks at them at the same moment.
+//! Signals that have to be equally long, because a chip looks at them at the same moment.
 
 use ecad_board::NetId;
 use ecad_intent::{Duty, Intent, Memory, MemoryKind};
@@ -38,6 +38,10 @@ fn limits(kind: MemoryKind) -> (f64, f64) {
         MemoryKind::Lpddr4 | MemoryKind::Ddr5 | MemoryKind::Lpddr5 => (10.0, 10.0),
     }
 }
+
+/// How far apart the pairs of a converter may be, in picoseconds. TI wants them within 100 mils of each other,
+/// "approximately 15 ps to 20 ps", from 500 Mbit/s on (SBAA205, 6.3).
+const LANES: f64 = 20.0;
 
 pub(crate) fn groups(intent: &Intent, roles: &Roles, is_free: &dyn Fn(NetId) -> bool) -> Vec<Group> {
     let mut out = Vec::new();
@@ -106,6 +110,16 @@ pub(crate) fn groups(intent: &Intent, roles: &Roles, is_free: &dyn Fn(NetId) -> 
                 why: format!("{} read{} them with the clock", chips.join(" and "), if chips.len() > 1 { "" } else { "s" }),
             });
         }
+    }
+    for link in &intent.links {
+        let [from, to] = [link.from, link.to].map(|p| roles.parts[p as usize].reference.as_str());
+        out.push(Group {
+            name: format!("LVDS {from} to {to}"),
+            nets: distinct(link.nets.iter().copied()),
+            most: LANES,
+            ways: Vec::new(),
+            why: format!("{to} reads these pairs with the clock that {from} sends along"),
+        });
     }
     out.retain(|g| g.nets.iter().all(|&n| is_free(n)));
     out

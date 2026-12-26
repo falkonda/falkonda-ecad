@@ -167,7 +167,11 @@ impl Stack {
         }
         let first = stack.between.first().map_or(0.0, Insulation::height);
         let even = stack.between.iter().all(|b| (b.height() - first).abs() < 0.02 * first);
-        if stack.copper.len() >= 4 && even && first > 1.5 * OUTER {
+        // What KiCad fills in when somebody opens the settings of a board. No maker has cores and prepregs of
+        // the same height.
+        let is_kicads = |b: &Insulation| matches!(b.sheets[..], [s] if s.permittivity == 4.5 && s.loss == 0.02);
+        let is_even = even && (first > 1.5 * OUTER || stack.between.iter().all(is_kicads));
+        if stack.copper.len() >= 4 && is_even {
             stack.known = Known::Untouched;
         }
         Some(stack)

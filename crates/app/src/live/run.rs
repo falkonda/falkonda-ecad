@@ -7,8 +7,9 @@ use super::wifi::Radio;
 use crate::app::Wake;
 use ecad_bench::{
     Bench, Feel, Hand, Live, Loose, Mark, Processor, Screen, Settings, Told, Touch, Turning, Wifi, Work,
-    all_pins, filled, programs_near, Lack, Program, Python, program_changed,
+    all_pins, filled, programs_near, Lack, Program, Python, program_changed, together,
 };
+use ecad_player::Player;
 use ecad_board::{Board, NetId};
 use ecad_compute::Compute;
 use ecad_intent::Intent;
@@ -58,6 +59,8 @@ pub(crate) enum Order {
     Wifi(Wifi),
     /// Lets this computer join the network that a chip opens.
     Visit(u32),
+    /// How loud the board is played, from 0 to 1.
+    Volume(f32),
     /// Seconds on the board for each second at the wall. 0 stops it.
     Pace(f64),
 }
@@ -79,6 +82,7 @@ pub(crate) struct Start {
     pub folder: Option<PathBuf>,
     pub programs: Vec<(Option<String>, PathBuf)>,
     pub wifi: Wifi,
+    pub volume: f32,
 }
 
 /// Something that was set, by its name.
@@ -117,6 +121,17 @@ pub struct Worker {
     pub said: String,
 }
 
+/// A loudspeaker or buzzer.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Sounding {
+    pub part: u32,
+    pub name: &'static str,
+    /// How loud it was lately, from 0 to 1 as ears hear it.
+    pub loud: f32,
+    /// The tone that it plays, if it plays one.
+    pub hertz: Option<f64>,
+}
+
 /// The board at one moment.
 #[derive(Clone, PartialEq, Default, Debug)]
 pub struct Shown {
@@ -138,6 +153,9 @@ pub struct Shown {
     pub feels: Vec<(u32, Feel)>,
     /// Motors, and how far they have turned.
     pub motors: Vec<Turning>,
+    /// What makes sound, and why this computer doesn't play it, if so.
+    pub sounds: Vec<Sounding>,
+    pub mute: Option<String>,
     /// Chips that answer to the same address on a bus.
     pub clashes: Vec<(Vec<u32>, u8)>,
     /// What programs do wrong with chips, by their parts, as the ends of sentences.
@@ -165,6 +183,8 @@ impl Shown {
             && self.screens == other.screens
             && self.feels == other.feels
             && self.motors == other.motors
+            && self.sounds == other.sounds
+            && self.mute == other.mute
             && self.warnings == other.warnings
             && self.radio == other.radio
             && self.workers == other.workers
@@ -275,6 +295,12 @@ struct Runner {
     pressed: Vec<(usize, Instant, bool)>,
     /// MicroPython on its way, for a processor.
     loading: Vec<(u32, JoinHandle<Result<(), String>>)>,
+    sounds: Vec<Sounding>,
+    /// Comes with the first sound.
+    player: Option<Player>,
+    volume: f32,
+    /// Seconds that were done on the board and that went by at the wall, the old ones fading.
+    passed: (f64, f64),
     /// The part of a frame that is simulated at once, in seconds on the board.
     piece: f64,
 }
@@ -345,6 +371,10 @@ impl Runner {
             probes: Vec::new(),
             pressed: Vec::new(),
             loading: Vec::new(),
+            sounds: Vec::new(),
+            player: None,
+            volume: start.volume,
+            passed: (0.0, 0.0),
             piece: FRAME / 16.0,
         };
         runner.watch(start.probes);
@@ -392,10 +422,12 @@ impl Runner {
             }
             let now = Instant::now();
             // After a pause the board doesn't make up for what it missed.
-            let passed = (now - before).as_secs_f64().min(3.0 * FRAME);
+            let went = (now - before).as_secs_f64();
+            let passed = went.min(3.0 * FRAME);
             before = now;
             let goal = passed * pace;
             let result = self.advance(goal, passed, now);
+            self.sound(result.as_ref().map_or(0.0, |done| *done), went);
             paced.0 += passed;
             paced.1 += goal;
             paced.2 += result.as_ref().map_or(0.0, |done| *done);
@@ -449,6 +481,12 @@ impl Runner {
             Order::Say(part, text) => self.live.say(part, text.as_bytes()),
             Order::Wifi(settings) => self.live.set_wifi(settings),
             Order::Visit(part) => drop(self.live.visit(Some(part))),
+            Order::Volume(volume) => {
+                self.volume = volume;
+                if let Some(player) = &self.player {
+                    player.set_volume(volume);
+                }
+            }
             Order::Pace(_) => {}
         }
     }
@@ -609,7 +647,40 @@ impl Runner {
         Ok(done)
     }
 
+    /// Plays what the board has made in so many of its seconds, which took so many at the wall.
+    fn sound(&mut self, done: f64, went: f64) {
+        /// Over how many seconds the pace is measured.
+        const SPAN: f64 = 1.0;
+        /// How quickly a sign for the loudness falls, in seconds.
+        const FALLS: f64 = 0.15;
+        if !self.live.has_sound() {
+            return;
+        }
+        let old = (-went / SPAN).exp();
+        self.passed = (self.passed.0 * old + done, self.passed.1 * old + went);
+        let heard = self.live.heard();
+        let before = std::mem::take(&mut self.sounds);
+        for h in &heard {
+            let most = h.samples.iter().flatten().fold(0.0f32, |m, s| m.max(s.abs()));
+            // 50 dB from nothing to full.
+            let new = (1.0 + 20.0 * most.max(1e-9).log10() / 50.0).clamp(0.0, 1.0);
+            let last = before.iter().find(|b| b.part == h.part).map_or(0.0, |b| b.loud);
+            let loud = new.max(last * (-went / FALLS).exp() as f32);
+            let loud = if loud < 0.02 { 0.0 } else { loud };
+            let hertz = h.hertz.filter(|_| loud > 0.0);
+            self.sounds.push(Sounding { part: h.part, name: h.name, loud, hertz });
+        }
+        let samples = together(&heard);
+        if self.player.is_none() && samples.iter().flatten().any(|s| s.abs() > 1e-3) {
+            self.player = Some(Player::new(self.volume));
+        }
+        if let Some(player) = &self.player {
+            player.push(&samples, self.passed.0 / self.passed.1.max(1e-6));
+        }
+    }
+
     fn shown(&mut self, pace: f64) -> Shown {
+        let mute = self.player.as_mut().and_then(|p| p.trouble()).map(str::to_owned);
         self.listen();
         let live = &self.live;
         let time = live.time();
@@ -636,6 +707,8 @@ impl Runner {
             screens: live.screens(),
             feels: live.feels(),
             motors: live.motors(),
+            sounds: self.sounds.clone(),
+            mute,
             clashes: live.clashes(),
             warnings: live.warnings(),
             radio: live.has_wifi().then(|| Radio {

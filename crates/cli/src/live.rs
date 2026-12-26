@@ -2,8 +2,8 @@
 
 use crate::bench::{hertz, known, seconds, table, volts};
 use ecad_bench::{
-    Bench, Doing, Drive, Joins, Likeness, Live, Loose, Processor, Screen, Settings, Sort, Told, Touch, Trace,
-    Turning, Visit, Wifi, Wireless, Work, amps, programs_near, Lack, Program, three,
+    Bench, Doing, Drive, Heard, Joins, Likeness, Live, Loose, Processor, Screen, Settings, Sort, Told, Touch, Trace,
+    Turning, Visit, Wifi, Wireless, Work, amps, programs_near, Lack, Program, RATE, three, together,
 };
 use ecad_board::{Board, NetId};
 use ecad_roles::Roles;
@@ -140,6 +140,39 @@ fn write(file: &str, names: &[&str], trace: &Trace) -> std::io::Result<()> {
     std::fs::write(file, text + "\n")
 }
 
+/// Writes sound that players know, with 16 bits. Several parts are heard together, as in a room.
+fn write_sound(file: &str, samples: &[[f32; 2]]) -> std::io::Result<()> {
+    let bytes = 4 * samples.len() as u32;
+    let mut out = Vec::with_capacity(bytes as usize + 44);
+    out.extend(b"RIFF");
+    out.extend((36 + bytes).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    // Plain numbers, two sides.
+    out.extend([1, 0, 2, 0]);
+    out.extend(RATE.to_le_bytes());
+    out.extend((4 * RATE).to_le_bytes());
+    out.extend([4, 0, 16, 0]);
+    out.extend(b"data");
+    out.extend(bytes.to_le_bytes());
+    for v in samples.iter().flatten() {
+        out.extend(((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
+    }
+    std::fs::write(file, out)
+}
+
+/// A row for a loudspeaker or buzzer.
+fn sounding(names: &Names, h: &Heard) -> Vec<String> {
+    let is_silent = h.hertz.is_none() && h.volts < 1e-3;
+    let tone = match h.hertz {
+        _ if is_silent => "silent".to_owned(),
+        Some(own) => format!("{} Hz", three(own)),
+        None => "sounds".to_owned(),
+    };
+    let level = if is_silent { String::new() } else { volts(h.volts) };
+    vec![names.part(h.part), h.name.to_lowercase(), tone, level]
+}
+
 /// Draws a display with the eight dots that a letter for the blind has.
 fn show(screen: &Screen) {
     const DOTS: [[u32; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
@@ -215,6 +248,8 @@ fn serve(live: &mut Live, names: &Names, time: Option<f64>) -> Result<(), String
     let mut late = 0.0;
     while time.is_none_or(|t| live.time() - from < t) {
         live.run(LOOK)?;
+        // Nobody hears it here.
+        drop(live.heard());
         for p in live.processors() {
             let said = live.said(p.part);
             let mut out = std::io::stdout().lock();
@@ -428,6 +463,7 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
     let mut steps: Vec<&str> = Vec::new();
     let (mut watched, mut out, mut only_netlist) = (Vec::new(), None, false);
     let mut programs = Vec::new();
+    let mut sound = None;
     let mut wifi = Wifi::default();
     let mut words = &words[..];
     loop {
@@ -454,6 +490,10 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
             }
             ["--table", file, rest @ ..] => {
                 out = Some(*file);
+                rest
+            }
+            ["--sound", file, rest @ ..] => {
+                sound = Some(*file);
                 rest
             }
             ["--netlist", rest @ ..] => {
@@ -509,6 +549,7 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         last.volts.iter_mut().zip(more.volts).for_each(|(all, new)| all.extend(new));
     }
     let took = start.elapsed().as_secs_f64();
+    let heard = live.heard();
 
     let supplies = bench.supplies(&rest);
     println!("After {}", seconds(live.time()));
@@ -534,6 +575,17 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         println!("\nLights");
         let rows = live.lights().iter().map(|l| vec![names.part(l.part), amps(l.amps)]);
         table(&rows.collect::<Vec<_>>());
+    }
+    if !heard.is_empty() {
+        println!("\nSound");
+        table(&heard.iter().map(|h| sounding(&names, h)).collect::<Vec<_>>());
+    }
+    if let Some(file) = sound {
+        if heard.is_empty() {
+            return Err("There is no loudspeaker or buzzer on this board, so --sound has nothing to write".into());
+        }
+        write_sound(file, &together(&heard))?;
+        println!("\nWrote {file}");
     }
     if !live.motors().is_empty() {
         println!("\nMotors");

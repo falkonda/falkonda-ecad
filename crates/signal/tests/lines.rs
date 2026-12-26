@@ -57,6 +57,16 @@ fn says_when_it_has_to_guess() {
         .replace("(thickness 0.2)", "(thickness 0.48)")
         .replace("(thickness 0.6)", "(thickness 0.08)");
     assert_eq!(Stack::of(&board(&FOUR, &even)).known, Known::Untouched);
+    // With eight layers it is as thin as real ones are, but all of the same plain material.
+    let eight: Vec<String> = ["F.Cu".into()].into_iter().chain((1..7).map(|i| format!("In{i}.Cu"))).chain(["B.Cu".into()]).collect();
+    let eight: Vec<&str> = eight.iter().map(|s| &**s).collect();
+    let known = |loss: f64| {
+        let between = format!(r#" (layer "x" (type "core") (thickness 0.186) (material "FR4") (epsilon_r 4.5) (loss_tangent {loss}))"#);
+        let copper = eight.iter().map(|l| format!(r#"(layer "{l}" (type "copper") (thickness 0.035))"#));
+        let list = format!("(stackup {})", copper.collect::<Vec<_>>().join(&between));
+        Stack::of(&board(&eight, &list)).known
+    };
+    assert_eq!([known(0.02), known(0.016)], [Known::Untouched, Known::Described]);
     // A list about other layers is of no use.
     assert_eq!(Stack::of(&board(&["F.Cu", "B.Cu"], STACK)).known, Known::Assumed);
 }

@@ -18,6 +18,9 @@ const SLOWEST: f64 = 1500.0;
 const TWO_LAYERS: Smallest = Smallest { width: 127_000, gap: 127_000 };
 const MORE_LAYERS: Smallest = Smallest { width: 100_000, gap: 100_000 };
 
+/// What part an impedance has to be off to be told.
+const OFF: f64 = 0.03;
+
 /// The smallest track and gap that may be used.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Smallest {
@@ -52,8 +55,10 @@ pub struct Class {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Line {
     pub layer: Layer,
-    /// `None` if no usual track has the impedance there.
+    /// `None` if a signal would not work with any usual track there.
     pub fit: Option<Fit>,
+    /// What the nearest one would have then, in ohms.
+    pub missed: Option<f64>,
     /// The room to leave to other lines outside of the chips, where neighbours matter much.
     pub room: Option<Nm>,
 }
@@ -89,14 +94,21 @@ impl Class {
 }
 
 impl Line {
-    /// Why its tracks are that wide. `name` gives the names of layers.
-    pub fn why(&self, height: impl Fn(Layer) -> Option<f64>, name: impl Fn(Layer) -> String) -> String {
+    /// Why its tracks are that wide, for a signal that wants `wanted`. `name` gives the names of layers.
+    pub fn why(&self, wanted: &Ohms, height: impl Fn(Layer) -> Option<f64>, name: impl Fn(Layer) -> String) -> String {
         let Some(fit) = &self.fit else {
-            return "no usual track has the impedance here: the next plane is too far away".to_owned();
+            return match self.missed {
+                Some(ohms) if ohms < wanted.ohms => {
+                    format!("not here: a plane is so close that even the thinnest lines have only {ohms:.0} Ω")
+                }
+                _ => "not here: the next plane is too far away for any usual track".to_owned(),
+            };
         };
         let over = fit.over.and_then(|l| Some(format!(", as {} is {:.3} mm away", name(l), height(l)?)));
         let room = self.room.map(|r| format!("; leave {:.2} mm beside them", f64::from(r) / f64::from(MM)));
-        format!("{} gives {:.1} Ω{}{}", fit.size(), fit.ohms, over.unwrap_or_default(), room.unwrap_or_default())
+        let is_off = (fit.ohms / wanted.ohms - 1.0).abs() > OFF;
+        let off = if is_off { ", the best that thin lines can do here" } else { "" };
+        format!("{} gives {:.1} Ω{}{off}{}", fit.size(), fit.ohms, over.unwrap_or_default(), room.unwrap_or_default())
     }
 }
 
@@ -145,10 +157,13 @@ pub(crate) fn classes(
         let needs = bus.needs();
         let Some(wanted) = (if is_pair { needs.pair } else { needs.single }) else { continue };
         let lines = layers.iter().filter(|&&l| advisor.has_tracks(l)).map(|&layer| {
-            let fit = advisor.fit(nets[0], layer, wanted.ohms, [smallest.width, smallest.gap]);
+            let nearest = advisor.fit(nets[0], layer, wanted.ohms, [smallest.width, smallest.gap]);
+            let missed = nearest.as_ref().map(|f| f.ohms);
+            let fit = nearest.filter(|f| f.works_for(&wanted));
+            let missed = missed.filter(|_| fit.is_none());
             let height = fit.as_ref().and_then(|f| advisor.lines.stack.distance(layer, f.over?));
             let room = bus.room().zip(height).map(|(r, h)| (r * h * f64::from(MM)).round() as Nm);
-            Line { layer, fit, room }
+            Line { layer, fit, missed, room }
         });
         let is_tight = usual > smallest.gap && nets.iter().any(|&n| at_field(n));
         out.push(Class {
