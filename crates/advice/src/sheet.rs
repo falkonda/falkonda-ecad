@@ -70,7 +70,10 @@ fn cross(a: Pt, b: Pt, c: Pt) -> i128 {
 impl Sheet {
     pub fn new(areas: impl IntoIterator<Item = (NetId, PolySet)>) -> Sheet {
         let mut sheet = Sheet::default();
-        for (net, copper) in areas {
+        for (net, mut copper) in areas {
+            // KiCad cuts areas open to their holes. Such a cut would be in the way of a current that goes around
+            // a hole, and send it past all others.
+            copper.unfracture();
             for polygon in &copper.polygons {
                 let number = sheet.polygons.len() as u32;
                 let area = polygon.area().abs() / 1e12;
@@ -295,6 +298,27 @@ mod tests {
         let detour = sheet.around(gap.exit.as_ref().unwrap(), gap.entry.as_ref().unwrap()).unwrap();
         assert!((detour.aside - 4.19).abs() < 0.02, "{detour:?}");
         assert_eq!(detour.over.y, 5_000_000);
+    }
+
+    /// KiCad cuts areas open, from hole to hole up to the outline, so that each is a single ring.
+    #[test]
+    fn a_cut_to_a_hole_is_not_in_the_way() {
+        let mut plane = Poly::new(square(0, 0, 100, 20));
+        plane.holes.extend((0..9).map(|i| square(10 * i + 8, 8, 4, 4)));
+        let mut copper = PolySet { polygons: vec![plane] };
+        copper.fracture();
+        assert!(copper.polygons[0].holes.is_empty());
+        let sheet = Sheet::new([(NetId(1), copper)]);
+        for i in 0..9 {
+            // Over and along the middle of each hole.
+            for way in [[(10 * i + 10, 6), (10 * i + 10, 14)], [(10 * i + 6, 10), (10 * i + 14, 10)]] {
+                let gaps = sheet.gaps(&ring(&way));
+                let [Gap { exit: Some(exit), entry: Some(entry), .. }] = &gaps[..] else { panic!("{gaps:?}") };
+                let detour = sheet.around(exit, entry).unwrap();
+                // Past a corner: 2 mm there and 4.47 mm on.
+                assert!((detour.aside - 1.24).abs() < 0.01, "{i}: {detour:?}");
+            }
+        }
     }
 
     #[test]
