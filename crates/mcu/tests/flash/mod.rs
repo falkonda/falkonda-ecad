@@ -37,6 +37,7 @@ pub const READER: [u32; 75] = [
 
 /// Sends a square of 689 Hz to a chip for sound, without the processor: over GPIO6 (clock of the bits),
 /// GPIO7 (side) and GPIO18 (data), 44.1 kHz with 16 bits, 8192 to the left and 4096 to the right.
+#[allow(dead_code, reason = "not every test plays")]
 pub const PLAYER: [u32; 63] = [
     0x6000c437, 0x600914b7, 0x60090937, 0x600969b7, 0x60080a37, 0x00100513, 0x06a9a623, 0x00101537,
     0x80550513, 0x06a9aa23, 0x0060e537, 0x06a9a823, 0x00d00513, 0x56a4a623, 0x00e00513, 0x56a4a823,

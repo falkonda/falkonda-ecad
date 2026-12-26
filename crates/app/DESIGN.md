@@ -73,6 +73,7 @@ A chip whose work is simpler than that of the real one has a `~` at its corner, 
 and the list says why. Never leave such a sign out: what isn't real must not look real.
 A display shows its picture on its part, as it is mounted, and larger in the list. What sensors feel are sliders.
 A motor has a shaft beside its part or plug, a disc of `PANEL` with a hand in `TEXT` that turns as the motor does and blurs as it would, with its speed or angle.
+What sounds has up to three waves in `TEXT` beside it, more the louder it is. The volume stands first in the list "Sound".
 What a processor writes stands in a `FIELD`, in the plain letters, with a line below to type to it.
 Chips with Wi-Fi are listed with their network and address, and below them the button that opens their web page. The name and
 password of the router are empty fields that say what holds without them.

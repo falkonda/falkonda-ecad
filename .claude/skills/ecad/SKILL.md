@@ -176,7 +176,10 @@ ask the user first.
 doesn't know that: look those up. The ready USB block takes the jump away. Elsewhere about 0.5 to 2 ohms between
 plug and supply, or a larger capacitor with some resistance of its own, calm it. Then simulate again.
 
-Read what `simulate` left out or guessed. Buzzers and pins that reach only such parts are not simulated. A light or heat dependent resistor has no value to read, so its
+Buzzers and loudspeakers sound: `--sound out.wav` writes what one would hear, and the table "Sound" names the tone. Say in
+the value what it is: `Active buzzer 5V` has a tone of its own, `Passive buzzer` needs one, `Speaker 4 Ohm 3W`.
+
+Read what `simulate` left out or guessed. A light or heat dependent resistor has no value to read, so its
 circuit looks wrong: give it one on a copy, for light and for dark, and compare.
 
 ```sh

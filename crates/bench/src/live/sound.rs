@@ -22,7 +22,7 @@ const BEGINS: f64 = 0.4;
 const STILL: f64 = 0.02;
 /// How loud 1 W from a loudspeaker, a buzzer at its voltage and 1 V for headphones are. True ones are
 /// a hundred times weaker in power than the loudspeaker, but have to be heard here as well.
-const WATT: f64 = 0.35;
+const WATT: f64 = 0.7;
 const BUZZ: f64 = 0.25;
 const VOLT: f64 = 0.3;
 
