@@ -151,6 +151,18 @@ fn the_sun_fills_the_cell() {
 }
 
 #[test]
+fn a_panel_has_the_curve_of_a_diode() {
+    let mut g = Garden::new();
+    // Nothing is taken but by the lights and the divider, so nearly 1.2 times 6 V.
+    let open = g.feel("Temperature", 80.0).fills(0.2);
+    assert!(open < 0.0);
+    assert!((7.1..7.21).contains(&g.volts("PANEL")), "{}", g.volts("PANEL"));
+    // A tenth of an ampere takes 0.15 V of that.
+    g.feel("Temperature", 25.0).fills(0.2);
+    assert!((7.0..7.1).contains(&g.volts("PANEL")), "{}", g.volts("PANEL"));
+}
+
+#[test]
 fn a_cell_that_is_too_cold_or_too_hot_is_not_charged() {
     let mut g = Garden::new();
     for (celsius, is_charged) in [(-15.0, false), (25.0, true), (70.0, false), (30.0, true)] {

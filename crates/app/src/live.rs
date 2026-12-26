@@ -2,7 +2,6 @@
 //! its knobs turned where they are, and a click on any copper puts a probe there. The list beside it
 //! has the same for the keyboard, and shows each probe over time. The board runs in `live/run.rs`.
 
-mod around;
 mod glass;
 mod keys;
 mod list;
@@ -11,6 +10,7 @@ mod programs;
 mod run;
 mod scope;
 mod sound;
+mod sun;
 mod turns;
 mod wifi;
 
@@ -604,7 +604,7 @@ impl App {
         self.draw_screens(&doc, &live.shown.screens, design);
         self.draw_motors(&doc, &live, design);
         self.draw_sounds(&doc, &live, design);
-        self.draw_around(&doc, &live, design);
+        self.draw_sun(&doc, &live, design);
         let pointer = self.ui.input.pointer.filter(|p| design.has(*p) && is_free);
         let mut near = self.draw_marks(&doc, &live.shown.marks, design, pointer);
         for (i, hand) in live.shown.hands.clone().iter().enumerate() {

@@ -2,7 +2,7 @@
 //! sensors feel, to be set by hand.
 
 use super::Live;
-use super::around::{clock, is_around, pace};
+use super::sun::{clock, is_around, pace};
 use super::list::{GAP, List, STEP, head};
 use super::run::Order;
 use crate::app::App;

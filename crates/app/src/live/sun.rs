@@ -6,7 +6,7 @@ use super::list::{STEP, head};
 use crate::app::App;
 use crate::document::Document;
 use crate::theme;
-use crate::ui::{Area, Side, Ui, id, text};
+use crate::ui::{Area, Side, Ui, text};
 use ecad_bench::{Feel, Store, amps, three};
 use ecad_board::Layer;
 use std::f32::consts::TAU;
@@ -134,7 +134,7 @@ impl Live {
         let feels = self.shown.feels.clone();
         let value = |live: &Live, name: &str| live.felt_as(name).map(|f| f.2);
         let time = self.felt_as(TIME);
-        let mut pace = |live: &mut Live, ui: &mut Ui, y: &mut f32| {
+        let pace = |live: &mut Live, ui: &mut Ui, y: &mut f32| {
             if let Some((i, ..)) = time {
                 live.around_row(ui, doc, at, y, &feels, i, "Time goes");
             }
@@ -227,7 +227,7 @@ impl Live {
 
 impl App {
     /// Draws a battery beside each cell on the board and a sun beside the panel, and what they give.
-    pub(super) fn draw_around(&mut self, doc: &Document, live: &Live, design: Area) {
+    pub(super) fn draw_sun(&mut self, doc: &Document, live: &Live, design: Area) {
         let side = |app: &App, part: u32| {
             let own = doc.board.footprints.get(part as usize);
             let is_seen = own.is_some_and(|f| (f.side == Layer::B_CU) == app.camera.flipped());

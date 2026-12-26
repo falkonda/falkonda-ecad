@@ -155,7 +155,7 @@ fn rank(v: &View, r: PadRef) -> u32 {
         .any(|w| name.contains(w));
     let rank = looks(v, r.part) + if is_input { 2 } else { 0 };
     // What programs a board is the last that feeds it.
-    if v.is_tool(r.part) { rank.saturating_sub(2) } else { rank }
+    if v.is_tool(r.part) { rank.saturating_sub(2).max(1) } else { rank }
 }
 
 /// The voltage of a cell and how many are in a row, as holders have it in their names: `2xAA`,

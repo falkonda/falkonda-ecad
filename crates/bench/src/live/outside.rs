@@ -290,12 +290,13 @@ impl Plan<'_> {
         let amps = number(&text, &[("MA", 1e-3), ("A", 1.0)]);
         let amps = amps.unwrap_or(told.unwrap_or(WATTS) / volts);
         let (short, step) = (SHORT * amps, volts * (OPEN - 1.0) / (SHORT / (SHORT - 1.0)).ln());
-        let start = short / (volts * OPEN / step).exp();
+        let open = volts * OPEN;
         let [plus, minus] = self.ends(i);
+        // Above 14 the simulator goes on in a straight line, as others do, so it is told from the open voltage on.
         let _ = writeln!(
             self.text,
             "Isun{i} 0 sun{i} 1\nRsun{i} sun{i} 0 {}\n\
-             Bsun{i} {minus} x{i} I={short:e}*(v(sun{i})-1)/{SUN}-{start:e}*(exp(min(60,v(x{i},{minus})/{step:e}))-1)\n\
+             Bsun{i} {minus} x{i} I={short:e}*(v(sun{i})-1)/{SUN}-{short:e}*exp(min(9,(v(x{i},{minus})-{open:e})/{step:e}))\n\
              Csun{i} x{i} {minus} {:e}\nR{i} {plus} x{i} {ohms:e}",
             SUN + 1.0,
             PANEL * short,
