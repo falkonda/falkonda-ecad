@@ -8,6 +8,7 @@
 mod amps;
 mod bus;
 mod chain;
+mod ends;
 mod feeds;
 mod find;
 mod fpga;
@@ -170,7 +171,7 @@ impl Finder<'_> {
         let (line, lines) = self.lines(&partner, &switching);
         self.pass_partners_on(&mut partner, &line, &lines);
 
-        let pins: Vec<Pins> = ids().map(|n| self.pins(n)).collect();
+        let pins: Vec<Pins> = ids().map(|n| self.pins(n, partner[n.0 as usize].map(|p| p.0))).collect();
         let words: Vec<Words> = self.board.nets.iter().map(|n| Words::of_net(n)).collect();
         let mut bus: Vec<Option<Bus>> = vec![None; count];
         for net in ids().filter(|&n| self.is_signal(n)) {
@@ -186,6 +187,15 @@ impl Finder<'_> {
                     }),
                 None => find::single_bus(&words[i], &pins[i]),
             };
+            // What a net is called counts more than what it goes to, and that more than its pins.
+            let by_name = if partner[i].is_some() {
+                find::pair_bus(&words[i], &Pins::default())
+            } else {
+                find::single_bus(&words[i], &Pins::default())
+            };
+            if by_name.is_none() && self.only_does_something(&lines[line[i] as usize]) {
+                bus[i] = Some(Bus::Slow);
+            }
         }
         for (i, crystal) in self.crystals() {
             bus[i.0 as usize] = Some(crystal);
@@ -471,7 +481,7 @@ impl Finder<'_> {
         self.pads(net).iter().find(|a| is_mate(a)).map(|a| a.part)
     }
 
-    fn pins(&self, net: NetId) -> Pins {
+    fn pins(&self, net: NetId, partner: Option<NetId>) -> Pins {
         let mut out = Pins::default();
         if !self.is_signal(net) {
             return out;
@@ -482,7 +492,9 @@ impl Finder<'_> {
             let about = || Words::of(&format!("{} {}", f.lib_id, f.value()));
             // Pins such as `IO_L3P_T0_DQS_34` tell what they could be used for, not what they are.
             let function = &self.roles.pad(r).function;
-            let function = Words::of(if fpga::is_pin(function) { "" } else { function });
+            let says_nothing = fpga::is_pin(function) || partner.is_some_and(|p| self.pins_disagree(r.part, net, p));
+            let function = Words::of(if says_nothing { "" } else { function });
+            let function = if self.has_ports(r) { function.without(find::is_port) } else { function };
             match part.kind {
                 Kind::Chip => {
                     out.chips.push(function);
@@ -496,6 +508,13 @@ impl Finder<'_> {
             }
         }
         out
+    }
+
+    /// Whether this is a pin of a PIC such as `RF3`, which has nothing to do with radio.
+    fn has_ports(&self, r: PadRef) -> bool {
+        let is_other = |name: &str| name.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| find::is_port(w) && !w.starts_with("RF"));
+        self.roles.pad(r).function.contains("RF")
+            && self.roles.part(r).pads.iter().filter(|p| is_other(&p.function)).count() > 2
     }
 
     /// Nets at crystals, and those that oscillators drive.
