@@ -196,7 +196,13 @@ fn work(
     while let Ok(first) = asked.recv() {
         let mut all = std::iter::once(first).chain(asked.try_iter()).peekable();
         let mut refusal = None;
+        let mut is_told = true;
         while let Some(ask) = all.next() {
+            // A click can be the last one, and the window has to know on which layer it was.
+            if matches!(ask, Ask::Click { .. }) && !is_told && !tell(hand.answer(refusal.take()), count) {
+                return None;
+            }
+            is_told = false;
             count += 1;
             match ask {
                 // The pointer has moved on since.
