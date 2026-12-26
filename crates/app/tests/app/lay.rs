@@ -137,3 +137,42 @@ fn a_board_with_tracks_stays_until_another_is_picked() {
     assert_eq!(p.app.layouts_wait(), Some((true, true)));
     assert_eq!(text(&p), mine);
 }
+
+/// The first layouts are there soon, and smaller ones follow. What somebody picks meanwhile stays.
+#[test]
+fn a_new_board_gets_smaller_while_one_looks() {
+    use ecad_app::document::Document;
+    let parts: String = (0..40)
+        .map(|i| {
+            format!(
+                r#"(footprint "R:R" (layer "F.Cu") (at {} 30) (property "Reference" "R{i}" (at 0 0) (layer "F.SilkS"))
+                (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net "N{i}")) (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net "N{}")))"#,
+                10 * i,
+                (i * 7 + 1) % 40
+            )
+        })
+        .collect();
+    let end = PAIR.find("(footprint").unwrap();
+    let text = format!("{}{parts})", &PAIR[..end]);
+    let new = || {
+        let board = ecad_board::Board::parse(&text).unwrap();
+        let mut p = Person::at(Document::new("ring.kicad_pcb".into(), board));
+        p.app.run(Command::Arrange);
+        p.waits_until("it is placed", |p| !p.doc().board.shapes.is_empty());
+        p
+    };
+    let area = |p: &Person| {
+        let edge = ecad_shape::closed::board_area(&p.doc().board, 10_000);
+        edge.area.area() / 1e12
+    };
+    let mut p = new();
+    let first = area(&p);
+    p.waits_until("all is known", |p| p.app.layouts_wait() == Some((false, true)));
+    assert!(area(&p) < 0.9 * first, "{first} {}", area(&p));
+
+    let mut p = new();
+    p.app.choose_layout(1);
+    let picked = p.doc().board.doc.write(Default::default());
+    p.waits_until("all is known", |p| p.app.layouts_wait().is_some_and(|l| l.1));
+    assert_eq!(p.doc().board.doc.write(Default::default()), picked);
+}

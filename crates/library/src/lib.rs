@@ -29,6 +29,7 @@ pub use skim::skim;
 pub use symbols::{Symbol, SymbolInfo, SymbolLibrary, converted};
 pub use table::{Library, OWN_LIBRARY, Scope};
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -39,6 +40,8 @@ pub struct Libraries {
     /// with the same name in the user's table, which is then not in the list.
     pub footprints: Vec<Library>,
     pub symbols: Vec<Library>,
+    /// Footprints that stand in where a library has gone, or has them no longer. By `Library:Name`.
+    pub spare: HashMap<String, Footprint>,
     /// What went wrong with the tables themselves.
     pub warnings: Vec<String>,
 }
@@ -73,7 +76,7 @@ impl Libraries {
         }
         kept::give_back(&mut footprints, kept_footprints);
         kept::give_back(&mut symbols, kept_symbols);
-        Libraries { footprints, symbols, warnings }
+        Libraries { footprints, symbols, spare: HashMap::new(), warnings }
     }
 
     /// Splits `Library:Name` and finds the library in one of the lists.

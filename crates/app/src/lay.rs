@@ -9,13 +9,13 @@ use crate::layers::chosen;
 use crate::mini::Mini;
 use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
-use ecad_arrange::{Options, Proposal, arrange, old_tracks, try_out_with};
-use ecad_autoroute::Outcome;
+use ecad_arrange::{Options, Proposal, arrange, old_tracks, place_and_route_from, try_out_with};
 use ecad_board::{Board, EditError};
 use ecad_compute::Compute;
-use ecad_finish::{About, Doubt, Ready, doubts, marked, ready};
+use ecad_finish::{About, Doubt, Ready, complete, doubts, marked, ready, trim_print};
 use ecad_roles::Drawn;
 use ecad_sexpr::NodeId;
+use rayon::prelude::*;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -50,6 +50,8 @@ struct Layout {
     doubts: Option<Vec<Doubt>>,
     /// Millimetres of track and vias that people laid and that have to go for it.
     lost: (f64, usize),
+    /// Nothing moves for it.
+    is_as_before: bool,
 }
 
 /// The board as it was, if it had tracks already.
@@ -93,6 +95,8 @@ struct Found {
     all: Vec<Layout>,
     /// How many copper layers the board got and why, if that was open.
     layers: Option<String>,
+    /// Others may still come that are better.
+    goes_on: bool,
 }
 
 struct Running {
@@ -101,6 +105,7 @@ struct Running {
     result: Answer,
     /// What comes after that.
     trial: Option<Trial>,
+    checks: Option<Checks>,
 }
 
 impl Drop for Running {
@@ -112,13 +117,12 @@ impl Drop for Running {
 /// The search for the tracks of all layouts.
 struct Trial {
     watch: Arc<ecad_compute::Watch>,
-    /// The same layouts, the best one first.
+    /// The best layouts so far, as often as there are better ones, the best one first.
     result: Answer,
-    checks: Option<Checks>,
 }
 
-/// What is wrong with the layouts, one after the other, and with the board as it was.
-type Checks = Receiver<(Option<usize>, Vec<Doubt>)>;
+/// What is wrong with the board as it was.
+type Checks = Receiver<Vec<Doubt>>;
 
 impl Drop for Trial {
     fn drop(&mut self) {
@@ -153,6 +157,11 @@ impl Choice {
     /// Whether the board is still as it was.
     fn is_own(&self) -> bool {
         self.own.as_ref().is_some_and(|o| o.is_on)
+    }
+
+    /// Whether all that was found is the board as it was.
+    fn has_no_other(&self) -> bool {
+        self.own.is_some() && self.all.iter().all(|l| l.is_as_before)
     }
 
     fn board(&self) -> &Board {
@@ -198,20 +207,18 @@ fn areas(board: &Board) -> impl Iterator<Item = NodeId> {
     board.zones.iter().filter(|z| z.keepout.is_none()).map(|z| z.node)
 }
 
-/// The board with its parts in their places, and with these tracks. Ground comes with the tracks.
-fn made(start: &Start, proposal: &Proposal, routed: Option<&Outcome>) -> Result<Made, EditError> {
+/// The board with its parts in their places. Ground comes with the tracks.
+fn made(start: &Start, proposal: &Proposal) -> Result<Made, EditError> {
     let own = &start.ready;
     let mut board = own.board.clone();
     let old = old_tracks(&board, proposal);
-    let nets = board.nets.clone();
     board.edit("Place parts", |e| {
         e.delete(&old)?;
         proposal.apply(e)
     })?;
-    if let Some(r) = routed {
-        own.add_ground(&mut board)?;
-        board.edit("Lay tracks", |e| r.copper.store(e, &nets))?;
-    } else if !start.has_areas {
+    let moved: HashSet<NodeId> = proposal.moves.iter().map(|m| m.node).collect();
+    trim_print(&mut board, &moved)?;
+    if !start.has_areas {
         let ground: Vec<NodeId> = areas(&board).collect();
         if !ground.is_empty() {
             board.edit("Leave ground out", |e| e.delete(&ground))?;
@@ -228,18 +235,31 @@ fn work(own: &Start, options: &Options, watch: &Watch) -> Result<Vec<Layout>, Ed
     };
     let ready = &own.ready;
     let all = arrange(&ready.board, ready.roles.clone(), options, &goes_on);
-    all.into_iter().map(|proposal| layout(own, proposal, None)).collect()
+    all.into_iter().map(|proposal| layout(own, proposal, None)).collect::<Result<_, _>>().map(others)
 }
 
 fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Layout, EditError> {
-    let placed = made(own, &proposal, None)?;
+    let placed = made(own, &proposal)?;
     let was = &own.ready.board;
     let left: HashSet<NodeId> = placed.board.tracks.iter().map(|t| t.node).collect();
     let gone = was.tracks.iter().filter(|t| !left.contains(&t.node));
     let left_vias: HashSet<NodeId> = placed.board.vias.iter().map(|v| v.node).collect();
     let vias = was.vias.iter().filter(|v| !left_vias.contains(&v.node)).count();
     let lost = (gone.map(track_length).sum::<f64>() / 1e6, vias);
-    Ok(Layout { size: size_of(&placed.board), placed, proposal, routed, doubts: None, lost })
+    let places = |b: &Board| -> Vec<_> {
+        b.footprints.iter().map(|f| (f.node, f.transform, f.side)).collect()
+    };
+    let is_as_before = proposal.outline.is_none() && places(was) == places(&placed.board);
+    let size = size_of(&placed.board);
+    Ok(Layout { size, placed, proposal, routed, doubts: None, lost, is_as_before })
+}
+
+/// Leaves out what is already on the board, unless there is nothing else.
+fn others(mut all: Vec<Layout>) -> Vec<Layout> {
+    if all.iter().any(|l| !l.is_as_before) {
+        all.retain(|l| !l.is_as_before);
+    }
+    all
 }
 
 /// Width and height in millimetres.
@@ -256,27 +276,63 @@ fn faults(mut board: Board) -> Vec<Doubt> {
     doubts(&board, false)
 }
 
-/// Lets the router find out which layout is the best one.
+/// Lets the router find out which layout is the best one. If `all_move`, others are searched as long as
+/// something stays open, and then smaller boards. `better` gets the best ones so far. Gives nothing if
+/// that got them all.
 fn try_all(
     own: &Start,
+    options: &Options,
     all: Vec<Proposal>,
     compute: &Compute,
     watch: &ecad_compute::Watch,
+    better: &mut dyn FnMut(Vec<Layout>),
 ) -> Result<Vec<Layout>, EditError> {
+    let (board, roles) = (&own.ready.board, &own.ready.roles);
     let with_ground = |b: &mut Board| own.ready.add_ground(b);
-    let tried = try_out_with(&own.ready.board, all, compute, watch, &with_ground)?;
-    let one = |t: ecad_arrange::Trial| {
+    let finished = |t: &ecad_arrange::Trial| -> Result<Layout, EditError> {
         let r = &t.routed;
+        let moved: HashSet<NodeId> = t.proposal.moves.iter().map(|m| m.node).collect();
+        let (board, homeless) =
+            complete(t.finished()?, &moved, own.ready.gets_ground, compute, watch)?;
+        let mut found: Vec<Doubt> = homeless.into_iter().collect();
+        found.extend(doubts(&board, false));
         let routed = Routed {
-            made: made(own, &t.proposal, Some(r))?,
             open: r.open.len(),
             wanted: r.wanted,
-            length: r.copper.length(),
-            vias: r.copper.vias.len(),
+            length: board.tracks.iter().map(track_length).sum::<f64>() / 1e6,
+            vias: board.vias.len(),
+            made: Made { mini: Mini::of_board(&board), board },
         };
-        layout(own, t.proposal, Some(routed))
+        Ok(Layout { doubts: Some(found), ..layout(own, t.proposal.clone(), Some(routed))? })
     };
-    tried.into_iter().map(one).collect()
+    let all_finished = |all: &[ecad_arrange::Trial]| -> Result<Vec<Layout>, EditError> {
+        let all: Result<Vec<Layout>, EditError> =
+            compute.pool.install(|| all.par_iter().map(finished).collect());
+        let mut all = all?;
+        // The router knows nothing of names that found no room and the like.
+        all.sort_by_key(|l| (l.routed.as_ref().map_or(0, |r| r.open), is_wrong(&l.doubts)));
+        Ok(others(all))
+    };
+    if options.only.is_some() {
+        return all_finished(&try_out_with(board, all, compute, watch, &with_ground)?);
+    }
+    let known = |all: &[ecad_arrange::Trial]| {
+        all.iter().map(|t| (t.proposal.clone(), t.routed.open.len())).collect::<Vec<_>>()
+    };
+    let mut last = Vec::new();
+    let found = place_and_route_from(
+        board, roles, options, all, compute, watch, &with_ground,
+        &mut |all| {
+            let seen = known(all);
+            if let Ok(all) = all_finished(all) {
+                better(all);
+                last = seen;
+            }
+        },
+    )?;
+    let is_known = last.len() == found.len()
+        && last.iter().zip(&known(&found)).all(|(a, b)| is_same(&a.0, &b.0) && a.1 == b.1);
+    if is_known { Ok(Vec::new()) } else { all_finished(&found) }
 }
 
 /// Whether two proposals put every part to the same place.
@@ -307,11 +363,17 @@ fn field(ui: &mut Ui, key: u64, row: Area, is_chosen: bool, mini: &Option<Mini>)
     (r.clicked && !is_chosen, inner)
 }
 
+/// Whether something else than open connections is known to be wrong.
+fn is_wrong(doubts: &Option<Vec<Doubt>>) -> bool {
+    doubts.iter().flatten().any(|d| d.about != About::Connections)
+}
+
 /// Whether the board is right, apart from open connections, as those are said already.
 fn verdict(ui: &mut Ui, mut at: Area, doubts: &Option<Vec<Doubt>>) {
-    let Some(doubts) = doubts else { return };
-    let is_wrong = doubts.iter().any(|d| d.about != About::Connections);
-    let (words, color) = match is_wrong {
+    if doubts.is_none() {
+        return;
+    }
+    let (words, color) = match is_wrong(doubts) {
         true => ("Has mistakes", theme::WARNING),
         false => ("No mistakes", theme::QUIET),
     };
@@ -362,9 +424,14 @@ impl App {
             let (send_tried, tried) = channel();
             let routing = Arc::new(ecad_compute::Watch::default());
             let (send_checked, checks) = channel();
-            let trial = Some(Trial { watch: routing.clone(), result: tried, checks: Some(checks) });
-            let running =
-                Running { board: Arc::downgrade(&board), watch: watch.clone(), result, trial };
+            let trial = Some(Trial { watch: routing.clone(), result: tried });
+            let running = Running {
+                board: Arc::downgrade(&board),
+                watch: watch.clone(),
+                result,
+                trial,
+                checks: Some(checks),
+            };
             let design = self.halves().find_map(|d| d.pages.as_ref()).map(|p| p.design.clone());
             let (compute, wake) = (self.compute.clone(), self.wake.clone());
             let is_new = only.is_none();
@@ -390,28 +457,27 @@ impl App {
                 let made = compute.pool.install(|| work(&own, &options, &watch));
                 let all = made.iter().flatten().map(|l| l.proposal.clone());
                 let all: Vec<Proposal> = all.collect();
-                let found = |all| Found { all, layers: own.ready.layers.clone() };
-                if send.send(made.map(found)).is_err() {
+                let layers = own.ready.layers.clone();
+                let found = |all, goes_on| Found { all, layers: layers.clone(), goes_on };
+                if send.send(made.map(|all| found(all, true))).is_err() {
                     return;
                 }
                 wake();
+                if let Some(was) = was {
+                    // Nobody waits for it once the choice is made.
+                    let _ = send_checked.send(compute.pool.install(|| faults(was)));
+                    wake();
+                }
                 if all.is_empty() || routing.is_stopped() {
                     return;
                 }
-                let tried = try_all(&own, all, &compute, &routing);
-                let routed = tried.iter().flatten().filter_map(|l| l.routed.as_ref());
-                let boards: Vec<Board> = routed.map(|r| r.made.board.clone()).collect();
-                if send_tried.send(tried.map(found)).is_err() {
-                    return;
-                }
-                wake();
-                let layouts = boards.into_iter().enumerate().map(|(i, b)| (Some(i), b));
-                for (i, b) in was.map(|b| (None, b)).into_iter().chain(layouts) {
-                    let found = compute.pool.install(|| faults(b));
-                    // Nobody waits for it once the choice is made.
-                    if send_checked.send((i, found)).is_err() {
-                        return;
+                let mut better = |all| {
+                    if send_tried.send(Ok(found(all, true))).is_ok() {
+                        wake();
                     }
+                };
+                let tried = try_all(&own, &options, all, &compute, &routing, &mut better);
+                if send_tried.send(tried.map(|all| found(all, false))).is_ok() {
                     wake();
                 }
             });
@@ -445,13 +511,15 @@ impl App {
             Err(TryRecvError::Disconnected) => Err("this program has a fault there".to_owned()),
             Ok(made) => made.map_err(|e| e.to_string()),
         };
-        let trial = self.layouts.running.take().and_then(|mut r| r.trial.take());
+        let running = self.layouts.running.take();
+        let (trial, checks) =
+            running.map_or((None, None), |mut r| (r.trial.take(), r.checks.take()));
         match made {
             Err(e) => self.tell(format!("The parts could not be placed: {e}"), true),
             Ok(found) if found.all.is_empty() => {
                 self.tell("There is nothing that may move".to_owned(), false);
             }
-            Ok(Found { all, layers }) => {
+            Ok(Found { all, layers, .. }) => {
                 let own = Own::of(&doc.board).filter(|_| self.layouts.is_all);
                 let choice = Choice {
                     version: doc.versions.now(),
@@ -464,7 +532,7 @@ impl App {
                     is_picked: false,
                     with_tracks: false,
                     trial,
-                    checks: None,
+                    checks,
                 };
                 if choice.is_own() {
                     self.layouts.choice = Some(choice);
@@ -476,18 +544,12 @@ impl App {
         }
     }
 
-    /// Takes what is wrong with the layouts.
+    /// Takes what is wrong with the board as it was.
     fn look_at_doubts(&mut self) {
         let Some(choice) = &mut self.layouts.choice else { return };
-        let Some(checks) = &choice.checks else { return };
-        while let Ok((i, found)) = checks.try_recv() {
-            let place = match i {
-                Some(i) => choice.all.get_mut(i).map(|l| &mut l.doubts),
-                None => choice.own.as_mut().map(|o| &mut o.doubts),
-            };
-            if let Some(place) = place {
-                *place = Some(found);
-            }
+        let found = choice.checks.as_ref().and_then(|c| c.try_recv().ok());
+        if let Some((own, found)) = choice.own.as_mut().zip(found) {
+            own.doubts = Some(found);
         }
     }
 
@@ -504,21 +566,36 @@ impl App {
             Err(TryRecvError::Disconnected) => Err("this program has a fault there".to_owned()),
             Ok(tried) => tried.map_err(|e| e.to_string()),
         };
-        choice.checks = choice.trial.take().and_then(|mut t| t.checks.take());
         let all = match tried {
-            Ok(found) => found.all,
-            Err(e) => return self.tell(format!("The layouts could not be routed: {e}"), true),
+            Ok(found) if found.goes_on => found.all,
+            Ok(found) => {
+                choice.trial = None;
+                if found.all.is_empty() {
+                    return;
+                }
+                found.all
+            }
+            Err(e) => {
+                choice.trial = None;
+                return self.tell(format!("The layouts could not be routed: {e}"), true);
+            }
         };
         let Some(mut choice) = self.layouts.choice.take() else { return };
-        let before = &choice.all[choice.chosen].proposal;
-        let same = all.iter().position(|l| is_same(&l.proposal, before)).unwrap_or(0);
-        choice.chosen = if choice.is_picked { same } else { 0 };
+        let mut all = all;
+        let before = choice.all.swap_remove(choice.chosen);
+        let mut same = all.iter().position(|l| is_same(&l.proposal, &before.proposal));
+        if same.is_none() && choice.is_picked && !choice.is_own() {
+            // What somebody picked stays, also if there are better ones by now.
+            same = Some(all.len());
+            all.push(before);
+        }
+        choice.chosen = same.filter(|_| choice.is_picked).unwrap_or(0);
         choice.all = all;
-        if choice.is_own() || (!choice.with_tracks && choice.chosen == same) {
+        if choice.is_own() || (!choice.with_tracks && Some(choice.chosen) == same) {
             self.layouts.choice = Some(choice);
             return;
         }
-        let is_other = choice.chosen != same;
+        let is_other = Some(choice.chosen) != same;
         self.take_layout(choice, true);
         if is_other {
             self.run(Command::Fit);
@@ -536,6 +613,8 @@ impl App {
             }
             return false;
         };
+        // Others that come later would take its place.
+        choice.trial = None;
         choice.with_tracks = true;
         self.take_layout(choice, true);
         true
@@ -607,7 +686,20 @@ impl App {
     pub fn layouts_wait(&self) -> Option<(bool, bool)> {
         let c = self.layouts.choice.as_ref()?;
         let is_known = c.own.as_ref().is_none_or(|o| o.doubts.is_some());
+        let is_known = is_known && c.trial.is_none();
         Some((c.is_own(), is_known && c.all.iter().all(|l| l.doubts.is_some())))
+    }
+
+    /// Whether places are being searched, or better layouts.
+    pub fn is_searching_layouts(&self) -> bool {
+        let has_trial = |c: &Choice| c.trial.is_some();
+        self.layouts.is_placing() || self.layouts.choice.as_ref().is_some_and(has_trial)
+    }
+
+    /// Width and height of each layout to choose from.
+    pub fn layout_sizes(&self) -> Vec<String> {
+        let all = self.layouts.choice.iter().flat_map(|c| &c.all);
+        all.map(|l| format!("{:.0} × {:.0} mm", l.size[0], l.size[1])).collect()
     }
 
     pub(crate) fn layouts_panel(&mut self, area: Area) {
@@ -633,6 +725,7 @@ impl App {
         let mut row = rest.cut_top(theme::BUTTON);
         let done = self.ui.side_button("layout done", row.cut_right(72.0), "Done");
         let head = match (choice.all.len(), choice.proposal().moves.len()) {
+            _ if choice.has_no_other() && choice.trial.is_none() => "Yours is the best".to_owned(),
             (2.., _) => "Choose a layout".to_owned(),
             (_, 1) if !self.layouts.is_all => "1 part is placed".to_owned(),
             (_, n) if !self.layouts.is_all => format!("{n} parts are placed"),
@@ -659,7 +752,11 @@ impl App {
         let known = match &choice.own {
             Some(own) if is_own => {
                 said.clear();
-                plain = Some("Your board stays as it is until you pick another one".to_owned());
+                let is_best = choice.trial.is_none() && choice.has_no_other();
+                plain = Some(match is_best {
+                    true => "No layout was found that is better than yours".to_owned(),
+                    false => "Your board stays as it is until you pick another one".to_owned(),
+                });
                 &own.doubts
             }
             own => {
@@ -671,9 +768,13 @@ impl App {
                 &l.doubts
             }
         };
-        // Without its tracks nothing but these is wrong with it.
+        // Without its tracks not all of it is wrong yet.
         let is_whole = is_own || choice.with_tracks;
-        said.extend(known.iter().flatten().filter(|_| is_whole).map(|d| d.text.clone()));
+        let later = known.iter().flatten().filter(|d| is_whole || d.about != About::Connections);
+        said.extend(later.map(|d| match is_whole {
+            true => d.text.clone(),
+            false => format!("Once it has its tracks: {}", d.text),
+        }));
         for words in said {
             let warning = text(theme::SMALL, theme::WARNING);
             for line in self.ui.wrapped(&words, rest.w, 3, warning) {
@@ -700,13 +801,24 @@ impl App {
                 let part = format!("{} %", 100 * done.min(total) / total);
                 self.ui.text(row.cut_right(40.0), Side::Right, &part, quiet);
             }
-            let words = "Trying which one routes best";
+            let words = match trial.watch.stage() {
+                "trying a smaller board" => "Making the board smaller",
+                _ if l.routed.is_some() => "Looking for a better one",
+                _ => "Trying which one routes best",
+            };
             self.ui.text(row, Side::Left, words, quiet);
             let line = rest.cut_top(4.0);
             self.ui.fill(line, 2.0, theme::PRESSED);
             let part = done as f32 / total.max(1) as f32;
             self.ui.fill(Area { w: line.w * part.min(1.0), ..line }, 2.0, self.ui.light);
             rest.cut_top(8.0);
+            if l.routed.is_some() {
+                let words = "Take one of these whenever you like. The best one so far is at the top.";
+                for line in self.ui.wrapped(words, rest.w, 3, quiet) {
+                    self.ui.text(rest.cut_top(STEP), Side::Left, &line, quiet);
+                }
+                rest.cut_top(8.0);
+            }
         } else if !is_own && l.routed.is_some() && choice.with_tracks {
             let row = rest.cut_top(24.0);
             switch = self.ui.check("with tracks", row, "With its tracks", choice.with_tracks);
@@ -733,6 +845,9 @@ impl App {
                 verdict(ui, inner, &own.doubts);
             }
             for (i, l) in choice.all.iter().enumerate() {
+                if choice.own.is_some() && l.is_as_before {
+                    continue;
+                }
                 let row = Area::new(at.x, y, at.w, PICTURE);
                 y += PICTURE;
                 let made = l.routed.as_ref().map_or(&l.placed, |r| &r.made);

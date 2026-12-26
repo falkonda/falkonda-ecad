@@ -37,8 +37,9 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
 
     let design = Design::load(schematic)?;
     design.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
-    let libraries = Libraries::for_project(schematic.parent().unwrap_or(Path::new("")));
+    let mut libraries = Libraries::for_project(schematic.parent().unwrap_or(Path::new("")));
     libraries.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
+    crate::parts::lend_beside(&mut libraries, schematic)?;
     let found = ecad_erc::check(&design, &Settings::of(&design), Some(&libraries));
     let is_error =
         |f: &&ecad_erc::Finding<_>| f.severity == Severity::Error && f.excluded.is_none();

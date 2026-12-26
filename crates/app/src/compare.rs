@@ -42,6 +42,8 @@ struct One {
     mini: Option<Mini>,
     facts: Facts,
     doubts: Vec<Doubt>,
+    /// Parts of the schematic that are not on it, as they have no footprint.
+    missing: Vec<String>,
     uses: Allowed,
     why: Vec<String>,
     extras: Vec<String>,
@@ -188,6 +190,7 @@ fn one(l: &Layout) -> One {
         board: Arc::new(l.built.board.clone()),
         facts: l.facts.clone(),
         doubts: l.built.doubts.clone(),
+        missing: l.built.missing().into_iter().map(str::to_owned).collect(),
         uses: l.uses,
         why: l.why.clone(),
         extras: l.extras.clone(),
@@ -269,6 +272,7 @@ impl App {
             mini: Mini::of_board(&doc.board),
             facts: Facts::default(),
             doubts: Vec::new(),
+            missing: Vec::new(),
             uses: Allowed::NONE,
             why: Vec::new(),
             extras: Vec::new(),
@@ -404,6 +408,7 @@ impl App {
             if one.why.is_empty() {
                 let own = &mut c.all[0];
                 (own.facts, own.doubts, own.extras) = (one.facts, one.doubts, one.extras);
+                own.missing = one.missing;
             } else {
                 c.take_in(one);
             }
@@ -776,23 +781,22 @@ fn said(ui: &mut Ui, at: &mut Area, one: &One, own: &One, notes: &[String], is_o
             .next()
             .map_or(String::new(), |c| c.to_uppercase().chain(letters).collect::<String>())
     };
+    if !one.missing.is_empty() {
+        let names = few(&one.missing);
+        lines.push((true, format!("Not complete: {names} missing, as there is no footprint.")));
+    }
     lines.extend(one.why.iter().map(|w| (false, format!("{}.", upper(w)))));
     if !one.swaps.is_empty() {
-        let mut names: Vec<_> = one.swaps.iter().map(|s| s.reference.as_str()).collect();
-        let more = names.len().saturating_sub(6);
-        names.truncate(6);
-        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-        let text = format!(
-            "{}{more} change in the schematic too. Order them in their new size.",
-            names.join(", ")
-        );
+        let names: Vec<String> = one.swaps.iter().map(|s| s.reference.clone()).collect();
+        let text =
+            format!("{} change in the schematic too. Order them in their new size.", few(&names));
         lines.push((true, text));
     }
     let new = |e: &&String| is_own || !own.extras.contains(e);
     let extras = one.extras.iter().filter(new);
     lines.extend(extras.map(|e| (true, format!("Costs more: {e}."))));
     if !is_own {
-        let lost = lost(&own.board, &one.board);
+        let lost = lost(own, one);
         lines.extend(lost.map(|l| (true, l)));
         lines.extend(notes.iter().map(|n| (false, n.clone())));
     }
@@ -814,9 +818,20 @@ fn said(ui: &mut Ui, at: &mut Area, one: &One, own: &One, notes: &[String], is_o
     }
 }
 
+/// The first of some names, and how many more there are.
+fn few(names: &[String]) -> String {
+    const FEW: usize = 6;
+    let more = names.len().saturating_sub(FEW);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    format!("{}{more}", names[..names.len().min(FEW)].join(", "))
+}
+
 /// What somebody put on a board and the schematic knows nothing of, so that another one lacks it.
-fn lost(own: &Board, other: &Board) -> Option<String> {
-    let has = |r: &str| other.footprints.iter().any(|f| f.reference() == r);
+fn lost(own: &One, other: &One) -> Option<String> {
+    let missing = &other.missing;
+    let (own, other) = (&own.board, &other.board);
+    let is_there = |r: &str| other.footprints.iter().any(|f| f.reference() == r);
+    let has = |r: &str| is_there(r) || missing.iter().any(|m| m == r);
     let parts = own.footprints.iter().map(|f| f.reference()).filter(|r| !has(r));
     let mut names: Vec<String> = parts.take(4).map(str::to_owned).collect();
     let texts = own.texts.len().saturating_sub(other.texts.len());

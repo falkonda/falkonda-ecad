@@ -19,6 +19,7 @@
 
 mod arrange;
 mod follow;
+mod lend;
 mod links;
 mod parts;
 mod report;
@@ -26,6 +27,7 @@ mod run;
 mod variants;
 
 pub use arrange::wait;
+pub use lend::lend;
 pub use links::{Link, links};
 pub use parts::filters;
 pub use report::{Change, Note, NoteKind, Report, What};

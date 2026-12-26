@@ -1,6 +1,6 @@
 //! Footprints from libraries: onto a board, or in the place of another one.
 
-use crate::Edit;
+use crate::{Board, Edit};
 use crate::convert::{self, FIELD_ITEMS, field_name, field_text, id_name, knows};
 use crate::layer::Layer;
 use crate::model::*;
@@ -24,6 +24,71 @@ impl Footprint {
     pub fn of_library(doc: &Doc) -> Footprint {
         let mut r = Reader::resume(doc, version_of(doc), Default::default(), vec![String::new()]);
         r.footprint(doc.root())
+    }
+}
+
+impl Board {
+    /// The footprint as a file of a library, for boards whose library is not there any more. It
+    /// stands upright on the front, and knows nothing of this board: no nets, no place in a
+    /// schematic. One that was scaled cannot be had.
+    pub fn as_library(&self, node: NodeId) -> Result<Doc, EditError> {
+        let found = self.footprints.iter().find(|f| f.node == node);
+        let Some(Transform { translate, rotate, scale }) = found.map(|f| f.transform) else {
+            return Err(EditError::NotAnItem(node));
+        };
+        if scale != (1.0, 1.0) {
+            return Err(EditError::Unsupported(node, "a footprint that was made larger or smaller"));
+        }
+        // A board with nothing else, so that this takes as long on large ones.
+        let mut alone = Doc::parse("(kicad_pcb)").map_err(EditError::Syntax)?;
+        let of_board = &self.doc;
+        let heads = ["version", "generator", "general", "layers"];
+        let head = of_board.args(of_board.root()).filter(|&n| {
+            of_board.head(n).is_some_and(|h| heads.contains(&h))
+        });
+        for n in head.chain([node]) {
+            let copy = alone.import(of_board, n);
+            alone.append(alone.root(), copy);
+            if n != node {
+                continue;
+            }
+            alone.remove_where(copy, |doc, n| {
+                let own = ["locked", "path", "sheetname", "sheetfile", "units", "component_classes", "variant"];
+                let filters = || field_name(doc, n).is_some_and(|name| name == "ki_fp_filters");
+                doc.head(n).is_some_and(|h| own.contains(&h) || h == "property" && filters())
+                    || doc.kind(n) == Kind::Atom && doc.raw(n) == "locked"
+            });
+            for pad in children(&alone, copy) {
+                if alone.head(pad) == Some("pad") {
+                    alone.remove_where(pad, |doc, n| {
+                        matches!(doc.head(n), Some("net" | "pinfunction" | "pintype"))
+                    });
+                }
+            }
+        }
+        let mut alone = Board::from_doc(alone).map_err(|_| EditError::NotAnItem(node))?;
+        let copy = alone.footprints.first().map(|f| (f.node, f.side == Layer::B_CU, f.lib_id.clone()));
+        let (copy, is_back, id) = copy.ok_or(EditError::NotAnItem(node))?;
+        alone.edit("As in a library", |e| {
+            e.translate(&[copy], -translate)?;
+            e.rotate(&[copy], Pt::default(), -rotate)?;
+            if is_back {
+                e.flip_upright(&[copy], Pt::default())?;
+            }
+            Ok(())
+        })?;
+        let mut out = Doc::parse(format!("(footprint \"\" (version {}))", self.version))
+            .map_err(EditError::Syntax)?;
+        let root = out.root();
+        if let Some(name) = out.arg(root, 0) {
+            out.set_str(name, id.rsplit(':').next().unwrap_or_default());
+        }
+        let copy = out.import(&alone.doc, copy);
+        let parts: Vec<NodeId> = out.args(copy).skip(1).collect();
+        let is_place = |n: &NodeId| matches!(out.head(*n), Some("at" | "transform"));
+        let parts: Vec<NodeId> = parts.into_iter().filter(|n| !is_place(n)).collect();
+        parts.into_iter().for_each(|n| out.append(root, n));
+        Ok(out)
     }
 }
 

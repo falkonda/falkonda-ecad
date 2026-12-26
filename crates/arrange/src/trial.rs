@@ -43,6 +43,15 @@ impl Trial {
         tracks + r.extra + r.pulls
     }
 
+    /// The same together with the area of a new board: people pay for that and not for tracks, so these may
+    /// grow twice as much as the area shrinks.
+    fn worth(&self) -> f64 {
+        match area(&self.proposal) {
+            0.0 => self.cost(),
+            area => self.cost().sqrt() * area,
+        }
+    }
+
     /// The board with the parts in their places.
     pub fn placed(&self) -> &Board {
         &self.placed
@@ -105,6 +114,17 @@ pub type Prepare<'a> = &'a (dyn Fn(&mut Board) -> Result<(), EditError> + Sync);
 pub fn place_and_route_with(
     board: &Board, roles: &Roles, options: &Options, compute: &Compute, watch: &Watch, prepare: Prepare,
 ) -> Result<Vec<Trial>, EditError> {
+    place_and_route_from(board, roles, options, Vec::new(), compute, watch, prepare, &mut |_| ())
+}
+
+/// The same, but it begins with layouts that [`arrange`] has found already, if there are any. `better` sees
+/// the best ones whenever there are others than before and the search goes on.
+#[allow(clippy::too_many_arguments)]
+pub fn place_and_route_from(
+    board: &Board, roles: &Roles, options: &Options, mut first: Vec<Proposal>, compute: &Compute, watch: &Watch, prepare: Prepare,
+    better: &mut dyn FnMut(&[Trial]),
+) -> Result<Vec<Trial>, EditError> {
+    let most = options.count.max(1);
     let count = board.footprints.len();
     let mut all: Vec<Trial> = Vec::new();
     let wanted = options.room;
@@ -116,12 +136,13 @@ pub fn place_and_route_with(
         let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), ..options.clone() };
         watch.begin(if less.is_some() { "trying a smaller board" } else { "placing the parts" });
         let search = || arrange(board, roles.clone(), &options, &|_| !watch.is_stopped());
-        let layouts = compute.pool.install(search);
+        let layouts = if first.is_empty() { compute.pool.install(search) } else { std::mem::take(&mut first) };
         if layouts.is_empty() {
             break;
         }
         let is_new = layouts.iter().all(|l| l.outline.is_some());
         let is_complete = |all: &[Trial]| all.first().is_some_and(Trial::is_good);
+        let mut is_other = true;
         if is_complete(&all) {
             // This is a try with a smaller board. Routing it takes the most time, so the estimate has
             // to be good first.
@@ -134,12 +155,12 @@ pub fn place_and_route_with(
                 true => try_soon(board, layouts, compute, watch, prepare)?,
                 false => Vec::new(),
             };
-            let worth = |t: &Trial| t.cost().sqrt() * area(&t.proposal);
-            if is_complete(&found) && worth(&found[0]) <= worth(&all[0]) {
+            if is_complete(&found) && found[0].worth() <= all[0].worth() {
                 found.retain(Trial::is_good);
                 all = found;
                 misses = misses.min(1);
             } else {
+                is_other = false;
                 misses += 1;
                 failed.extend(less);
             }
@@ -165,9 +186,12 @@ pub fn place_and_route_with(
             false if all.first().is_some_and(|t| t.left() == 0) && round == 0 => {}
             false => room += 0.3,
         }
+        if is_other {
+            better(&all[..all.len().min(most)]);
+        }
     }
     take_time(&mut all, compute, watch)?;
-    all.truncate(options.count.max(1));
+    all.truncate(most);
     Ok(all)
 }
 
@@ -304,5 +328,5 @@ fn take_time(all: &mut [Trial], compute: &Compute, watch: &Watch) -> Result<(), 
 }
 
 fn best_first(all: &mut [Trial]) {
-    all.sort_by(|a, b| a.left().cmp(&b.left()).then(a.uneven.cmp(&b.uneven)).then(a.cost().total_cmp(&b.cost())));
+    all.sort_by(|a, b| a.left().cmp(&b.left()).then(a.uneven.cmp(&b.uneven)).then(a.worth().total_cmp(&b.worth())));
 }

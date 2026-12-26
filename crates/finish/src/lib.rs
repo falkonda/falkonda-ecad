@@ -14,8 +14,9 @@ mod making;
 mod ready;
 mod smaller;
 mod spokes;
+mod trim;
 
-pub use build::{Built, How, Wish, build, build_with};
+pub use build::{Built, How, Wish, build, build_with, complete};
 pub use create::create;
 pub use doubts::{About, Doubt, doubts};
 pub use facts::{Facts, Warmth};
@@ -26,6 +27,7 @@ pub use layouts::{Aim, Allowed, Ask, Layout, aims, layouts};
 pub use fine::{keep_sizes, sizes_beside};
 pub use ready::{Ready, is_open, marked, ready};
 pub use smaller::Swap;
+pub use trim::trim_print;
 
 /// Writes what a board tried on to the project and the rules next to `path`: classes for its fast signals,
 /// and gaps for the mains. To be called when the board itself is saved.
