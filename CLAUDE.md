@@ -1,6 +1,7 @@
-# KiCad in Rust: start here
+# Falkonda: start here
 
-A native port of KiCad to Rust, with features KiCad and Altium don't have. `README.md` lists all crates
+The app is called Falkonda where people see it (`ecad_app::NAME`); the command `ecad`, the crates, folders
+and files keep their names. A native port of KiCad to Rust, with features KiCad and Altium don't have. `README.md` lists all crates
 and commands. The notes in `docs/notes/` hold what the code doesn't say: state, decisions, traps, and how
 each part is checked. Read the note of an area before you touch it.
 
@@ -51,7 +52,7 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | Rules, copper fills, design checks | [design-rules](docs/notes/design-rules.md), [isolation](docs/notes/isolation.md), [design-checks](docs/notes/design-checks.md), [repairs](docs/notes/repairs.md), [printed-names](docs/notes/printed-names.md) |
 | Placing and routing | [part-placement](docs/notes/part-placement.md), [board-shapes](docs/notes/board-shapes.md), [whole-boards](docs/notes/whole-boards.md), [layouts](docs/notes/layouts.md), [fixed-places](docs/notes/fixed-places.md), [autorouter](docs/notes/autorouter.md), [autorouter-tests](docs/notes/autorouter-tests.md), [router](docs/notes/router.md), [length-tuning](docs/notes/length-tuning.md) |
 | Signals, power, EMC | [signal-guide](docs/notes/signal-guide.md), [fast-signals](docs/notes/fast-signals.md), [signal-eyes](docs/notes/signal-eyes.md), [antennas](docs/notes/antennas.md), [noise](docs/notes/noise.md), [stackups](docs/notes/stackups.md) |
-| Simulation | [simulation](docs/notes/simulation.md), [board-simulation](docs/notes/board-simulation.md), [processors](docs/notes/processors.md), [esp32](docs/notes/esp32.md), [wifi](docs/notes/wifi.md), [devices](docs/notes/devices.md), [chips-by-pins](docs/notes/chips-by-pins.md), [motors](docs/notes/motors.md) |
+| Simulation | [simulation](docs/notes/simulation.md), [board-simulation](docs/notes/board-simulation.md), [processors](docs/notes/processors.md), [esp32](docs/notes/esp32.md), [python](docs/notes/python.md), [wifi](docs/notes/wifi.md), [devices](docs/notes/devices.md), [chips-by-pins](docs/notes/chips-by-pins.md), [motors](docs/notes/motors.md) |
 | Libraries | [part-library](docs/notes/part-library.md), [datasheets](docs/notes/datasheets.md) |
 | Files of other programs and old KiCad | [importers](docs/notes/importers.md), [allegro-format](docs/notes/allegro-format.md), [pads-format](docs/notes/pads-format.md), [easyeda-import](docs/notes/easyeda-import.md), [easyeda-pro-format](docs/notes/easyeda-pro-format.md), [old-kicad-files](docs/notes/old-kicad-files.md) |
 | Factory files, PDF | [schematic-to-factory](docs/notes/schematic-to-factory.md), [fabrication-output](docs/notes/fabrication-output.md) |
@@ -67,9 +68,9 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | Placement | Vias in pads and buried vias for very small boards, names placed alike in equal circuits, vme-wren again once the router is faster |
 | Router | Whole buses at once when a big chip moves; blind and buried vias where pads are led out |
 | Fast signals | Results shown on the running board (next), antennas on boards under 0.8 mm |
-| Simulation | Large programs by others on the ESP32-C6 (in work), its Bluetooth, then the other ESP32; seven-segment digits, more speed where motors are switched quickly, more analog switches, converters and LED drivers, models from chip makers; STM32F4, RP2040, nRF52 (ATmega328P, STM32F103 and ESP32-C6 run) and ready modules; tolerances, static discharge, lost voltage in colours, digital parts of SPICE |
+| Simulation | Doom on the ESP32-C6 (in work), its Bluetooth, then the other ESP32; seven-segment digits, more speed where motors are switched quickly, more analog switches, converters and LED drivers, models from chip makers; STM32F4, RP2040, nRF52 (ATmega328P, STM32F103 and ESP32-C6 run) and ready modules; tolerances, static discharge, lost voltage in colours, digital parts of SPICE |
 | Importers | The rest of PADS (its own files, schematics, libraries), then others by use; STEP out |
 | Factory files | IPC-2581, ODB++, searchable text on boards |
-| Window | Pictures at the buttons of the bar too, where the current of a fast signal flows |
+| Window | Where the current of a fast signal flows |
 | Not started | Factory check with panels and cost, compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex, test and bring-up helper |
 | Never tried | Windows, macOS |
