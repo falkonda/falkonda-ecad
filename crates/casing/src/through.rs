@@ -1,7 +1,7 @@
 //! Parts whose leads go through the board. Their first pin is the origin, as in footprints.
 
 use crate::mesh::{Mesh, Outline, P2, P3, bend, edge};
-use crate::{BLACK, GOLD, LASER, TIN, bent, moulded, print};
+use crate::{BLACK, GOLD, LASER, MOULD, TIN, bent, moulded, print};
 
 /// How far leads reach below the board that they stand on.
 const BELOW: f32 = 3.2;
@@ -43,6 +43,73 @@ pub struct Strip {
     pub pitch: f32,
     /// Across and along: `1 x 6`.
     pub pins: [u32; 2],
+}
+
+/// A round body that lies on the board, with a wire out of each end: DO-41.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Axial {
+    /// Length and diameter.
+    pub body: [f32; 2],
+    /// The diameter of the wires.
+    pub lead: f32,
+    /// From hole to hole.
+    pub pitch: f32,
+}
+
+impl Axial {
+    pub(crate) fn check(&self) -> Result<(), &'static str> {
+        match () {
+            _ if self.body.iter().any(|b| *b < 1.0) => Err("the body is too small"),
+            _ if self.lead < 0.1 || self.lead > 0.7 * self.body[1] => Err("the wires are wrong"),
+            _ if self.pitch < self.body[0] + 2.0 * self.lead => Err("the holes are too close"),
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn build(&self, m: &mut Mesh, marking: &[&str]) {
+        let [long, wide] = self.body;
+        let (half, r) = (long / 2.0, wide / 2.0);
+        let mut own = Mesh::default();
+        // Two halves of a mould that lean a little, with the band of the cathode at the first pin.
+        let round = (0.08 * wide).min(0.3);
+        let lean = 0.03 * wide;
+        let shape = Outline::circle([0.0; 2], r, 48);
+        let at = |z: f32| lean * (z.abs() / half);
+        let band = [-half + 0.10 * long, -half + 0.27 * long];
+        let mut low = bend((at(half) + round, -half), (at(half), round - half), false);
+        low.push(edge(at(band[0]), band[0]));
+        own.wall(&shape, &low, MOULD);
+        own.wall(&shape, &[edge(at(band[0]), band[0]), edge(at(band[1]), band[1])], LASER);
+        let mut high = vec![edge(at(band[1]), band[1]), edge(0.0, 0.0)];
+        high.extend(bend((at(half), half - round), (at(half) + round, half), true));
+        own.wall(&shape, &high, MOULD);
+        own.face(&shape, at(half) + round, &[], -half, false, MOULD);
+        own.face(&shape, at(half) + round, &[], half, true, MOULD);
+        let middle = self.pitch / 2.0;
+        m.add(own, |[a, b, c]| [middle + c, a, r + b]);
+        // Each wire goes out, around a bend and down through its hole.
+        let turn = (1.2 * self.lead).min(0.45 * (self.pitch - long)).min(0.9 * r);
+        for side in [-1.0, 1.0] {
+            let place = |x: f32| middle + side * x;
+            let end = self.pitch / 2.0;
+            let mut path = vec![[place(half - 0.3), r], [place(end - turn), r]];
+            path.extend((1..=8).map(|i| {
+                let (sin, cos) = (i as f32 / 8.0 * std::f32::consts::FRAC_PI_2).sin_cos();
+                [place(end - turn + turn * sin), r - turn + turn * cos]
+            }));
+            path.push([place(end), -BELOW]);
+            m.wire(&path, self.lead / 2.0, TIN);
+        }
+        let mut text = Mesh::default();
+        let room = [0.28 * long, 0.30 * wide];
+        print(&mut text, marking, [-room[0], -room[1]], room, wide, LASER);
+        let shift = middle + 0.13 * long;
+        // The letters follow the round body. Their lines are straight, so they need a little room.
+        for [_, y, z] in &mut text.piece(LASER).points {
+            *z = (r * r - *y * *y).max(0.0).sqrt() + r + 0.045;
+        }
+        m.add(text, |[x, y, z]| [shift + x, y, z]);
+    }
 }
 
 impl Strip {

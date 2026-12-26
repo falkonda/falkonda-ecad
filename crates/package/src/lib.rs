@@ -2,7 +2,7 @@
 //! of a part from its table of pins ([`PinTable`], [`Symbol`]).
 //!
 //! ```
-//! use ecad_package::{Package, Pins};
+//! use ecad_package::{Foot, Package, Pins};
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let made = Package::GullWing {
 //!     name: "SOIC".to_owned(),
@@ -13,7 +13,7 @@
 //!     pitch: 1.27,
 //!     pins: Pins { rows: 4, ..Pins::default() },
 //!     middle: None,
-//!     is_flat: false,
+//!     foot: Foot::Bent,
 //!     first: None,
 //! }
 //! .footprint(Default::default())?;
@@ -68,6 +68,18 @@ impl Pins {
     }
 }
 
+/// How a lead gets from the body to the board.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Foot {
+    /// Down, and then away from the body: SOIC.
+    #[default]
+    Bent,
+    /// It leaves the body flat on the board: SOT-563.
+    Flat,
+    /// Down, and then below the body: SMA, SMB.
+    Under,
+}
+
 /// A package with its dimensions in millimetres. The first pin is at the top left.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Package {
@@ -86,8 +98,7 @@ pub enum Package {
         pins: Pins,
         /// The size of the metal area under the part.
         middle: Option<[Size; 2]>,
-        /// The leads leave the body flat on the board, without a bend.
-        is_flat: bool,
+        foot: Foot,
         /// The width of the first lead where it is wider than the others, and how far it stands
         /// nearer to the middle: SOT-143.
         first: Option<(Size, f64)>,
@@ -193,6 +204,16 @@ pub enum Package {
         rows: u32,
         /// From the middle of the leads to the back.
         behind: f64,
+    },
+    /// A body that lies on the board, with a wire out of each end: DO-41.
+    Axial {
+        name: String,
+        /// Along the wires, and across.
+        body: [Size; 2],
+        /// The diameter of the wire.
+        lead: f64,
+        /// From hole to hole.
+        pitch: f64,
     },
 }
 
@@ -332,6 +353,7 @@ impl Package {
             Package::Joined { .. } => self.joined(density)?,
             Package::Tab { .. } => self.tab(density)?,
             Package::Upright { .. } => self.upright()?,
+            Package::Axial { .. } => self.axial()?,
         };
         plan.check(match self {
             Package::Joined { rows, .. } => *rows as usize,
@@ -346,6 +368,7 @@ impl Package {
             pads: &plan.pads,
             room: plan.room,
             has_first: plan.has_first,
+            has_wires: matches!(self, Package::Axial { .. }),
         };
         let text = drawing.write();
         let pads = plan.pads.into_iter().map(|p| (p.number, p.area)).collect();
@@ -361,7 +384,8 @@ impl Package {
             | Package::Through { name, .. }
             | Package::Joined { name, .. }
             | Package::Tab { name, .. }
-            | Package::Upright { name, .. } => name,
+            | Package::Upright { name, .. }
+            | Package::Axial { name, .. } => name,
         }
     }
 
@@ -473,6 +497,14 @@ impl Package {
                 }
                 (*rows as u64, [*pitch; 2])
             }
+            Package::Axial { body, lead, pitch, .. } => {
+                sizes.extend([("body length", body[0]), ("body diameter", body[1])]);
+                sizes.push(("lead", Size::exact(*lead)));
+                if pitch - body[0].max < 2.0 * lead {
+                    return wrong("The holes are so close that the wires cannot be bent.");
+                }
+                (2, [*pitch; 2])
+            }
         };
         for (what, size) in sizes {
             if !size.is_real() || size.nominal <= 0.0 {
@@ -501,12 +533,15 @@ impl Package {
                 pitch,
                 pins,
                 middle,
-                is_flat,
+                foot,
                 first,
             } => {
                 wide = *first;
-                let lead =
-                    if *is_flat { Lead::Flat } else { Lead::GullWing { is_fine: *pitch < 0.625 } };
+                let lead = match foot {
+                    Foot::Bent => Lead::GullWing { is_fine: *pitch < 0.625 },
+                    Foot::Flat => Lead::Flat,
+                    Foot::Under => Lead::Under,
+                };
                 let solder = Solder::of(lead, density);
                 let rows = |i: usize| {
                     let gap = span[i] - *lead_length * 2.0;
@@ -615,7 +650,9 @@ impl Package {
         let count = pads.len();
         // `SOT-23-5` has the number in its name already.
         let family = name.strip_suffix(&format!("-{count}")).unwrap_or(name);
-        let mut full = format!("{family}-{count}");
+        // With one lead at each side there is no pitch.
+        let is_pair = pins.rows == 1 && pins.columns == 0;
+        let mut full = if is_pair { family.to_owned() } else { format!("{family}-{count}") };
         if middle.is_some() {
             // One opening for paste in each 1.5 mm.
             let parts = |v: f64| (v / 1.5).ceil().clamp(1.0, 20.0) as u32;
@@ -628,7 +665,10 @@ impl Package {
             });
             full.push_str("-1EP");
         }
-        full.push_str(&format!("_{}mm_P{}mm", two(*body), short(pitch)));
+        full.push_str(&format!("_{}mm", two(*body)));
+        if !is_pair {
+            full.push_str(&format!("_P{}mm", short(pitch)));
+        }
         if let Some(m) = middle {
             full.push_str(&format!("_EP{}mm", two(*m)));
         }
@@ -868,6 +908,33 @@ impl Package {
             what: format!("{name}, {rows} leads, upright, pitch {} mm", short(*pitch)),
             body: Area { at: middle, size: (body[0].nominal, body[1].nominal) },
             pads: (0..*rows).map(pad).collect(),
+            room: 0.25,
+            has_first: true,
+        })
+    }
+
+    fn axial(&self) -> Result<Plan, Wrong> {
+        let Package::Axial { name, body, lead, pitch } = self else {
+            unreachable!("only called for these")
+        };
+        let drill = ((lead + 0.2) * 10.0 - 1e-6).ceil() / 10.0;
+        // Twice the hole, as KiCad's library has it: a heavy body pulls at them.
+        let size = 2.0 * drill;
+        if pitch - body[0].nominal < size {
+            return wrong("The pads would reach below the body.");
+        }
+        let pad = |i: u32| Pad {
+            number: (i + 1).to_string(),
+            area: Area { at: (i as f64 * pitch, 0.0), size: (size, size) },
+            shape: if i == 0 { Shape::Rect } else { Shape::Round },
+            drill: Some(drill),
+            paste: None,
+        };
+        Ok(Plan {
+            name: format!("{name}_{}mm_P{}mm_Horizontal", two(*body), short(*pitch)),
+            what: format!("{name}, lying, {} mm from hole to hole", short(*pitch)),
+            body: Area { at: (pitch / 2.0, 0.0), size: (body[0].nominal, body[1].nominal) },
+            pads: (0..2).map(pad).collect(),
             room: 0.25,
             has_first: true,
         })

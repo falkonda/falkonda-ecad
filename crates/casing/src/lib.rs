@@ -16,10 +16,11 @@ pub use known::{Footing, Land, Placed, recognize};
 pub use package::footprint;
 pub use power::{Back, Tab, Upright};
 pub use radio::{Antenna, Mask, Radio};
-pub use through::{Dual, Header, Strip};
+pub use through::{Axial, Dual, Header, Strip};
 pub use words::{FIELD, NotABody};
 
 use ecad_geom::{Angle, Pt};
+use ecad_package::Foot;
 use ecad_solid::{Material, Solid};
 use ecad_text::{Align, Style};
 use mesh::{Mesh, Outline, P2, P3, Step, bend, edge};
@@ -56,8 +57,7 @@ pub struct GullWing {
     pub middle: Option<[f32; 2]>,
     /// The width of the first lead where it is wider, and how much nearer to the middle it stands.
     pub first: Option<[f32; 2]>,
-    /// The leads leave the body at its lower side and lie flat on the board: SOT-563.
-    pub is_flat: bool,
+    pub foot: Foot,
 }
 
 /// Contacts under the edge of a sawn body: QFN, DFN.
@@ -118,6 +118,7 @@ pub enum Casing {
     Radio(Radio),
     Tab(Tab),
     Upright(Upright),
+    Axial(Axial),
 }
 
 const fn plastic(color: P3, roughness: f32) -> Material {
@@ -191,7 +192,9 @@ impl Casing {
         match self {
             Casing::GullWing(p) => {
                 let ends = p.span.map(|s| s / 2.0);
-                along(&p.pins, ends, p.lead_length * 0.95, p.lead_width, 0.7 * p.lead_thickness)
+                // At a lead that comes straight down it climbs higher.
+                let high = if p.foot == Foot::Under { 1.6 } else { 0.7 };
+                along(&p.pins, ends, p.lead_length * 0.95, p.lead_width, high * p.lead_thickness)
             }
             Casing::NoLead(p) => {
                 let ends = p.body.map(|s| s / 2.0 + 0.004);
@@ -202,7 +205,8 @@ impl Casing {
             | Casing::Dual(_)
             | Casing::Header(_)
             | Casing::Strip(_)
-            | Casing::Upright(_) => Vec::new(),
+            | Casing::Upright(_)
+            | Casing::Axial(_) => Vec::new(),
             Casing::Tab(p) => p.contacts(),
             Casing::Radio(p) => p.contacts(pads),
             Casing::Chip(p) => [-1.0, 1.0]
@@ -233,6 +237,7 @@ impl Casing {
             Casing::Radio(p) => p.build(&mut m, marking, pads),
             Casing::Tab(p) => p.build(&mut m, marking),
             Casing::Upright(p) => p.build(&mut m, marking),
+            Casing::Axial(p) => p.build(&mut m, marking),
         }
         m
     }
@@ -441,27 +446,51 @@ fn moulded(
 impl GullWing {
     fn build(&self, m: &mut Mesh, marking: &[&str]) {
         let thick = self.lead_thickness;
-        let low = self.standoff;
-        let middle = if self.is_flat {
+        let is_under = self.foot == Foot::Under;
+        // Between leads that end below it, the body reaches further down.
+        let low = if is_under { self.standoff.max(1.05 * thick) } else { self.standoff };
+        let middle = if self.foot == Foot::Flat {
             (1.05 * thick).max(low + 0.2 * (self.height - low))
         } else {
             low + 0.52 * (self.height - low)
         };
         let all = self.pins.places();
         let top = moulded(m, self.body, low, self.height, middle, all.len() > 3, 0.0);
+        let between = (self.span[0] - 2.0 * self.lead_length).min(self.body[0]) - 0.3;
+        if is_under && between > 0.2 {
+            let belly = [between / 2.0, 0.46 * self.body[1]];
+            let steps = [edge(0.05, self.standoff.max(0.02)), edge(0.0, low + 0.05)];
+            m.block(&Outline::rounded([0.0; 2], belly, 0.1), &steps, MOULD);
+        }
+        if all.len() == 2 {
+            // The band at the cathode.
+            let (from, to) = (-0.40 * top[0], -0.27 * top[0]);
+            let half = [(to - from) / 2.0, 0.497 * top[1]];
+            let band = Outline::rounded([(from + to) / 2.0, 0.0], half, 0.0);
+            m.face(&band, 0.0, &[], self.height + ABOVE, true, LASER);
+        }
         for (n, p) in all.iter().enumerate() {
             let first = self.first.filter(|_| n == 0);
             let p = &Place { along: p.along + first.map_or(0.0, |f| f[1]), turns: p.turns };
             let i = if p.is_at_side() { 0 } else { 1 };
             let tip = self.span[i] / 2.0;
             let from = self.body[i] / 2.0 - 0.05;
-            let side = if self.is_flat {
-                Outline::polygon(&[[from, 0.0], [tip, 0.0], [tip, thick], [from, thick]])
-            } else {
-                Outline::polygon(&lead_side(from, middle, tip, self.lead_length, thick))
+            let side = match self.foot {
+                Foot::Flat => vec![[from, 0.0], [tip, 0.0], [tip, thick], [from, thick]],
+                Foot::Bent => lead_side(from, middle, tip, self.lead_length, thick),
+                Foot::Under => {
+                    let half = thick / 2.0;
+                    let (out, end) = (tip - half, tip - self.lead_length);
+                    let corners = [[from, middle], [out, middle], [out, half], [end, half]];
+                    bent(&corners, (0.8 * thick).min(0.45 * (out - from)), thick)
+                }
             };
+            let side = Outline::polygon(&side);
             let wide = first.map_or(self.lead_width, |f| f[0]);
             m.strip(&side, wide, 0.12 * thick, TIN, |q| p.put(q));
+            if is_under {
+                continue;
+            }
             // The cut end shows the copper inside.
             let mut end = Mesh::default();
             let half = [wide / 2.0 - 0.1 * thick, thick * 0.38];
@@ -488,7 +517,8 @@ impl GullWing {
         let room = [0.80 * top[0] / 2.0, 0.72 * top[1] / 2.0];
         // Beside the mark if the body is long, below it if not.
         let shift = if all.len() > 3 { 1.2 * dot_for(top) } else { 0.0 };
-        let (low, high) = ([-room[0], -room[1] - shift * 0.4], [room[0], room[1] - shift]);
+        let left = if all.len() == 2 { 0.22 * top[0] } else { room[0] };
+        let (low, high) = ([-left, -room[1] - shift * 0.4], [room[0], room[1] - shift]);
         print(m, marking, low, high, self.height, LASER);
     }
 }

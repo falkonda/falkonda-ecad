@@ -1,8 +1,10 @@
 //! From the dimensions that a footprint is made of to the body that stands on it.
 
-use crate::{Back, Balls, Casing, Chip, ChipKind, Dual, FIELD, GullWing, Header, NoLead, Pins};
+use crate::{
+    Axial, Back, Balls, Casing, Chip, ChipKind, Dual, FIELD, GullWing, Header, NoLead, Pins,
+};
 use crate::{Tab, Upright};
-use ecad_package::{Density, Form, Made, Mistake, Package, Size};
+use ecad_package::{Density, Foot, Form, Made, Mistake, Package, Size};
 
 /// What a footprint does not need to know, but the eye sees. All in millimetres.
 struct More {
@@ -62,12 +64,13 @@ impl Casing {
                 pins,
                 middle,
                 first,
-                is_flat,
+                foot,
                 ..
             } => {
                 // Usual ones of JEDEC: MS-012 for wide pitches, MO-153 and MS-026 for fine ones.
                 let usual = match () {
-                    _ if *is_flat => (0.02, 0.13),
+                    _ if *foot == Foot::Flat => (0.02, 0.13),
+                    _ if *foot == Foot::Under => (0.05, 0.2),
                     _ if *pitch > 1.0 => (0.17, 0.21),
                     _ => (0.10, 0.15),
                 };
@@ -82,7 +85,7 @@ impl Casing {
                     pins: all(pins, *pitch),
                     middle: middle.as_ref().map(two),
                     first: first.map(|(wide, shift)| [one(&wide), shift as f32]),
-                    is_flat: *is_flat,
+                    foot: *foot,
                 })
             }
             Package::NoLead {
@@ -199,6 +202,9 @@ impl Casing {
                     rows: *rows,
                     behind: *behind as f32,
                 })
+            }
+            Package::Axial { body, lead, pitch, .. } => {
+                Casing::Axial(Axial { body: two(body), lead: *lead as f32, pitch: *pitch as f32 })
             }
             Package::Through { body, lead, pitch, rows, between, in_pairs, .. } => {
                 let (lead, pitch) = (*lead as f32, *pitch as f32);

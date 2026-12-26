@@ -4,6 +4,7 @@
 use crate::mesh::P2;
 use crate::radio::{Antenna, Mask, Radio, turned};
 use crate::{Casing, GullWing, Header, NoLead, Pins, Strip};
+use ecad_package::Foot;
 use ecad_solid::Solid;
 
 /// A pad as seen from above the part.
@@ -349,7 +350,7 @@ fn chip(f: &Footing) -> Option<Placed> {
             pins,
             middle: below,
             first: None,
-            is_flat: false,
+            foot: Foot::Bent,
         })
     };
     casing.check().ok()?;

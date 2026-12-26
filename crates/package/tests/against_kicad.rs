@@ -4,7 +4,7 @@
 //! <https://gitlab.com/kicad/libraries/kicad-footprint-generator>.
 
 use ecad_library::pack::built_in;
-use ecad_package::{Area, Package, Pins, Size};
+use ecad_package::{Area, Foot, Package, Pins, Size};
 use ecad_sexpr::Doc;
 use serde_yaml_ng::{Mapping, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -158,7 +158,7 @@ fn leads(spec: &Mapping, is_no_lead: bool) -> Option<Package> {
             pitch,
             pins,
             middle,
-            is_flat,
+            foot: if is_flat { Foot::Flat } else { Foot::Bent },
             first: None,
         }
     })

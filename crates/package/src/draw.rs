@@ -88,6 +88,8 @@ pub(crate) struct Drawing<'a> {
     pub room: f64,
     /// Whether it matters which way round the part is.
     pub has_first: bool,
+    /// The body lies between two wires, with a band at the first.
+    pub has_wires: bool,
 }
 
 /// Six digits are nanometres.
@@ -178,6 +180,31 @@ impl Drawing<'_> {
         for (i, a) in path.iter().enumerate() {
             line(out, *a, path[(i + 1) % path.len()], "F.Fab", FAB);
         }
+        self.wires(out, self.body, "F.Fab", FAB, 0.0);
+    }
+
+    /// The wires at both ends, and the band at the cathode.
+    fn wires(&self, out: &mut String, body: Area, layer: &str, width: f64, clear: f64) {
+        let [first, second] = self.pads else { return };
+        if !self.has_wires {
+            return;
+        }
+        let (l, h, y) = (body.low(), body.high(), body.at.1);
+        let ends = [first.area.at.0, second.area.at.0];
+        let [a, b] = if clear > 0.0 {
+            [first.area.high().0 + clear, second.area.low().0 - clear]
+        } else {
+            ends
+        };
+        for (from, to) in [(a, l.0), (h.0, b)] {
+            if to - from >= SHORTEST {
+                line(out, (from, y), (to, y), layer, width);
+            }
+        }
+        for i in 0..3 {
+            let x = l.0 + 0.15 * body.size.0 + (i as f64 - 1.0) * width;
+            line(out, (x, l.1), (x, h.1), layer, width);
+        }
     }
 
     fn silk(&self, out: &mut String) {
@@ -189,7 +216,8 @@ impl Drawing<'_> {
                 line(out, a, b, "F.SilkS", SILK);
             }
         }
-        if let Some(first) = self.pads.first().filter(|_| self.has_first) {
+        self.wires(out, round, "F.SilkS", SILK, SILK_TO_PAD);
+        if let Some(first) = self.pads.first().filter(|_| self.has_first && !self.has_wires) {
             let points = self.arrow(first);
             let points: String =
                 points.iter().map(|p| format!("(xy {} {})", mm(p.0), mm(p.1))).collect();

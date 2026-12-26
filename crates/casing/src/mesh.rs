@@ -259,6 +259,48 @@ impl Mesh {
         self.add(own, |[along, up, across]| place([along, across, up]));
     }
 
+    /// A round wire along these points in the plane of x and z, closed at both ends.
+    pub fn wire(&mut self, points: &[P2], radius: f32, material: Material) {
+        const N: u32 = 14;
+        let last = points.len() - 1;
+        let way = |a: P2, b: P2| {
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        let piece = self.piece(material);
+        let first = piece.points.len() as u32;
+        let ways: Vec<P2> = (0..=last)
+            .map(|i| way(points[i.saturating_sub(1)], points[(i + 1).min(last)]))
+            .collect();
+        for (p, d) in points.iter().zip(&ways) {
+            for k in 0..N {
+                let (sin, cos) = (k as f32 / N as f32 * TAU).sin_cos();
+                let n = [d[1] * cos, sin, -d[0] * cos];
+                piece.points.push([p[0] + n[0] * radius, n[1] * radius, p[1] + n[2] * radius]);
+                piece.normals.push(n);
+            }
+        }
+        for i in 0..last as u32 {
+            for k in 0..N {
+                let [a, b] = [first + i * N + k, first + i * N + (k + 1) % N];
+                piece.triangles.push([a, b, b + N]);
+                piece.triangles.push([a, b + N, a + N]);
+            }
+        }
+        for (at, sign) in [(0, -1.0), (last, 1.0)] {
+            let start = piece.points.len() as u32;
+            let [x, z] = ways[at];
+            for k in 0..N {
+                piece.points.push(piece.points[(first + at as u32 * N + k) as usize]);
+                piece.normals.push([sign * x, 0.0, sign * z]);
+            }
+            for k in 2..N {
+                let t = [start, start + k - 1, start + k];
+                piece.triangles.push(if sign > 0.0 { t } else { [t[0], t[2], t[1]] });
+            }
+        }
+    }
+
     /// Takes over what another has, moved by `place`, which must not stretch it.
     pub fn add(&mut self, other: Mesh, place: impl Fn(P3) -> P3) {
         let zero = place([0.0; 3]);

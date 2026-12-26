@@ -20,7 +20,7 @@ fn the_examples_of_every_shape_are_a_part() {
         (made.name, numbers.iter().filter(|n| !n.is_empty()).count())
     });
     // Those with a metal area have one pad more.
-    assert_eq!(made.each_ref().map(|m| m.1), [8, 48, 9, 33, 64, 2, 8, 10, 3, 3, 8], "{made:?}");
+    assert_eq!(made.each_ref().map(|m| m.1), [8, 48, 9, 33, 64, 2, 8, 10, 3, 3, 8, 2], "{made:?}");
     assert_eq!(made[0].0, "SOIC-8_3.9x4.9mm_P1.27mm");
 }
 

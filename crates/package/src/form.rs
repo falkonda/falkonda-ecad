@@ -1,7 +1,7 @@
 //! The questions that have to be answered to make a footprint, and the package that follows from
 //! the answers. A window shows them as fields, a command takes them as `key=value`.
 
-use crate::{Density, Made, Package, Pin, Pins, Size, Wrong};
+use crate::{Density, Foot, Made, Package, Pin, Pins, Size, Wrong};
 use std::collections::HashSet;
 use std::fmt;
 
@@ -20,6 +20,7 @@ pub enum Form {
     Tab,
     Upright,
     Joined,
+    Axial,
 }
 
 /// One dimension that a footprint needs.
@@ -69,7 +70,7 @@ const WITHOUT: Field = free("without", "Places without a pin, counted like pins"
 const SKIP: Field = free("skip", "Pin numbers skip these places too", "");
 
 impl Form {
-    pub const ALL: [Form; 11] = [
+    pub const ALL: [Form; 12] = [
         Form::TwoSides,
         Form::FourSides,
         Form::NoLeadTwo,
@@ -81,6 +82,7 @@ impl Form {
         Form::Tab,
         Form::Upright,
         Form::Joined,
+        Form::Axial,
     ];
 
     /// The word for it in commands. Also what names of such footprints start with, if nothing
@@ -98,6 +100,7 @@ impl Form {
             Form::Tab => "TO-252",
             Form::Upright => "TO-220",
             Form::Joined => "PDFN",
+            Form::Axial => "DO-41",
         }
     }
 
@@ -115,6 +118,7 @@ impl Form {
             Form::Tab => "Leads and a wide metal tab: TO-252, TO-263, SOT-223",
             Form::Upright => "Upright on a row of leads: TO-220, TO-247, TO-92",
             Form::Joined => "Metal joined to one row: PowerPAK, TDSON, power MOSFETs of 5 × 6 mm",
+            Form::Axial => "A wire at each end, lying on the board: DO-41, DO-201AD",
         }
     }
 
@@ -131,8 +135,10 @@ impl Form {
             ["TO252", "TO263", "TO268", "SOT223", "SOT89", "DPAK", "D2PAK", "DDPAK", "LFPAK"];
         let upright = ["TO220", "TO247", "TO264", "TO3P", "TO92", "TO126", "TO262", "IPAK"];
         let joined = ["POWERPAK", "SUPERSO8", "TDSON", "TSDSON", "PDFN", "WPAK", "PQFN5X6"];
+        let axial = ["DO35", "DO41", "DO15", "DO27", "DO201", "DO204"];
         Some(match () {
             _ if starts(&joined) => Form::Joined,
+            _ if starts(&axial) => Form::Axial,
             _ if starts(&with_tab) => Form::Tab,
             _ if starts(&upright) => Form::Upright,
             _ if ends(&["QFP"]) => Form::FourSides,
@@ -162,6 +168,7 @@ impl Form {
                         free("pad", "Metal area below, across × along", ""),
                         free("first", "First lead, if it is wider: width × moved inwards", ""),
                         free("flat", "Leads lie flat on the board, without a bend", ""),
+                        free("under", "Leads are bent below the body: SMA, SMB", ""),
                         WITHOUT,
                         SKIP,
                         HEIGHT,
@@ -300,6 +307,16 @@ impl Form {
                     ]
                 }
             }
+            Form::Axial => {
+                const {
+                    &[
+                        needed("body", "Body, length × diameter", "4.2..5.2 x 2..2.7"),
+                        needed("lead", "Diameter of the wires", "0.86"),
+                        needed("pitch", "From hole to hole", "10.16"),
+                        free("height", "Height above the board", "2.7"),
+                    ]
+                }
+            }
             Form::Header => {
                 const {
                     &[
@@ -382,7 +399,11 @@ impl Form {
                 pitch: a.number("pitch")?,
                 pins,
                 middle: a.maybe("pad", |k| a.pair(k))?,
-                is_flat: self == Form::TwoSides && a.yes("flat")?,
+                foot: match self {
+                    Form::TwoSides if a.yes("under")? => Foot::Under,
+                    Form::TwoSides if a.yes("flat")? => Foot::Flat,
+                    _ => Foot::Bent,
+                },
                 first: match self {
                     Form::TwoSides => a.maybe("first", |k| a.pair(k))?,
                     _ => None,
@@ -427,6 +448,12 @@ impl Form {
                 pitch: a.number("pitch")?,
                 rows: a.count("pins")?,
                 behind: a.number("behind")?,
+            }),
+            Form::Axial => Ok(Package::Axial {
+                name,
+                body: a.pair("body")?,
+                lead: a.number("lead")?,
+                pitch: a.number("pitch")?,
             }),
             Form::Joined => Ok(Package::Joined {
                 name,

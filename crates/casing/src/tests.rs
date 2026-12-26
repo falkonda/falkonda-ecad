@@ -13,7 +13,7 @@ pub(crate) fn soic8() -> Casing {
         pins: Pins { rows: 4, columns: 0, pitch: 1.27, gaps: vec![] },
         middle: None,
         first: None,
-        is_flat: false,
+        foot: Foot::Bent,
     })
 }
 
@@ -151,7 +151,42 @@ fn power() -> Vec<Casing> {
         upright(Back::Plate, [15.9, 5.0], 25.0, 5.45, 2.4),
         upright(Back::Round, [4.8, 3.7], 8.0, 1.27, 1.4),
         Casing::NoLead(flat),
+        Casing::GullWing(sma()),
+        Casing::Axial(do41()),
     ]
+}
+
+fn do41() -> Axial {
+    Axial { body: [5.2, 2.7], lead: 0.86, pitch: 10.16 }
+}
+
+fn sma() -> GullWing {
+    GullWing {
+        body: [4.25, 2.6],
+        span: [5.28, 5.28],
+        height: 2.2,
+        standoff: 0.1,
+        lead_width: 1.5,
+        lead_length: 1.14,
+        lead_thickness: 0.23,
+        pins: Pins { rows: 1, columns: 0, pitch: 1.0, gaps: vec![] },
+        middle: None,
+        first: None,
+        foot: Foot::Under,
+    }
+}
+
+/// Diodes with leads below the body are as long as their sheet says, and those with wires go from
+/// hole to hole.
+#[test]
+fn diodes_have_their_size() {
+    let [low, high] = Casing::GullWing(sma()).solid(&["X"]).bounds().unwrap();
+    assert!((high[0] - low[0] - 5.28).abs() < 0.02 && low[2].abs() < 1e-3, "{low:?} {high:?}");
+    assert!((high[2] - 2.2).abs() < 0.02, "{high:?}");
+    let [low, high] = Casing::Axial(do41()).solid(&["X"]).bounds().unwrap();
+    assert!((low[0] + 0.43).abs() < 0.02 && (high[0] - 10.59).abs() < 0.02, "{low:?} {high:?}");
+    assert!((high[2] - 2.72).abs() < 0.04 && low[2] < -3.0, "{low:?} {high:?}");
+    assert!((high[1] - 1.35).abs() < 0.02, "{high:?}");
 }
 
 /// The leads of a transistor end on their pads, the tab too, and nothing stands out further.

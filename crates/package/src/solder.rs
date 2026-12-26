@@ -29,11 +29,18 @@ pub(crate) struct Solder {
 /// The kinds of leads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Lead {
-    GullWing { is_fine: bool },
+    GullWing {
+        is_fine: bool,
+    },
     Flat,
+    /// Bent below the body. The solder that holds is at the outside, as at diodes and tantalum
+    /// capacitors of KiCad.
+    Under,
     None,
     NonePulledBack,
-    Chip { is_small: bool },
+    Chip {
+        is_small: bool,
+    },
 }
 
 impl Solder {
@@ -46,6 +53,9 @@ impl Solder {
                 [(0.15, 0.25, -0.04, 0.1), (0.35, 0.35, -0.02, 0.25), (0.55, 0.45, 0.01, 0.5)]
             }
             Lead::Flat => [(0.1, 0.0, 0.0, 0.1), (0.2, 0.0, 0.0, 0.15), (0.3, 0.0, 0.05, 0.2)],
+            Lead::Under => {
+                [(0.15, 0.0, 0.01, 0.1), (0.35, 0.0, 0.03, 0.25), (0.55, 0.0, 0.05, 0.5)]
+            }
             Lead::None => [(0.2, 0.0, -0.04, 0.1), (0.3, 0.0, -0.04, 0.25), (0.4, 0.0, -0.04, 0.5)],
             Lead::NonePulledBack => {
                 [(-0.05, -0.05, -0.05, 0.1), (0.0, 0.0, 0.0, 0.25), (0.05, 0.05, 0.05, 0.5)]

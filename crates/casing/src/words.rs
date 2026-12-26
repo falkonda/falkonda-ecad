@@ -3,7 +3,8 @@
 //! `gull body=3.9x4.9 span=6x6 height=1.75 standoff=0.15 lead=0.42x0.7x0.21 pitch=1.27 pins=4x0`
 
 use crate::{Antenna, Balls, Casing, Chip, ChipKind, Dual, GullWing, Header, Mask, NoLead, Pins};
-use crate::{Back, Radio, Strip, Tab, Upright};
+use crate::{Axial, Back, Radio, Strip, Tab, Upright};
+use ecad_package::Foot;
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
@@ -63,7 +64,11 @@ impl fmt::Display for Casing {
                 p.pins,
                 middle(&p.middle),
                 p.first.map_or(String::new(), |f| format!(" first={}", list(&f))),
-                if p.is_flat { " flat=1" } else { "" }
+                match p.foot {
+                    Foot::Bent => "",
+                    Foot::Flat => " flat=1",
+                    Foot::Under => " under=1",
+                }
             ),
             Casing::NoLead(p) => write!(
                 f,
@@ -162,6 +167,13 @@ impl fmt::Display for Casing {
                 p.rows,
                 short(p.behind)
             ),
+            Casing::Axial(p) => write!(
+                f,
+                "axial body={} lead={} pitch={}",
+                list(&p.body),
+                short(p.lead),
+                short(p.pitch)
+            ),
             Casing::Radio(p) => write!(
                 f,
                 "radio body={} height={} board={} antenna={} reach={} mask={}{}",
@@ -236,7 +248,11 @@ impl FromStr for Casing {
                     pins: w.pins()?,
                     middle: w.middle()?,
                     first: w.0.contains_key("first").then(|| w.numbers("first")).transpose()?,
-                    is_flat: w.0.get("flat").is_some_and(|j| *j == "1"),
+                    foot: match () {
+                        _ if w.0.get("flat").is_some_and(|j| *j == "1") => Foot::Flat,
+                        _ if w.0.get("under").is_some_and(|j| *j == "1") => Foot::Under,
+                        _ => Foot::Bent,
+                    },
                 })
             }
             "flat" => {
@@ -343,6 +359,10 @@ impl FromStr for Casing {
                     behind,
                 })
             }
+            "axial" => {
+                let ([lead], [pitch]) = (w.numbers("lead")?, w.numbers("pitch")?);
+                Casing::Axial(Axial { body: w.numbers("body")?, lead, pitch })
+            }
             "radio" => {
                 let ([height], [board], [reach]) =
                     (w.numbers("height")?, w.numbers("board")?, w.numbers("reach")?);
@@ -381,6 +401,7 @@ impl Casing {
             Casing::Radio(p) => &mut p.height,
             Casing::Tab(p) => &mut p.height,
             Casing::Upright(p) => &mut p.height,
+            Casing::Axial(p) => &mut p.body[1],
         };
         *height = to;
         self.check().ok()?;
@@ -456,6 +477,7 @@ impl Casing {
             }
             Casing::Tab(p) => p.check().map_err(|e| NotABody(e.to_owned())),
             Casing::Upright(p) => p.check().map_err(|e| NotABody(e.to_owned())),
+            Casing::Axial(p) => p.check().map_err(|e| NotABody(e.to_owned())),
             Casing::Radio(p) => {
                 need(p.body.iter().all(|b| *b > 3.0), "the module is too small")?;
                 need(p.board > 0.1, "its board is too thin")?;
