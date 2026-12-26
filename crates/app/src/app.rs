@@ -1317,8 +1317,10 @@ impl App {
                     self.paste(&t);
                 }
             }
-            Event::KeyUp(Key::Space) => self.space = false,
-            Event::KeyUp(_) => {}
+            Event::KeyUp(key) => {
+                self.space &= key != Key::Space;
+                self.live_key_up(key);
+            }
             Event::Text(t) => {
                 let mut letters = t.chars().flat_map(char::to_lowercase);
                 let first = letters.next().filter(|_| letters.next().is_none());
@@ -1369,6 +1371,7 @@ impl App {
             Event::Create(path) => drop(self.create(&path)),
             Event::LostFocus => {
                 self.space = false;
+                self.let_go_of_keys();
                 self.drag = None;
                 if self.moving.as_ref().is_some_and(|m| m.held) {
                     self.cancel_move();
@@ -1593,7 +1596,7 @@ impl App {
         if key == Key::Escape && self.stop_asking() {
             return;
         }
-        if self.compare_key(key) {
+        if self.live_key(key, mods) || self.compare_key(key) {
             return;
         }
         if self.point_key(key, mods) {
