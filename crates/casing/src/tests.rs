@@ -13,6 +13,7 @@ pub(crate) fn soic8() -> Casing {
         pins: Pins { rows: 4, columns: 0, pitch: 1.27, gaps: vec![] },
         middle: None,
         first: None,
+        is_flat: false,
     })
 }
 
@@ -284,10 +285,14 @@ fn first_lead_and_turned_metal_stay_in_the_words() {
                pitch=1.9 pins=2x0 first=0.825x0.2";
     let dfn =
         "flat body=1x1 height=0.4 lead=0.25x0.25x0.1 pitch=0.65 pins=2x0 middle=0.48x0.48 turned=1";
-    for words in [sot, dfn] {
+    let flat = "gull body=1.2x1.6 span=1.6x1.6 height=0.56 standoff=0.02 lead=0.22x0.3x0.13 \
+                pitch=0.5 pins=3x0 flat=1";
+    assert!(flat.parse::<Casing>().unwrap().solid(&["X"]).bounds().is_some());
+    for words in [sot, dfn, flat] {
         let casing: Casing = words.parse().unwrap();
         assert_eq!(casing.to_string().parse::<Casing>().unwrap(), casing);
         let lines = casing.to_string();
-        assert!(lines.contains("first=0.825x0.2") || lines.contains("turned=1"), "{lines}");
+        let says = ["first=0.825x0.2", "turned=1", "flat=1"];
+        assert!(says.iter().any(|w| lines.contains(w)), "{lines}");
     }
 }

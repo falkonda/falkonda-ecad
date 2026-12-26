@@ -349,6 +349,7 @@ fn chip(f: &Footing) -> Option<Placed> {
             pins,
             middle: below,
             first: None,
+            is_flat: false,
         })
     };
     casing.check().ok()?;

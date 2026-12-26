@@ -58,6 +58,8 @@ pub(crate) enum Shape {
     /// A rectangle without its corner that is nearest to the middle of the part, cut this far along
     /// both sides.
     Cut(f64),
+    /// The same with the corner at the inner end that is beside the contacts of the next side.
+    CutBeside(f64),
     /// A rectangle that is turned by 45°. The area is that of the rectangle before it was turned.
     Turned,
 }
@@ -327,7 +329,7 @@ impl Pad {
             Shape::Round if size.0 == size.1 => "circle",
             Shape::Round => "oval",
             Shape::Rounded => "roundrect",
-            Shape::Cut(_) => "custom",
+            Shape::Cut(_) | Shape::CutBeside(_) => "custom",
             Shape::Rect | Shape::Turned => "rect",
         };
         let place = |at: Point, size: Point| {
@@ -336,8 +338,8 @@ impl Pad {
         let number = quoted(&self.number);
         // KiCad adds this rectangle to a free shape, so it is one that lies inside.
         let anchor = match self.shape {
-            Shape::Cut(by) if size.0 > size.1 => (size.0 - 2.0 * by, size.1),
-            Shape::Cut(by) => (size.0, size.1 - 2.0 * by),
+            Shape::Cut(by) | Shape::CutBeside(by) if size.0 > size.1 => (size.0 - 2.0 * by, size.1),
+            Shape::Cut(by) | Shape::CutBeside(by) => (size.0, size.1 - 2.0 * by),
             _ => size,
         };
         let _ = write!(out, "(pad {number} {kind} {shape} {}", place(at, anchor));
@@ -352,9 +354,14 @@ impl Pad {
         if self.shape == Shape::Rounded {
             let _ = write!(out, "(roundrect_rratio {})", mm(ratio));
         }
-        if let Shape::Cut(by) = self.shape {
-            // Towards the middle of the part.
+        if let Shape::Cut(by) | Shape::CutBeside(by) = self.shape {
+            // Towards the middle of the part, or along the row away from it.
             let (x, y) = (-at.0.signum() * size.0 / 2.0, -at.1.signum() * size.1 / 2.0);
+            let (x, y) = match self.shape {
+                Shape::Cut(_) => (x, y),
+                _ if size.0 > size.1 => (x, -y),
+                _ => (-x, y),
+            };
             let (dx, dy) = (by * x.signum(), by * y.signum());
             let corners = [(x - dx, y), (x, y - dy), (x, -y), (-x, -y), (-x, y)];
             out.push_str("(options (clearance outline) (anchor rect)) (primitives (gr_poly (pts");

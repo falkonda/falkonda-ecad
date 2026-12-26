@@ -161,6 +161,7 @@ impl Form {
                         needed("pitch", "Pitch", "1.27"),
                         free("pad", "Metal area below, across × along", ""),
                         free("first", "First lead, if it is wider: width × moved inwards", ""),
+                        free("flat", "Leads lie flat on the board, without a bend", ""),
                         WITHOUT,
                         SKIP,
                         HEIGHT,
@@ -381,7 +382,7 @@ impl Form {
                 pitch: a.number("pitch")?,
                 pins,
                 middle: a.maybe("pad", |k| a.pair(k))?,
-                is_flat: false,
+                is_flat: self == Form::TwoSides && a.yes("flat")?,
                 first: match self {
                     Form::TwoSides => a.maybe("first", |k| a.pair(k))?,
                     _ => None,

@@ -54,7 +54,7 @@ impl fmt::Display for Casing {
         match self {
             Casing::GullWing(p) => write!(
                 f,
-                "gull body={} span={} height={} standoff={} lead={} {}{}{}",
+                "gull body={} span={} height={} standoff={} lead={} {}{}{}{}",
                 list(&p.body),
                 list(&p.span),
                 short(p.height),
@@ -62,7 +62,8 @@ impl fmt::Display for Casing {
                 list(&[p.lead_width, p.lead_length, p.lead_thickness]),
                 p.pins,
                 middle(&p.middle),
-                p.first.map_or(String::new(), |f| format!(" first={}", list(&f)))
+                p.first.map_or(String::new(), |f| format!(" first={}", list(&f))),
+                if p.is_flat { " flat=1" } else { "" }
             ),
             Casing::NoLead(p) => write!(
                 f,
@@ -235,6 +236,7 @@ impl FromStr for Casing {
                     pins: w.pins()?,
                     middle: w.middle()?,
                     first: w.0.contains_key("first").then(|| w.numbers("first")).transpose()?,
+                    is_flat: w.0.get("flat").is_some_and(|j| *j == "1"),
                 })
             }
             "flat" => {
