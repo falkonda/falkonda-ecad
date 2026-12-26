@@ -1,4 +1,4 @@
-//! Puts one of each footprint that data sheets give on a board, to look at them in 3D or to check
+//! Puts one of each footprint that data sheets give without a question on a board, to look at them in 3D or to check
 //! them with KiCad: `board BOARD.kicad_pcb FILE.pdf...`
 
 use ecad_package::Density;
@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let is_new = |f: &ecad_package::Made| {
                 !parts.iter().any(|(_, g): &(String, ecad_package::Made)| g.name == f.name)
             };
-            if let Some(f) = p.footprint.filter(is_new) {
+            if let Some(f) = p.footprint.filter(|f| p.open.is_empty() && is_new(f)) {
                 parts.push((p.name, f));
             }
         }
