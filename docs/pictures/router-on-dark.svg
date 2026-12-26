@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 430" role="img" aria-label="41 boards routed again. Open connections: 381 before, 6 with Falkonda. Rule violations: 1,650 before, 4 with Falkonda. Track: 138.0 m before, 110.5 m with Falkonda. Vias: 12,524 before, 7,244 with Falkonda." font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans,Helvetica,Arial,sans-serif">
+<rect x="230" y="4" width="12" height="12" rx="2" fill="#3D444D"/><text x="250" y="15" font-size="15" fill="#9198A1">As people laid them</text>
+<rect x="412" y="4" width="12" height="12" rx="2" fill="#F24A1D"/><text x="432" y="15" font-size="15" fill="#9198A1">Falkonda</text>
+<text x="0" y="75" font-size="18" font-weight="600" fill="#F0F6FC">Connections left open</text>
+<text x="0" y="97" font-size="14" fill="#9198A1">of 12,088</text>
+<rect x="230" y="48" width="640" height="26" rx="3" fill="#3D444D"/><text x="882" y="67" font-size="17" fill="#9198A1">381</text>
+<rect x="230" y="80" width="10.1" height="26" rx="3" fill="#F24A1D"/><text x="252.1" y="100" font-size="20" font-weight="700" fill="#F0F6FC">6</text>
+<text x="0" y="173" font-size="18" font-weight="600" fill="#F0F6FC">Rule violations</text>
+<text x="0" y="195" font-size="14" fill="#9198A1">found by KiCad 11</text>
+<rect x="230" y="146" width="640" height="26" rx="3" fill="#3D444D"/><text x="882" y="165" font-size="17" fill="#9198A1">1,650</text>
+<rect x="230" y="178" width="3.0" height="26" rx="1" fill="#F24A1D"/><text x="245.0" y="198" font-size="20" font-weight="700" fill="#F0F6FC">4</text>
+<text x="0" y="283" font-size="18" font-weight="600" fill="#F0F6FC">Length of track</text>
+<rect x="230" y="244" width="640" height="26" rx="3" fill="#3D444D"/><text x="882" y="263" font-size="17" fill="#9198A1">138.0 m</text>
+<rect x="230" y="276" width="512.5" height="26" rx="3" fill="#F24A1D"/><text x="754.5" y="296" font-size="20" font-weight="700" fill="#F0F6FC">110.5 m</text>
+<text x="0" y="381" font-size="18" font-weight="600" fill="#F0F6FC">Vias</text>
+<rect x="230" y="342" width="640" height="26" rx="3" fill="#3D444D"/><text x="882" y="361" font-size="17" fill="#9198A1">12,524</text>
+<rect x="230" y="374" width="370.2" height="26" rx="3" fill="#F24A1D"/><text x="612.2" y="394" font-size="20" font-weight="700" fill="#F0F6FC">7,244</text>
+</svg>
