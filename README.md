@@ -97,8 +97,8 @@ sudo apt install build-essential pkg-config libasound2-dev
 Then, in about 10 minutes on 4 cores (the `export` line keeps it from taking much longer):
 
 ```sh
-git clone https://github.com/roskuttan/kicad-rust
-cd kicad-rust
+git clone https://github.com/roskuttan/falkonda
+cd falkonda
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 cargo build --release -p ecad-app -p ecad-cli
 target/release/ecad-app
@@ -138,7 +138,7 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 
 You don't need to know Rust. What helps most:
 
-- **Open one of your boards** and [tell us](https://github.com/roskuttan/kicad-rust/issues/new/choose) what is
+- **Open one of your boards** and [tell us](https://github.com/roskuttan/falkonda/issues/new/choose) what is
   wrong, ugly or hard to find.
 - **Compare with the real world:** you have a board on your desk that we can simulate? Measure it.
 - **Try it on Windows or macOS** and say what happens.

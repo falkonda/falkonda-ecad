@@ -1,5 +1,5 @@
 # 3D board view
-On kicad-rust main since 2026-12-25: `ecad-solid` (PR 19), `ecad-space` (PR 22), `ecad-render3d` (PR 36), shown in the app window (PR 44, `crates/app/src/space.rs`, Alt 3).
+On falkonda main since 2026-12-25: `ecad-solid` (PR 19), `ecad-space` (PR 22), `ecad-render3d` (PR 36), shown in the app window (PR 44, `crates/app/src/space.rs`, Alt 3).
 
 - `solid`: reads STEP (kernel OCCT-Rust, as in PartScript, git dependency, about 220 MB to download, plus an own parser and a simple mesher as fallback) and VRML 1 and 2 into coloured triangles.
 - `space`: the board as a body, holes, where models stand; `Shelf` reads models in the background (on the app's shared threads, a few at a time) and keeps them on disk. Raise `VERSION` in `shelf.rs` whenever `ecad-solid` gives other triangles, or old ones stay in the cache.
