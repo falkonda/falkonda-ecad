@@ -48,6 +48,7 @@ pub mod spot;
 pub mod state;
 pub mod tall;
 pub mod tidy;
+pub mod through;
 pub mod trial;
 pub mod unit;
 pub mod wish;

@@ -27,4 +27,4 @@ is overridden: what can't be kept is an error in the check, with the reason.
 
 ## Next
 - In the window: areas with a height of their own (`max 5 mm`) drawn by hand, and the heights of parts.
-- Heights of the case itself, from its 3D model.
+- Heights of a case that is no box, from its 3D model. (A case made in the CAD app hands its height over: `fit_case.rs`.)

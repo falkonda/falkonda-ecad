@@ -398,7 +398,7 @@ impl Document {
 }
 
 /// The part of a line inside a picture of this size, if there is any.
-fn clipped(ends: [[f64; 2]; 2], size: [f64; 2]) -> Option<[[f64; 2]; 2]> {
+pub(crate) fn clipped(ends: [[f64; 2]; 2], size: [f64; 2]) -> Option<[[f64; 2]; 2]> {
     let [a, b] = ends;
     let (mut from, mut to) = (0.0f64, 1.0f64);
     for i in 0..2 {

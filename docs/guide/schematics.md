@@ -35,5 +35,5 @@ U5 pin 2 VCC: capacitor 100nF to ground
 
 ```sh
 ecad erc my-board.kicad_sch        # electrical check
-ecad mistakes my-board.kicad_sch   # swapped lines, missing pull-ups, levels that are too high
+ecad mistakes my-board.kicad_sch   # swapped lines, missing pull-ups, levels that are too high, battery plugs that can be swapped
 ```

@@ -151,6 +151,8 @@ impl App {
     pub(crate) fn copper_is_back(&mut self, unsure: bool) {
         if let Some(doc) = &mut self.doc {
             (doc.filling.old, doc.filling.due) = (unsure, None);
+            // The next change would get the number of the one that was taken back, and its tracks.
+            doc.filling.before = None;
         }
     }
 

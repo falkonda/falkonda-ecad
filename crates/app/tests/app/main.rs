@@ -18,6 +18,7 @@ mod earlier;
 mod fanout;
 mod filling;
 mod film;
+mod fit_case;
 mod guide;
 mod hand;
 mod inside;

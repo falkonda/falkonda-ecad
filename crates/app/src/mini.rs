@@ -208,6 +208,56 @@ impl Mini {
     }
 }
 
+/// The same small drawing as red, green, blue and opacity, for a program that shows the boards on a
+/// page of its own. The longer side leaves some room. `None` if there is nothing to see. This takes
+/// a moment, so it belongs on a thread of its own, and leaves the colours of that thread changed.
+pub fn picture(
+    path: &Path,
+    size: [usize; 2],
+    shade: theme::Shade,
+    ground: [u8; 3],
+) -> Option<Vec<u8>> {
+    let mini = Mini::of(path)?;
+    theme::wear(shade, Arc::new(shade.look()));
+    let [wide, high] = size;
+    let mut to = vec![ground.map(|c| f32::from(c) / 255.0); wide * high];
+    let [w, h] = mini.size.map(|v| v.max(1e-3));
+    let k = (wide as f32 * 0.86 / w).min(high as f32 * 0.86 / h);
+    let middle = [wide as f32 / 2.0, high as f32 / 2.0];
+    for s in &mini.strokes {
+        let at = [0, 1].map(|i| middle[i] + s.center[i] * k);
+        let along = s.along.map(|v| v * k);
+        let long = along[0].hypot(along[1]);
+        let turn = if long > 0.0 { along.map(|v| v / long) } else { [1.0, 0.0] };
+        // Never thinner than a pixel, but fainter, as on the screen.
+        let faint = (2.0 * s.across * k).min(1.0);
+        let half = [long.max(0.5), (s.across * k).max(0.5)];
+        let round = half[0].min(half[1]);
+        let [r, g, b, a] = s.what.color().rgba();
+        let reach = half[0].hypot(half[1]) + 1.0;
+        let span = |c: f32, most: usize| {
+            ((c - reach).max(0.0) as usize)..((c + reach).ceil().max(0.0) as usize).min(most)
+        };
+        for y in span(at[1], high) {
+            for x in span(at[0], wide) {
+                let d = [x as f32 + 0.5 - at[0], y as f32 + 0.5 - at[1]];
+                let own = [d[0] * turn[0] + d[1] * turn[1], d[1] * turn[0] - d[0] * turn[1]];
+                let q = [0, 1].map(|i| own[i].abs() - half[i] + round);
+                let far = q[0].max(0.0).hypot(q[1].max(0.0)) + q[0].max(q[1]).min(0.0) - round;
+                let cover = (0.5 - far).clamp(0.0, 1.0) * faint * a;
+                if cover > 0.0 {
+                    let p = &mut to[y * wide + x];
+                    for (c, new) in p.iter_mut().zip([r, g, b]) {
+                        *c += (new - *c) * cover;
+                    }
+                }
+            }
+        }
+    }
+    let byte = |c: f32| (c * 255.0).round() as u8;
+    Some(to.iter().flat_map(|p| [byte(p[0]), byte(p[1]), byte(p[2]), 255]).collect())
+}
+
 fn middle(b: &Bar) -> Pt {
     pt(b.center[0], b.center[1])
 }

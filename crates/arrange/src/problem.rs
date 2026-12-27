@@ -8,6 +8,7 @@ use crate::cover::cover;
 use crate::edge::{EdgeWish, Facing, facing, notch};
 use crate::heat::{Warming, warmings};
 use crate::held;
+use crate::through::{Through, has_field, throughs};
 use crate::shield::{Cover, covers};
 use crate::frame::{Outline, frame, holes_to_corners, heaped};
 use crate::labels::names_of;
@@ -155,6 +156,10 @@ pub struct Problem {
     /// What goes under metal shields.
     pub covers: Vec<Cover>,
     pub covers_of: Vec<Vec<u32>>,
+    /// Pads that need a via between them if they are on different sides, and how large that is.
+    pub throughs: Vec<Through>,
+    pub throughs_of: Vec<Vec<u32>>,
+    pub via_size: Nm,
     /// For each net, its pins. Empty for nets that a plane feeds.
     pub pins_of: Vec<Vec<u32>>,
     /// What needs a wider gap than all other copper, if anything does.
@@ -243,12 +248,16 @@ struct Builder {
     track_layers: u32,
     /// The room that a via takes with its clearance, if there is to be room for vias beside pads.
     via: Option<Nm>,
+    /// Only chips with fine pins get that room, and not small parts.
+    only_chips: bool,
 }
 
 /// So many millimetres of a chip's side for a pin need no room for vias of their own.
 const FINE: f64 = 0.66;
 /// Room for vias is only left if the parts with it do not cover more than this of a drawn board.
 const CROWDED: f64 = 0.55;
+/// The same if only chips with fine pins get it.
+const CROWDED_AT_CHIPS: f64 = 0.65;
 /// If they cover more than this of a side, there is no room for all of them there, and they go to both.
 const FULL: f64 = 0.75;
 /// Only parts smaller than this, in mm², go to the other side: the board is soldered twice, and what is there
@@ -438,7 +447,7 @@ impl Builder {
             shape.boxes[on] = joined(std::mem::take(&mut shape.boxes[on]));
             shape.inside.extend(shape.boxes[on].iter().map(|b| (on as u8, *b)));
         }
-        if let Some(via) = self.via.filter(|_| !copper.is_empty()) {
+        if let Some(via) = self.via.filter(|_| !copper.is_empty() && !(self.only_chips && kind.is_passive())) {
             let room = way_out(kind, &shape.pins, copper, via);
             match (shape.boxes[side].as_mut_slice(), room.as_slice()) {
                 ([own], [room]) if kind.is_passive() => *own = own.union(*room),
@@ -687,8 +696,10 @@ impl Problem {
             hole_clearance: setup.hole_clearance,
             track_layers,
             via: None,
+            only_chips: false,
         };
-        let via = class(0).get(Size::ViaDiameter).unwrap_or(600_000).max(setup.via_diameter) + clearance;
+        let via_size = class(0).get(Size::ViaDiameter).unwrap_or(600_000).max(setup.via_diameter);
+        let via = via_size + clearance;
 
         let pieces = held::pieces(board);
         let held: HashSet<NodeId> = pieces.iter().filter(|p| p.holds()).flat_map(|p| p.parts.iter().copied()).collect();
@@ -721,6 +732,14 @@ impl Problem {
             parts = parts_of(board, &roles, options, &stays, &builder, has_no_outline);
             heights.choose_sides(&mut parts);
             let is_full = options.only.is_none() && covered(&parts) > FULL;
+            if !options.tight {
+                // Tracks from fine pins find no other way, those from small parts mostly do.
+                let mut with_room = parts_of(board, &roles, options, &stays, &Builder { via: Some(via), only_chips: true, ..builder }, has_no_outline);
+                heights.choose_sides(&mut with_room);
+                if covered(&with_room) < CROWDED_AT_CHIPS {
+                    parts = with_room;
+                }
+            }
             could_spill = is_full && !options.spills && covered(&parts) < 1.0;
             if is_full && !could_spill {
                 let may = |p: &&mut Part| !p.is_fixed && p.may_flip() && p.area < LIGHT && !matches!(p.kind, Kind::Connector | Kind::Switch | Kind::Battery | Kind::TestPoint | Kind::Led);
@@ -805,14 +824,22 @@ impl Problem {
             blocks: Vec::new(),
         };
         let own = |(i, p): (usize, &Part)| (0..p.pads.len()).map(move |k| (i as u32, k as u32)).collect::<Vec<_>>();
-        let owner = parts.iter().enumerate().flat_map(own).collect();
+        let owner: Vec<(u32, u32)> = parts.iter().enumerate().flat_map(own).collect();
         let mut pins_of = vec![Vec::new(); layout.nets.len()];
         for (i, pin) in layout.pins.iter().enumerate() {
             if let Some(net) = pin.net.filter(|&n| !layout.nets[n as usize].plane) {
                 pins_of[net as usize].push(i as u32);
             }
         }
+        let throughs = throughs(&parts, &layout, &pins_of, &owner);
+        let mut throughs_of = vec![Vec::new(); parts.len()];
+        for (i, t) in throughs.iter().enumerate() {
+            t.parts.iter().for_each(|&p| throughs_of[p as usize].push(i as u32));
+        }
         let mut problem = Problem {
+            throughs,
+            throughs_of,
+            via_size,
             pulls_of: vec![Vec::new(); parts.len()],
             warmings: Vec::new(),
             warmings_of: vec![Vec::new(); parts.len()],
@@ -1015,14 +1042,8 @@ fn under_chips(board: &Board, roles: &Roles, parts: &mut [Part]) {
     let has_back = [FRONT, BACK].iter().all(|&side| parts.iter().filter(is_small).any(|p| p.stands_on() == side));
     let copper = board.layers.iter().filter(|l| l.layer.is_copper()).count();
     let has_field: Vec<bool> = parts.iter().map(|p| {
-        let (pins, r) = (&p.shapes[0].pins, p.shapes[0].copper);
-        let is_inside = |q: &&PinShape| {
-            let deep = r.size().0.min(r.size().1) as f64 / 5.0;
-            let near = [q.at.x - r.min.x, r.max.x - q.at.x, q.at.y - r.min.y, r.max.y - q.at.y];
-            f64::from(near.into_iter().min().unwrap_or(0)) > deep
-        };
         let is_chip = matches!(p.kind, Kind::Chip | Kind::Regulator);
-        is_chip && copper > 2 && pins.len() >= FIELD[usize::from(has_back)] && pins.iter().filter(is_inside).count() * 5 > pins.len()
+        is_chip && copper > 2 && p.shapes[0].pins.len() >= FIELD[usize::from(has_back)] && has_field(p)
     }).collect();
     for b in roles.bonds.iter().filter(|b| matches!(b.kind, BondKind::Decoupling | BondKind::Bulk)) {
         let part = &mut parts[b.from.part as usize];
@@ -1173,5 +1194,34 @@ mod tests {
         let pins = [pin(-0.5, 0.0, (0.25, 0.3)), pin(0.5, 0.0, (0.25, 0.3))];
         let room = way_out(Kind::Resistor, &pins, around(&pins), 600_000);
         assert_eq!(room, [Rect { min: pt(-1_050_000, -300_000), max: pt(1_050_000, 300_000) }]);
+    }
+
+    #[test]
+    fn fine_pins_keep_their_room_longer_than_small_parts() {
+        let pad = |n: usize, x: f64, y: f64, w: f64, h: f64| format!(r#"(pad "{n}" smd rect (at {x} {y}) (size {w} {h}) (layers "F.Cu") (net "S{n}"))"#);
+        let yard = |w: f64, h: f64| format!(r#"(fp_rect (start -{w} -{h}) (end {w} {h}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))"#);
+        let part = |lib: &str, name: &str, more: &str| format!(
+            r#"(footprint "{lib}" (layer "F.Cu") (at 5 5) (property "Reference" "{name}" (at 0 0) (layer "F.Fab")) (property "Value" "x" (at 0 0) (layer "F.Fab")) {more})"#
+        );
+        let pins: String = (0..24).map(|i| pad(i + 1, if i < 12 { -3.5 } else { 3.5 }, f64::from(i as u32 % 12) * 0.5 - 2.75, 0.9, 0.25)).collect();
+        let chip = part("Package_SO:TSSOP-24", "U1", &(yard(4.0, 4.0) + &pins));
+        let small: String = (1..=20).map(|i| part("Resistor_SMD:R_0603", &format!("R{i}"), &(yard(1.5, 0.75) + &pad(i, -0.8, 0.0, 0.8, 0.9) + &pad(i + 1, 0.8, 0.0, 0.8, 0.9)))).collect();
+        // How wide the chip and a resistor are on a board of this height.
+        let widths = |high: f64| {
+            let board = Board::parse(format!(
+                r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+                (gr_rect (start 0 0) (end 15 {high}) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {chip}{small})"#
+            )).unwrap();
+            let problem = Problem::new(&board, Roles::of(&board), &Options::default());
+            [0, 1].map(|i| {
+                let bounds = problem.parts[i].shapes[0].bounds[FRONT];
+                bounds.size().0 as f64 / 1e6
+            })
+        };
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 0.1 && (a[1] - b[1]).abs() < 0.1;
+        let all: Vec<_> = [30.0, 19.0, 12.0].into_iter().map(widths).collect();
+        let (plenty, some, none) = (all[0], all[1], all[2]);
+        assert!(plenty[0] > none[0] + 1.0 && plenty[1] > none[1] + 0.15, "{all:?}");
+        assert!(near(some, [plenty[0], none[1]]), "{all:?}");
     }
 }

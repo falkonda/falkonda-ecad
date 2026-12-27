@@ -175,7 +175,7 @@ impl App {
                 std::fs::create_dir_all(&folder)?;
                 files.iter().try_for_each(|f| std::fs::write(folder.join(&f.name), &f.bytes))
             };
-            if send.send(write().map_err(|e: std::io::Error| e.to_string())).is_ok() {
+            if send.send(write().map_err(|e: std::io::Error| crate::unread::unwritten(&e))).is_ok() {
                 wake();
             }
         });

@@ -1341,3 +1341,27 @@ fn the_name_of_a_large_part_stays_with_it() {
     let own = labels::body(&board.footprints[0])[0];
     assert!(!l.hide && labels::gap(&own, &Rect::of([l.to])) < 9.0, "{l:?}");
 }
+
+/// Resistors on the back of a chip with a field of pins, between two of its signals each.
+#[test]
+fn parts_on_the_back_leave_room_for_vias() {
+    let resistor = |i: usize, a: usize, b: usize| {
+        let pad = |k: usize, net: usize| format!(r#"(pad "{}" smd rect (at {} 0) (size 0.54 0.64) (layers "B.Cu") (net "S{net}"))"#, k + 1, k as f64 * 1.02 - 0.51);
+        format!(
+            r#"(footprint "Resistor_SMD:R_0402" (layer "B.Cu") (at {i} 5) (property "Reference" "R{i}" (at 0 0) (layer "B.SilkS")) (property "Value" "100" (at 0 0) (layer "B.Fab"))
+            (fp_rect (start -0.93 -0.47) (end 0.93 0.47) (stroke (width 0.05) (type solid)) (fill no) (layer "B.CrtYd")) {}{})"#, pad(0, a), pad(1, b),
+        )
+    };
+    let text = ball_grid(r#"(4 "In1.Cu" signal) (6 "In2.Cu" signal)"#).doc.write(Default::default());
+    let more = [resistor(1, 0, 1), resistor(2, 5, 10), resistor(3, 9, 14)].concat();
+    let (board, found) = placed(Board::parse(format!("{}{more})", text.trim_end().strip_suffix(')').unwrap())).unwrap());
+    assert!(found.no_room.is_empty());
+    let chip = board.footprints.iter().find(|f| f.reference() == "U1").unwrap();
+    for f in board.footprints.iter().filter(|f| f.reference().starts_with('R')) {
+        for p in &f.pads {
+            // Half of both pads is not nearly enough if a via is to be between them.
+            let near = chip.pads.iter().filter(|q| q.net == p.net).map(|q| q.position.distance(p.position) / 1e6).fold(f64::INFINITY, f64::min);
+            assert!((0.7..3.0).contains(&near), "{} {}: {near}", f.reference(), p.number);
+        }
+    }
+}

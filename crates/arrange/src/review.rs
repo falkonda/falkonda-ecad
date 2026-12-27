@@ -336,6 +336,8 @@ impl Judge<'_> {
             let away = gap(&self.pin(p.parts[0], p.pins[0]), &self.pin(p.parts[1], p.pins[1]));
             let key = match p.kind {
                 BondKind::Decoupling => (p.parts[1], p.pins[1]),
+                // A loop is as good as its worst end.
+                BondKind::HotLoop => (p.parts[0], p.pins[0]),
                 _ => (p.parts[0], u32::MAX),
             };
             let new = (away, p.kind, p.parts);
