@@ -271,3 +271,47 @@ fn the_search_on_a_board_finds_sheets() {
     assert!(!p.sees_board());
     assert_eq!(p.sheet(), "Power");
 }
+
+#[test]
+fn jobs_of_the_board_can_be_asked_for_in_the_schematic() {
+    use ecad_app::app::Command;
+    let (mut p, _) = Person::with_project("board-jobs");
+    p.does(Event::Resize([1600, 1000]));
+    p.wait(1.0);
+    assert!(!p.sees_board());
+    assert!(!p.asks_for_files().is_empty());
+    assert!(p.sees_board());
+    // Right after a change they already speak of it.
+    let on_board = |all: &[String]| all.iter().find(|d| d.contains("not on the board")).cloned();
+    while p.app.guide.is_behind() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        p.wait(0.01);
+    }
+    p.presses(Key::Escape);
+    let before = on_board(&p.asks_for_files());
+    p.presses(Key::Escape);
+    p.clicks(40.0, 20.0);
+    assert_eq!(p.has(), ["Part on the front  R2"]);
+    p.app.run(Command::Delete);
+    let after = on_board(&p.asks_for_files());
+    assert!(after.is_some() && after != before, "{before:?} {after:?}");
+
+    // With nothing there, they say how to begin.
+    let dir = std::env::temp_dir().join(format!("ecad-no-parts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut p, _) = Person::with_project("no-parts");
+    p.does(Event::Create(dir.join("New")));
+    while p.app.is_loading() || p.app.is_loading_other() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        p.wait(0.01);
+    }
+    for c in [Command::Number, Command::Tidy, Command::Usual, Command::Make, Command::Route] {
+        p.app.notice = None;
+        p.app.run(c);
+        p.wait(0.1);
+        let says = p.app.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default();
+        let begins = ["There are no parts yet", "The board is still empty"];
+        assert!(begins.iter().any(|b| says.starts_with(b)), "{c:?}: {says}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -343,7 +343,7 @@ fn alike(group: &[Finding]) -> Vec<Range<usize>> {
 }
 
 /// Whether nothing was put on the board yet.
-fn is_blank(b: &Board) -> bool {
+pub(crate) fn is_blank(b: &Board) -> bool {
     b.footprints.is_empty() && b.tracks.is_empty() && b.vias.is_empty() && b.zones.is_empty() && b.shapes.is_empty()
 }
 

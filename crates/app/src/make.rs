@@ -187,7 +187,9 @@ impl App {
         if making.order.is_none() && making.looking.is_none() {
             making.looking = self.look_at_order();
         }
-        match making.looking.as_ref().map(Receiver::try_recv) {
+        // What is still missing from the schematic is known once the guide has seen the last change.
+        let looking = making.looking.as_ref().filter(|_| !self.guide.is_behind());
+        match looking.map(Receiver::try_recv) {
             Some(Ok(mut order)) => {
                 order.doubts.extend(self.not_on_board());
                 let wrong = self.wrong_in_schematic().map(|w| Doubt {
