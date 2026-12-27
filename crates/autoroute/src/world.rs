@@ -202,7 +202,7 @@ impl<'a> World<'a> {
             if t.net == p.net && t.net != 0 || t.layers & p.layers == 0 {
                 return true;
             }
-            if !(if is_via { t.stops_vias } else { t.stops(p.half) }) {
+            if !(if is_via { t.stops_via(&task.classes[class], 2.0 * p.half) } else { t.stops(p.half) }) {
                 return true;
             }
             let gap = task.gap(t, class);

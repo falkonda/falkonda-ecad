@@ -456,7 +456,7 @@ impl Maps {
             self.shift = all.collect();
         }
         for via in &mut self.vias {
-            let walls = walls_of(task).filter(|t| t.stops_vias);
+            let walls = walls_of(task).filter(|t| t.stops_via(&task.classes[via.class], via.size.width));
             let walls = walls.map(|t| (t, task.via_reach(t, via.class, via.size), task.via_air(t, via.class, via.size)));
             let before = old.and_then(|o| o.vias.iter().find(|v| (v.class, v.size) == (via.class, via.size)));
             let wishes = middles_of_pads(task, grid, via);
@@ -507,7 +507,7 @@ impl Maps {
             draw_walls(&shadows, shift, &walls, cells, true);
         }
         for via in &mut self.vias {
-            let things = walls_of(task).filter(|t| t.stops_vias);
+            let things = walls_of(task).filter(|t| t.stops_via(&task.classes[via.class], via.size.width));
             let reach = |t| vec![task.via_reach(t, via.class, via.size) - SLACK];
             let air = |t| vec![task.via_air(t, via.class, via.size)];
             let walls: Vec<Wall> = things.map(|thing| Wall { thing, reach: reach(thing), air: air(thing) }).collect();
