@@ -540,3 +540,21 @@ fn what_one_can_do_is_found_before_what_one_can_read() {
     assert!(p.app.palette.is_none());
     assert!(p.app.track_note().is_some_and(|n| n.starts_with("Track ")));
 }
+
+#[test]
+fn a_change_that_was_taken_back_adds_no_tracks_to_the_next() {
+    let mut p = Person::new();
+    p.clicks(10.0, 10.0);
+    p.wait(1.0);
+    p.drags([10.0, 10.0], [10.0, 13.0]);
+    p.command('z');
+    p.presses(Key::Letter('m'));
+    p.presses(Key::Letter('t'));
+    p.clicks(10.0, 13.0);
+    // The copper follows in the background.
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        p.wait(0.01);
+    }
+    assert_eq!(p.tracks(Layer::F_CU), [[[12.0, 10.0], [28.0, 10.0]]]);
+}

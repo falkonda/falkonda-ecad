@@ -593,6 +593,8 @@ pub struct App {
     /// The app is a tab of another program, which has the logo and the start screen. A second design
     /// goes into a tab of its own.
     pub inside: bool,
+    /// What the case around the board asks for, until the board is read.
+    pub(crate) order: Option<crate::fit_case::Order>,
     /// The colours of that program, which win over those of the preferences.
     pub(crate) outer_shade: Option<theme::Shade>,
 }
@@ -709,6 +711,7 @@ impl App {
             rescue: None,
             recovering: Vec::new(),
             inside: false,
+            order: None,
             outer_shade: None,
         }
     }
@@ -1227,6 +1230,7 @@ impl App {
         self.now = now;
         self.finish_loading();
         self.finish_loading_other();
+        self.fit_to_case();
         self.keep_work();
         self.give_usual();
         self.follow_path();

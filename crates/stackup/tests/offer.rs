@@ -65,7 +65,7 @@ fn slow_boards_get_two_layers() {
     let slow = joined(&["GND", "+3V3", "SDA", "SCL", "LED"]);
     let offer = of(&slow);
     assert_eq!(offer.best().layers(), 2);
-    assert!(offer.best().why.ends_with("connections fit, and nothing on this board needs more"));
+    assert!(offer.best().why.ends_with("every connection fits, and nothing on this board needs more"));
     let four = &offer.choices[1].why;
     assert!(four.contains("mm below the tracks instead of 1.5, so they radiate"), "{four}");
     assert!(!offer.best().is_controlled);

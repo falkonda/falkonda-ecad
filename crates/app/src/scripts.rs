@@ -10,6 +10,7 @@ use crate::line::Line;
 use crate::text::Boldness;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, TextStyle, Ui, id, text};
+use crate::unread::unwritten;
 use ecad_board::Board;
 use ecad_schematic::{Design, Nets};
 use ecad_script::Answer;
@@ -546,7 +547,7 @@ impl App {
                     "Another program had changed it: that text is in the list under Not saved";
                 self.tell(format!("Saved {name}. {text}"), false);
             }
-            Err(e) => self.tell(format!("The script cannot be saved: {e}"), true),
+            Err(e) => self.tell(format!("The script cannot be saved: {}", unwritten(&e)), true),
         }
     }
 

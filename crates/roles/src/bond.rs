@@ -204,6 +204,7 @@ impl<'a> Finder<'a> {
     fn regulators(&mut self) {
         for chip in self.parts(|k| k == Kind::Regulator) {
             let mut switching = Vec::new();
+            let mut steps_up = Vec::new();
             for own in self.pads_on(chip, NetKind::Signal) {
                 let net = self.net(own);
                 if switching.contains(&net) || self.on(net).len() > 12 {
@@ -218,13 +219,19 @@ impl<'a> Finder<'a> {
                 if !self.taken.contains(&coil.part) {
                     self.join(BondKind::Switching, coil, own);
                 }
+                let mut diodes = Vec::new();
                 for &r in self.on(net) {
                     if matches!(self.kind(r.part), Kind::Diode | Kind::Transistor) && !self.taken.contains(&r.part) {
                         self.join(BondKind::HotLoop, r, own);
+                        diodes.push(r);
                     }
                 }
+                steps_up.push((own, coil, diodes));
             }
             self.input_capacitor(chip, !switching.is_empty());
+            for (own, coil, diodes) in steps_up {
+                self.output_capacitors(own, coil, &diodes);
+            }
             for own in self.pads_on(chip, NetKind::Signal) {
                 if !is_sensitive(&self.roles.pad(own).function) {
                     continue;
@@ -266,6 +273,51 @@ impl<'a> Finder<'a> {
         });
         if let Some(c) = nearest.filter(|c| self.strangeness(c.part, chip) < 2.0) {
             self.join(BondKind::HotLoop, c, input);
+        }
+    }
+
+    /// A converter that steps up sends its current in jerks to the output. Each time it jumps from the
+    /// ground of the chip to the capacitors there, through a diode or the chip itself.
+    fn output_capacitors(&mut self, switch: PadRef, coil: PadRef, diodes: &[PadRef]) {
+        let chip = switch.part;
+        let input = self.roles.other_side(coil).map(|o| self.net(o));
+        let other = |r: PadRef| self.pads(r.part).find(|&p| self.net(p) != self.net(r) && self.net(p) != NetId::NONE);
+        let behind = diodes.iter().filter(|r| self.kind(r.part) == Kind::Diode).filter_map(|&r| other(r));
+        let behind = behind.filter(|&p| self.net_kind(p) != NetKind::Ground).min();
+        let gives = |p: &PadRef| {
+            let pad = self.roles.pad(*p);
+            pad.pin == Some(ecad_schematic::PinKind::PowerOut) || matches!(&*plain(&pad.function), "VOUT" | "OUT" | "VO")
+        };
+        let supplies = self.pads_on(chip, NetKind::Supply);
+        // One that steps down is fed from elsewhere, and has its output behind the coil.
+        let is_fed = |p: &PadRef| Some(self.net(*p)) == input && self.roles.pad(*p).pin == Some(ecad_schematic::PinKind::PowerIn);
+        let own = supplies.iter().copied().filter(|_| supplies.iter().any(is_fed)).find(gives);
+        let Some(out) = behind.or(own) else { return };
+        let net = self.net(out);
+        if Some(net) == input {
+            return;
+        }
+        let near = self.roles.pad(switch).at;
+        let grounds = self.pads_on(chip, NetKind::Ground).into_iter();
+        let ground = grounds.min_by(|a, b| {
+            distance(self.roles.pad(*a).at, near).total_cmp(&distance(self.roles.pad(*b).at, near)).then(a.cmp(b))
+        });
+        // The large one holds the energy, and a small one takes the quickest part.
+        for is_large in [true, false] {
+            let free = self.on(net).iter().copied().filter(|r| {
+                let farads = self.roles.part(*r).value.unwrap_or(1e-7);
+                self.roles.is_to_ground(r.part) && !self.taken.contains(&r.part) && (farads >= LARGE) == is_large
+            });
+            let far = |r: &PadRef| self.strangeness(r.part, chip);
+            let nearest = free.min_by(|a, b| far(a).total_cmp(&far(b)).then(a.cmp(b)));
+            let Some(c) = nearest.filter(|c| far(c) < 2.0) else { continue };
+            self.join(BondKind::HotLoop, c, out);
+            if out.part != chip {
+                let back = self.pads_on(c.part, NetKind::Ground).first().copied();
+                if let Some((back, ground)) = back.zip(ground) {
+                    self.join(BondKind::HotLoop, back, ground);
+                }
+            }
         }
     }
 

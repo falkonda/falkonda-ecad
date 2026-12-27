@@ -5,7 +5,7 @@
 ## How it goes together
 - `crates/noise/src/body.rs`: all filled ground and supply areas of all layers are one sheet of rectangles, which with its cables is an antenna. Currents between neighbouring rectangles and charges on them act on each other, with the delay of the way (method of moments). A track over it drives it by its charge, which is its voltage, and by its current. How strong the wave far away is follows from what a wave from there would do at the track (reciprocity), so each track costs next to nothing once a frequency is solved. Cables are added to a solved board, so all setups share that work.
 - `source.rs`: how quick, steep and strong a signal is. A clock sends only at its multiples, other signals everywhere, as much of it as a receiver of 120 kHz (1 MHz above 1 GHz) hears.
-- `switcher.rs`: regulators. The copper that jumps with half of the coil is a charge; the current jumps through the input capacitor and the chip and comes back in the ground.
+- `switcher.rs`: regulators. The copper that jumps with half of the coil is a charge; the current jumps through the input capacitor and the chip and comes back in the ground. With one that steps up through a diode, the loop goes on through the capacitor behind the diode.
 - `board.rs`: `Noise::of` puts it together. Cables of 1, 1.23 and 1.5 m at up to four connectors within 12 mm of the edge, one at a time and all at once, up to 1 GHz. The limits are in `limits.rs`: FCC part 15 B and CISPR 32 B, the lower one of both, 3 m away.
 - `ecad_channel::Talk::flows` gives the charge and the current of each piece of track.
 

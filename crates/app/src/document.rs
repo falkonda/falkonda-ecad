@@ -7,6 +7,7 @@ use crate::loose::{Loose, Search};
 use crate::pages::{Pages, is_fill};
 use crate::project::new_name;
 use crate::theme::{self, Color};
+use crate::unread;
 use ecad_board::{Board, Layer, NetId, PadKind};
 use ecad_geom::{Pt, Rect};
 use ecad_render::{Only, Paint, look};
@@ -281,7 +282,7 @@ impl Document {
     pub fn open(path: &Path) -> Result<Document, String> {
         let is_old = ecad_schematic::is_old(path);
         if is_old || path.extension().is_some_and(|e| e == "kicad_sch") {
-            let design = Design::load(path).map_err(|e| e.to_string())?;
+            let design = Design::load(path).map_err(|e| unread::schematic(&e, path))?;
             let pages = design.pages.len();
             let mut doc = Document::schematic(new_name(path), design);
             if is_old {
@@ -294,7 +295,7 @@ impl Document {
             return Ok(doc);
         }
         let stamp = Stamp::of(path);
-        let board = Board::open(path).map_err(|e| e.to_string())?;
+        let board = Board::open(path).map_err(|e| unread::board(&e))?;
         let mut doc = Document::new(path.to_owned(), board);
         doc.versions.stamp = stamp;
         Ok(doc)

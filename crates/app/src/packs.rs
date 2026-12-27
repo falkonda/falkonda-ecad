@@ -8,6 +8,7 @@ use crate::input::Key;
 use crate::line::Line;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
+use crate::unread::unwritten;
 use ecad_library::outside::{Added, Outside};
 use ecad_library::pack::{About, PackedLibrary};
 use ecad_parts::Shared;
@@ -705,7 +706,7 @@ impl App {
                 }
                 self.tell(format!("{name} is ready to be sent"), false);
             }
-            Err(e) => self.tell(format!("{name} could not be written: {e}"), true),
+            Err(e) => self.tell(format!("{name} could not be written: {}", unwritten(&e)), true),
         }
     }
 

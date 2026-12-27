@@ -315,7 +315,12 @@ impl App {
 
     /// Writes where these footprints have to be, on the board and in the schematic. `along` if this
     /// belongs to the last change.
-    fn write_places(&mut self, label: &str, mut all: Vec<(NodeId, String)>, along: bool) {
+    pub(crate) fn write_places(
+        &mut self,
+        label: &str,
+        mut all: Vec<(NodeId, String)>,
+        along: bool,
+    ) {
         let Some(doc) = &mut self.doc else { return };
         let now = |n: NodeId| doc.board.footprints.iter().find(|f| f.node == n).map(field_of);
         all.retain(|(n, to)| now(*n).is_some_and(|now| now != to));
