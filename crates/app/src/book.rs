@@ -73,7 +73,7 @@ impl Book {
     pub fn save(&mut self, file: PathBuf) -> std::io::Result<bool> {
         let there = read(&file).ok().filter(|t| *t != self.text && *t != self.saved);
         let there = there.filter(|_| self.file.as_ref() == Some(&file));
-        let place = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+        let place = dunce::canonicalize(&file).unwrap_or_else(|_| file.clone());
         crate::change::write(&place, self.text.as_bytes())?;
         let is_other = there.is_some();
         there.into_iter().for_each(|t| self.put_aside(t));

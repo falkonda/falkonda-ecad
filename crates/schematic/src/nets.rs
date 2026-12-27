@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Puts the islands of all sheets together to nets, and names the nets. Port of the second half
 //! of KiCad's `CONNECTION_GRAPH`, because board files refer to nets by the names it gives.
 

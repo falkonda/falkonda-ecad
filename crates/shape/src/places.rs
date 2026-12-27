@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Answers what rules ask about places: what lies in an area or a courtyard.
 
 use crate::closed::{Closed, courtyard};

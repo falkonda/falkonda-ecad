@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Electrical rule checks: finds what is not connected, what must not be connected, and what is
 //! named or numbered in a way that is probably not meant. Port of KiCad 11's checks.
 //!

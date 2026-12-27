@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Works out what a dimension looks like. Follows `PCB_DIMENSION_BASE` and its kinds.
 
 use crate::text::text_pen;

@@ -232,7 +232,7 @@ fn with_names(
     for s in &page.sheets {
         doc.remove_where(s.node, |doc, c| doc.head(c) == Some("instances"));
         let file = folder.join(s.file.replace('\\', "/"));
-        let file = file.canonicalize().unwrap_or(file);
+        let file = dunce::canonicalize(&file).unwrap_or(file);
         let field = s.fields.iter().find(|f| matches!(f.name.as_str(), "Sheetfile" | "Sheet file"));
         if let (Some(name), Some(field)) = (name(&file), field)
             && let Some(value) = doc.arg(field.node, 1)

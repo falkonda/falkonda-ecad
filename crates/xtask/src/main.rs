@@ -13,14 +13,33 @@
 //!
 //!     cargo run --release -p xtask --features pack -- sheets FOLDER
 //!
-//! And one makes the download for Linux, which runs with glibc 2.28 (2018) and newer. It needs
+//! And one makes the downloads for Linux, the window and the command alone, which runs with glibc 2.28 (2018) and newer. It needs
 //! `zig` and `cargo-zigbuild`, which link against that old version:
 //!
 //!     cargo run -p xtask -- linux-download
+//!
+//! Those for Windows are made on Windows, with Inno Setup 6. The workflow `windows.yml` does it:
+//!
+//!     cargo run -p xtask -- windows-download
+//!
+//! The icon is drawn from the one for Linux:
+//!
+//!     cargo run -p xtask --features icon -- icon
+//!
+//! The notices of others, which the downloads need, see `notices.rs`:
+//!
+//!     cargo run -p xtask -- notices
+//!
+//! The website with the user guide needs `zola` and `pagefind`, see `site.rs`:
+//!
+//!     cargo run -p xtask -- site
 
 use std::error::Error;
 use std::path::Path;
 use std::process::Command;
+
+mod notices;
+mod site;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -35,43 +54,159 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         ["models", folder] => models(Path::new(folder)),
         ["linux-download"] => linux_download(),
+        ["windows-download"] => windows_download(),
+        ["icon"] => icon(),
+        ["notices"] => notices::run(&root(), false),
+        ["notices", "--check"] => notices::run(&root(), true),
+        ["site", rest @ ..] => {
+            site::build(&dunce::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?, rest)
+        }
         _ => Err("usage: xtask stroke-font KICAD_SOURCE | pack SYMBOLS FOOTPRINTS | sheets FOLDER | \
-            models MODELS | linux-download"
+            models MODELS | linux-download | windows-download | icon | notices [--check] | site"
             .into()),
     }
 }
 
-/// Builds the window and packs it with a name that makes it install itself on a double click.
+/// Builds the window and packs it with a name that makes it install itself on a double click. Packs the command
+/// alone too.
 fn linux_download() -> Result<(), Box<dyn Error>> {
     const TARGET: &str = "x86_64-unknown-linux-gnu";
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
-    let git = Command::new("git")
-        .args(["log", "-1", "--format=%cs %h"])
-        .current_dir(&root)
-        .output()?;
-    let build = String::from_utf8(git.stdout)?.trim().to_owned();
-    run(Command::new("cargo")
-        .args(["zigbuild", "--profile", "download", "-p", "ecad-app"])
-        .args(["--target", &format!("{TARGET}.2.28")])
-        .env("ECAD_BUILD", build)
-        .current_dir(&root))?;
+    let root = dunce::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    notices::run(&root, true)?;
+    let build = last_change(&root)?;
+    // One after the other: together, the command would get the graphics code of the window.
+    for package in ["ecad-app", "ecad-cli"] {
+        run(Command::new("cargo")
+            .args(["zigbuild", "--profile", "download", "-p", package])
+            .args(["--target", &format!("{TARGET}.2.28")])
+            .env("ECAD_BUILD", &build)
+            .current_dir(&root))?;
+    }
 
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or(root.join("target"), |d| root.join(d));
-    let out = target.join("linux-download");
-    let folder = out.join("Falkonda");
-    std::fs::create_dir_all(&folder)?;
-    let program = target.join(TARGET).join("download/ecad-app");
-    std::fs::copy(program, folder.join("Install Falkonda"))?;
-    std::fs::copy(root.join("crates/app/linux/Read me.txt"), folder.join("Read me.txt"))?;
-    std::fs::copy(root.join("LICENSE"), folder.join("LICENSE"))?;
-    let file = out.join("ecad-linux.tar.xz");
-    run(Command::new("tar")
-        .args(["--owner=0", "--group=0", "-cJf"])
-        .arg(&file)
-        .args(["Falkonda/Install Falkonda", "Falkonda/Read me.txt", "Falkonda/LICENSE"])
-        .env("XZ_OPT", "-9e")
-        .current_dir(&out))?;
+    let (out, programs) = (target.join("linux-download"), target.join(TARGET).join("download"));
+    let window = [(programs.join("ecad-app"), "Install Falkonda"), (root.join("crates/app/linux/Read me.txt"), "Read me.txt")];
+    wrap(&root, &out, "Falkonda", &window, "ecad-linux.tar.xz")?;
+    let command = [(programs.join("ecad"), "ecad"), (root.join("crates/cli/Read me.txt"), "Read me.txt")];
+    wrap(&root, &out, "ecad", &command, "ecad-headless-linux.tar.xz")
+}
+
+/// Puts files, the licence and the notices into a folder, and that into one file for people to download.
+fn wrap(
+    root: &Path,
+    out: &Path,
+    folder: &str,
+    files: &[(std::path::PathBuf, &str)],
+    name: &str,
+) -> Result<(), Box<dyn Error>> {
+    let inside = out.join(folder);
+    let _ = std::fs::remove_dir_all(&inside);
+    std::fs::create_dir_all(&inside)?;
+    for (from, to) in files {
+        std::fs::copy(from, inside.join(to)).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    for text in ["LICENSE", "NOTICES.txt"] {
+        std::fs::copy(root.join(text), inside.join(text))?;
+    }
+    let file = out.join(name);
+    let _ = std::fs::remove_file(&file);
+    if name.ends_with(".zip") {
+        // The one of Windows writes zip files, which the one that comes with Git does not.
+        run(Command::new(r"C:\Windows\System32\tar.exe").arg("-acf").arg(&file).arg(folder).current_dir(out))?;
+    } else {
+        run(Command::new("tar")
+            .args(["--owner=0", "--group=0", "-cJf"])
+            .arg(&file)
+            .arg(folder)
+            .env("XZ_OPT", "-9e")
+            .current_dir(out))?;
+    }
     println!("{} ({} MB)", file.display(), std::fs::metadata(&file)?.len() / 1_000_000);
+    Ok(())
+}
+
+fn root() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The date and commit, which people see as the version.
+fn last_change(root: &Path) -> Result<String, Box<dyn Error>> {
+    let git = Command::new("git")
+        .args(["log", "-1", "--format=%cs %h"])
+        .current_dir(root)
+        .output()?;
+    Ok(String::from_utf8(git.stdout)?.trim().to_owned())
+}
+
+/// Builds the window and the command, and packs both into an installer, and the command alone into a file.
+fn windows_download() -> Result<(), Box<dyn Error>> {
+    const TARGET: &str = "x86_64-pc-windows-msvc";
+    let root = std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    notices::run(&root, true)?;
+    let build = last_change(&root)?;
+    // One after the other, as for Linux.
+    for package in ["ecad-app", "ecad-cli"] {
+        run(Command::new("cargo")
+            .args(["build", "--profile", "download", "-p", package])
+            .args(["--target", TARGET])
+            // Without this, people would have to install a library of Microsoft first.
+            .env("RUSTFLAGS", "-C target-feature=+crt-static")
+            .env("ECAD_BUILD", &build)
+            .current_dir(&root))?;
+    }
+
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or(root.join("target"), |d| root.join(d));
+    let out = target.join("windows-download");
+    let inno = std::env::var_os("ISCC").map_or_else(
+        || Path::new(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe").to_owned(),
+        Into::into,
+    );
+    run(Command::new(inno)
+        .arg("/Q")
+        .arg(format!("/DBuild={build}"))
+        .arg(format!("/DVersion={}", env!("CARGO_PKG_VERSION")))
+        .arg(format!("/DPrograms={}", target.join(TARGET).join("download").display()))
+        .arg(format!("/O{}", out.display()))
+        .arg(root.join("crates/app/windows/setup.iss")))?;
+    let file = out.join("Falkonda-Setup.exe");
+    println!("{} ({} MB)", file.display(), std::fs::metadata(&file)?.len() / 1_000_000);
+    let command = [(target.join(TARGET).join("download/ecad.exe"), "ecad.exe"), (root.join("crates/cli/Read me.txt"), "Read me.txt")];
+    wrap(&root, &out, "ecad", &command, "ecad-headless-windows.zip")
+}
+
+#[cfg(not(feature = "icon"))]
+fn icon() -> Result<(), Box<dyn Error>> {
+    Err("this needs `--features icon`".into())
+}
+
+/// Draws the icon in the sizes that Windows shows, and puts them into one file.
+#[cfg(feature = "icon")]
+fn icon() -> Result<(), Box<dyn Error>> {
+    use resvg::{tiny_skia, usvg};
+    const SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app");
+    let text = std::fs::read_to_string(app.join("linux/ecad-app.svg"))?;
+    let drawing = usvg::Tree::from_str(&text, &usvg::Options::default(), &usvg::Resolvers::default())?;
+    let mut pictures = Vec::new();
+    for size in SIZES {
+        let mut picture = tiny_skia::Pixmap::new(size, size).ok_or("no room for a picture")?;
+        let scale = size as f32 / drawing.size().width();
+        let scale = tiny_skia::Transform::from_scale(scale, scale);
+        resvg::render(&drawing, scale, &mut picture.as_mut());
+        pictures.push(picture.encode_png()?);
+    }
+    // A head, a line of 16 bytes for each picture, then the pictures.
+    let mut file: Vec<u8> = [0, 1, SIZES.len() as u16].map(u16::to_le_bytes).concat();
+    let mut at = file.len() + 16 * SIZES.len();
+    for (size, picture) in SIZES.iter().zip(&pictures) {
+        // 256 is written as 0.
+        file.extend([*size as u8, *size as u8, 0, 0, 1, 0, 32, 0]);
+        file.extend((picture.len() as u32).to_le_bytes());
+        file.extend((at as u32).to_le_bytes());
+        at += picture.len();
+    }
+    file.extend(pictures.concat());
+    std::fs::write(app.join("windows/falkonda.ico"), file)?;
     Ok(())
 }
 

@@ -10,6 +10,7 @@ Goal: a board with an ESP32 runs the program that would be flashed, unchanged, f
 - What a program turns on that isn't simulated is named (`missing.rs`), so nobody takes its silence for the real thing.
 - MicroPython runs, see [python](python.md).
 - Sleep (`sleep.rs`): in light sleep all stands still but the small part that stays on, and goes on as if nothing had been; from deep sleep the program begins anew with what was kept. Its clock, levels of pins, the first eight pins (EXT1) and the serial port wake it. The time asleep is counted apart (`Rest::slept`), so no other part has to know of it.
+- Its current follows its work (`parts/hunger.rs`), by section 5.6 of the data sheet: 27 mA at work and 17 mA waiting at 160 MHz, up to 11 mA for the clocks of its parts by how many are on, 78 mA while the radio listens, 300 and 354 mA while it sends, 180 or 35 µA in light sleep, 7 µA in deep sleep. The library switches the radio on for about 4 ms at each notice of the router, 102 ms apart; that shows in a register that nobody describes (`RADIO_OFF`).
 - Wi-Fi works, see [wifi](wifi.md). The radio (`parts/air.rs`) sends and hears frames with their WPA2 protection, its calibration ends without a mistake (`radio.rs`), and the clocks of its networks wake it (`beat.rs`).
 
 ## How it works
@@ -39,7 +40,7 @@ Goal: a board with an ESP32 runs the program that would be flashed, unchanged, f
 
 ## Known gaps
 - Bluetooth, 802.15.4; microphones over I2S, CAN, PARLIO, sleep in step with the router, the small processor, SPI and I²C as the one that is asked, sigma-delta, glitch filters, events between parts, HMAC and signatures.
-- The current that the chip draws doesn't follow its work yet.
+- Its current: the power at which a program lets the radio send is not read, so it is always the full one. Answers that the radio gives by itself (ACK), writing to the flash and the 40 MHz clock alone are not in it.
 - Boards that carry a ready module (DevKit, XIAO).
 
 ## Next

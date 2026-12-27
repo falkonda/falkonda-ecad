@@ -1,0 +1,50 @@
+# Run your board
+
+![The weather station running](../pictures/board-running.webp)
+
+**Switch the board on and try it out** (`F11`). Press its buttons, turn its knobs, pull its plug, and watch its lamps
+and displays. Sliders set what its sensors feel. There is nothing to set up.
+
+## With your program
+
+An ATmega328P, STM32F103 or ESP32-C6 runs the file that you would flash: `.hex`, `.elf` or `.bin`, and `main.py` on
+an ESP32-C6. Falkonda takes the newest one near the board, or choose one under *Program*.
+
+- **What it prints** stands below the program, and you can type to its serial port.
+- **Wi-Fi** of the ESP32-C6 needs no setup: your program joins, and you open the web page of the board in your browser. The
+  internet stays closed until you allow it.
+
+Programs of other processors do not run yet. Those chips only draw their current.
+
+## Without a window
+
+Steps run one after the other:
+
+```text
+$ ecad live weather-station.kicad_pcb press SW1 wait 1
+U1 (STM32F103C8T6) runs ./station.elf
+After 1.2 s
+  +3V3        3.3 V
+  /SCL        17.5 mV to 3.3 V  260 kHz
+...
+Lights
+  D1 (GREEN)  0 mA
+  D2 (BLUE)   205 µA
+```
+
+It also lists all that you can press, plug in or set, such as `set U3.Temperature=30`.
+
+## Power and heat
+
+![The board in the colours of its warmth](../pictures/heat-map.webp)
+
+**Power and heat** (`F10`) shows how warm each chip gets, where voltage is lost, and what happens in the first
+microseconds after you plug it in. As a command: `ecad simulate board.kicad_pcb`.
+
+It lists the values that nobody has checked against a data sheet. Give it the ones you know:
+`--supply VIN=12`, `--load +3V3=0.5`.
+
+## Antennas
+
+The **network analyzer** (`F12`) measures antennas made of copper, coils for NFC and fast lines, and finds the small
+parts that match them.

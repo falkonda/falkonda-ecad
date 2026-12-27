@@ -5,6 +5,7 @@
 //! one sees. Then that one goes back to where both were together, and comes again with the new input.
 
 use super::ports::{Drive, Sense};
+use super::world::Load;
 use ecad_mcu::{Chip, Core, Firmware, Frame, Kept, Message, Pin, Reference, Source, Stop, Tones};
 use std::sync::Arc;
 
@@ -52,6 +53,9 @@ pub(crate) struct Brain {
     pub analog: [Option<usize>; 16],
     pub reference: Option<usize>,
     pub supply: usize,
+    /// Its current, unless somebody has said what it is.
+    pub load: Option<Load>,
+    pub meal: Meal,
     pub run: Option<Run>,
     /// The processor itself, with its program. A copy that is only there to go back to has none.
     pub core: Option<Core>,
@@ -59,6 +63,30 @@ pub(crate) struct Brain {
     pub is_alone: bool,
     /// Which one it is on the board.
     pub number: u32,
+    /// Its current is much more or less from now on.
+    pub is_sudden: bool,
+}
+
+/// Its current is looked at so many seconds after the last time, unless it changes much.
+const LOOKS: f64 = 1e-3;
+
+/// What it has taken.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Meal {
+    /// Its own charge and time when it was looked at last, and when that is due again.
+    seen: Option<(f64, f64)>,
+    pub due: f64,
+    /// All of its charge in ampere seconds, as the supply gave it, until a moment, and the most amperes.
+    pub charge: f64,
+    until: f64,
+    begun: f64,
+    pub most: f64,
+}
+
+impl Default for Meal {
+    fn default() -> Meal {
+        Meal { seen: None, due: f64::INFINITY, charge: 0.0, until: 0.0, begun: 0.0, most: 0.0 }
+    }
 }
 
 /// A program that runs.
@@ -135,6 +163,7 @@ impl Brain {
             did: vec![None; self.joints.len()],
         });
         self.core = Some(core);
+        self.meal = Meal { due: now, until: now, begun: now, ..Meal::default() };
         Ok(())
     }
 
@@ -178,6 +207,48 @@ impl Brain {
             run.next = Some((at, stop));
         }
         run.next.map_or(f64::INFINITY, |n| n.0)
+    }
+
+    /// Looks at what it takes now, if it is time to. Whether that has changed much at once.
+    pub fn weigh(&mut self, now: f64, is_sudden: bool, volts: f64) -> bool {
+        if !is_sudden && self.meal.due > now {
+            return false;
+        }
+        let (Some(run), Some(core), Some(load)) = (&self.run, &mut self.core, &mut self.load) else {
+            self.meal.due = f64::INFINITY;
+            return false;
+        };
+        let facts = self.chip.facts();
+        // Until now it took what was told last.
+        self.meal.charge += load.amps * (now - self.meal.until).max(0.0);
+        self.meal.until = now;
+        let amps = if run.waits.is_some() {
+            self.meal.seen = None;
+            self.meal.due = f64::INFINITY;
+            facts.held
+        } else {
+            let (charge, amps) = core.charge();
+            let time = core.now();
+            let seen = self.meal.seen.replace((charge, time));
+            self.meal.due = now + LOOKS;
+            // The mean, as it works and waits by turns.
+            match seen {
+                Some(s) if !is_sudden && time > s.1 => (charge - s.0) / (time - s.1),
+                _ => amps,
+            }
+        };
+        load.amps = amps * facts.grows.map_or(1.0, |usual| volts.max(0.0) / usual);
+        self.meal.most = self.meal.most.max(load.amps);
+        true
+    }
+
+    pub fn takes(&self, now: f64) -> super::Takes {
+        let Some(load) = self.load.as_ref().filter(|_| self.run.is_some()) else {
+            return super::Takes::default();
+        };
+        let Meal { charge, until, begun, most, .. } = self.meal;
+        let charge = charge + load.amps * (now - until).max(0.0);
+        super::Takes { now: load.amps, most, charge, seconds: now - begun }
     }
 
     /// The bytes that it is about to send, if it could do so without the edges.
@@ -248,6 +319,7 @@ impl Brain {
             run.lost_power |= !self.power.is_high;
             run.is_other = false;
             run.did.fill(None);
+            self.meal.due = now;
             let off = |j: &Joint| j.does(Pin::Free);
             return self.joints.iter().flat_map(off).collect();
         }
@@ -279,12 +351,14 @@ impl Brain {
             run.lost_power = false;
             run.begun = now - core.now();
             run.next = None;
+            self.meal.due = now;
             return Vec::new();
         }
         let Some((_, stop)) = run.next.filter(|n| run.waits.is_none() && n.0 <= now) else {
             return Vec::new();
         };
         run.next = None;
+        self.is_sudden = stop == Stop::Power;
         match stop {
             Stop::Time => Vec::new(),
             Stop::Sample(source, reference) => {
@@ -306,7 +380,7 @@ impl Brain {
                 Vec::new()
             }
             // The world has replied already, or it makes the edges.
-            Stop::Bytes | Stop::Tones => Vec::new(),
+            Stop::Bytes | Stop::Tones | Stop::Power => Vec::new(),
             Stop::Pins => {
                 let mut out = Vec::new();
                 for (j, did) in self.joints.iter().zip(&mut run.did) {

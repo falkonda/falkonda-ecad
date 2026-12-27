@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Joins corners of copper that nearly touch, so that they grow back together.
 //!
 //! Which corners those are depends on the order in which they are visited, so this follows

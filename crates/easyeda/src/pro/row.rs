@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Lines of the files. Version 2 has lists of values, version 3 has names for them. Here all of
 //! them have the names of version 3.
 

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Areas whose outline is made of loose drawings: the board's edge, and courtyards.
 
 use crate::item::{curve, ring_of};

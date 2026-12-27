@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The file for the electrical test of bare boards, in the form IPC-D-356A: where a tester can touch
 //! each net.
 

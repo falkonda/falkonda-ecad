@@ -2,7 +2,7 @@
 Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT [-o FILE] [--try]`, `ecad script --guide [--sheets]`, `ecad serve FILE` (MCP server for a language model). Guides: `crates/script/GUIDE.md` (boards), `SHEET_GUIDE.md` (schematics); their examples run as tests.
 
 ## State
-- 2026-12-25: all on main in kicad-rust: boards (PR 24), server (PR 25), `Design::edit_all` (PR 27), schematics (PR 37), server for schematics (PR 42), script panel in the window, F9 (PR 53, `crates/app/src/scripts.rs`), `R?` numbered by the project's rules (PR 58).
+- 2026-12-25: all on main in falkonda: boards (PR 24), server (PR 25), `Design::edit_all` (PR 27), schematics (PR 37), server for schematics (PR 42), script panel in the window, F9 (PR 53, `crates/app/src/scripts.rs`), `R?` numbered by the project's rules (PR 58).
 - The panel runs a script on a copy in a thread and takes the result over only if the design is still the same (`take_board`, `take_design`). Its examples run as tests. Texts, used `.kern` files and unsaved scripts are kept in `~/.local/state/ecad/scripts.json` (`crates/app/src/book.rs`). File dialogs and closing were not tried in a real window.
 - Paused until the first usable version is there.
 - Merging: take main with `git merge`, never `git reset --soft` onto a newer main; PR 53 took PR 51 out that way (put back in PR 56). Look at `git diff origin/main --stat` before each pull request.

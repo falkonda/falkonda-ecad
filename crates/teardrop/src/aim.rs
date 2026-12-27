@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What a track leads to, as a teardrop sees it.
 
 use ecad_board::{Footprint, Layer, Pad, PadCopper, PadShape, PadStack, Track, Via};

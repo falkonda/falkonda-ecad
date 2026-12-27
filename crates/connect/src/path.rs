@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The way between two pads, for rules such as `A.fromTo('U1-3', 'J1-*')`.
 
 use crate::{Groups, Network};

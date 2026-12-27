@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The kinds of models a part can have, named as in the fields `Sim.Device` and `Sim.Type`.
 
 use crate::parameter::{Table, table};

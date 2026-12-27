@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The things a file is made of. They are linked by keys: most have one of the next of their kind,
 //! and the last one of a chain has that of the owner.
 

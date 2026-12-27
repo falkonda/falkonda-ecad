@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Finds what applies to actual items. Follows KiCad's `DRC_ENGINE`: the last rule that fits wins,
 //! wishes of single pads and footprints come first, and those of zones last.
 

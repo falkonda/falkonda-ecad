@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Interactive routing: tracks and vias that find their way around others, or push them aside.
 //! Single tracks go as KiCad's push-and-shove router leads them. The two lines of a pair are led as
 //! one wide line, which finds ways that KiCad does not see.

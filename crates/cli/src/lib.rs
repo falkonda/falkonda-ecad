@@ -376,6 +376,7 @@ ecad: tools for KiCad boards and schematics
                             language model
   ecad serve FILE               a server through which a language model works on a board or a
                             schematic (MCP)
+  ecad notices              whose work is in this program, and under which licences
 ";
 
 type Outcome = Result<ExitCode, Box<dyn std::error::Error>>;
@@ -472,6 +473,10 @@ pub fn run() -> ExitCode {
         ["trace", schematic, net, page] => trace::run(schematic, net, page),
         ["serve", file] => serve::run(file),
         ["draw", board, picture, options @ ..] => draw::run(board, picture, options),
+        ["notices"] => {
+            print!("{}", include_str!("../../../NOTICES.txt"));
+            Ok(ExitCode::SUCCESS)
+        }
         [] | ["help" | "--help" | "-h", ..] => {
             print!("{HELP}");
             Ok(ExitCode::SUCCESS)

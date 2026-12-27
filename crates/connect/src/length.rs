@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! How long connections are, as rules about lengths see them: the way that a signal takes, which
 //! goes straight to the middle of each pad and via, and only through the part of a via between the
 //! layers that it joins.

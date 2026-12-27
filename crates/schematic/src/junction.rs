@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Finds the places where wires meet and need a dot. Port of KiCad's `JUNCTION_HELPERS`.
 
 use crate::model::*;

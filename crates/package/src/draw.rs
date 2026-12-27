@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Writes footprint files, and draws what is around the pads.
 
 use ecad_sexpr::{Doc, Style};

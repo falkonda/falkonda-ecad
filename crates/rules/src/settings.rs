@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What the `.kicad_pro` file next to a board says about its rules.
 
 use crate::netclass::{NetClass, NetClasses, Size};

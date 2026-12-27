@@ -1,7 +1,7 @@
 # Parts from data sheets
 
 - Goal: our own parts, made by reading the maker's data sheet, each thing read twice in ways that share nothing. What was read only once, or does not fit, is told to the person.
-- Crate `ecad-datasheet`. Pure Rust: `hayro` reads the PDF (needs Rust 1.92). About 0.05 s for a sheet.
+- Crate `ecad-datasheet`. Pure Rust: `hayro` reads the PDF (itself needs Rust 1.92). About 0.05 s for a sheet.
 - `page.rs`: words with places, lines, shapes; a line over a name gives `~{RESET}`. `table.rs`: tables by all their lines (`ruled`), by lines between rows only (`barred`), or by empty room (`loose`). `pins.rs`: tables of pins (`lists`), also those of controllers with a column for each package, ports, and one for each kind of use (they become alternates); and tables with names but no numbers (`told`). `pinout.rs`: the drawing of the part from above, found as rows of numbers that count on around a box. `part.rs`: both together, a `Sure` for each pin. `outline.rs`: tables of sizes by the letters of JEDEC. `labels.rs`: sizes at the arrows of drawings. `make.rs`: symbol, footprint and body for each package, and the list `open` of what to look at.
 - Command: `ecad parts read SHEET.pdf --look`. Window: drop the PDF; the notes come in the window about new parts.
 - When table and drawing differ, the drawing counts: a list such as `15-20, 1, 2` is easily read in the wrong order, a number beside a pin is not.

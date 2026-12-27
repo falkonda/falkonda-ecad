@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What touches what on a board: pads, tracks, vias, copper drawings, and the pieces of zones.
 //!
 //! [`settle_nets`] gives tracks and vias the nets of what they touch, as KiCad does when it opens

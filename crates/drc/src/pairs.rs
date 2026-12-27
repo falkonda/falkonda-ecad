@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Differential pairs: whether both tracks keep the right distance, and how far they run alone.
 
 use crate::Kind;

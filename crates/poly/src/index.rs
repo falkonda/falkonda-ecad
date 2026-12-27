@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Finds the segments near a box. The order they come in follows KiCad's index, because the
 //! first match sometimes decides the result.
 

@@ -456,6 +456,7 @@ pub struct App {
     /// Where the versions from before each save are kept. `None` keeps none.
     pub store: Option<Store>,
     pub(crate) earlier: Option<Earlier>,
+    pub(crate) notices: Option<crate::notices::Notices>,
     /// The colours of designs, which the preferences name.
     pub(crate) look: Arc<Look>,
     pub(crate) colors: Option<Colors>,
@@ -600,6 +601,7 @@ impl App {
             about_open: false,
             store: None,
             earlier: None,
+            notices: None,
             look: Arc::new(Look::dark()),
             colors: None,
             packs: None,

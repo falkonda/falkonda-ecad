@@ -3,10 +3,10 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.92"
+rust-version = "1.95"
 
 [workspace.dependencies]
 ecad-sexpr = { path = "crates/sexpr" }
@@ -91,6 +91,8 @@ ecad-blocks = { path = "crates/blocks" }
 ecad-wave = { path = "crates/wave" }
 # The language of the scripts, without its modelling kernel.
 kern-script = { git = "https://github.com/roskuttan/PartScript", rev = "313e1607e4995c9f13b70fe4b592a983b02d83c7" }
+# Real paths, but on Windows without `\\?\` in front, which other programs and people do not understand.
+dunce = "1"
 memchr = "2"
 rayon = "1"
 uuid = { version = "1", features = ["v4"] }

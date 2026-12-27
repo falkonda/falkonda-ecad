@@ -166,7 +166,7 @@ fn of_their_own(
     mut files: Vec<(Found, Files)>,
     unreadable: &mut Vec<(PathBuf, String)>,
 ) -> Vec<Found> {
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
+    let real = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_owned());
     let paths: HashMap<PathBuf, usize> =
         files.iter().enumerate().map(|(i, (f, _))| (real(&f.file), i)).collect();
     let with: Vec<Vec<usize>> = files

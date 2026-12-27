@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Draws where the holes of a board are, with a mark for each tool and a table of the tools.
 
 use crate::page::{Line, put_text};

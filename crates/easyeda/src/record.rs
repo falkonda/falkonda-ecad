@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Lines of a file: values with `~` between them, and what is inside of parts.
 
 use ecad_geom::{Angle, Nm, Pt, round};

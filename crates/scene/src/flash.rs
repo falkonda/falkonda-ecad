@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Which copper layers a plated hole has a ring on.
 
 use ecad_board::{Board, Layer, LayerSet, NetId, Pad, PadKind, PadShape, Unconnected, Via};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Which pins may be on a net together, and whether something drives those that need it.
 
 use crate::describe::kind_name;

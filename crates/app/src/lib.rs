@@ -81,6 +81,7 @@ pub mod names;
 mod naming;
 mod neat;
 mod noise;
+mod notices;
 pub mod number;
 pub mod origin;
 mod packs;
@@ -126,3 +127,5 @@ mod welcome;
 mod whole;
 mod why;
 pub mod window;
+#[cfg(windows)]
+mod windows;

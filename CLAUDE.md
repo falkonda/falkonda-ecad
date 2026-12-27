@@ -1,8 +1,8 @@
 # Falkonda: start here
 
 The app is called Falkonda where people see it (`ecad_app::NAME`); the command `ecad`, the crates, folders
-and files keep their names. A native port of KiCad to Rust, with features KiCad and Altium don't have. `README.md` lists all crates
-and commands. The notes in `docs/notes/` hold what the code doesn't say: state, decisions, traps, and how
+and files keep their names. A native port of KiCad to Rust, with features KiCad and Altium don't have. `docs/crates.md` lists all crates
+and `ecad help` all commands. The notes in `docs/notes/` hold what the code doesn't say: state, decisions, traps, and how
 each part is checked. Read the note of an area before you touch it.
 
 The notes were written on 2026-12-25 and can lag behind the code. Look at `git log` and at the open
@@ -56,8 +56,11 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | Libraries | [part-library](docs/notes/part-library.md), [datasheets](docs/notes/datasheets.md) |
 | Files of other programs and old KiCad | [importers](docs/notes/importers.md), [allegro-format](docs/notes/allegro-format.md), [pads-format](docs/notes/pads-format.md), [easyeda-import](docs/notes/easyeda-import.md), [easyeda-pro-format](docs/notes/easyeda-pro-format.md), [old-kicad-files](docs/notes/old-kicad-files.md) |
 | Factory files, PDF | [schematic-to-factory](docs/notes/schematic-to-factory.md), [fabrication-output](docs/notes/fabrication-output.md) |
+| Windows | [windows](docs/notes/windows.md) |
 | 3D | [board-3d](docs/notes/board-3d.md) |
 | Scripts | [scripting](docs/notes/scripting.md) |
+| README, website, user guide, downloads | [user-guide](docs/notes/user-guide.md) |
+| Checks, releases and settings on GitHub | [github](docs/notes/github.md) |
 
 ## In work and next
 
@@ -73,4 +76,4 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | Factory files | IPC-2581, ODB++, searchable text on boards |
 | Window | Where the current of a fast signal flows |
 | Not started | Factory check with panels and cost, compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex, test and bring-up helper |
-| Never tried | Windows, macOS |
+| Never tried | Windows on a real PC, macOS |

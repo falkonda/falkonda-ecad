@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Pads and the openings in solder mask and paste over them.
 
 use super::aperture::{Kind, OutlineKind};

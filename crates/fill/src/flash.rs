@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Decides which holes zones join, for those that only have copper where something is connected.
 
 use crate::Fills;

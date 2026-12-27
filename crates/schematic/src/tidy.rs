@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Cleans up after wiring: joins wires that go on straight, and sets and removes junctions.
 //! Follows KiCad's `SCHEMATIC::CleanUp`.
 

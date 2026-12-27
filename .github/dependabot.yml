@@ -1,0 +1,26 @@
+# Asks for newer versions once a month, all small steps together. Security updates come at once.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    labels: [dependencies]
+    ignore:
+      # KiCad 11 comes with this version. Later ones give other points, which no test here sees.
+      - dependency-name: clipper2-rust
+      # Large steps change code, so a person takes them. Security updates still come.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      small-steps:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels: [dependencies, workflows]
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Reads boards from KiCad 4 to KiCad 11. Follows `PCB_IO_KICAD_SEXPR_PARSER`, except that
 //! something odd in one item gives a warning instead of refusing the file.
 

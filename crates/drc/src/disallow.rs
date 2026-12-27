@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Items where rules or keepout areas do not allow them, and texts that would become part of the
 //! board's outline.
 

@@ -6,6 +6,7 @@ pub mod ccmp;
 mod chip;
 mod esp;
 mod load;
+mod meter;
 
 pub use arm::{Arm, Fault, Stm32};
 pub use avr::{Avr, Message, Model, Pin, Place, Reference, Source, Stop, Tones};

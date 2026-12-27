@@ -7,6 +7,8 @@ mod material;
 mod step;
 mod unpack;
 mod vrml;
+#[cfg(any(target_env = "msvc", target_os = "macos"))]
+mod sincos;
 
 pub use material::Material;
 

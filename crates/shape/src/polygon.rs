@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Copper as polygons that are grown on all sides, as fills and mask openings need it.
 
 use crate::item::{curve, pad_center, ring_of, rounded_parts};

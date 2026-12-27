@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Lays out text in KiCad's stroke font, down to the same rounding, so that text lands where
 //! KiCad puts it.
 

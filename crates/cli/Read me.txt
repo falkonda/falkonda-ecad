@@ -1,0 +1,16 @@
+ecad, the command of Falkonda, for computers without a screen
+
+It does the work of the window, from a schematic to the files for the factory,
+and needs no graphics card, sound or window. Nothing has to be installed.
+
+Linux:    ./ecad help
+Windows:  .\ecad.exe help
+
+To call it from everywhere, put the file into a folder of your PATH, on Linux
+for example ~/.local/bin.
+
+All commands: https://github.com/falkonda/falkonda-ecad/blob/main/docs/guide/commands.md
+
+Free software under the GNU GPL, version 3 or later (see LICENSE).
+It is built on the work of KiCad and many others (see NOTICES.txt).
+Source: https://github.com/falkonda/falkonda-ecad

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Where things are on a sheet and how they look: units, colors, fonts, lines.
 
 use crate::props::Props;

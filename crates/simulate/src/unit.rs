@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Units of signals, and numbers with them.
 
 const LETTERS: [&str; 11] = ["a", "f", "p", "n", "u", "m", "", "k", "M", "G", "T"];

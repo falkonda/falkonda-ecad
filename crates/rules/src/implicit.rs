@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The rules that a board has without a rule file: its setup, net classes and keepout areas.
 
 use crate::expr::{Expr, Units};

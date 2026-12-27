@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Copper that is too close to other copper or to a hole, or that touches it.
 
 use crate::Kind;

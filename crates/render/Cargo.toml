@@ -1,20 +1,28 @@
 [package]
 name = "ecad-render"
-description = "Draws scenes on the graphics card"
+description = "Draws scenes, on the graphics card or on the processor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+
+[features]
+# The graphics card. Without it, pictures are drawn on the processor.
+card = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
 
 [dependencies]
 ecad-scene.workspace = true
 ecad-geom.workspace = true
 ecad-project.workspace = true
 ecad-board.workspace = true
-wgpu = "31"
-bytemuck = { version = "1", features = ["derive"] }
-pollster = "0.4"
+wgpu = { version = "31", optional = true }
+bytemuck = { version = "1", features = ["derive"], optional = true }
+pollster = { version = "0.4", optional = true }
+rayon.workspace = true
 serde_json = "1"
+
+[dev-dependencies]
+ecad-schematic.workspace = true
 
 [lints]
 workspace = true

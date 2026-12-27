@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Net classes: sizes and looks that many nets share. Port of KiCad's `NET_SETTINGS`.
 
 use crate::bus;

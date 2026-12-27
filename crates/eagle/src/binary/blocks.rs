@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The file is a row of blocks of 24 bytes. Some say how many of the next ones are in them.
 //! The layout of the blocks was found by the people of pcb-rnd, pyeagle and KiCad.
 

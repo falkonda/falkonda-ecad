@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Places where the copper of a net gets too narrow. All that is joined on a layer counts as one
 //! piece, so that a zone may be as thin as it likes next to a track.
 
