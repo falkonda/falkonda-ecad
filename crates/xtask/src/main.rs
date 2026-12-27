@@ -25,10 +25,16 @@
 //! Its icon is drawn from the one for Linux:
 //!
 //!     cargo run -p xtask --features icon -- icon
+//!
+//! The website with the user guide needs `zola` and `pagefind`, see `site.rs`:
+//!
+//!     cargo run -p xtask -- site
 
 use std::error::Error;
 use std::path::Path;
 use std::process::Command;
+
+mod site;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,8 +51,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         ["linux-download"] => linux_download(),
         ["windows-download"] => windows_download(),
         ["icon"] => icon(),
+        ["site", rest @ ..] => {
+            site::build(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?, rest)
+        }
         _ => Err("usage: xtask stroke-font KICAD_SOURCE | pack SYMBOLS FOOTPRINTS | sheets FOLDER | \
-            models MODELS | linux-download | windows-download | icon"
+            models MODELS | linux-download | windows-download | icon | site"
             .into()),
     }
 }
