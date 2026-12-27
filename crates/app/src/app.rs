@@ -542,6 +542,8 @@ pub struct App {
     /// For the window to pick up.
     pub requests: Vec<Request>,
     loading: Option<Loading>,
+    /// The sheet that the list of sheets was last scrolled to.
+    pub(crate) listed_sheet: Option<usize>,
     pub other: Option<Half>,
     pub(crate) loading_other: Option<LoadingHalf>,
     /// In pixels.
@@ -666,6 +668,7 @@ impl App {
             file_over: false,
             requests: Vec::new(),
             loading: None,
+            listed_sheet: None,
             other: None,
             loading_other: None,
             pointer: None,

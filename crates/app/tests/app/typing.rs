@@ -111,7 +111,7 @@ fn a_label_with_a_new_name_says_what_it_joins() {
     p.presses(Key::Enter);
     assert_eq!(p.has(), ["Label  OUT"]);
     p.clicks(68.0, 50.8);
-    assert_eq!(p.has(), ["Wire  /OUT"]);
+    assert_eq!(p.has(), ["Wire  OUT"]);
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn a_part_goes_to_where_it_is_typed_and_wires_follow() {
     assert_eq!(p.setting(Setting::Y), "45.72 mm");
     p.clicks(200.0, 150.0);
     p.clicks(55.6, 45.72);
-    assert_eq!(p.has(), ["Pin  R1 2  /IN"]);
+    assert_eq!(p.has(), ["Pin  R1 2  IN"]);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn settings_of_zones_and_tracks() {
     assert_eq!((z.priority, z.clearance, z.min_thickness), (3, 300_000, 200_000));
     p.clicks(25.0, 10.0);
     p.set(Setting::Layer, "B.Cu").unwrap();
-    assert_eq!(p.has(), ["Track  Back  /power/VCC"]);
+    assert_eq!(p.has(), ["Track  Back  power/VCC"]);
     assert!(p.set(Setting::Width, "0").is_err());
 }
 

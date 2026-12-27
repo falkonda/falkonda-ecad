@@ -47,12 +47,12 @@
 - The chooser shows the picture first and compares pins with pads afterwards (`Chooser::check`), as reading the footprints takes seconds the first time.
 - Words on a page that are too small to read fade (`Ink::is_words`, `fades` in `shapes.wgsl` and `soft.rs`). Lines keep their least width.
 - The chooser calls the usual parts by plain names (`usual::plain_name`), with the name in the library beside them. Who chose KiCad's keys and names sees only those.
-- The empty search begins with `search::FIRST`: the way from the first part to the files.
+- The empty search begins with `search::FIRST`: the way from the first part to the files. While the libraries are read, the chosen usual part is lit already, Escape drops it and another click replaces it (`App::awaited_part`).
 - New wires keep off the edges of symbols (`ecad_schematic::kept_free`), except those where pins end.
-- A net that nobody named reads as its pin wherever a person sees it: "D1 pin A", not `Net-(D1-A)` (`facts::connected`, `Document::net_shown`). `net_name` stays the name in the file, for looking up and for fields.
+- A net that nobody named reads as its pin wherever a person sees it: "D1 pin A", not `Net-(D1-A)`, and "IN", not "/IN" (`facts::connected`, `Document::net_shown`). `net_name` stays the name in the file, for looking up and for fields.
 - The start screen without boards of one's own stands in the middle of the window (`welcome.rs`); with them it begins at the top.
 - Grounds that a file gives sheets, symbols and notes (white, yellow) keep only a tint in dark colours (`below_light` in `look.rs`), as the words on them are light there. The choice of layers always shows what the board has and what is best; the rest gives way.
-- The first sheet is shown under the design's name (`pages::sheet_name`), not as "Root" as in the files. The search finds it under both.
+- The first sheet is shown under the design's name (`pages::sheet_name`), not as "Root" as in the files. The search finds it under both. On a board it finds sheets of the schematic too (`search::Action::Sheet`).
 - The list of mistakes: those of a kind go by name (R9 before R10), each line says which pad (`name_of`), nets and layers have their plain names (`plain::item`).
 - The panel of a part tells for each pin the net, or the other end when the net has its name from this very part (`seen_from`).
 - An area or filled shape that is being drawn has its outline on top of everything (`sketch_mark`), as the thin edge of the picture is lost on copper. Only tools that may draw on any layer list all layers.
