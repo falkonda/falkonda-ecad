@@ -244,13 +244,17 @@ fn name_of(f: &Finding) -> String {
     let names: Vec<String> = f.items.iter().map(|n| plain::item(&n.name)).collect();
     // Its item is the part alone, which may lack many pads.
     let pin = f.message.strip_prefix("No pad found for pin ").and_then(|m| m.strip_suffix(" in schematic"));
+    if has_no_edge(f) {
+        return "No edge is drawn yet".to_owned();
+    }
     if let Some(words) = off_words(f) {
         return words;
     }
     match (pin, &names[..]) {
         (Some(pin), [part]) => format!("{part}, no pad {}", pin.split(" (").next().unwrap_or(pin)),
         (_, []) => f.message.clone(),
-        _ => names.join(", "),
+        // Names have commas of their own.
+        _ => names.join("  ·  "),
     }
 }
 
@@ -293,11 +297,14 @@ impl Looked {
     fn at_board(board: &Board, wanted: Option<Wanted>) -> Looked {
         let components = wanted.as_ref().map(|w| w.1.as_slice());
         let checked = ecad_drc::check_against(board.clone(), components, false);
+        let is_blank = is_blank(board);
         // What is still to be connected is work, not a mistake, and has lines and a count.
         let found = checked.findings.into_iter().filter(|f| f.kind != OnBoard::UnconnectedItems);
         // A file of an older KiCad has no place for this, so nobody could settle it.
         let is_old = !board.can_hold("exclude_from_sim");
         let found = found.filter(|f| !(is_old && f.message.contains("'Exclude from simulation'")));
+        // Nobody has done anything wrong before there is anything.
+        let found = found.filter(|f| !(is_blank && f.kind == OnBoard::InvalidOutline));
         let found = found.filter(|f| f.severity != Severity::Ignore).map(|f| {
             let kind = Kind::Board(f.kind);
             renamed(f, kind)
@@ -312,6 +319,16 @@ impl Looked {
         let hidden = checked.hidden.into_iter().map(Kind::Board).collect();
         Looked { found, fine, hidden, trouble, wanted }.sorted()
     }
+}
+
+/// Whether nothing was put on the board yet.
+fn is_blank(b: &Board) -> bool {
+    b.footprints.is_empty() && b.tracks.is_empty() && b.vias.is_empty() && b.zones.is_empty() && b.shapes.is_empty()
+}
+
+/// Whether it is about a board without any edge.
+fn has_no_edge(f: &Finding) -> bool {
+    f.kind == Kind::Board(OnBoard::InvalidOutline) && f.message.contains("no edges found")
 }
 
 /// The parts that are not where a person wants them, or taller than they may be.
@@ -335,6 +352,9 @@ fn remedy_of(f: &Finding) -> Option<&'static str> {
             "Both pads belong to one part, whose footprint is made like that. Say that this is fine, or \
              choose another footprint.",
         );
+    }
+    if has_no_edge(f) {
+        return Some("Press O and draw where the board ends. The factory cuts it there.");
     }
     remedy(f.kind)
 }
@@ -861,6 +881,10 @@ impl App {
         let empty = Vec::new();
         let found = list.found.as_ref().unwrap_or(&empty);
         let shown = list.shown;
+        let is_blank = self.doc.as_ref().is_some_and(|d| match &d.pages {
+            Some(p) => p.design.parts.is_empty(),
+            None => is_blank(&d.board),
+        });
         let is_behind = self.is_behind();
         let (mut go, mut decision, mut more) = (None, None, None);
         let state = shown.and_then(|i| self.repairs.state(i));
@@ -884,7 +908,10 @@ impl App {
                     says(ui, &mut y, "Looking again after your change…", theme::QUIET);
                 }
                 (Some(f), _) if f.is_empty() => {
-                    let words = "None found. This list follows each change you make.";
+                    let words = match is_blank {
+                        true => "There is nothing to check yet. This list follows each change you make.",
+                        false => "None found. This list follows each change you make.",
+                    };
                     says(ui, &mut y, words, theme::QUIET);
                 }
                 _ => {}
@@ -1179,4 +1206,25 @@ fn fold(ui: &mut Ui, at: Area, y: &mut f32, words: &str, open: &mut bool) -> boo
     ui.icon(inner.cut_left(16.0), sign, 14.0, theme::QUIET);
     ui.text(inner, Side::Left, words, text(theme::SMALL, theme::QUIET));
     *open
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_board_has_no_mistakes() {
+        let said = |drawn: &str| {
+            let text = format!(
+                r#"(kicad_pcb (version 20240108) (generator "test")
+                   (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+                   (net 0 "") {drawn})"#
+            );
+            let looked = Looked::at_board(&Board::parse(text).unwrap(), None);
+            looked.found.iter().map(name_of).collect::<Vec<_>>()
+        };
+        assert!(said("").is_empty(), "{:?}", said(""));
+        let track = r#"(segment (start 0 0) (end 9 0) (width 0.2) (layer "F.Cu") (net 0) (uuid "t"))"#;
+        assert!(said(track).contains(&"No edge is drawn yet".to_owned()), "{:?}", said(track));
+    }
 }
