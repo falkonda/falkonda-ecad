@@ -76,6 +76,12 @@ impl Paint {
     }
 }
 
+/// What holds nothing but words. Where lines have a least width, words that are too small to be read
+/// would become thick bars, so they fade instead.
+fn is_words(s: Surface) -> bool {
+    matches!(s, Surface::Ink(ink, _) if ink.is_words())
+}
+
 /// Pads are only told from the rest where one looks at them.
 fn is_outer(s: Surface) -> bool {
     matches!(s, Surface::Layer(Layer::F_CU | Layer::B_CU))

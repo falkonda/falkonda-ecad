@@ -113,7 +113,7 @@ aligned; only short words on buttons and in tabs are centred.
 From left to right: the tools (icons only, 44), what the design is made of (232: copper layers and layers, or usual
 parts, sheets and parts), the design, and what is selected or what there is to know (280). Below the board are its
 copper layers as tabs. Below 1080 the second panel goes on top of the last one, and so it does beside a list such as
-the mistakes below 1460. Everything always is in the same place: nothing goes away because something is selected.
+the mistakes below 1360. A design that was seen as a whole stays so when a panel opens, until a person moves the view. Everything always is in the same place: nothing goes away because something is selected.
 Rows are 24 high, heads 28, buttons and fields 26, tools 33, the bar 40, the foot 26. Text starts 12
 from the edge of a panel. In docked panels rows are lit over the full width without round corners.
 Windows have corners of 6, buttons and fields 3. Only windows over the design have a shadow.

@@ -49,6 +49,8 @@ pub struct InSpace {
     leaving: bool,
     pub camera: Camera,
     motion: Motion,
+    /// Where the camera went to see all of the board, and the room that it had there.
+    framed: Option<(Camera, [Vec2; 2])>,
     pub show: Show,
     /// Where models are kept for the next time.
     pub folder: Option<PathBuf>,
@@ -78,10 +80,8 @@ impl Default for InSpace {
             leaving: false,
             camera: Camera::default(),
             motion: Motion::Still,
-            show: Show {
-                accent: [r, g, b],
-                ..Show::default()
-            },
+            framed: None,
+            show: Show { accent: [r, g, b], ..Show::default() },
             folder: None,
             space: None,
             finder: None,
@@ -146,9 +146,8 @@ impl InSpace {
         let mut out: Vec<u32> = Vec::new();
         let mut found: Vec<u32> = Vec::new();
         for p in &space.parts {
-            let is_missing = p.source.as_ref().is_none_or(|s| {
-                p.is_guess || matches!(shelf.get(s), Some(None))
-            });
+            let is_missing =
+                p.source.as_ref().is_none_or(|s| p.is_guess || matches!(shelf.get(s), Some(None)));
             let list = if is_missing { &mut out } else { &mut found };
             if list.last() != Some(&p.footprint) {
                 list.push(p.footprint);
@@ -206,6 +205,12 @@ impl App {
         self.depth.fitted(camera, picker.bounds(), self.window_size(), self.free_room())
     }
 
+    fn fly_whole(&mut self, camera: Camera) {
+        let to = self.whole(camera);
+        self.depth.framed = Some((to, self.free_room()));
+        self.depth.fly(to);
+    }
+
     /// Goes from the flat board or the schematic to the board in 3D, or back.
     pub(crate) fn enter_or_leave_space(&mut self) {
         if self.in_space() && !self.depth.leaving {
@@ -237,8 +242,12 @@ impl App {
         let whole = self.whole(angled(is_behind));
         // Who looks at a detail goes on looking at it.
         let is_near = start.distance < 0.5 * whole.distance;
-        let near = Camera { target: start.target, distance: start.distance, ..whole };
-        self.depth.fly(if is_near { near } else { whole });
+        if is_near {
+            let near = Camera { target: start.target, distance: start.distance, ..whole };
+            self.depth.fly(near);
+        } else {
+            self.fly_whole(angled(is_behind));
+        }
     }
 
     /// Goes back to the flat board at once.
@@ -287,11 +296,11 @@ impl App {
             Command::Back => straight(true),
             _ => angled(is_behind),
         };
-        self.depth.fly(self.whole(to));
+        self.fly_whole(to);
     }
 
     pub(crate) fn fit_space(&mut self) {
-        self.depth.fly(self.whole(self.depth.goal()));
+        self.fly_whole(self.depth.goal());
     }
 
     pub(crate) fn flip_space(&mut self) {
@@ -439,12 +448,24 @@ impl App {
             s.space = Some(new);
             (s.board_is_new, s.parts_are_new, s.met) = (true, true, None);
         }
-        if shelf.update() {
+        let has_come = shelf.update();
+        if has_come {
             (s.parts_are_new, s.met) = (true, None);
         }
         if std::mem::take(&mut s.is_new) {
             let whole = self.whole(angled(false));
+            self.depth.framed = Some((whole, self.free_room()));
             (self.depth.camera, self.depth.motion) = (whole, Motion::Still);
+        }
+        // Tall parts come in later than the board, and panels open. Nobody has turned it yet.
+        if let Some((camera, room)) = self.depth.framed.filter(|_| !self.depth.leaving)
+            && camera == self.depth.goal()
+            && (has_come || room != self.free_room())
+        {
+            let to = self.whole(camera);
+            if to != camera {
+                self.fly_whole(camera);
+            }
         }
     }
 
@@ -694,7 +715,12 @@ impl App {
                             let edge = if look == now { theme::TEXT } else { theme::CONTROL };
                             ui.frame(ring, ring.w / 2.0, Color::CLEAR, edge);
                         }
-                        ui.frame(dot, size / 2.0, Color::of([red, green, blue, 1.0]), theme::CONTROL);
+                        ui.frame(
+                            dot,
+                            size / 2.0,
+                            Color::of([red, green, blue, 1.0]),
+                            theme::CONTROL,
+                        );
                         if r.clicked && look != now {
                             paint = Some(color);
                         }

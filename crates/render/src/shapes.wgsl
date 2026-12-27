@@ -7,7 +7,8 @@ struct View {
     size: vec2<f32>,
     // Lines are at least this wide, in pixels.
     thinnest: f32,
-    pad: f32,
+    // 1 for words, which get fainter where they are too small to be read.
+    fades: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -47,13 +48,18 @@ fn bar_vertex(
     }
     let y = vec2(-x.y, x.x);
     let more = max(view.thinnest * 0.5 - across_radius.x * scale, 0.0);
+    // Instead of bars where words are. Those with letters of 4 pixels or more stay as they are.
+    var seen = 1.0;
+    if view.fades > 0.0 && view.thinnest > 0.0 {
+        seen = clamp(across_radius.x * scale / view.thinnest * 8.0 - 1.0, 0.0, 1.0);
+    }
     let half = vec2(length, across_radius.x * scale) + more;
     let corner = vec2(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0;
     var out: Bar;
     // One pixel of room for the soft edge.
     out.at = corner * (half + 1.0);
     out.half = half;
-    out.strength = strength;
+    out.strength = strength * seen;
     out.radius = across_radius.y * scale + more;
     out.clip = to_clip(to_pixels(center) + x * out.at.x + y * out.at.y);
     return out;

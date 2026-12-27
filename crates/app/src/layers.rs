@@ -20,6 +20,8 @@ const STEP: f32 = 16.0;
 const SMALL: TextStyle = text(theme::SMALL, theme::QUIET);
 /// The most lines of words.
 const LINES: usize = 5;
+/// Another sentence is only added if all fit in this.
+const SHORT: usize = 3;
 
 /// What counts for the choice. Where the parts are does not matter.
 #[derive(Clone, Copy, PartialEq)]
@@ -438,7 +440,7 @@ fn lines(ui: &mut Ui, w: f32, words: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     for n in 1..=words.len() {
         let longer = ui.wrapped(&words[..n].join(" "), w, LINES + 1, SMALL);
-        if n > 1 && longer.len() > LINES {
+        if n > 1 && longer.len() > SHORT {
             break;
         }
         lines = longer;

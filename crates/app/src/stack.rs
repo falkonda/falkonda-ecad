@@ -245,10 +245,8 @@ fn plain_row(ui: &mut Ui, area: Area, row: &LayerRow, active: bool) -> Option<Cl
     left.cut_left(theme::PADDING + 2.0);
     let style = text(theme::BODY, ink);
     name(ui, left, row, if active { style.semibold() } else { style });
-    // The sign for shown layers only where one points, so that hidden ones stand out.
-    if !row.visible || near || active {
-        ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, theme::FAINT);
-    }
+    let ink = if near { theme::TEXT } else { theme::FAINT };
+    ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, ink);
     clicked(row, r.clicked, e.clicked)
 }
 

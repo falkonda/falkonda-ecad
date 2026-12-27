@@ -1,6 +1,6 @@
 //! What can be changed about a thing by typing or choosing, and how that changes the file.
 
-use crate::document::{Document, Target};
+use crate::document::{Document, LayerRow, Target};
 use crate::facts::Unit;
 use crate::keep;
 use crate::measure;
@@ -231,7 +231,7 @@ impl Document {
                 let copper = self.selection.iter().any(on_copper);
                 let all = self.layers.iter().filter(|r| r.layer().is_some());
                 let all = all.filter(|r| !copper || r.is_copper());
-                Control::Choose(all.map(|r| r.name.clone()).collect())
+                Control::Choose(all.map(LayerRow::title).collect())
             }
             Setting::Net => Control::Choose(self.nets_by_size()),
             Setting::Place => Control::Choose(keep::choices(!self.is_schematic())),
@@ -884,7 +884,8 @@ impl New {
                 new.text = number.ok_or("The priority is a whole number")?.to_string();
             }
             Setting::Layer => {
-                let row = doc.layers.iter().find(|r| r.name == text);
+                let row = doc.layers.iter().find(|r| r.title() == text);
+                let row = row.or_else(|| doc.layers.iter().find(|r| r.name == text));
                 match row.map(|r| r.surface) {
                     Some(Surface::Layer(l)) => new.layer = Some(l),
                     _ => return Err(format!("There is no layer {text}")),
