@@ -4,7 +4,7 @@
 
 use crate::recent::own_file;
 use crate::window;
-use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{IsTerminal, Write as _};
@@ -18,24 +18,35 @@ const SMALL_CARD: &str = "ECAD_SMALL_CARD";
 
 /// Opens the window and stays until it is closed.
 pub fn run(file: Option<PathBuf>, looks_only: bool) -> Result<(), window::Error> {
-    // In a terminal one sees for oneself what is wrong.
-    let watch = cfg!(any(target_os = "linux", windows))
-        && std::env::var_os(SHOWN).is_none()
-        && !std::io::stderr().is_terminal();
-    let folder = own_file("start", "XDG_STATE_HOME", ".local/state")
-        .filter(|f| watch && std::fs::create_dir_all(f).is_ok());
-    match folder {
-        Some(folder) => watched(&folder, file.as_deref(), looks_only),
-        None => window::run(file, looks_only),
-    }
+    let look = looks_only.then(|| OsString::from("--look"));
+    let args: Vec<OsString> = look.into_iter().chain(file.clone().map(PathBuf::into)).collect();
+    watch(&args).unwrap_or_else(|| window::run(file, looks_only))
 }
 
-pub(crate) fn wants_small_card() -> bool {
+/// Starts this program again with these arguments and watches over it, for any program with this
+/// app inside. `None` if the window is to be opened by the caller itself, which then calls
+/// [`shown`] at its first picture and asks [`wants_small_card`] before it picks a card.
+pub fn watch(args: &[OsString]) -> Option<Result<(), window::Error>> {
+    // In a terminal one sees for oneself what is wrong.
+    let watch = cfg!(any(target_os = "linux", windows))
+        && !is_watched()
+        && !std::io::stderr().is_terminal();
+    let folder = own_file("start", "XDG_STATE_HOME", ".local/state")
+        .filter(|f| watch && std::fs::create_dir_all(f).is_ok())?;
+    Some(watched(&folder, args))
+}
+
+/// Another process watches over this one, and tells the user what goes wrong.
+pub fn is_watched() -> bool {
+    std::env::var_os(SHOWN).is_some()
+}
+
+pub fn wants_small_card() -> bool {
     std::env::var_os(SMALL_CARD).is_some()
 }
 
 /// Called by the window when its first picture is on screen.
-pub(crate) fn shown() {
+pub fn shown() {
     if let Some(file) = std::env::var_os(SHOWN) {
         let _ = File::create(file);
     }
@@ -43,7 +54,7 @@ pub(crate) fn shown() {
 
 /// Written down for the case that something goes wrong later.
 pub(crate) fn note(text: &str) {
-    if std::env::var_os(SHOWN).is_some() {
+    if is_watched() {
         eprintln!("{text}");
     }
 }
@@ -80,7 +91,7 @@ fn ways() -> Vec<Way> {
     all
 }
 
-fn watched(folder: &Path, file: Option<&Path>, looks_only: bool) -> Result<(), window::Error> {
+fn watched(folder: &Path, args: &[OsString]) -> Result<(), window::Error> {
     let id = std::process::id();
     let (log, seen) = (folder.join(format!("{id}.log")), folder.join(format!("{id}.shown")));
     let mut tried = String::new();
@@ -88,10 +99,7 @@ fn watched(folder: &Path, file: Option<&Path>, looks_only: bool) -> Result<(), w
     for way in ways() {
         let _ = std::fs::remove_file(&seen);
         let mut call = Command::new(std::env::current_exe()?);
-        call.args(looks_only.then_some(OsStr::new("--look")))
-            .args(file)
-            .env(SHOWN, &seen)
-            .stderr(File::create(&log)?);
+        call.args(args).env(SHOWN, &seen).stderr(File::create(&log)?);
         call.envs(way.set.map(|name| (name, way.value)));
         for name in way.without {
             call.env_remove(name);
@@ -143,8 +151,7 @@ pub fn report(problem: &str) {
     // Nobody may be listening any more, which must not stop the rest.
     let _ = writeln!(std::io::stderr(), "error: {problem}");
     // The process of the window leaves it to the one that watches.
-    let watched = std::env::var_os(SHOWN).is_some();
-    if watched || !cfg!(any(target_os = "linux", windows)) || std::io::stderr().is_terminal() {
+    if is_watched() || !cfg!(any(target_os = "linux", windows)) || std::io::stderr().is_terminal() {
         return;
     }
     let file = own_file("problem.txt", "XDG_STATE_HOME", ".local/state");
