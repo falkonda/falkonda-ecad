@@ -295,10 +295,10 @@ impl Desk {
                     }
                 }
                 Request::Paste => {
-                    if let Some(text) = self.clipboard().and_then(|c| c.get_text().ok()) {
-                        self.events.push(Event::Paste(text));
-                        self.heard = true;
-                    }
+                    // Nothing there, or a picture: the app says that it cannot be pasted.
+                    let text = self.clipboard().and_then(|c| c.get_text().ok()).unwrap_or_default();
+                    self.events.push(Event::Paste(text));
+                    self.heard = true;
                 }
             }
         }

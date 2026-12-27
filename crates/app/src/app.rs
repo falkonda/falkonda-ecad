@@ -985,6 +985,9 @@ impl App {
             return self.look_at_selection();
         }
         let Some(doc) = &self.doc else { return };
+        if doc.selection.is_empty() {
+            return self.tell("Select something first".to_owned(), false);
+        }
         self.zoom_to(doc.bounds_of(&doc.selection));
     }
 
@@ -1168,7 +1171,7 @@ impl App {
             Command::Arrange => self.place_from_anywhere(),
             Command::Panels => self.panels = !self.panels,
             Command::NextLoose => self.next_loose(),
-            Command::Loose => self.loose = !self.loose,
+            Command::Loose => self.loose_or_not(),
             Command::What => self.ask_what(),
             Command::Guide => self.guide_or_not(),
             Command::AddParts => self.choose_part_files(),
@@ -1210,8 +1213,11 @@ impl App {
     /// Jobs that belong to the board can be asked for in the schematic, too.
     fn run_on_board(&mut self, command: Command) {
         use Command::*;
-        let is_job = matches!(command, Make | Route | Fill | Simulate | Analyzer | Signals);
-        if !is_job || !self.on_schematic() || self.lacks_something(command) {
+        let is_job = matches!(command, Make | Route | Fill | Simulate | Live | Analyzer | Signals);
+        if !is_job {
+            return self.tell_where_it_works(command);
+        }
+        if !self.on_schematic() || self.lacks_something(command) {
             return;
         }
         if let Some(loading) = &mut self.loading_other {
@@ -1222,6 +1228,25 @@ impl App {
         if command.fits(self.doc.as_ref()) {
             self.run(command);
         }
+    }
+
+    /// No key does nothing without a word.
+    fn tell_where_it_works(&mut self, command: Command) {
+        use Command::*;
+        if self.doc.is_none() {
+            return;
+        }
+        if matches!(command, OpenSheet | SheetAbove | NextSheet | PreviousSheet) {
+            let words = if self.on_schematic() { "There is only one sheet" } else { "Sheets are in the schematic" };
+            return self.tell(words.to_owned(), false);
+        }
+        let place = if command.is_for_board() { "on the board" } else { "in the schematic" };
+        let keys = self.keys_for(Switch);
+        let way = match self.halves().nth(1) {
+            Some(_) if !keys.is_empty() => format!(". {keys} goes there"),
+            _ => String::new(),
+        };
+        self.tell(format!("“{}” works {place}{way}", command.name()), false);
     }
 
     /// Says it where a command would do its work on nothing.
@@ -1770,7 +1795,7 @@ impl App {
             (_, Key::Letter('c')) => Command::Circle,
             (_, Key::Letter('g')) => Command::Polygon,
             (_, Key::Letter('p')) => Command::Power,
-            (_, Key::Letter('w')) if self.on_schematic() => Command::Wire,
+            (_, Key::Letter('w')) if self.on_schematic() && !mods.shift => Command::Wire,
             (_, Key::Letter('w')) if mods.shift => Command::Route,
             (_, Key::Letter('w')) if mods.alt => Command::Pair,
             (_, Key::Letter('w')) => Command::Track,

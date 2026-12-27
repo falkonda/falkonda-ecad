@@ -85,6 +85,7 @@ impl Followed {
         for s in &trace.signals {
             names.extend(s.nets.first().map(|n| &*pages.nets.all[n.net].name));
         }
+        let names: Vec<_> = names.into_iter().map(crate::facts::connected).collect();
         let title = names.join(" and ");
         let words = words(&pages.design, &trace);
         Followed {
