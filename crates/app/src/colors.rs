@@ -183,7 +183,7 @@ fn read(path: &Path) -> Result<Look, String> {
 impl App {
     /// Draws everything in the colours of the preferences from now on.
     pub(crate) fn dress(&mut self) {
-        let shade = self.prefs.shade;
+        let shade = self.shade();
         let look = match &self.prefs.paints {
             Paints::Window => Ok(shade.look()),
             Paints::KiCad => Ok(Look::kicad()),
@@ -198,13 +198,13 @@ impl App {
 
     /// Other windows of a test may have other colours, so each says which it wears.
     pub(crate) fn wear(&self) {
-        theme::wear(self.prefs.shade, self.look.clone());
+        theme::wear(self.shade(), self.look.clone());
     }
 
     pub(crate) fn open_colors(&mut self) {
         self.palette = None;
         self.prefs_open = false;
-        let before = (self.prefs.shade, self.prefs.paints.clone());
+        let before = (self.shade(), self.prefs.paints.clone());
         self.colors = Some(Colors { found: self.color_places.look_around(), before });
     }
 
@@ -213,7 +213,7 @@ impl App {
         match read(path) {
             Ok(look) => {
                 let path = self.color_places.keep(path).unwrap_or(path.to_owned());
-                self.set_colors(self.prefs.shade, Paints::File(path));
+                self.set_colors(self.shade(), Paints::File(path));
                 self.open_colors();
                 self.tell(format!("The design has the colours of \"{}\" now", look.name), false);
             }
@@ -221,7 +221,31 @@ impl App {
         }
     }
 
+    /// The colours of the window: those of the program around it, or those of the preferences.
+    pub(crate) fn shade(&self) -> Shade {
+        self.outer_shade.unwrap_or(self.prefs.shade)
+    }
+
+    /// The program around this app has these colours, so that both look like one.
+    pub fn wear_as(&mut self, shade: Shade) {
+        if self.outer_shade != Some(shade) {
+            self.outer_shade = Some(shade);
+            self.dress();
+        }
+    }
+
+    /// Another shade for the window.
+    pub fn choose_shade(&mut self, shade: Shade) {
+        self.set_colors(shade, self.prefs.paints.clone());
+    }
+
     fn set_colors(&mut self, shade: Shade, paints: Paints) {
+        if self.outer_shade.is_some_and(|s| s != shade) {
+            self.outer_shade = Some(shade);
+            self.requests.push(Request::Shade(shade));
+        }
+        // The own choice stays for when the app runs by itself.
+        let shade = if self.outer_shade.is_some() { self.prefs.shade } else { shade };
         self.set_prefs(Prefs { shade, paints, ..self.prefs.clone() });
         self.requests.push(Request::Prefs);
     }
@@ -239,7 +263,7 @@ impl App {
         let w = (3.0 * CARD[0] + 2.0 * GAP + 44.0).min(window.w - 16.0);
         let across = (((w - 44.0 + GAP) / (CARD[0] + GAP)) as usize).max(1);
         let mut all = vec![
-            (Paints::Window, "As the window".to_owned(), Arc::new(self.prefs.shade.look())),
+            (Paints::Window, "As the window".to_owned(), Arc::new(self.shade().look())),
             (Paints::KiCad, "KiCad".to_owned(), Arc::new(Look::kicad())),
         ];
         all.extend(
@@ -272,7 +296,7 @@ impl App {
             self.requests.push(Request::ChooseColors);
         }
 
-        let (mut shade, mut paints) = (self.prefs.shade, self.prefs.paints.clone());
+        let (mut shade, mut paints) = (self.shade(), self.prefs.paints.clone());
         let now = (shade, paints.clone());
         self.ui.scrolled("colours", rest, |ui, at| {
             let mut y = at.y + 4.0;

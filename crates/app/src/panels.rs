@@ -170,6 +170,20 @@ impl App {
         }
     }
 
+    /// The logo leads back to all designs.
+    fn home_button(&mut self, place: Area) {
+        let r = self.ui.sense(id("start"), place);
+        let lit = self.ui.glide(id("start"), r.hovered as u8 as f32);
+        self.ui.fill(place, 0.0, theme::PRESSED.fade(lit));
+        self.ui.mark(Area { x: place.x + 13.0, ..place }, 18.0, theme::TEXT);
+        if r.clicked {
+            self.run(Command::Start);
+        }
+        if self.ui.hovers(place) {
+            self.tip = Some((place, Command::Start));
+        }
+    }
+
     fn bar(&mut self, area: Area, window: Area) {
         self.dock(area);
         self.ui.fill(area, 0.0, theme::HEAD);
@@ -183,17 +197,11 @@ impl App {
         let project = !on_board || self.has_other_half();
         let mut row = area;
 
-        // The logo leads back to all designs.
-        let place = row.cut_left(44.0);
-        let r = self.ui.sense(id("start"), place);
-        let lit = self.ui.glide(id("start"), r.hovered as u8 as f32);
-        self.ui.fill(place, 0.0, theme::PRESSED.fade(lit));
-        self.ui.mark(Area { x: place.x + 13.0, ..place }, 18.0, theme::TEXT);
-        if r.clicked {
-            self.run(Command::Start);
-        }
-        if self.ui.hovers(place) {
-            self.tip = Some((place, Command::Start));
+        if self.inside {
+            // The program around it has the logo.
+            row.cut_left(6.0);
+        } else {
+            self.home_button(row.cut_left(44.0));
         }
         // Before the name, so that it stays under the pointer when the name changes.
         if self.has_other_half() && !has_jobs {

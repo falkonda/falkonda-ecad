@@ -37,6 +37,7 @@ mod compare;
 mod course;
 mod create;
 mod decided;
+pub mod desk;
 pub mod document;
 mod drawing;
 mod edges;

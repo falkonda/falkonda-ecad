@@ -104,10 +104,16 @@ impl App {
         if !is_low {
             let mut name = rest.cut_top(26.0).inset(2.0, 0.0);
             about = name.cut_right(56.0);
-            let mark = self.ui.mark(name, 22.0, theme::TEXT);
-            name.cut_left(mark);
+            let title = if self.inside {
+                // The program around it has the logo and the name.
+                "Circuit boards"
+            } else {
+                let mark = self.ui.mark(name, 22.0, theme::TEXT);
+                name.cut_left(mark);
+                crate::NAME
+            };
             let style = text(theme::LARGE, theme::TEXT).semibold();
-            self.ui.text(name, Side::Left, crate::NAME, style);
+            self.ui.text(name, Side::Left, title, style);
             rest.cut_top(16.0);
         }
         let place = rest.cut_top(36.0);
@@ -155,7 +161,7 @@ impl App {
         if self.line(keys, "Keys and names as in", origin.name()) {
             click = Some(Click::Run(Command::Preferences));
         }
-        if self.line(colors, "Colours", self.prefs.shade.name()) {
+        if self.line(colors, "Colours", self.shade().name()) {
             click = Some(Click::Run(Command::Colors));
         }
         if self.line(prefs, "Preferences", "Ctrl ,") {
