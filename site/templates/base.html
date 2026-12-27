@@ -24,7 +24,7 @@
 <a class="skip" href="#main">Skip to the text</a>
 <header class="top">
   <div class="top__in">
-    <a class="logo" href="{{ get_url(path='/') }}" aria-label="Falkonda, start page">
+    <a class="logo" href="{{ config.base_url }}/" aria-label="Falkonda, start page">
       <svg viewBox="0 0 478 96" aria-hidden="true">
   <path d="M2 0H94L66 28H30V96H2Z" fill="currentColor"/>
   <path d="M59 34L82 57L59 80L36 57Z" fill="#f24a1d"/>
@@ -32,10 +32,10 @@
       </svg>
     </a>
     <nav class="top__nav" aria-label="Main">
-      <a href="{{ get_url(path='docs/') }}"{% block in_docs %}{% endblock in_docs %}>Guide</a>
-      <a class="wide" href="{{ get_url(path='/') }}#measured">Numbers</a>
+      <a href="{{ config.base_url }}/docs/"{% block in_docs %}{% endblock in_docs %}>Guide</a>
+      <a class="wide" href="{{ config.base_url }}/#measured">Numbers</a>
       <a class="wide" href="{{ config.extra.repository }}">GitHub</a>
-      <a href="{{ get_url(path='docs/install/') }}">Download</a>
+      <a href="{{ config.base_url }}/docs/install/">Download</a>
     </nav>
     <button class="tool needs-js" type="button" data-open-search aria-label="Search the guide">
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
@@ -55,8 +55,8 @@
   <div class="foot__in">
     <p>Falkonda is free and open source, under the GPL. It grew out of <a href="https://www.kicad.org">KiCad</a> and reads and writes its files. It is not made or endorsed by the KiCad project.</p>
     <nav aria-label="More">
-      <a href="{{ get_url(path='docs/') }}">Guide</a>
-      <a href="{{ get_url(path='docs/what-works/') }}">What works today</a>
+      <a href="{{ config.base_url }}/docs/">Guide</a>
+      <a href="{{ config.base_url }}/docs/what-works/">What works today</a>
       <a href="{{ config.extra.repository }}">Source code</a>
       <a href="{{ config.extra.repository }}/issues">Report a fault</a>
     </nav>

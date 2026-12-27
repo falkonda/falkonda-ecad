@@ -6,16 +6,14 @@
 //! programs in Rust and have to be in the PATH. The result is `target/site/html`, which any server
 //! for plain files can show.
 //!
-//! `--base ADDRESS` is where the site will be; without it, the address on GitHub Pages.
+//! Its address and that of the repository stand in `site/config.toml`, and nowhere else.
+//! `--base ADDRESS` builds it for another address, such as a server on your own computer.
 
 use std::error::Error;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-
-const ADDRESS: &str = "https://roskuttan.github.io/falkonda";
-const REPOSITORY: &str = "https://github.com/roskuttan/falkonda";
 
 struct Page {
     /// Below `docs/`, such as `guide/install.md`.
@@ -34,8 +32,10 @@ impl Page {
 }
 
 pub fn build(root: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
+    let config = fs::read_to_string(root.join("site/config.toml"))?;
+    let repository = setting(&config, "repository")?;
     let base = match args {
-        [] => ADDRESS,
+        [] => setting(&config, "base_url")?,
         ["--base", base] => base.trim_end_matches('/'),
         _ => return Err("usage: xtask site [--base ADDRESS]".into()),
     };
@@ -53,7 +53,7 @@ pub fn build(root: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&folder)?;
     for (at, page) in pages.iter().enumerate() {
         let text = fs::read_to_string(docs.join(&page.source))?;
-        let text = with_head(&text, page, at, |link| point(link, page, &pages, base))
+        let text = with_head(&text, page, at, |link| point(link, page, &pages, base, repository))
             .ok_or_else(|| format!("{}: no title in the first line", page.source.display()))?;
         fs::write(folder.join(page.name() + ".md"), text)?;
     }
@@ -67,6 +67,13 @@ pub fn build(root: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
     run(Command::new("pagefind").arg("--site").arg(&html))?;
     println!("{}", html.display());
     Ok(())
+}
+
+/// The text that `name = "..."` sets in the configuration of the website.
+fn setting<'a>(config: &'a str, name: &str) -> Result<&'a str, String> {
+    let value = config.lines().find_map(|l| l.strip_prefix(name)?.trim_start().strip_prefix('='));
+    let value = value.map(|v| v.trim().trim_matches('"')).filter(|v| !v.is_empty());
+    value.ok_or_else(|| format!("site/config.toml: {name} is missing"))
 }
 
 /// The pages that the table of contents lists.
@@ -138,7 +145,7 @@ fn plain(text: &str) -> String {
 
 /// Where a link of the guide leads on the website: to a page of it, to a picture, or to the
 /// repository.
-fn point(link: &str, from: &Page, pages: &[Page], base: &str) -> String {
+fn point(link: &str, from: &Page, pages: &[Page], base: &str, repository: &str) -> String {
     if link.starts_with('#') || link.contains("://") {
         return link.to_owned();
     }
@@ -158,7 +165,7 @@ fn point(link: &str, from: &Page, pages: &[Page], base: &str) -> String {
     } else if inside.is_some_and(|i| i.starts_with("pictures")) {
         format!("{base}/{}", inside.unwrap_or(&target).display())
     } else {
-        format!("{REPOSITORY}/blob/main/{}", target.display())
+        format!("{repository}/blob/main/{}", target.display())
     };
     if let Some(anchor) = anchor {
         write!(to, "#{anchor}").expect("text can be written");
@@ -195,13 +202,21 @@ mod tests {
     #[test]
     fn links_lead_to_the_website_or_to_the_repository() {
         let pages = contents(SUMMARY);
-        let at = |link| point(link, &pages[1], &pages, "https://a.b/c");
+        let at = |link| point(link, &pages[1], &pages, "https://a.b/c", "https://g.h/r");
         assert_eq!(at("install.md#build"), "@/docs/install.md#build");
         assert_eq!(at("../README.md"), "@/docs/_index.md");
         assert_eq!(at("../pictures/a.webp"), "https://a.b/c/pictures/a.webp");
-        assert_eq!(at("../../LICENSE"), format!("{REPOSITORY}/blob/main/LICENSE"));
+        assert_eq!(at("../../LICENSE"), "https://g.h/r/blob/main/LICENSE");
         assert_eq!(at("https://x.y"), "https://x.y");
         assert_eq!(at("#here"), "#here");
+    }
+
+    #[test]
+    fn addresses_come_from_the_configuration() {
+        let config = "base_url = \"https://a.b/c\"\n[extra]\nrepository = \"https://g.h/r\"\n";
+        assert_eq!(setting(config, "base_url").unwrap(), "https://a.b/c");
+        assert_eq!(setting(config, "repository").unwrap(), "https://g.h/r");
+        assert!(setting(config, "other").is_err());
     }
 
     #[test]
