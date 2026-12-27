@@ -10,7 +10,7 @@ Thank you for helping. From the quickest to the longest:
 
 ## Build
 
-You need [Rust](https://rustup.rs) 1.92 or newer. For the window on Ubuntu or Debian also:
+You need [Rust](https://rustup.rs) 1.95 or newer. For the window on Ubuntu or Debian also:
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev

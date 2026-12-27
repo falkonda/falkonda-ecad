@@ -19,7 +19,7 @@ app menu and choose *Remove Falkonda*.
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) 1.92 or newer, and on Ubuntu or Debian these packages:
+You need [Rust](https://rustup.rs) 1.95 or newer, and on Ubuntu or Debian these packages:
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev

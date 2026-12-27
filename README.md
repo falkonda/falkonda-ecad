@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-F24A1D"></a>
-  <img alt="Rust 1.92+" src="https://img.shields.io/badge/rust-1.92%2B-F24A1D">
+  <img alt="Rust 1.95+" src="https://img.shields.io/badge/rust-1.95%2B-F24A1D">
   <img alt="Runs on Linux" src="https://img.shields.io/badge/runs%20on-Linux-F24A1D">
 </p>
 
@@ -99,7 +99,7 @@ lamp that blinks (45 minutes). Or open a KiCad project you already have. The [us
 
 ### Build it yourself
 
-You need [Rust](https://rustup.rs) 1.92 or newer, and on Ubuntu or Debian these packages:
+You need [Rust](https://rustup.rs) 1.95 or newer, and on Ubuntu or Debian these packages:
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev

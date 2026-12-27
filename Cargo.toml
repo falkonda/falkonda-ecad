@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.92"
+rust-version = "1.95"
 
 [workspace.dependencies]
 ecad-sexpr = { path = "crates/sexpr" }
