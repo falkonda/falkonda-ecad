@@ -714,7 +714,8 @@ impl About<'_> {
         };
         let who = match from {
             AmpsFrom::Fuse(f) => format!("{} lets up to {} through", a.part(*f), amount(amps)),
-            AmpsFrom::Regulator(r) => format!("{} gives up to {}", a.part(*r), amount(amps)),
+            AmpsFrom::Regulator(r) => format!("{} passes up to {}", a.part(*r), amount(amps)),
+            AmpsFrom::Resistor(r) => format!("{} lets up to {} through", a.part(*r), amount(amps)),
             AmpsFrom::Told => format!("{net} carries up to {}", amount(amps)),
         };
         let least = (bar.width_for(amps, WARMING) * 20.0).ceil() / 20.0;

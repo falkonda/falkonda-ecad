@@ -4,6 +4,7 @@
 - `--example quality -- HUMAN ROUTED` compares detours, bends, tiny pieces, odd angles and the tips of `ecad-advice`. People complain about too many vias, clock lines far too long, tracks too thin for their current, long setup, open ends.
 
 ## Numbers
+- 2026-12-26, with supplies planned wide: the same 41 boards, 6 open (issue21482) as before. 110.5 m (110.5), 7,304 vias (7,244), plane-gap 4 (6), 1,324 s (1,146). issue24951 has 6 errors (4), all at its antenna, whose pads stand in their own copper. tinytapeout takes 401 s beside others (147): the wide supplies of the first try shut in others, and only the second one, with thin ones, finds everything.
 - 2026-12-26, with pairs that start anywhere: the same 41 boards, 6 open and 4 violations as before (issue21482 and the antenna of issue24951). 110.5 m of track (110.8), 7,244 vias (7,298). Tips: impedance 0 (4 before, originals 2), plane-gap 6 (7), no-ground 1 (3), pair-skew 1 (1), noise 1 (1). 1,146 s with three boards at a time (1,193).
 - Boards with many pairs: fw16_MCIO8i 76 s (138), One-Air-Max 41 s (173), CM5_MINIMA_3 50 s (29), issue22826 33 s (13); tinytapeout 390 vias (445). On 36 pairs of 5 boards 170 mm lie alone and 40 mm are uneven before the lengths are evened out.
 - With the command, which evens lengths afterwards: Compute Module 5 has 28 of 28 fast connections as long as they should be, StickHub 16 of 16.

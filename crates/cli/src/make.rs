@@ -46,6 +46,8 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     let mistakes = found.iter().filter(is_error).count();
 
     let is_new = !path.exists();
+    // It goes by the net classes and rules of the schematic's project, too.
+    ecad_finish::bring(schematic, &path)?;
     let mut board = if is_new { Board::open_as(&path, BLANK)? } else { Board::open(&path)? };
     if let Some(form) = &shape {
         crate::shape::draw(&mut board, form)?;

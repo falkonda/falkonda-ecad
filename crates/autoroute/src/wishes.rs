@@ -327,6 +327,7 @@ impl Wishes {
             vias,
             // Who routes only a part gets nothing else.
             no_ground_vias: self.no_ground_vias || !self.only.is_empty() || !self.parts.is_empty() || self.area.is_some(),
+            is_tight: false,
         };
         let is_wanted = |n: &u32| whole.nets.as_ref().is_none_or(|all| all.contains(n));
         let mut plans = Vec::new();
@@ -362,6 +363,8 @@ pub struct Plan {
     /// Vias that were there before.
     pub vias: Vec<(u32, Vec2, ViaSize)>,
     pub no_ground_vias: bool,
+    /// Supplies are only planned as wide as they need, as there is little room.
+    pub is_tight: bool,
 }
 
 impl Plan {

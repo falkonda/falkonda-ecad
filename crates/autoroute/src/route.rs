@@ -10,7 +10,7 @@ use crate::leads::{self, Both, Lead, Leads};
 use crate::pairs::{Gate, GateId};
 use crate::price::Prices;
 use crate::search::{Costs, Planes, Port, Query, Scratch, Window};
-use crate::task::Task;
+use crate::task::{NOT_NICE, Task};
 use crate::tidy::{PlacedVia, Strand};
 use crate::world::{Piece, World};
 use ecad_board::Layer;
@@ -176,6 +176,8 @@ struct Job {
 }
 
 const MM: f64 = 1e6;
+/// What a thin track costs a supply that gave way. For it, it is always the better one.
+const THIN: f32 = 0.99;
 
 impl<'a> Router<'a> {
     pub fn new(task: &'a Task, step: f64, watch: &'a Watch) -> Router<'a> {
@@ -187,6 +189,8 @@ impl<'a> Router<'a> {
         let mut new = Router::with_maps(task, Maps::new(task, old.maps.grid.step, Some(&old.maps)), watch);
         new.log = old.log;
         new.effort = old.effort.clone();
+        let count = new.maps.narrow.len().min(old.maps.narrow.len());
+        (0..count).filter(|&n| old.maps.narrow[n] == THIN).for_each(|n| new.maps.narrow[n] = THIN);
         new
     }
 
@@ -268,6 +272,7 @@ impl<'a> Router<'a> {
         self.say(|| format!("{} connections are impossible", self.hopeless()));
         self.negotiate(&nets, 60);
         self.settle_fights(&nets);
+        self.give_way();
         self.rescue(&nets);
         self.price_planes();
         self.improve_all(&nets);
@@ -330,6 +335,7 @@ impl<'a> Router<'a> {
     /// more later on, so all others need to have a way by now, too.
     pub fn improve_plan(&mut self, links: &[u32]) {
         if self.missing() > 0 {
+            self.give_way();
             let nets = self.nets();
             self.make_room(&nets, links, 0, true);
         }
@@ -443,6 +449,7 @@ impl<'a> Router<'a> {
         let nets = self.nets();
         self.costs.conflict = f32::INFINITY;
         self.settle_fights(&nets);
+        self.give_way();
         let next = self.make_room(&nets, &self.to_pairs(), 0, true);
         debug_assert!(nets.iter().all(|&n| self.fights(n).iter().all(|&f| f == 0)));
         next
@@ -555,6 +562,37 @@ impl<'a> Router<'a> {
     fn is_open(&self, net: u32) -> bool {
         let route = &self.routes[net as usize];
         route.missing > route.hopeless()
+    }
+
+    /// Where nets have no way, supplies that need not be wide get thin. What room is left at the end makes them
+    /// wide again.
+    fn give_way(&mut self) {
+        if self.missing() > 0 {
+            self.make_thin(&self.wide_ones());
+        }
+    }
+
+    /// Supplies that are wide only because it is better.
+    fn wide_ones(&self) -> Vec<u32> {
+        (0..self.task.nets.len() as u32).filter(|&n| self.maps.narrow[n as usize] == NOT_NICE).collect()
+    }
+
+    fn make_thin(&mut self, nets: &[u32]) {
+        let sheet = self.maps.grid.sheet as u32;
+        for &net in nets {
+            self.maps.narrow[net as usize] = THIN;
+            let mut route = std::mem::take(&mut self.routes[net as usize]);
+            for w in &mut route.wires {
+                for (s, thin) in w.nodes.windows(2).zip(&mut w.thin) {
+                    *thin |= s[0] / sheet == s[1] / sheet;
+                }
+                w.spans = OnceLock::new();
+            }
+            self.maps.count(&route.spans, false);
+            route.spans = self.cover(net, &route.wires);
+            self.maps.count(&route.spans, true);
+            self.routes[net as usize] = route;
+        }
     }
 
     /// Makes room for nets that have no way.
@@ -724,12 +762,18 @@ impl<'a> Router<'a> {
         /// about places goes on making them dearer. Once few wires are left in conflict, they have to give in.
         const DEAREST: f32 = 20.0;
         const FEW: f64 = 0.3;
+        /// After so many rounds, supplies that are still in the way of others need no more be wide.
+        const WAITS: usize = 8;
         // So many rounds without getting better are enough. Pairs are few and matter most.
         let patience = if self.is_planning { 14 } else { 6 };
         let mut best = (usize::MAX, 0);
         let mut most = 0;
         for round in 1..=rounds {
             self.round = round;
+            if round > WAITS {
+                let wide = self.wide_ones().into_iter().filter(|&n| self.fights(n).iter().any(|&f| f > 0)).collect::<Vec<_>>();
+                self.make_thin(&wide);
+            }
             let mut again = Vec::new();
             let mut fights = 0;
             for &net in nets {
