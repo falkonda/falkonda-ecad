@@ -243,3 +243,29 @@ fn pairs_may_run_on_their_own() {
     let apart = long(&Wishes { apart: names(&["USB_N"]), ..Wishes::default() });
     assert_eq!(apart, [14.0, 14.0]);
 }
+
+#[test]
+fn vias_are_smaller_only_where_an_area_allows_it() {
+    // Eight pads shut one in, and between them there is only room for a via of 0.44 mm.
+    let ball = |i: usize| {
+        let (x, y, net) = (9.05 + 0.95 * (i % 3) as f64, 9.05 + 0.95 * (i / 3) as f64, if i == 4 { "A" } else { "" });
+        format!(r#"(pad "{i}" smd circle (at {x} {y}) (size 0.5 0.5) (layers "F.Cu") (net "{net}") (uuid "b{i}"))"#)
+    };
+    let balls: String = (0..9).map(ball).collect();
+    let area = r#"(zone (name "under") (layers "*.Cu") (uuid "k") (hatch edge 0.5)
+        (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+        (polygon (pts (xy 8 8) (xy 12 8) (xy 12 12) (xy 8 12))))"#;
+    let far = board(&[(17.0, 17.0, "A"), (3.0, 10.0, "B"), (10.0, 3.0, "C"), (17.0, 10.0, "B"), (10.0, 17.0, "C")]);
+    let text = far.doc.write(ecad_sexpr::Style::Normal);
+    let chip = format!(r#"(footprint "BGA" (layer "F.Cu") (uuid "u") (at 0 0) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) {balls})"#);
+    let b = Board::parse(format!("{}{chip}{area})", text.trim_end().strip_suffix(')').unwrap())).unwrap();
+    let usual = r#"(rule "all" (constraint via_diameter (min 0.6mm)) (constraint hole_size (min 0.3mm)))"#;
+    let under = r#"(rule "under" (condition "A.intersectsArea('under')") (constraint via_diameter (min 0.4mm)) (constraint hole_size (min 0.2mm)))"#;
+    let found = routed(&b, usual, &Wishes::default());
+    assert_eq!(found.open.iter().map(|o| b.nets[o.net.0 as usize].as_str()).collect::<Vec<_>>(), ["A"]);
+    let found = routed(&b, &format!("{usual}\n{under}"), &Wishes::default());
+    assert_eq!(found.open, []);
+    let is_in = |p: Pt| [p.x, p.y].iter().all(|v| (8_000_000..=12_000_000).contains(v));
+    let small: Vec<Pt> = found.copper.vias.iter().filter(|v| v.width < 600_000).map(|v| v.at).collect();
+    assert!(!small.is_empty() && small.iter().all(|&p| is_in(p)), "{small:?}");
+}

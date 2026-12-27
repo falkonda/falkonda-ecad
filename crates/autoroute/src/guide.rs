@@ -187,7 +187,7 @@ impl Guide {
             }
         }
         if let Some(planes) = &q.planes {
-            for (layer, y, from, to) in planes.islands.runs(planes.ends) {
+            for (layer, y, from, to) in planes.islands.runs(planes.ends, [y0, y1]) {
                 let (from, to) = (from.max(x0), to.min(x1));
                 if from < to && (y0..y1).contains(&y) {
                     (square(layer, from, y)..=square(layer, to - 1, y)).for_each(|i| self.reach(&look, i, 0.0));

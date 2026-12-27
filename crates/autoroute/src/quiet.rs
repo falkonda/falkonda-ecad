@@ -1,20 +1,40 @@
-//! Places that other tracks stay out of if there is another way, on all layers: crystals with their
-//! capacitors. Their signals are so weak that tracks under them make a clock jump.
+//! Places that other tracks stay out of if there is another way. On all layers: crystals with their
+//! capacitors, whose signals are so weak that tracks under them make a clock jump. On the other
+//! layers: pads that lead heat away, since a track there takes the room of the vias that carry the heat and
+//! cuts the copper that spreads it. On layers with ground: modules, whose radio needs that ground whole.
 
 use crate::grid::Maps;
 use crate::solid::point_to_side;
-use crate::task::Task;
-use ecad_board::{Board, Layer};
-use ecad_geom::{Rect, Vec2};
+use crate::task::{Pin, Task};
+use ecad_board::{Board, Footprint, Layer, PadKind};
+use ecad_geom::{Pt, Rect, Vec2};
 use ecad_intent::{Bus, Intent};
 use ecad_roles::{BondKind, Kind, Roles};
 use ecad_shape::closed;
 
-/// So many times longer another way may be, less one, before a track goes through.
-const PRICE: f64 = 10.0;
+/// What such a place is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reason {
+    Crystal,
+    Heat,
+    Module,
+}
+
+impl Reason {
+    /// So many times longer another way may be, less one, before a track goes through.
+    fn price(self) -> f64 {
+        match self {
+            Reason::Crystal | Reason::Heat => 10.0,
+            Reason::Module => 2.0,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Quiet {
+    pub reason: Reason,
+    /// The layers where it counts.
+    layers: u32,
     /// The corners of the area, counterclockwise.
     corners: Vec<Vec2>,
     bounds: Rect,
@@ -58,7 +78,48 @@ impl Quiet {
     pub(crate) fn find(board: &Board, task: &Task, roles: &Roles, intent: &Intent) -> Vec<Quiet> {
         let is_weak = |p: &ecad_roles::Pad| intent.nets.get(p.net.0 as usize).is_some_and(|n| n.bus == Bus::Crystal);
         let crystals = roles.parts.iter().enumerate().filter(|(_, p)| p.kind == Kind::Crystal && p.pads.iter().any(is_weak));
-        crystals.filter_map(|(i, _)| Quiet::around(board, task, roles, i as u32)).collect()
+        let crystals = crystals.filter_map(|(i, _)| Quiet::around(board, task, roles, i as u32));
+        let modules = roles.parts.iter().zip(&board.footprints).filter(|p| p.0.kind == Kind::Chip).filter_map(|(_, f)| Quiet::under_module(task, f));
+        crystals.chain(Quiet::under_heat(task)).chain(modules).collect()
+    }
+
+    fn of_box(reason: Reason, layers: u32, area: Rect, net: u32) -> Quiet {
+        Quiet { reason, layers, corners: corners(area).to_vec(), bounds: area, nets: vec![net], own: Vec::new() }
+    }
+
+    /// The large pads of chips that lead heat into an area on another layer.
+    fn under_heat(task: &Task) -> impl Iterator<Item = Quiet> {
+        let hot = |pin: &&Pin| pin.is_hot();
+        task.pins.iter().filter(hot).filter_map(|pin| {
+            let (own, solid) = pin.copper.first()?;
+            let others = task.planes.iter().filter(|p| p.net == pin.net).fold(0, |all, p| all | p.layers) & !own;
+            (others != 0).then(|| Quiet::of_box(Reason::Heat, others, solid.bounds, pin.net))
+        })
+    }
+
+    /// The room between the pads of a module, a small board of its own that is soldered on by its rim.
+    fn under_module(task: &Task, footprint: &Footprint) -> Option<Quiet> {
+        /// Chips are smaller, or have their pads closer together.
+        const LEAST: f64 = 10e6;
+        const PITCH: f64 = 1e6;
+        const PINS: usize = 8;
+        const NAMES: [&str; 2] = ["RF_Module:", "ESP32"];
+        let smd = || footprint.pads.iter().filter(|p| p.kind == PadKind::Smd);
+        let pins: Vec<&Pin> = smd().filter_map(|p| task.pins.iter().find(|t| t.node == Some(p.node))).collect();
+        let side = smd().find_map(|p| task.layers.iter().position(|&l| p.layers.contains(l)))?;
+        let all = Rect::of(pins.iter().map(|p| p.center.round()));
+        let are_far = || pins.iter().enumerate().all(|(i, a)| pins[..i].iter().all(|b| (a.center - b.center).length() >= PITCH));
+        let is_known = NAMES.iter().any(|n| footprint.lib_id.contains(n));
+        if pins.len() < PINS || (all.size().0.min(all.size().1) as f64) < LEAST || !is_known && !are_far() {
+            return None;
+        }
+        let ground = pins.iter().map(|p| p.net).find(|&n| task.nets[n as usize].is_ground)?;
+        // With a whole plane between, tracks further down do no harm.
+        let layers = task.planes.iter().filter(|p| p.net == ground).fold(1 << side, |all, p| all | p.layers) & !task.plane_layers;
+        const RIM: i32 = 1_000_000;
+        let (min, max) = (all.min, all.max);
+        let inner = Rect { min: Pt { x: min.x + RIM, y: min.y + RIM }, max: Pt { x: max.x - RIM, y: max.y - RIM } };
+        Some(Quiet::of_box(Reason::Module, layers, inner, ground))
     }
 
     fn around(board: &Board, task: &Task, roles: &Roles, crystal: u32) -> Option<Quiet> {
@@ -87,7 +148,7 @@ impl Quiet {
         nets.sort_unstable();
         nets.dedup();
         let own = nets.iter().filter(|&&n| !task.nets[n as usize].is_ground).flat_map(|&n| ways(task, n)).collect();
-        Some(Quiet { bounds: Rect::of(corners.iter().map(|c| c.round())), corners, nets, own })
+        Some(Quiet { reason: Reason::Crystal, layers: u32::MAX, bounds: Rect::of(corners.iter().map(|c| c.round())), corners, nets, own })
     }
 
     /// How much of a line is in it.
@@ -140,13 +201,13 @@ fn ways(task: &Task, net: u32) -> Vec<(u32, [Vec2; 2])> {
 }
 
 /// What tracks of a net pay for being in such places, as if they were longer.
-pub(crate) fn price(task: &Task, net: u32, points: &[Vec2]) -> f64 {
+pub(crate) fn price(task: &Task, net: u32, layer: usize, points: &[Vec2]) -> f64 {
     if task.quiet.is_empty() {
         return 0.0;
     }
     let bounds = Rect::of(points.iter().map(|p| p.round()));
-    let others = task.quiet.iter().filter(|q| q.bounds.touches(&bounds) && !q.nets.contains(&net));
-    PRICE * others.map(|q| points.windows(2).map(|w| q.length_in(w[0], w[1])).sum::<f64>()).sum::<f64>()
+    let others = task.quiet.iter().filter(|q| q.layers >> layer & 1 == 1 && q.bounds.touches(&bounds) && !q.nets.contains(&net));
+    others.map(|q| q.reason.price() * points.windows(2).map(|w| q.length_in(w[0], w[1])).sum::<f64>()).sum()
 }
 
 /// Tells the search. It has one price for all, so the ways that a crystal needs itself stay cheap.
@@ -164,15 +225,15 @@ pub(crate) fn learn(task: &Task, maps: &mut Maps) {
             if (0..q.corners.len()).any(|i| far(i) < 0.0) {
                 continue;
             }
-            for layer in (0..task.layers.len()).filter(|&l| !q.is_for_own(l, at)) {
+            for layer in (0..task.layers.len()).filter(|&l| q.layers >> l & 1 == 1 && !q.is_for_own(l, at)) {
                 let i = maps.history_at(layer, x, y);
-                maps.history[i] = maps.history[i].max(PRICE as f32);
+                maps.history[i] = maps.history[i].max(q.reason.price() as f32);
             }
         }
     }
 }
 
-/// How much of a straight track is where it does not belong.
-pub fn length_inside(task: &Task, net: u32, a: Vec2, b: Vec2) -> f64 {
-    task.quiet.iter().filter(|q| !q.nets.contains(&net)).map(|q| q.length_in(a, b)).sum()
+/// How much of a straight track on a layer is where it does not belong, for one of the reasons.
+pub fn length_inside(task: &Task, reason: Reason, net: u32, layer: usize, a: Vec2, b: Vec2) -> f64 {
+    task.quiet.iter().filter(|q| q.reason == reason && q.layers >> layer & 1 == 1 && !q.nets.contains(&net)).map(|q| q.length_in(a, b)).sum()
 }

@@ -1,7 +1,7 @@
-//! Says how much of the tracks of others is at crystals, and how far pads are from the next way down to the
+//! Says how much of the tracks of others is at crystals, under hot pads and under modules, and how far pads are from the next way down to the
 //! ground areas on other layers: `clear BOARD...`.
 
-use ecad_autoroute::{quiet::length_inside, task::Task};
+use ecad_autoroute::{quiet::{Reason, length_inside}, task::Task};
 use ecad_board::Board;
 use ecad_rules::Rules;
 use ecad_shape::Places;
@@ -11,12 +11,15 @@ fn main() {
         let board = Board::open(path.as_ref()).unwrap();
         let places = Places::new(&board);
         let task = Task::new(&board, &Rules::load(&board, &places), &places);
-        println!("{path}: {} crystals", task.quiet.len());
+        let reasons = [Reason::Crystal, Reason::Heat, Reason::Module];
+        let count = |r: Reason| task.quiet.iter().filter(|q| q.reason == r).count();
+        println!("{path}: {} crystals, {} hot pads, {} modules", count(reasons[0]), count(reasons[1]), count(reasons[2]));
         let mut sum = std::collections::BTreeMap::new();
-        for t in &board.tracks {
-            let long = length_inside(&task, t.net.0, t.start.vec(), t.end.vec()) / 1e6;
+        for (t, reason) in board.tracks.iter().flat_map(|t| reasons.map(|r| (t, r))) {
+            let Some(layer) = task.layers.iter().position(|&l| l == t.layer) else { continue };
+            let long = length_inside(&task, reason, t.net.0, layer, t.start.vec(), t.end.vec()) / 1e6;
             if long > 0.05 {
-                *sum.entry((&board.nets[t.net.0 as usize], t.layer.name())).or_insert(0.0) += long;
+                *sum.entry((&board.nets[t.net.0 as usize], t.layer.name(), format!("{reason:?}"))).or_insert(0.0) += long;
             }
         }
         let mut away: Vec<f64> = Vec::new();
@@ -33,6 +36,6 @@ fn main() {
         let count = away.len();
         let (mean, most) = (away.iter().sum::<f64>() / count.max(1) as f64, away.last().unwrap_or(&0.0));
         println!("  {count} pads on ground, {mean:.1} mm from a way down, at most {most:.1}, {} more than 3", away.iter().filter(|a| **a > 3.0).count());
-        sum.iter().for_each(|((net, layer), long)| println!("  {long:5.1} mm of {net} on {layer}"));
+        sum.iter().for_each(|((net, layer, reason), long)| println!("  {long:5.1} mm of {net} on {layer}: {reason}"));
     }
 }

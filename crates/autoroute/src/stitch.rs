@@ -34,10 +34,10 @@ fn apart(edge: f64) -> f64 {
 
 /// A fast signal that changes the layer has a ground via this close.
 const BESIDE: f64 = 1_500_000.0;
-/// Pads that are at least so wide and high lead heat out of their chip.
-const LARGE_PAD: f64 = 1_500_000.0;
-/// From one via to the next in them.
+/// From one via to the next in them, at least.
 const PITCH: f64 = 1_200_000.0;
+/// So many side by side are enough in the largest pads, as their own copper spreads the heat to all of them.
+const ACROSS: i32 = 5;
 
 /// The filled areas of a net, by layer.
 struct Areas {
@@ -189,7 +189,9 @@ impl Search<'_> {
         let own = &self.task.nets[net as usize];
         let size = self.task.class(net as usize).via;
         let pins = own.pins.iter().map(|&p| &self.task.pins[p as usize]).filter(|p| p.is_pad && p.layers().count_ones() == 1);
-        for pin in pins {
+        // Each gets one first, then those that need more get another one.
+        let most = pins.clone().map(|p| p.ways_down).max().unwrap_or(0);
+        for (count, pin) in (1..=most).flat_map(|k| pins.clone().filter(move |p| p.ways_down >= k).map(move |p| (k, p))) {
             let Some((layers, solid)) = pin.copper.first() else { continue };
             let layer = layers.trailing_zeros() as usize;
             let bounds = solid.bounds;
@@ -200,8 +202,8 @@ impl Search<'_> {
                 let corners = elbows(pin.center, to).map(|c| c.round().vec());
                 corners.into_iter().find(|&c| [(pin.center, c), (c, to)].iter().all(|&(a, b)| a == b || world.fits(&track(a, b))))
             };
-            let known = self.through.near(net, pin.center, reach + NEAR).any(|t| solid.distance(t, NEAR) < NEAR && ways(&self.world, t).is_some());
-            if known || own.barred & layers != 0 {
+            let known = self.through.near(net, pin.center, reach + NEAR).filter(|&t| solid.distance(t, NEAR) < NEAR && ways(&self.world, t).is_some()).take(count).count();
+            if known >= count || own.barred & layers != 0 {
                 continue;
             }
             let rings = (0..((reach + FAR) / STEP) as usize).flat_map(|r| (0..TURNS).map(move |t| (r, t)));
@@ -236,16 +238,25 @@ impl Search<'_> {
         for &p in &self.task.nets[areas.net as usize].pins {
             let pin = &self.task.pins[p as usize];
             let Some((layers, solid)) = pin.copper.first().filter(|c| pin.is_pad && c.0.count_ones() == 1) else { continue };
-            let Some(middle) = pin.middle.filter(|_| pin.width >= LARGE_PAD && !pin.keeps_solder) else { continue };
+            let Some(middle) = pin.middle.filter(|_| pin.is_hot()) else { continue };
             let (width, height) = middle.size();
-            let count = |long: f64| ((long - size.width) / PITCH).floor().max(0.0) as i32;
+            let count = |long: f64| ((long - size.width) / PITCH).floor().clamp(0.0, ACROSS as f64 - 1.0) as i32;
+            let pitch = |long: f64, count: i32| if count + 1 < ACROSS { PITCH } else { (long - size.width) / count as f64 };
             let (columns, rows) = (count(width), count(height));
-            for (x, y) in (0..=rows).flat_map(|y| (0..=columns).map(move |x| (x, y))) {
-                let off = Vec2::new(x as f64 - columns as f64 / 2.0, y as f64 - rows as f64 / 2.0).scaled(PITCH);
+            let (across, down) = (pitch(width, columns), pitch(height, rows));
+            let grid = (0..=rows).flat_map(|y| (0..=columns).map(move |x| (x, y)));
+            let grid = grid.map(|(x, y)| Vec2::new((x as f64 - columns as f64 / 2.0) * across, (y as f64 - rows as f64 / 2.0) * down));
+            // Where something on another layer is in the way, there may be room beside it.
+            const FINE: f64 = 100_000.0;
+            let half = |long: f64| ((long - size.width) / 2.0 / FINE).max(0.0) as i32;
+            let (w, h) = (half(width), half(height));
+            let between = (-h..=h).flat_map(|y| (-w..=w).map(move |x| Vec2::new(x as f64, y as f64).scaled(FINE)));
+            let mut left = (columns + 1) * (rows + 1);
+            for off in grid.chain(between) {
                 let at = (middle.center + off.rotated(middle.turn)).round().vec();
                 let is_inside = solid.depth(at) >= size.width / 2.0 && areas.layers(at, 0.0) & !layers != 0;
-                if is_inside && !self.through.is_near(areas.net, at, 0.7 * PITCH) {
-                    self.take(areas.net, at, size);
+                if left > 0 && is_inside && !self.through.is_near(areas.net, at, 0.8 * PITCH) && self.take(areas.net, at, size) {
+                    left -= 1;
                 }
             }
         }
