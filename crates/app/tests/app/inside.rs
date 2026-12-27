@@ -76,3 +76,25 @@ fn colours_are_those_of_the_program_around_it() {
     assert!(p.app.requests.contains(&Request::Shade(Shade::Strong)));
     assert_eq!(p.app.prefs, own);
 }
+
+#[test]
+fn a_board_has_a_small_picture() {
+    let folder = folder("picture");
+    let board = folder.join("light.kicad_pcb");
+    std::fs::write(&board, include_str!("../../courses/light.kicad_pcb")).unwrap();
+    let size = [320, 215];
+    let ground = [54, 56, 60];
+    let px = ecad_app::desk::picture(&board, size, Shade::Dark, ground).unwrap();
+    assert_eq!(px.len(), 320 * 215 * 4);
+    // The board is in the middle, and the corners show what it lies on.
+    let at = |x: usize, y: usize| &px[(y * 320 + x) * 4..][..3];
+    assert_eq!(at(0, 0), ground);
+    assert_eq!(at(319, 214), ground);
+    let other = px.chunks_exact(4).filter(|p| p[..3] != ground).count();
+    assert!(other > 320 * 215 / 5, "{other}");
+    assert!(
+        ecad_app::desk::picture(&folder.join("none.kicad_pcb"), size, Shade::Dark, ground)
+            .is_none()
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}

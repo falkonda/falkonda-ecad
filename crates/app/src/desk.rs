@@ -7,6 +7,7 @@ use crate::film;
 use crate::gpu::Stage;
 use crate::input::{self, Event, Key};
 use crate::kept::Kept;
+pub use crate::mini::picture;
 use crate::prefs::{self, Card};
 use crate::recent;
 use crate::rescue::Rescue;
