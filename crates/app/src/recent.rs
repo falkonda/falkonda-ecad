@@ -44,3 +44,12 @@ pub fn save(paths: &[PathBuf]) {
     }
     let _ = std::fs::write(file, lines.join("\n"));
 }
+
+/// Takes one off the list. The file stays.
+pub fn forget(path: &std::path::Path) {
+    let rest: Vec<String> =
+        load().iter().filter(|p| *p != path).filter_map(|p| p.to_str().map(str::to_owned)).collect();
+    if let Some(file) = file() {
+        let _ = std::fs::write(file, rest.join("\n"));
+    }
+}

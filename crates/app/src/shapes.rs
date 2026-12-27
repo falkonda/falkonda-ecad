@@ -36,9 +36,9 @@ const QUIET: TextStyle = text(theme::BODY, theme::QUIET);
 pub(crate) struct Shaping {
     /// Of this state of the board.
     board: Weak<Board>,
-    found: Option<Found>,
+    pub(crate) found: Option<Found>,
     /// `None` while the board keeps a shape of its own.
-    form: Option<Form>,
+    pub(crate) form: Option<Form>,
     center: Pt,
     /// A new board ends here, as its parts wait below.
     bottom: Option<Nm>,
@@ -46,7 +46,7 @@ pub(crate) struct Shaping {
     has: f64,
     needs: f64,
     /// How tall parts may be on the front and on the back, in millimetres.
-    heights: [Option<f64>; 2],
+    pub(crate) heights: [Option<f64>; 2],
     /// The size that is typed.
     typing: Option<(usize, Line)>,
     /// The drawing that the shape is taken from.
@@ -184,7 +184,7 @@ impl Shaping {
     }
 
     /// Where the middle of a shape goes that is this high.
-    fn center_for(&self, height: Nm) -> Pt {
+    pub(crate) fn center_for(&self, height: Nm) -> Pt {
         let y = self.bottom.map_or(self.center.y, |b| b - height / 2);
         pt(self.center.x, y)
     }
@@ -310,24 +310,27 @@ impl Sketch {
 }
 
 /// A new edge, and whether it has all the holes that the board should have.
-struct New {
-    paths: Vec<Path>,
-    is_all: bool,
+pub(crate) struct New {
+    pub(crate) paths: Vec<Path>,
+    pub(crate) is_all: bool,
 }
 
 /// Draws this edge in place of the one there is. Gives the new drawings and how many holes in the
 /// board are lost.
-fn draw(e: &mut Edit, new: &New) -> Result<(Vec<NodeId>, usize), EditError> {
+pub(crate) fn draw(e: &mut Edit, new: &New) -> Result<(Vec<NodeId>, usize), EditError> {
     let old = find(e.board());
     put(e, old.as_ref(), &new.paths, new.is_all)
 }
 
-/// How many parts have a pad that is not on the board.
-fn outside(board: &Board) -> usize {
+/// The parts that have a pad which is not on the board.
+pub(crate) fn outside_of(board: &Board) -> Vec<NodeId> {
     let closed = board_area(board, CURVES);
     let is_out =
         |f: &&ecad_board::Footprint| f.pads.iter().any(|p| !closed.area.contains(p.position));
-    if closed.is_good { board.footprints.iter().filter(is_out).count() } else { 0 }
+    if !closed.is_good {
+        return Vec::new();
+    }
+    board.footprints.iter().filter(is_out).map(|f| f.node).collect()
 }
 
 impl App {
@@ -547,7 +550,7 @@ impl App {
 
     fn draw_shape(&mut self, label: &str, new: &New) {
         let mut lost = 0;
-        let had = self.doc.as_ref().map_or(0, |d| outside(&d.board));
+        let had = self.doc.as_ref().map_or(0, |d| outside_of(&d.board).len());
         self.change(label, |e| {
             let (new, gone) = draw(e, new)?;
             lost = gone;
@@ -555,7 +558,7 @@ impl App {
         });
         let Some(doc) = self.doc.as_ref() else { return };
         let is_waiting = ecad_finish::is_open(&doc.board);
-        let out = if is_waiting { 0 } else { outside(&doc.board).saturating_sub(had) };
+        let out = if is_waiting { 0 } else { outside_of(&doc.board).len().saturating_sub(had) };
         let keys = self.keys_for(Command::Arrange);
         match (out, lost) {
             (0, 0) => {}
