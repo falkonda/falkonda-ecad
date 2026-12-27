@@ -2,11 +2,13 @@
 //! other.
 
 use crate::problem::shifted;
+use crate::random::Random;
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, LayerSet, Text};
 use ecad_geom::{Angle, MM, Nm, Pt, Rect, pt};
 use ecad_sexpr::NodeId;
 use ecad_shape::closed::board_area;
 use ecad_shape::item::{self, drawing, pad_copper};
+use rayon::prelude::*;
 use std::collections::HashSet;
 
 const MAX_ERROR: Nm = 10_000;
@@ -34,6 +36,19 @@ const ON_LARGE: f64 = 6.0;
 const OFF_BOARD: f64 = 60.0;
 /// Where people take it for the name of another part.
 const MISTAKEN: f64 = 8.0;
+/// Another part of its kind is nearer, though not beside it.
+const NEARER: f64 = 2.5;
+/// What a millimetre more costs from here on: nobody looks for a name further away.
+const FAR: f64 = 2.0;
+const FAR_FROM: f64 = 1.2;
+/// A name that has to be hidden, as something else is there.
+const LOST: f64 = 12.0;
+/// How many places are looked at for each name, and how many changes are tried.
+const CHOICES: usize = 160;
+const TRIES: usize = 600;
+/// How much worse a change may be at first and at the end, in millimetres.
+const HOT: f64 = 3.0;
+const COLD: f64 = 0.03;
 /// What only touching costs, as if so many square millimetres lay on each other: a check finds that too.
 const TOUCH: f64 = 0.1;
 
@@ -120,7 +135,6 @@ struct Name {
     alike: Vec<Rect>,
     /// What it should keep off, and what that costs.
     near: Vec<(Rect, f64)>,
-    place: (Pt, usize),
 }
 
 fn corners(r: &Rect) -> [Pt; 4] {
@@ -265,72 +279,130 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
         let others = bodies.iter().enumerate().filter(|(j, b)| *j != i && like.is_some() && b.0 == like);
         let alike = others.map(|(_, b)| b.1[side]).filter(|b| !b.is_empty() && b.touches(&reach)).collect();
         let body = bodies[i].1[side];
-        // As it stands now, straightened.
-        let turned = usize::from((t.angle.0.rem_euclid(180.0) - 90.0).abs() < 45.0);
-        names.push(Name { text: t.node, from: t.position, angle: t.angle.0, is_back, boxes, small, own, body, alike, near, place: (t.position, turned) });
+        names.push(Name { text: t.node, from: t.position, angle: t.angle.0, is_back, boxes, small, own, body, alike, near });
     }
 
-    let mut bad = vec![false; names.len()];
     let on_board = |r: &Rect| !edge.is_good || corners(r).iter().all(|&c| edge.area.contains(c));
-    for round in 0..ROUNDS {
-        let mut is_changed = false;
-        for i in 0..names.len() {
-            let me = &names[i];
-            let reach = me.own.grown(ROWS * ROW + me.boxes[0].size().0 as Nm + GAP);
-            let box_of = |n: &Name| {
-                let r = shifted(&n.boxes[n.place.1], n.place.0).grown(GAP / 2);
-                let by = if n.place.1 % 2 == 0 { pt(WORD, 0) } else { pt(0, WORD) };
-                Rect { min: r.min - by, max: r.max + by }
-            };
-            // In the first round those behind it have no place yet.
-            let known = if round == 0 { i } else { names.len() };
-            let others: Vec<Rect> = names[..known].iter().enumerate()
-                .filter(|(j, n)| *j != i && n.is_back == me.is_back)
-                .map(|(_, n)| box_of(n)).filter(|r| r.touches(&reach)).collect();
-            // What a check would find, which nobody can read either.
-            let faults = |r: &Rect| {
-                let printed = me.near.iter().filter(|(_, cost)| *cost >= ON_LINE);
-                let things: f64 = printed.map(|(t, cost)| cost * clash(r, t)).sum();
-                let names: f64 = others.iter().map(|o| ON_NAME * clash(r, o)).sum();
-                let off = if on_board(&r.grown(GAP)) { 0.0 } else { OFF_BOARD * square(*r) };
-                things + names + off
-            };
-            let rate = |at: Pt, turned: usize, extra: f64| {
-                let r = shifted(&me.boxes[turned], at);
-                let bodies = me.near.iter().filter(|(_, cost)| *cost < ON_LINE);
-                let bodies: f64 = bodies.map(|(t, cost)| (cost * clash(&r, t)).min(if *cost == ON_OWN { ON_LARGE } else { f64::INFINITY })).sum();
-                let mistaken = me.alike.iter().any(|b| seems_of(&r, &me.body, b));
-                faults(&r) + bodies + extra + if mistaken { MISTAKEN } else { 0.0 }
-            };
-            let mut best = (f64::INFINITY, me.place);
-            for (at, turned, extra) in places(me) {
-                if extra < best.0 {
-                    let cost = rate(at, turned, extra);
-                    if cost < best.0 {
-                        best = (cost, (at, turned));
-                    }
-                }
+    let choices: Vec<Vec<Choice>> = names.par_iter().map(|n| choices(n, &on_board)).collect();
+    let places = choose(&names, &choices);
+    let shown = |i: usize| choices[i][places[i]].room.grown(-GAP / 2);
+    let mut bad = vec![false; names.len()];
+    for i in 0..names.len() {
+        // Boxes are larger than what a check compares by the gaps that names keep.
+        let own = shown(i);
+        bad[i] = choices[i][places[i]].is_bad
+            || (0..names.len()).any(|j| j != i && !(bad[j] && j < i) && names[j].is_back == names[i].is_back && common(&own, &shown(j)) > 0.0);
+    }
+    names.iter().zip(bad).enumerate().map(|(i, (n, hide))| {
+        let Choice { at, turned, .. } = choices[i][places[i]];
+        let turn = Angle((turned % 2) as f64 * 90.0 - n.angle).normalized();
+        let size = n.small.filter(|_| turned >= 2 && !hide);
+        Label { text: n.text, from: n.from, to: at, turn, size, hide }
+    }).filter(|l| l.from != l.to || l.turn.0 != 0.0 || l.size.is_some() || l.hide).collect()
+}
+
+/// A place for a name, and what it costs whatever the other names do.
+#[derive(Clone, Copy)]
+struct Choice {
+    at: Pt,
+    turned: usize,
+    cost: f64,
+    /// Around the letters, and with the space to the next word.
+    room: Rect,
+    apart: Rect,
+    /// Something is there that a check would find, and that nobody can read the name on.
+    is_bad: bool,
+}
+
+/// The best places for a name, the best first.
+fn choices(me: &Name, on_board: &dyn Fn(&Rect) -> bool) -> Vec<Choice> {
+    let choice = |(at, turned, extra): (Pt, usize, f64)| {
+        let room = shifted(&me.boxes[turned], at);
+        let grown = room.grown(GAP / 2);
+        let by = if turned % 2 == 0 { pt(WORD, 0) } else { pt(0, WORD) };
+        let shown = room.grown(-GAP / 2);
+        let mut cost = extra;
+        let mut is_bad = !on_board(&shown);
+        for (t, dear) in &me.near {
+            let price = dear * clash(&room, t);
+            cost += if *dear == ON_OWN { price.min(ON_LARGE) } else { price };
+            is_bad |= *dear >= ON_LINE && common(&shown, t) > 0.0;
+        }
+        if !on_board(&grown) {
+            cost += OFF_BOARD * square(room);
+        }
+        let own = gap(&room, &me.body);
+        cost += FAR * (own - FAR_FROM).max(0.0);
+        if me.alike.iter().any(|b| seems_of(&room, &me.body, b)) {
+            cost += MISTAKEN;
+        } else if own > 0.0 && me.alike.iter().any(|b| gap(&room, b) < own) {
+            cost += NEARER;
+        }
+        cost += if is_bad { LOST } else { 0.0 };
+        Choice { at, turned, cost, room, apart: Rect { min: grown.min - by, max: grown.max + by }, is_bad }
+    };
+    let mut out: Vec<Choice> = places(me).into_iter().map(choice).collect();
+    out.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+    out.truncate(CHOICES);
+    out
+}
+
+/// What two names cost that are in each other's way.
+fn between(a: &Choice, b: &Choice) -> f64 {
+    if !a.apart.touches(&b.apart) {
+        return 0.0;
+    }
+    let area = clash(&a.room, &b.apart).max(clash(&b.room, &a.apart));
+    let is_lost = common(&a.room.grown(-GAP / 2), &b.room.grown(-GAP / 2)) > 0.0;
+    ON_NAME * area + if is_lost { LOST } else { 0.0 }
+}
+
+/// Picks a place for each name so that all together cost the least. Where names crowd, a good place for one
+/// often needs that others make way, so changes that cost more are kept at first too.
+fn choose(names: &[Name], choices: &[Vec<Choice>]) -> Vec<usize> {
+    let count = names.len();
+    let reach: Vec<Rect> = choices.iter().map(|all| all.iter().fold(Rect::EMPTY, |r, c| r.union(c.apart))).collect();
+    let near: Vec<Vec<u32>> = (0..count).map(|i| {
+        let is_near = |&j: &usize| j != i && names[j].is_back == names[i].is_back && reach[j].touches(&reach[i]);
+        (0..count).filter(is_near).map(|j| j as u32).collect()
+    }).collect();
+    let mut places = vec![0; count];
+    let cost = |places: &[usize], i: usize, k: usize| {
+        let own = &choices[i][k];
+        own.cost + near[i].iter().map(|&j| between(own, &choices[j as usize][places[j as usize]])).sum::<f64>()
+    };
+    // Names alone in their room have the best place already.
+    let crowded: Vec<usize> = (0..count).filter(|&i| cost(&places, i, 0) > choices[i][0].cost).collect();
+    if !crowded.is_empty() {
+        let mut random = Random::new(1);
+        let tries = TRIES * count;
+        for t in 0..tries {
+            let heat = HOT * (COLD / HOT).powf(t as f64 / tries as f64);
+            let i = random.below(count);
+            // Mostly one of the good ones.
+            let all = choices[i].len();
+            let among = if random.below(3) == 0 { all } else { all.min(24) };
+            let k = random.below(among);
+            if k != places[i] && cost(&places, i, k) - cost(&places, i, places[i]) <= -heat * random.part().max(1e-300).ln() {
+                places[i] = k;
             }
-            // Boxes are larger than what a check compares by the gaps that names keep.
-            let shown = shifted(&me.boxes[best.1.1], best.1.0).grown(-GAP / 2);
-            let beside = |n: &Name| shifted(&n.boxes[n.place.1], n.place.0);
-            bad[i] = !on_board(&shown)
-                || me.near.iter().any(|(t, cost)| *cost >= ON_LINE && common(&shown, t) > 0.0)
-                || names[..known].iter().enumerate().any(|(j, n)| {
-                    j != i && !bad[j] && n.is_back == me.is_back && common(&shown, &beside(n)) > 0.0
-                });
-            is_changed |= names[i].place != best.1;
-            names[i].place = best.1;
+        }
+    }
+    for _ in 0..ROUNDS {
+        let mut is_changed = false;
+        for i in 0..count {
+            let best = (0..choices[i].len()).map(|k| (cost(&places, i, k), k)).min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((new, k)) = best.filter(|b| b.1 != places[i] && b.0 < cost(&places, i, places[i]) - 1e-9) {
+                debug_assert!(new.is_finite());
+                places[i] = k;
+                is_changed = true;
+            }
         }
         if !is_changed {
             break;
         }
     }
-    names.iter().zip(bad).map(|(n, hide)| {
-        let turn = Angle((n.place.1 % 2) as f64 * 90.0 - n.angle).normalized();
-        let size = n.small.filter(|_| n.place.1 >= 2 && !hide);
-        Label { text: n.text, from: n.from, to: n.place.0, turn, size, hide }
-    }).filter(|l| l.from != l.to || l.turn.0 != 0.0 || l.size.is_some() || l.hide).collect()
+    places
 }
 
 /// Places around a part and on it, each with what it costs by itself.
@@ -354,7 +426,9 @@ fn places(me: &Name) -> Vec<(Pt, usize, f64)> {
                 let (a, b) = (middle / 2 + first / 2, middle / 2 + last / 2);
                 // Beside large parts that would be far away, where nobody looks for it.
                 let past = ((a - first).abs()).min(PAST) * (a - first).signum();
-                [(middle, 0.0), (first, 0.1), (last, 0.1), (a, 0.15), (b, 0.15), (first - past, 0.3), (last + past, 0.3)]
+                let ends = (first - past, last + past);
+                let step = |k: i32| (ends.0 + ((i64::from(ends.1) - i64::from(ends.0)) * i64::from(k) / 10) as Nm, 0.25);
+                [(middle, 0.0), (first, 0.1), (last, 0.1), (a, 0.15), (b, 0.15), (ends.0, 0.3), (ends.1, 0.3)].into_iter().chain((1..10).map(step)).collect::<Vec<_>>()
             };
             let across = along_side(center.x - half.x, own.min.x - b.min.x, own.max.x - b.max.x);
             let along = along_side(center.y - half.y, own.min.y - b.min.y, own.max.y - b.max.y);

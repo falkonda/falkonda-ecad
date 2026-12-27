@@ -69,7 +69,7 @@ pub(crate) fn is_marked(p: &Part, name: &str) -> bool {
 }
 
 /// What it is worth that such a part lies like the others, in millimetres of track for a millimetre of its size.
-const SAME_WAY: f64 = 0.35;
+const SAME_WAY: f64 = 0.9;
 /// How much more channels of a panel want to stand in a row than others.
 const PANEL: f64 = 3.0;
 

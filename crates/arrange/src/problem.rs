@@ -503,10 +503,11 @@ impl Builder {
                 _ => b.max.y = b.max.y.min(end),
             };
             if !front.is_drawn && !copper.is_empty() {
-                front.at = front.at.max(crate::edge::far_side(&near_edge, front.quarter) + YARD_SLACK);
+                let least = crate::edge::far_side(&near_edge, front.quarter) + YARD_SLACK;
+                (front.at, front.beyond) = (front.at.max(least), front.beyond.map(|b| b.max(least)));
             }
             // A little less, as the raster of the board counts cells that are only touched.
-            shape.inside.iter_mut().for_each(|(_, b)| clip(b, front.at - 100_000));
+            shape.inside.iter_mut().for_each(|(_, b)| clip(b, front.beyond.map_or(front.at, |b| b.min(front.at)) - 100_000));
             shape.inside.retain(|(_, b)| b.min.x < b.max.x && b.min.y < b.max.y);
             if !front.is_drawn && !copper.is_empty() {
                 shape.inside.push((side as u8, near_edge));
@@ -971,6 +972,10 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
             home.pose = home.pose & 4 | turns.rem_euclid(4.0) as u8;
         }
         let mut front = facing(f, role.kind).filter(|_| !is_fixed && base == 0.0);
+        if let Some(front) = front.as_mut().filter(|_| is_new) {
+            // A new board ends below the antenna.
+            front.at = front.beyond.take().unwrap_or(front.at);
+        }
         let (mut first, pads) = builder.shape(f, role.kind, Angle(base), side, front.as_mut());
         if let Some(row) = words.get(&f.node).filter(|_| base == 0.0 && !is_fixed) {
             let room = crate::signs::room(row, &first.bounds[side], front.map(|f| f.quarter));
