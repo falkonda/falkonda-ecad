@@ -74,7 +74,7 @@ impl App {
     pub(crate) fn interface(&mut self, window: Area) {
         self.ui.blocked = self.review.is_some()
             || self.palette.is_some()
-            || self.chooser.is_some()
+            || self.chooser.is_some() && self.awaited_part().is_none()
             || self.prefs_open
             || self.about_open
             || self.earlier.is_some()
