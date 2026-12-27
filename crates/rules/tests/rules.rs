@@ -165,3 +165,17 @@ fn a_thousand_rules_say_the_same_as_the_few_that_can_hold() {
         assert!(said.iter().flatten().any(|s| s.contains(what)), "{what}");
     }
 }
+
+#[test]
+fn nets_that_look_alike_need_one_question() {
+    let looks = |condition: &str, i: usize| {
+        let rules = format!(r#"(version 1) (rule x (constraint clearance (min 1mm)) (condition "{condition}"))"#);
+        with(Some(&rules), |check| check.looks(&[Kind::Clearance], Item::Track(&check.board.tracks[i]), None))
+    };
+    // Which class it is in is known without a look.
+    assert_eq!(looks("A.NetClass == 'High'", 0), Some(vec![]));
+    let named = "A.NetClass == 'High' || B.NetName == 'HV' && !A.inDiffPair('*')";
+    assert_eq!([0, 1, 2, 3].map(|i| looks(named, i)), [[false, false], [true, false], [false, true], [false, true]].map(|l| Some(l.to_vec())));
+    // Here every two nets can differ.
+    assert_eq!(looks("A.NetName != B.NetName", 0), None);
+}

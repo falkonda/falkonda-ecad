@@ -691,15 +691,22 @@ impl Task {
         }
         let zones: Vec<&Zone> = plane_zones(board).map(|z| z.1).collect();
         let mut pins = Vec::new();
-        let mut by_name: HashMap<(String, u64), usize> = HashMap::new();
-        let custom = !r.areas.is_empty() || [Kind::TrackWidth, Kind::ViaDiameter, Kind::HoleSize, Kind::Clearance, Kind::Creepage, Kind::PhysicalClearance].iter().any(|&k| rules.has_custom(k));
+        let mut by_name: HashMap<(String, Option<u32>, Vec<bool>), usize> = HashMap::new();
+        // What the classes of nets and the gaps between them depend on.
+        const KINDS: [Kind; 10] = [
+            Kind::TrackWidth, Kind::ViaDiameter, Kind::HoleSize, Kind::AnnularWidth, Kind::Clearance, Kind::Creepage,
+            Kind::PhysicalClearance, Kind::HoleClearance, Kind::PhysicalHoleClearance, Kind::Disallow,
+        ];
+        let custom = !r.areas.is_empty() || KINDS[..9].iter().any(|&k| rules.has_custom(k));
         for (i, c) in contacts.items.iter().enumerate().filter(|(_, c)| c.net != NetId::NONE) {
             let net = c.net.0 as usize;
             if nets[net].pins.is_empty() {
                 let name = rules.net_class(c.net).name.clone();
-                // Custom rules can name single nets.
-                let own = if custom { 1 + net as u64 } else { 0 };
-                nets[net].class = *by_name.entry((name, own)).or_insert_with(|| {
+                // Custom rules can tell nets of a class apart, and some even each from all others.
+                let track = planned_track(board, Pt::default(), 200_000, r.layers[0], c.net);
+                let looks = if custom { r.checker.looks(&KINDS, Item::Track(&track), None) } else { Some(Vec::new()) };
+                let own = looks.is_none().then_some(net as u32);
+                nets[net].class = *by_name.entry((name, own, looks.unwrap_or_default())).or_insert_with(|| {
                     let class = r.class_of(c.net);
                     r.classes.push(class);
                     r.samples.push(c.net);

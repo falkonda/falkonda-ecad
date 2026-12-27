@@ -241,6 +241,35 @@ impl Expr {
         }
     }
 
+    /// Its parts between `&&`, `||` and `!` that depend on more than the sort of an item.
+    pub(crate) fn atoms<'a>(&'a self, out: &mut Vec<&'a Expr>) {
+        match self {
+            Expr::Not(x) => x.atoms(out),
+            Expr::Binary(Op::And | Op::Or, sides) => [&sides.0, &sides.1].into_iter().for_each(|s| s.atoms(out)),
+            _ if self.is_about_sorts() => {}
+            _ => out.push(self),
+        }
+    }
+
+    /// Whether it is about `A` alone or `B` alone.
+    pub(crate) fn is_about_one(&self) -> bool {
+        fn subjects(e: &Expr, out: &mut [bool; 2]) {
+            if let Some(place) = e.place() {
+                out[0] |= place.subject != Subject::B;
+                out[1] |= place.subject != Subject::A;
+            }
+            match e {
+                Expr::Call(_, _, args) => args.iter().for_each(|a| subjects(a, out)),
+                Expr::Not(x) => subjects(x, out),
+                Expr::Binary(_, sides) => [&sides.0, &sides.1].into_iter().for_each(|s| subjects(s, out)),
+                _ => {}
+            }
+        }
+        let mut found = [false; 2];
+        subjects(self, &mut found);
+        found != [true; 2]
+    }
+
     /// Moves the cheap sides of `&&` and `||` to the front, which decide most cases. That can't
     /// change an answer. Gives what the expression costs at most.
     pub(crate) fn cheap_first(&mut self) -> u32 {
