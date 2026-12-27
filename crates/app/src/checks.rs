@@ -257,22 +257,32 @@ fn name_of(f: &Finding) -> String {
         (Some(pin), [part]) => format!("{part}, no pad {}", pin.split(" (").next().unwrap_or(pin)),
         (_, []) => f.message.clone(),
         // Names have commas of their own.
-        _ => names.join("  ·  "),
+        (_, [one]) => one.clone(),
+        // Of two things that meet, those that have no net would only make the line long.
+        _ => names.iter().map(|n| n.trim_end_matches(", not connected")).collect::<Vec<_>>().join("  ·  "),
     }
+}
+
+/// By how much a rule is broken, and which one, such as "It is 0.2 mm here. Net class usb wants at least 0.25 mm".
+fn size_words(f: &Finding) -> Option<String> {
+    let (is, wants) = f.actual.zip(f.wanted)?;
+    let mm = |v: i32| crate::facts::Unit::Millimetre.length((f64::from(v) / 1e2).round() * 1e2);
+    let after = |key: &str| f.message.split(key).nth(1)?.split('\'').next().filter(|n| !n.is_empty());
+    let who = match (after("netclass '"), after("rule '")) {
+        (_, Some(rule)) => format!("Rule {rule} wants"),
+        (Some(class), _) if class != "Default" => format!("Net class {class} wants"),
+        _ => "The rules of the board want".to_owned(),
+    };
+    let limit = if is < wants { "at least" } else { "at most" };
+    Some(format!("It is {} here. {who} {limit} {}", mm(is), mm(wants)))
 }
 
 /// What the guide says about a mistake: where it is, by how much, and what helps.
 fn says_of(f: &Finding) -> String {
     let name = name_of(f).replace("  ·  ", " and ");
-    let mm = |v: i32| crate::facts::Unit::Millimetre.length((f64::from(v) / 1e3).round() * 1e3);
-    let off = match (f.actual, f.wanted) {
-        (Some(is), Some(wants)) if off_words(f).is_none() => {
-            format!(": {} instead of {}", mm(is), mm(wants))
-        }
-        _ => String::new(),
-    };
+    let off = off_words(f).is_none().then(|| size_words(f)).flatten().map_or(String::new(), |w| format!("{w}. "));
     let help = remedy_of(f).unwrap_or_default();
-    format!("{name}{off}. {help}").trim_end().to_owned()
+    format!("{name}. {off}{help}").trim_end().to_owned()
 }
 
 impl Looked {
@@ -1053,10 +1063,11 @@ impl App {
                         // On a board the message has the sizes.
                         let words = match (remedy_of(f), kind) {
                             (Some(r), Kind::Board(_) | Kind::Join(_) | Kind::Wish(_)) => {
-                                format!("{}. {r}", f.message)
+                                let size = size_words(f).unwrap_or_else(|| f.message.clone());
+                                format!("{size}. {r}")
                             }
                             (Some(r), _) => r.to_owned(),
-                            (None, _) => f.message.clone(),
+                            (None, _) => size_words(f).unwrap_or_else(|| f.message.clone()),
                         };
                         if these.len() > 1 {
                             let which = one - these.start + 1;
@@ -1310,6 +1321,23 @@ mod tests {
         let pad = |n: &str| of("Footprint J1", &format!("No pad found for pin {n} in schematic"));
         let all = [via(), via(), via(), of("Via [B] on F.Cu - B.Cu", "x"), pad("1"), pad("2")];
         assert_eq!(alike(&all), [0..3, 3..4, 4..5, 5..6]);
+    }
+
+    #[test]
+    fn sizes_are_told_in_plain_words() {
+        let of = |is: i32, wants: i32, message: &str| {
+            let kind = Kind::Board(OnBoard::Clearance);
+            let mut f = Finding::new(kind, Severity::Error, message.to_owned(), ecad_geom::pt(0, 0));
+            (f.actual, f.wanted) = (Some(is), Some(wants));
+            size_words(&f).unwrap()
+        };
+        let by = |who: &str| format!("Clearance violation ({who} clearance 0.2500 mm; actual 0.2000 mm)");
+        let small = "It is 0.2 mm here. Net class usb wants at least 0.25 mm";
+        assert_eq!(of(200_000, 250_000, &by("netclass 'usb'")), small);
+        let large = "It is 0.6 mm here. Rule thin wants at most 0.5 mm";
+        assert_eq!(of(600_000, 500_000, &by("rule 'thin'")), large);
+        let usual = "It is 0 mm here. The rules of the board want at least 0.25 mm";
+        assert_eq!(of(0, 250_000, &by("netclass 'Default'")), usual);
     }
 
     #[test]
