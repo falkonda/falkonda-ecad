@@ -82,6 +82,13 @@ fn bad_areas(board: &Board) -> [Vec<NodeId>; 2] {
     [empty, touching]
 }
 
+/// Labels of the board as it was that found no place where people could not take them for another pin.
+pub fn left_out(before: &Board, after: &Board) -> Option<Doubt> {
+    let all: Vec<String> = ecad_arrange::left_out(before, after).into_iter().map(|(text, part)| format!("{text} at {part}")).collect();
+    let text = format!("Left out {}, as there is no free place where people could not take it for another pin", all.join(", "));
+    (!all.is_empty()).then_some(Doubt { about: About::Outline, text, nodes: Vec::new() })
+}
+
 /// How many connections are missing.
 pub fn count_open(board: &Board) -> usize {
     loose(board).len()

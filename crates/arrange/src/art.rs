@@ -217,7 +217,7 @@ impl Free {
             }
             let shapes = others.clone().flat_map(|f| &f.shapes).chain(&board.shapes).filter(|s| has(s.layers, seen) && !moving.contains(&s.node));
             shapes.flat_map(|s| drawing(&s.geometry, s.width, false, MAX_ERROR)).for_each(|s| map.take(&s, GAP));
-            let texts = others.flat_map(|f| &f.texts).chain(&board.texts).filter(|t| t.visible && seen.contains(t.layer) && !moving.contains(&t.node));
+            let texts = others.flat_map(|f| &f.texts).chain(&board.texts).filter(|t| t.visible && (seen.contains(t.layer) || t.layer == COPPER[side]) && !moving.contains(&t.node));
             texts.for_each(|t| map.take(&Shape::Rect(item::text(t, &t.text, MAX_ERROR).bounds()), GAP));
             for z in board.zones.iter().filter(|z| z.keepout.is_some_and(|k| k.footprints) && z.layers.contains(COPPER[side])) {
                 if let Some(area) = keep_out_ring(z) {

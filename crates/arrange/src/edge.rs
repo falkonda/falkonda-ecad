@@ -179,9 +179,10 @@ pub fn far_side(r: &Rect, quarter: u8) -> Nm {
     }
 }
 
-const SIDEWAYS: [&str; 26] = [
+const SIDEWAYS: [&str; 28] = [
     "HORIZONTAL", "RIGHTANGLE", "RIGHT_ANGLE", "RIGHT-ANGLE", "ANGLED", "SIDE", "EDGE", "USB", "RJ45", "RJ11", "JACK",
     "HDMI", "DISPLAYPORT", "DSUB", "D-SUB", "MICROSD", "MICRO_SD", "SD_CARD", "SIM", "_RA", "MAGJACK", "BNC", "TERMINALBLOCK", "TERMINAL_BLOCK", "ALTECH_AK", "PHOENIX_M",
+    "SFP", "CAGE",
 ];
 const RADIO: [&str; 12] = [
     "WROOM", "WROVER", "ESP32", "ESP-", "ESP8", "ANTENNA", "RF_MODULE", "BLUETOOTH", "NINA", "BLE", "WIFI", "XBEE",
@@ -254,6 +255,11 @@ pub fn facing(f: &Footprint, kind: Kind) -> Option<Facing> {
             }
         }
     }
+    // What goes in from above is as good anywhere, however far a lever or a board on top reaches.
+    let is_board = |(w, h): (i64, i64)| w.min(h) > BOARD;
+    if kind == Kind::Connector && !is(&SIDEWAYS) && (is_for_chips(f) || is_board(body.union(silk).size())) {
+        return None;
+    }
     let least = match kind {
         Kind::Connector | Kind::Switch if is(&SIDEWAYS) => 0.05,
         Kind::Connector if !name.contains("VERTICAL") => 0.4,
@@ -297,6 +303,22 @@ pub fn facing(f: &Footprint, kind: Kind) -> Option<Facing> {
         at -= MM;
     }
     Some(Facing { quarter, at, is_drawn: false })
+}
+
+/// No socket is that wide and deep at once. What is drawn there is a board that goes on top.
+const BOARD: i64 = 25 * MM as i64;
+
+/// Whether it holds a chip or a module: two equal rows of pins with holes, far apart, and none between them.
+fn is_for_chips(f: &Footprint) -> bool {
+    const APART: Nm = 7 * MM;
+    let pins: Vec<Pt> = f.pads.iter().filter(|p| p.drill.is_some() && p.net != ecad_board::NetId::NONE).map(|p| f.transform.invert(p.position)).collect();
+    let room = Rect::of(pins.iter().copied());
+    let rows = |on: fn(&Pt) -> Nm, low: Nm, high: Nm| {
+        let row = |at: Nm| pins.iter().filter(|p| (on(p) - at).abs() < 10_000).count();
+        let (a, b) = (row(low), row(high));
+        high - low >= APART && a.min(b) >= 4 && a.abs_diff(b) <= a.max(b) / 4 && a + b == pins.len()
+    };
+    !room.is_empty() && (rows(|p| p.x, room.min.x, room.max.x) || rows(|p| p.y, room.min.y, room.max.y))
 }
 
 /// No socket is deeper than this. What is drawn farther out is the board that goes on top.

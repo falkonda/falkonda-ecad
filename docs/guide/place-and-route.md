@@ -28,6 +28,12 @@ chosen one from 10. Click a line to see the parts. Your own layout gets points t
 
 As a command, for any board: `ecad judge board.kicad_pcb`.
 
+## What is printed on it
+
+A new board says what to connect where: + and - at a battery, TX and RX at a header, RESET at a button. The words come
+from the names in your schematic, so name the nets at your connectors. `ecad names board.kicad_pcb --fix` adds them to a
+board that you have already, and moves names that stand at the wrong part.
+
 ## Say what you want
 
 | You want | In the window | As a command |

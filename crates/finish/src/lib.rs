@@ -19,7 +19,7 @@ mod trim;
 
 pub use build::{Built, How, Wish, build, build_with, complete};
 pub use create::create;
-pub use doubts::{About, Doubt, count_open, doubts};
+pub use doubts::{About, Doubt, count_open, doubts, left_out};
 pub use facts::{Facts, Warmth};
 pub use files::{Output, files};
 pub use ground::add_ground;

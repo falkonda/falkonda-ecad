@@ -11,7 +11,7 @@ mod pins;
 pub mod value;
 
 pub use bond::{Bond, BondKind};
-pub use net::NetKind;
+pub use net::{NetKind, is_voltage, own_name};
 pub use part::Kind;
 pub use pins::Pins;
 
