@@ -39,7 +39,7 @@ pub fn schematic_of(folder: &Path, data: &[u8]) -> Option<PathBuf> {
 pub fn partner(path: &Path, data: &[u8]) -> Option<(PathBuf, Vec<u8>)> {
     let own = Names::read(data)?;
     let ending = if own.is_board() { "dsn" } else { "brd" };
-    let path = path.canonicalize().ok()?;
+    let path = dunce::canonicalize(path).ok()?;
     let inside = |folder: &Path| -> Vec<PathBuf> {
         let all = fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok);
         let mut all: Vec<PathBuf> = all.map(|f| f.path()).collect();
@@ -114,7 +114,9 @@ mod tests {
         let project = b"(ExpressProject \"x\" (Folder \"Resources\" (File \".\\gone.dsn\")\n\
             (File \"C:\\work\\old place\\main.dsn\" (Type \"Schematic Design\"))))";
         assert!(is_project(project) && !is_project(b"(kicad_pcb"));
-        assert_eq!(schematic_of(&folder, project), Some(folder.join("Main.DSN")));
+        // Windows takes either way to write its name.
+        let real = |f: PathBuf| dunce::canonicalize(f).unwrap();
+        assert_eq!(schematic_of(&folder, project).map(real), Some(real(folder.join("Main.DSN"))));
         assert_eq!(schematic_of(&folder.join("allegro"), project), None);
         // Files of others with these endings.
         fs::write(folder.join("allegro/Main.brd"), "a board").unwrap();

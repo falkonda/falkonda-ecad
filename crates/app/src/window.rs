@@ -99,6 +99,20 @@ impl Shell {
             let look = wayland::WindowAttributesExtWayland::with_name(look, "ecad-app", "");
             x11::WindowAttributesExtX11::with_name(look, "ecad-app", "ecad-app")
         };
+        #[cfg(windows)]
+        let look = {
+            use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+            let icon = |size| {
+                let size = winit::dpi::PhysicalSize::new(size, size);
+                winit::window::Icon::from_resource(crate::windows::ICON, Some(size)).ok()
+            };
+            // Windows lets a window be larger than the screen, as that of many laptops is.
+            let is_small = on.primary_monitor().is_some_and(|m| {
+                let room = m.size().to_logical::<f64>(m.scale_factor());
+                room.width < 1700.0 || room.height < 1100.0
+            });
+            look.with_window_icon(icon(32)).with_taskbar_icon(icon(256)).with_maximized(is_small)
+        };
         let window = Arc::new(on.create_window(look)?);
         let size = window.inner_size();
         let instance =

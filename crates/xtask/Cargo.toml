@@ -10,13 +10,17 @@ publish = false
 [features]
 # Compressing well needs the C library. It is only for this job, so it is not built otherwise.
 pack = ["dep:ecad-models", "dep:ecad-solid", "dep:zstd"]
+# Draws the icon for Windows.
+icon = ["dep:resvg"]
 
 [dependencies]
+dunce.workspace = true
 ecad-models = { workspace = true, optional = true }
 ecad-library.workspace = true
 ecad-sexpr.workspace = true
 ecad-solid = { workspace = true, optional = true }
 rayon.workspace = true
+resvg = { version = "0.51", default-features = false, optional = true }
 zstd = { version = "0.13", features = ["experimental"], optional = true }
 
 [lints]

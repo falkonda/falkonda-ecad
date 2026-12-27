@@ -39,5 +39,5 @@
 - First crash on a real computer (GNOME, Wayland, RTX 3050): the button for the panels showed them while the bar was being drawn, with rooms measured before. After anything that can open a panel, ask `rooms` again. Limits of a `clamp` must not cross: use `.min(..).max(..)` where a width takes part. `tests/app/tiny.rs` runs every command in tiny windows and presses 10,000 things at random; add nothing to the window without running it.
 - What the running board says (`live.shown`) is by the places of parts in the list. `drop_old_live` lets go of it once the board has other parts.
 - Things can be put up to a metre from the middle (`FURTHEST`); further away the products of distances overflow.
-- Opens on a real card (RTX 3050, Vulkan, Wayland). Else checked on a software renderer, X11 and Wayland. Windows, macOS, file dialogs in a real window: not tried.
+- Opens on a real card (RTX 3050, Vulkan, Wayland). Else checked on a software renderer, X11 and Wayland. macOS, file dialogs in a real window: not tried. Windows: [windows](windows.md).
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.

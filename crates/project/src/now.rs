@@ -19,7 +19,7 @@ pub(crate) fn variable(name: &str, folder: &Path) -> Option<String> {
 
 /// The hash of the last commit.
 fn commit(folder: &Path) -> Option<String> {
-    let folder = folder.canonicalize().ok()?;
+    let folder = dunce::canonicalize(folder).ok()?;
     let git = folder.ancestors().map(|f| f.join(".git")).find(|f| f.exists())?;
     // In a second working tree or a submodule it is a file that names the true folder.
     let git = match read_to_string(&git) {

@@ -857,6 +857,7 @@ dependencies = [
  "arboard",
  "bytemuck",
  "cosmic-text",
+ "dunce",
  "ecad-advice",
  "ecad-altium",
  "ecad-antenna",
@@ -922,7 +923,9 @@ dependencies = [
  "rfd",
  "serde_json",
  "wgpu",
+ "windows-sys 0.61.2",
  "winit",
+ "winresource",
  "zeno",
 ]
 
@@ -1011,6 +1014,7 @@ dependencies = [
 name = "ecad-blocks"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-edit",
  "ecad-geom",
  "ecad-helper",
@@ -1404,6 +1408,7 @@ dependencies = [
 name = "ecad-formats"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-altium",
  "ecad-board",
  "ecad-cadence",
@@ -1524,6 +1529,7 @@ dependencies = [
 name = "ecad-legacy"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-project",
  "ecad-sexpr",
 ]
@@ -1575,6 +1581,7 @@ dependencies = [
 name = "ecad-migrate"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-altium",
  "ecad-formats",
  "ecad-library",
@@ -1704,6 +1711,7 @@ dependencies = [
 name = "ecad-project"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-geom",
  "ecad-sexpr",
  "image",
@@ -1810,6 +1818,7 @@ dependencies = [
 name = "ecad-schematic"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-edit",
  "ecad-geom",
  "ecad-legacy",
@@ -1878,6 +1887,7 @@ dependencies = [
 name = "ecad-simulate"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-library",
  "ecad-project",
  "ecad-schematic",
@@ -4784,6 +4794,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_spanned"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "serde_yaml_ng"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5174,6 +5193,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "toml"
+version = "1.2.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
 name = "toml_datetime"
 version = "1.1.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5202,6 +5236,12 @@ checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tracing"
@@ -6079,6 +6119,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "winresource"
+version = "0.1.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
+dependencies = [
+ "toml",
+ "version_check",
+]
+
+[[package]]
 name = "wl-clipboard-rs"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6163,11 +6213,13 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-library",
  "ecad-models",
  "ecad-sexpr",
  "ecad-solid",
  "rayon",
+ "resvg",
  "zstd",
 ]
 

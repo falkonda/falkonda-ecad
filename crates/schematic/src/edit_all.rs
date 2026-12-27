@@ -75,10 +75,10 @@ impl EditAll<'_> {
 
 /// The path as [`Design::pages`] has it, also if there is no such file yet.
 fn full(path: &Path) -> PathBuf {
-    if let Ok(path) = path.canonicalize() {
+    if let Ok(path) = dunce::canonicalize(path) {
         return path;
     }
-    let folder = path.parent().and_then(|f| f.canonicalize().ok());
+    let folder = path.parent().and_then(|f| dunce::canonicalize(f).ok());
     folder.zip(path.file_name()).map_or(path.to_owned(), |(folder, name)| folder.join(name))
 }
 

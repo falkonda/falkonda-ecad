@@ -263,7 +263,7 @@ impl Document {
                 continue;
             }
             let (path, content) = &pages.design.pages[page];
-            let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+            let path = dunce::canonicalize(path).unwrap_or_else(|_| path.clone());
             write(&path, content.doc.write(Style::Normal).as_bytes())?;
             self.versions.page_stamps[page] = Stamp::of(&path);
             self.touched.remove(&page);
