@@ -1261,8 +1261,10 @@ impl App {
             self.pass(0.0);
         }
         // A panel that opens doesn't cover a board that was seen as a whole.
-        if self.drag.is_none() && self.moving.is_none() && self.drawing.is_none() {
-            self.camera.keep_framed(self.insets());
+        let is_calm = self.drag.is_none() && self.moving.is_none() && self.drawing.is_none();
+        if is_calm && self.camera.keep_framed(self.insets()) {
+            // The names on pads and tracks were laid out for the view before.
+            self.pass(0.0);
         }
         if let Some(f) = &mut self.followed {
             f.advance(dt);

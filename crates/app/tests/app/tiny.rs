@@ -230,3 +230,17 @@ fn the_start_screen_fits_any_window() {
     std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// Names on pads are laid out for the view that is drawn, also right after the window got another size.
+#[test]
+fn names_stay_on_their_pads_when_the_window_changes() {
+    let mut p = crate::fit_case::hand();
+    p.does(Event::Resize([1600, 1000]));
+    p.wait(1.0);
+    p.app.update([Event::Resize([1000, 700])], p.now + 0.01);
+    let first = p.app.ui.quads.len();
+    let places = |p: &Person| p.app.ui.quads.iter().map(|q| q.area).collect::<Vec<_>>();
+    let was = places(&p);
+    p.app.update([], p.now + 0.02);
+    assert_eq!((first, was), (p.app.ui.quads.len(), places(&p)));
+}

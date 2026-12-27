@@ -181,12 +181,14 @@ impl Camera {
     }
 
     /// Fits the same area again if the room for it is another than it was, and nobody has moved
-    /// the view since.
-    pub fn keep_framed(&mut self, insets: Insets) {
-        let Some(f) = self.framed else { return };
-        if (f.insets, f.size) != (insets, self.size) && f.pose == self.pose() {
+    /// the view since. Tells whether it did.
+    pub fn keep_framed(&mut self, insets: Insets) -> bool {
+        let Some(f) = self.framed else { return false };
+        let is_other = (f.insets, f.size) != (insets, self.size) && f.pose == self.pose();
+        if is_other {
             self.jump_near(f.area, insets, f.closest);
         }
+        is_other
     }
 
     /// Where this looks, or will once it has come to rest.
