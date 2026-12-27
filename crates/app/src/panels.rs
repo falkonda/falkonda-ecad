@@ -103,7 +103,7 @@ impl App {
             if rooms.jobs.w > 0.0 {
                 self.dock(rooms.jobs);
                 let mut row = rooms.jobs.inset(6.0, 0.0);
-                self.next_button(&mut row);
+                self.next_button(&mut row, 320.0);
                 self.jobs_row(row);
             }
             if self.panels {
@@ -208,7 +208,6 @@ impl App {
             if unsaved {
                 self.ui.text(own, Side::Left, "edited", text(theme::BODY, theme::FAINT));
             }
-            self.next_button(&mut row);
         }
         self.variant_sign(&mut row);
 
@@ -238,6 +237,8 @@ impl App {
         }
 
         if has_jobs {
+            // Left of the tools, which stay under the pointer when it comes, goes or has other words.
+            self.next_button(&mut row, 320.0 - place.w);
             // The jobs first: what is left is for the search.
             let wide = (row.w - self.jobs_width(row.w - 40.0) - 20.0).clamp(30.0, 230.0);
             let field = row.cut_right(wide + 8.0).inset(0.0, 7.0);

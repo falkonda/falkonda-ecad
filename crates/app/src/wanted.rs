@@ -597,11 +597,13 @@ impl Wanted {
                 };
                 let way = self.wishes.ways.iter().find(|w| is_it(w)).map(|w| w.1);
                 let choices = [("down", Some(Way::Down)), ("across", Some(Way::Across)), ("freely", None)];
-                let frame = row.cut_right(3.0 * WAY + 4.0).inset(0.0, 1.0);
+                // The name of the layer comes first where there is little room.
+                let wide = ((row.w - 80.0) / 3.0).clamp(44.0, WAY);
+                let frame = row.cut_right(3.0 * wide + 4.0).inset(0.0, 1.0);
                 ui.frame(frame, theme::SMALL_RADIUS, theme::FIELD, theme::PANEL_EDGE);
                 let mut fields = frame.inset(2.0, 2.0);
                 for (label, choice) in choices {
-                    let place = fields.cut_right(WAY);
+                    let place = fields.cut_right(wide);
                     let clicked = ui.button(&format!("way {name} {label}"), place, label, way == choice);
                     if clicked && way != choice {
                         let mut wishes = self.wishes.clone();

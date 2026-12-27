@@ -106,6 +106,25 @@ fn panels_come_back_by_their_button() {
     std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
 
+/// What comes next is found out beside the window. Its button once pushed the others away under the pointer.
+#[test]
+fn the_tools_stay_when_the_next_step_comes_and_goes() {
+    let file = board_file("tiny-tools");
+    let mut p = at_board(&file);
+    p.wait(0.05);
+    let at = p.app.place_of_button(Command::Panels.name());
+    assert!(at.is_some());
+    // The open list of mistakes has the button itself, so it goes from the bar.
+    for _ in 0..2 {
+        p.app.run(Command::Check);
+        for _ in 0..50 {
+            p.wait(0.02);
+            assert_eq!(p.app.place_of_button(Command::Panels.name()), at);
+        }
+    }
+    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
 /// Clicks, keys and sizes without any sense, always the same ones.
 #[test]
 fn nothing_that_is_pressed_ends_the_app() {

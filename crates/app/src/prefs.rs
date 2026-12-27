@@ -141,7 +141,10 @@ impl App {
         let mut new = self.prefs.clone();
         let cards = self.cards.clone();
         let rows = cards.as_ref().map_or(1, |c| c.len().max(1)) as f32;
-        let (w, h) = (520.0f32.min(window.w - 24.0), 576.0 + rows * 24.0);
+        // In a low window what is between the title and the button scrolls.
+        const AROUND: f32 = 126.0;
+        let inside = 450.0 + rows * 24.0;
+        let (w, h) = (520.0f32.min(window.w - 24.0), (AROUND + inside).min(window.h - 16.0));
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         // A click next to the page closes it too.
         let around = self.ui.sense(id("around the preferences"), window);
@@ -150,11 +153,19 @@ impl App {
         let mut rest = area.inset(24.0, 18.0);
         let title = text(theme::TITLE, theme::TEXT).semibold();
         self.ui.text(rest.cut_top(24.0), Side::Left, "Preferences", title);
+        rest.cut_top(12.0);
+        let mut foot = rest.cut_bottom(34.0);
+        rest.cut_bottom(20.0);
+        let view = Area { w: rest.w + 14.0, ..rest };
+        self.ui.scrolled("preferences", view, |_, at| {
+            rest = Area { y: at.y, h: inside, ..rest };
+            inside
+        });
+        self.ui.begin_clip(Area { x: view.x - 14.0, w: view.w + 14.0, ..view });
         let head = text(theme::SMALL, theme::QUIET).medium();
         let body = text(theme::BODY, theme::TEXT);
         let small = text(theme::SMALL, theme::QUIET);
 
-        rest.cut_top(12.0);
         let mut row = rest.cut_top(32.0);
         let names = Unit::ALL.map(|u| (u.name().to_owned(), u));
         if let Some(unit) = self.one_of("units", row.cut_right(168.0), &names, new.unit) {
@@ -239,8 +250,8 @@ impl App {
             }
         }
 
-        rest.cut_top(20.0);
-        close |= self.ui.main_button("Done", rest.cut_top(34.0).cut_right(90.0));
+        self.ui.end_clip();
+        close |= self.ui.main_button("Done", foot.cut_right(90.0));
         if new != self.prefs {
             self.set_prefs(new);
             self.requests.push(Request::Prefs);

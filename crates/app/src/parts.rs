@@ -897,22 +897,28 @@ impl App {
             self.ui.fill(Area { h: 1.0, ..foot }, 0.0, theme::PANEL_EDGE);
             foot = foot.inset(12.0, 0.0);
             foot.cut_top(6.0);
-            let more = foot.cut_right(150.0);
-            if self.ui.side_button("make part", more, "Make by hand") {
+            // Shorter words where there is little room, so that none lies on another.
+            let is_tight = foot.w < 440.0;
+            let third = (foot.w - 16.0) / 3.0;
+            let fit = |w: f32| if is_tight { third } else { w };
+            let word = |long: &'static str, short: &'static str| if is_tight { short } else { long };
+            let more = foot.cut_right(fit(150.0));
+            if self.ui.side_button("make part", more, word("Make by hand", "By hand")) {
                 make = true;
             }
             foot.cut_right(8.0);
-            let more = foot.cut_right(110.0);
-            if self.ui.side_button("add parts", more, "Add from file") {
+            let more = foot.cut_right(fit(110.0));
+            if self.ui.side_button("add parts", more, word("Add from file", "From file")) {
                 self.choose_part_files();
             }
+            foot.cut_right(8.0);
             let quiet = text(theme::SMALL, theme::QUIET);
             if let Some(coming) = self.adding.awaited() {
                 let words = format!("Waiting for the datasheet of {coming}");
                 self.ui.text(foot, Side::Left, &words, quiet);
             } else if is_order && !c.found.is_empty() {
-                let more = foot.cut_left(150.0);
-                find |= self.ui.side_button("get sheet", more, "Find its datasheet");
+                let more = foot.cut_left(fit(150.0));
+                find |= self.ui.side_button("get sheet", more, word("Find its datasheet", "Datasheet"));
             } else {
                 let words = "Not here? Drop its file on the window";
                 self.ui.text(foot, Side::Left, words, quiet);
