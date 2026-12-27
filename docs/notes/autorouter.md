@@ -103,6 +103,12 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 - The two lines of a crystal are not a pair, whatever their names: side by side they only load each other.
 - Known gaps: three stations where one has room for one link only (issue14559: the short rest runs apart, 9 mm difference). On fw16_MCIO8i a ground pad is shut in by lines four times in a row until another pair moves, 5 s each.
 
+## Lines from pin to pin (memory commands, `chain.rs`)
+- Nets of `Intent::chains` (DDR3 to DDR5 commands) get `Net.chain`: their pins in order. `connect_chain` lays one way for each link, from pin to pin, never into the middle of another way. The net's own copper is closed for the search (`Query.closed`) except within 1.2 mm of the two pins, so that they can share the hole beside a ball.
+- Only for nets without any copper: with tracks on the board, a net is joined as before (its pins and tracks are more than the chain). Nets without a chain go the old way, untouched.
+- Checked so far only on a small board (`a_line_with_an_order_goes_from_pin_to_pin`). Not yet done: clock pairs (`join_pairs` still links stations by the shortest tree, it should take the order), a real board with DDR3, `measure` on boards without chains.
+- Limits of a run (`--seconds`) are clock time. On a board of 250 x 180 mm with 10 layers (60 million points) each `Maps` takes 6 s, half of it `find_shifts`. Solving the fields of pairs took most of the minute before the first round: `Lines::of` keeps them now.
+
 ## State and next steps (2026-12-26)
 Merged: pull requests 114 and 141, wide supplies and pairs, then planes free of tracks and the faster search, then every connection. Then a width for each layer, wishes, vias in pads and wide gaps, then ground vias, a way down for each ground pad, widths of old tracks and room for crystals, then pairs that start anywhere and equal lengths. Next, in this order:
 1. The fast tracks that still cross gaps (numbers in `autorouter-tests.md`; `TELL=plane-gap` of `quality` shows them). Fewer rounds on full boards. Widths for the wanted impedance; pairs no wider than the rules of each layer allow (vme-wren `zdiff_100R_inner`: 0.1 mm).

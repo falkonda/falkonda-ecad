@@ -74,6 +74,8 @@ pub struct Net {
     /// How much worse a track is that is thinner than wanted.
     pub narrow: f32,
     pub pins: Vec<u32>,
+    /// Its pins in the order in which one line has to pass them, if it must not branch.
+    pub chain: Vec<u32>,
     /// The planes that carry this net.
     pub planes: Vec<u32>,
     /// Of supplies and grounds.
@@ -829,6 +831,7 @@ impl Task {
         task.find_necks();
         task.find_cold_pads(board, &roles);
         task.find_power(board, &roles, &intent);
+        task.find_chains(board, &intent);
         task.quiet = Quiet::find(board, &task, &roles, &intent);
         task.find_widths();
         task.find_exits(board);

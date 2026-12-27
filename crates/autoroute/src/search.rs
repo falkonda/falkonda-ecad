@@ -1,5 +1,6 @@
 //! Finds the cheapest way for one connection through the grid.
 
+use crate::chain::Closed;
 use crate::grid::{BLOCKED, FREE, Maps, STEP_BITS, STEPS};
 use ecad_geom::Vec2;
 use crate::guide::Guide;
@@ -279,6 +280,8 @@ pub struct Query<'a> {
     /// Layers that must not be used.
     pub barred: u32,
     pub no_vias: bool,
+    /// Where the net has copper of its own that a way must not touch.
+    pub closed: Option<&'a Closed>,
 }
 
 /// The copper of a net's planes, and which pieces of it are a start or an end.
@@ -529,6 +532,9 @@ impl Query<'_> {
                     continue;
                 }
                 let there = (here as i64 + dy as i64 * grid.columns as i64 + dx as i64) as usize;
+                if self.closed.is_some_and(|c| c.has_track(there)) {
+                    continue;
+                }
                 let (f, _) = step_factor((wide, neck), self.maps.narrow[self.net as usize], here, there, d);
                 if f == f32::INFINITY {
                     continue;
@@ -611,6 +617,9 @@ impl Query<'_> {
         }
         let (x, y) = (lx + x0, ly + y0);
         let at = y * grid.columns + x;
+        if self.closed.is_some_and(|c| c.has_via(at)) {
+            return;
+        }
         let (f, _) = self.via_factor(vias, at);
         if f == f32::INFINITY || !self.keeps_from_own_vias(maps.via_of[self.class][0] as usize, at) {
             return;

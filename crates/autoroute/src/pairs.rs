@@ -149,7 +149,7 @@ pub struct Link {
 
 /// Finds the pairs of a board, and how wide and how far apart their lines should be.
 pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Layer], stack: Stack, plane_layers: u32) -> Vec<Pair> {
-    let lines = Lines::new(stack);
+    let lines = Lines::of(stack);
     let mut known: HashMap<(Place, u64, Nm), Option<Nm>> = HashMap::new();
     let mut out = Vec::new();
     for (p, n) in intent.pairs() {
