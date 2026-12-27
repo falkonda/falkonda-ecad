@@ -50,6 +50,15 @@ pub struct Pages {
     whats: HashMap<NodeId, What>,
 }
 
+/// The first sheet is called like the design, not "Root" as in the files.
+pub(crate) fn sheet_name(design: &Design, sheet: usize) -> &str {
+    let own = &design.sheets[sheet];
+    match design.pages[own.page].0.file_stem().and_then(|n| n.to_str()) {
+        Some(file) if own.parent.is_none() && own.own_name == "Root" => file,
+        _ => &own.own_name,
+    }
+}
+
 impl Pages {
     pub fn new(design: Design) -> Pages {
         let (nets, classes) = connect(&design);
@@ -298,7 +307,7 @@ impl Pages {
     }
 
     pub fn sheet_name(&self, sheet: usize) -> &str {
-        &self.design.sheets[sheet].own_name
+        sheet_name(&self.design, sheet)
     }
 
     /// Where a pin of a part is, on whatever sheet.

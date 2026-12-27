@@ -193,3 +193,39 @@ fn ways_down_are_no_thinner_than_tracks_may_be() {
     let least = found.copper.tracks.iter().map(|t| t.width).min();
     assert!(least >= Some(200_000), "{least:?}");
 }
+
+/// A part with two pads of 3 by 2.5 mm, and one with a pad of that size under it and six small ones around.
+fn large_pads(kind: &str, name: &str, layers: &str) -> (Board, Vec<NewVia>) {
+    let small: String = (0..6).map(|i| {
+        let (x, y) = (if i < 3 { -3.0 } else { 3.0 }, (i % 3) as f64 * 1.3 - 1.3);
+        format!(r#"(pad "{}" smd rect (at {x} {y}) (size 1 0.6) (layers {layers}) (net "A") (uuid "s{i}"))"#, i + 1)
+    }).collect();
+    let large = |n: u8, x: f64, net: &str| format!(r#"(pad "{n}" smd rect (at {x} 0) (size 3 2.5) (layers {layers}) (net "{net}") (uuid "l{n}"))"#);
+    let pads = if kind == "two" { large(1, -4.0, "A") + &large(2, 4.0, "GND") } else { small + &large(7, 0.0, "GND") };
+    let part = format!(r#"(footprint "{name}" (layer "F.Cu") (uuid "u") (at 20 15) (property "Reference" "{}" (at 0 0) (layer "F.SilkS")) {pads})"#, if kind == "two" { "C1" } else { "U1" });
+    let b = board(r#""F.Cu" "B.Cu""#, &part);
+    let vias = routed(&b, &Wishes::default()).copper.vias;
+    (b, vias)
+}
+
+#[test]
+fn only_pads_that_get_hot_have_holes() {
+    let count = |(b, vias): (Board, Vec<NewVia>)| {
+        let pad = b.footprints[0].pads.iter().find(|p| b.nets[p.net.0 as usize] == "GND").unwrap().position;
+        // Its edges are 1.5 and 1.25 mm away.
+        vias.iter().filter(|v| (v.at.x - pad.x).abs() < 1_500_000 && (v.at.y - pad.y).abs() < 1_250_000).count()
+    };
+    let open = r#""F.Cu" "F.Mask""#;
+    assert_eq!(count(large_pads("two", "Capacitor_SMD:CP_Elec_6.3x7.7", open)), 0);
+    assert!(count(large_pads("chip", "Package_SO:SOIC-8-1EP", open)) >= 4);
+}
+
+/// Under a closed mask, such as on touch keys, nothing is soldered. So a hole does no harm where there is no other room.
+#[test]
+fn covered_pads_may_have_holes() {
+    for (layers, keeps_solder) in [(r#""F.Cu" "F.Mask""#, true), (r#""F.Cu""#, false)] {
+        let (b, _) = large_pads("two", "Capacitor_SMD:CP_Elec_6.3x7.7", layers);
+        let task = Task::new(&b, &Rules::load(&b, &Places::new(&b)), &Places::new(&b));
+        assert!(task.pins.iter().filter(|p| p.is_pad).all(|p| p.keeps_solder == keeps_solder));
+    }
+}

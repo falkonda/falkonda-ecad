@@ -541,13 +541,22 @@ impl App {
 
     /// Hangs a part on the pointer as soon as the libraries have been read.
     pub(crate) fn take_part(&mut self, id: &str) {
+        self.take_named(id, false);
+    }
+
+    /// The same for one of them, after which the pointer is free again.
+    pub(crate) fn take_one(&mut self, id: &str) {
+        self.take_named(id, true);
+    }
+
+    fn take_named(&mut self, id: &str, once: bool) {
         if self.refuses() {
             return;
         }
         self.ui.unfocus();
         self.choose_part(id.starts_with("power:"));
         if let Some(c) = &mut self.chooser {
-            c.wanted = Some(id.to_owned());
+            (c.wanted, c.once) = (Some(id.to_owned()), once);
         }
         self.take_wanted();
     }
@@ -736,6 +745,9 @@ impl App {
 
     /// Puts down the part that hangs on the pointer, and holds the next one.
     pub(crate) fn put_part(&mut self, at: Spot) {
+        if self.guide.marks_place_beside(at.at) {
+            return self.tell("Put it beside the pin, then a wire joins them".to_owned(), false);
+        }
         let Some(held) = self.drawing.as_ref().and_then(|d| d.part.as_ref()) else { return };
         let (what, label) = (held.at(at.at), format!("Place {}", held.sample.info.name));
         let mut new = None;
@@ -888,22 +900,28 @@ impl App {
             self.ui.fill(Area { h: 1.0, ..foot }, 0.0, theme::PANEL_EDGE);
             foot = foot.inset(12.0, 0.0);
             foot.cut_top(6.0);
-            let more = foot.cut_right(150.0);
-            if self.ui.side_button("make part", more, "Make by hand") {
+            // Shorter words where there is little room, so that none lies on another.
+            let is_tight = foot.w < 440.0;
+            let third = (foot.w - 16.0) / 3.0;
+            let fit = |w: f32| if is_tight { third } else { w };
+            let word = |long: &'static str, short: &'static str| if is_tight { short } else { long };
+            let more = foot.cut_right(fit(150.0));
+            if self.ui.side_button("make part", more, word("Make by hand", "By hand")) {
                 make = true;
             }
             foot.cut_right(8.0);
-            let more = foot.cut_right(110.0);
-            if self.ui.side_button("add parts", more, "Add from file") {
+            let more = foot.cut_right(fit(110.0));
+            if self.ui.side_button("add parts", more, word("Add from file", "From file")) {
                 self.choose_part_files();
             }
+            foot.cut_right(8.0);
             let quiet = text(theme::SMALL, theme::QUIET);
             if let Some(coming) = self.adding.awaited() {
                 let words = format!("Waiting for the datasheet of {coming}");
                 self.ui.text(foot, Side::Left, &words, quiet);
             } else if is_order && !c.found.is_empty() {
-                let more = foot.cut_left(150.0);
-                find |= self.ui.side_button("get sheet", more, "Find its datasheet");
+                let more = foot.cut_left(fit(150.0));
+                find |= self.ui.side_button("get sheet", more, word("Find its datasheet", "Datasheet"));
             } else {
                 let words = "Not here? Drop its file on the window";
                 self.ui.text(foot, Side::Left, words, quiet);

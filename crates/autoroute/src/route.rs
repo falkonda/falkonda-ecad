@@ -577,6 +577,9 @@ impl<'a> Router<'a> {
         const IN_VAIN: (usize, usize) = (300, 1000);
         /// The same if it is to stop soon.
         const SOON: usize = 60;
+        /// Where so few nets push each other out of the same place for so many ways, there is only room for some of
+        /// them, whatever the others do.
+        const CORE: (usize, usize) = (6, 30);
         let lacking = |r: &Self| r.missing() + 3 * links.iter().map(|&n| r.missing_of(n)).sum::<u32>();
         self.is_stuck = false;
         self.round = 1;
@@ -593,12 +596,24 @@ impl<'a> Router<'a> {
             self.margin = 40 * (i + 1);
             let mut queue: VecDeque<u32> = nets.iter().copied().filter(|&n| self.is_open(n)).collect();
             let mut in_vain = 0;
+            let mut last: VecDeque<u32> = VecDeque::new();
             while let Some(net) = queue.pop_front() {
                 let enough = if self.effort.is_short { SOON } else if self.has_tried_enough() { IN_VAIN.0 } else { IN_VAIN.0.max(IN_VAIN.1 / best.0.max(1) as usize) };
                 if in_vain > enough || self.watch.is_stopped() {
                     break;
                 }
                 in_vain += 1;
+                last.push_back(net);
+                if last.len() > CORE.1 {
+                    last.pop_front();
+                    if gives_up && last.iter().collect::<HashSet<_>>().len() <= CORE.0 {
+                        // This shows where it is really too tight, unlike what was open at first.
+                        if lacking(self) <= best.0 {
+                            best.1 = Some(self.routes.clone());
+                        }
+                        break;
+                    }
+                }
                 let looked = self.looked;
                 self.costs.conflict = price;
                 self.route(&[(net, self.routes[net as usize].wires.clone())]);
@@ -622,10 +637,11 @@ impl<'a> Router<'a> {
                 if now < best.0 {
                     best = (now, Some(self.routes.clone()));
                     (in_vain, self.in_vain) = (0, 0);
+                    last.clear();
                 }
             }
             self.say(|| format!("made room: {before} missing to {}", best.0));
-            let is_better = best.1.is_some();
+            let is_better = best.0 < before;
             self.restore(best.1.unwrap_or(old));
             self.maps.set_history(&self.bias);
             // Pairs can also start elsewhere, get thinner lines or run apart, so this need not go on for long.

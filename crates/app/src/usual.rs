@@ -21,11 +21,12 @@ const FIRST: [(&str, &str); 14] = [
     ("N MOSFET", "Device:Q_NMOS_GSD"),
     ("Crystal", "Device:Crystal"),
     ("Button", "Switch:SW_Push"),
-    ("2 pins", "Connector_Generic:Conn_01x02"),
-    ("4 pins", "Connector_Generic:Conn_01x04"),
+    ("Connector 2", "Connector_Generic:Conn_01x02"),
+    ("Connector 4", "Connector_Generic:Conn_01x04"),
     ("Ground", "power:GND"),
     ("+5 V", "power:+5V"),
 ];
+
 /// What a part of the library is, in plain words, if its name alone doesn't say it.
 pub(crate) fn plain_name(id: &str) -> Option<String> {
     if let Some(pins) = id.strip_prefix("Connector_Generic:Conn_01x") {
@@ -33,6 +34,12 @@ pub(crate) fn plain_name(id: &str) -> Option<String> {
         return Some(if count == 1 { "1 pin".to_owned() } else { format!("{count} pins in a row") });
     }
     FIRST.iter().find(|(_, of)| *of == id).map(|(name, _)| (*name).to_owned())
+}
+
+/// A usual part by its name in the library alone, as courses ask for it, with its plain name.
+pub(crate) fn by_name(name: &str) -> Option<(&'static str, &'static str)> {
+    let is_it = |id: &str| id.split_once(':').is_some_and(|(_, own)| own == name);
+    FIRST.iter().find(|(_, id)| is_it(id)).copied()
 }
 
 /// The description of a part without what only its makers need to know.
@@ -181,6 +188,8 @@ mod tests {
         assert_eq!(plain_name("Connector_Generic:Conn_01x02").unwrap(), "2 pins in a row");
         assert_eq!(plain_name("Connector_Generic:Conn_01x02_Pin"), None);
         assert_eq!(plain_name("Timer:NE555P"), None);
+        assert_eq!(by_name("R"), Some(("Resistor", "Device:R")));
+        assert_eq!(by_name("NE555P"), None);
         assert_eq!(told("Connector, single row, script generated (made/here)"), "Connector, single row");
     }
 }

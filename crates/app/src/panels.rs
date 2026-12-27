@@ -103,7 +103,7 @@ impl App {
             if rooms.jobs.w > 0.0 {
                 self.dock(rooms.jobs);
                 let mut row = rooms.jobs.inset(6.0, 0.0);
-                self.next_button(&mut row);
+                self.next_button(&mut row, 320.0);
                 self.jobs_row(row);
             }
             if self.panels {
@@ -208,7 +208,6 @@ impl App {
             if unsaved {
                 self.ui.text(own, Side::Left, "edited", text(theme::BODY, theme::FAINT));
             }
-            self.next_button(&mut row);
         }
         self.variant_sign(&mut row);
 
@@ -238,6 +237,8 @@ impl App {
         }
 
         if has_jobs {
+            // Left of the tools, which stay under the pointer when it comes, goes or has other words.
+            self.next_button(&mut row, 320.0 - place.w);
             // The jobs first: what is left is for the search.
             let wide = (row.w - self.jobs_width(row.w - 40.0) - 20.0).clamp(30.0, 230.0);
             let field = row.cut_right(wide + 8.0).inset(0.0, 7.0);
@@ -279,9 +280,11 @@ impl App {
         if field.w > 220.0 {
             self.ui.text(inner, Side::Right, "Ctrl K", text(theme::SMALL, theme::FAINT));
         }
-        if field.w > 120.0 {
+        if field.w > 80.0 {
             let quiet = text(theme::BODY, theme::QUIET);
-            self.ui.text(inner, Side::Left, "Part, net or command", quiet);
+            // Whole words, whatever the room.
+            let hint = if field.w > 180.0 { "Part, net or command" } else { "Search" };
+            self.ui.text(inner, Side::Left, hint, quiet);
         }
         if r.clicked {
             self.run(Command::Search);
@@ -463,7 +466,7 @@ impl App {
                     self.around_panel(Area { h: more.min(rest.h), ..rest });
                 }
             }
-        } else if self.guide.is_open() && self.guide.run().is_some() {
+        } else if self.guide.shown && self.guide.run().is_some() {
             self.tasks(rest);
         } else if sheets.is_some() {
             if is_split {
@@ -541,7 +544,9 @@ impl App {
         let count = own.len();
         let done = own.iter().filter(|&&i| run.done.get(i).is_some_and(|d| *d)).count();
         let head = rest.cut_top(theme::HEAD_ROW);
-        self.ui.head(head, &run.course.title, &format!("{done} of {count} done"));
+        // How far one is comes a moment later than the tasks.
+        let far = self.guide.path().map_or(String::new(), |_| format!("{done} of {count} done"));
+        self.ui.head(head, &run.course.title, &far);
         rest.cut_top(6.0);
         // The pads are drawn with the panel's own colour in them, so the track goes first.
         let mut pads = Vec::new();
@@ -663,7 +668,7 @@ impl App {
                 inner.cut_left(14.0 * s.depth.min(6) as f32);
                 let style = text(theme::BODY, ink);
                 let style = if shown { style.semibold() } else { style };
-                ui.text(inner, Side::Left, &s.own_name, style);
+                ui.text(inner, Side::Left, pages.sheet_name(i), style);
                 if r.clicked {
                     go = Some(i);
                 }

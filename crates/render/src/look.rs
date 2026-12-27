@@ -234,10 +234,14 @@ impl Look {
             // One looks through them.
             Surface::PlatedHoles => self.board,
             Surface::BareHoles => self.bare_holes,
-            Surface::Ink(_, Some(c)) => {
+            Surface::Ink(i, Some(c)) => {
                 let c = c.0.map(|v| v as f32 / 255.0);
                 // Somebody chose it for white paper.
-                if is_dark(self.page) { on_dark(c) } else { c }
+                match is_dark(self.page) {
+                    true if i.is_fill() => below_light(c, self.page),
+                    true => on_dark(c),
+                    false => c,
+                }
             }
             Surface::Ink(i, None) => self.inks.get(&i).copied().unwrap_or_else(|| ink(i)),
         }
@@ -263,6 +267,16 @@ fn on_dark([r, g, b, a]: [f32; 4]) -> [f32; 4] {
     let light = 0.3 * r + 0.59 * g + 0.11 * b;
     let up = ((0.5 - light) / (1.0 - light)).max(0.0);
     [r + (1.0 - r) * up, g + (1.0 - g) * up, b + (1.0 - b) * up, a]
+}
+
+/// A ground that was bright on paper keeps only a tint, as what is written on it is light here.
+fn below_light(c: [f32; 4], page: [f32; 4]) -> [f32; 4] {
+    let [r, g, b, a] = c;
+    if 0.3 * r + 0.59 * g + 0.11 * b < 0.5 {
+        return on_dark(c);
+    }
+    let mix = |i: usize| page[i] + (c[i] - page[i]) * 0.14;
+    [mix(0), mix(1), mix(2), a]
 }
 
 /// What the app draws schematics with.
@@ -305,6 +319,17 @@ mod tests {
         assert!((light(on_dark([0.0, 0.0, 0.0, 1.0])) - 0.5).abs() < 0.01);
         assert!((light(on_dark([0.0, 0.0, 0.8, 1.0])) - 0.5).abs() < 0.01);
         assert_eq!(on_dark([1.0, 1.0, 0.0, 1.0]), [1.0, 1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn words_can_be_read_on_a_ground_of_its_own_colour() {
+        for look in [Look::dark(), Look::strong()] {
+            for ground in [[255, 255, 255, 255], [255, 255, 194, 255]] {
+                let ground = look.color(Surface::Ink(Ink::SheetFill, Some(ecad_geom::Color(ground))));
+                let words = look.color(Surface::Ink(Ink::SheetPin, None));
+                assert!(contrast(words, ground) >= 4.5, "{}: {ground:?}", look.name);
+            }
+        }
     }
 
     #[test]

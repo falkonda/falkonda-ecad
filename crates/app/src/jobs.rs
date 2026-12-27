@@ -332,6 +332,8 @@ struct Tab {
     /// It is what one is at.
     is_at: bool,
     named: bool,
+    /// Without an arrow, as there is little room.
+    is_close: bool,
     w: f32,
 }
 
@@ -351,6 +353,18 @@ enum Sign {
 /// something is done or open: one would click on the wrong job.
 const GAP: f32 = 10.0;
 const SIGN: f32 = 18.0;
+/// The same where the window is small.
+const CLOSE: f32 = 7.0;
+
+/// How the jobs share the room.
+#[derive(Clone, Copy, PartialEq)]
+enum Fit {
+    Wide,
+    /// All names, without the arrows.
+    Close,
+    /// Only the sign, except where one is.
+    Signs,
+}
 
 fn name_style() -> TextStyle {
     text(theme::BODY, theme::TEXT).medium()
@@ -420,19 +434,22 @@ impl App {
             (false, now) => s.stage.is_some() && s.stage == now,
         };
         let mut tabs = Vec::new();
-        // All names if they fit, else only signs for the others. What is open is said in the list.
-        for tight in [false, true] {
+        // All names if they fit, then closer together, and at last only signs for the others. What is open
+        // is said in the list.
+        for fit in [Fit::Wide, Fit::Close, Fit::Signs] {
+            let is_close = fit == Fit::Close;
             tabs.clear();
             let mut whole = 0.0;
             for s in &all {
                 let is_at = is_at(s);
-                let named = !tight || is_at || s.job == Job::More;
-                let mut w = 2.0 * GAP + 4.0;
+                let named = fit != Fit::Signs || is_at || s.job == Job::More;
+                let mut w = if is_close { 2.0 * CLOSE } else { 2.0 * GAP + 4.0 };
                 if s.job != Job::More {
                     w += SIGN;
                 }
                 if named {
-                    w += self.ui.width(s.job.name(), name_style().semibold()) + 14.0;
+                    w += self.ui.width(s.job.name(), name_style().semibold());
+                    w += if is_close { 0.0 } else { 14.0 };
                 }
                 whole += w;
                 let sign = match s.state {
@@ -442,9 +459,9 @@ impl App {
                     _ if !s.note.is_empty() => Some(Sign::On),
                     _ => Some(Sign::Ahead),
                 };
-                tabs.push(Tab { job: s.job, sign, is_at, named, w });
+                tabs.push(Tab { job: s.job, sign, is_at, named, is_close, w });
             }
-            if whole <= room || tight {
+            if whole <= room || fit == Fit::Signs {
                 return (tabs, whole);
             }
         }
@@ -488,7 +505,7 @@ impl App {
             if tab.is_at {
                 self.ui.fill(Area { y: own.bottom() - 2.0, h: 2.0, ..own }, 0.0, theme::TEXT);
             }
-            let mut inner = own.inset(GAP, 0.0);
+            let mut inner = own.inset(if tab.is_close { CLOSE } else { GAP }, 0.0);
             if let Some(sign) = tab.sign {
                 self.sign(inner.cut_left(12.0), sign);
                 inner.cut_left(SIGN - 12.0);
@@ -500,7 +517,7 @@ impl App {
                 let used = self.ui.text(inner, Side::Left, tab.job.name(), style);
                 inner.cut_left(used + 6.0);
             }
-            if tab.named {
+            if tab.named && !tab.is_close {
                 let color = theme::FAINT.mix(theme::TEXT, lit);
                 self.ui.icon(inner.cut_left(12.0), Icon::Below, 11.0, color);
             }

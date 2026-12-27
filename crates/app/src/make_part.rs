@@ -521,7 +521,7 @@ impl App {
         let own = row.cut_right(110.0);
         self.part_field(new, Spot::Family, own, "Its name", false);
         let quiet = text(theme::SMALL, theme::QUIET);
-        let about = new.form.map_or("What the datasheet calls it, such as TSSOP", Form::about);
+        let about = new.form.map_or("Such as TSSOP", Form::about);
         self.ui.text(row, Side::Left, about, quiet);
         let mut choices = vec![("None".to_owned(), None)];
         choices.extend(Form::ALL.map(|f| (f.name().to_owned(), Some(f))));

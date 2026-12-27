@@ -236,7 +236,7 @@ impl Search<'_> {
         for &p in &self.task.nets[areas.net as usize].pins {
             let pin = &self.task.pins[p as usize];
             let Some((layers, solid)) = pin.copper.first().filter(|c| pin.is_pad && c.0.count_ones() == 1) else { continue };
-            let Some(middle) = pin.middle.filter(|_| pin.width >= LARGE_PAD) else { continue };
+            let Some(middle) = pin.middle.filter(|_| pin.width >= LARGE_PAD && !pin.keeps_solder) else { continue };
             let (width, height) = middle.size();
             let count = |long: f64| ((long - size.width) / PITCH).floor().max(0.0) as i32;
             let (columns, rows) = (count(width), count(height));

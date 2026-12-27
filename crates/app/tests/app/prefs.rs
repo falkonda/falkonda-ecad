@@ -70,6 +70,18 @@ fn sizes_and_cores_take_effect_at_once() {
 }
 
 #[test]
+fn done_can_be_pressed_in_the_lowest_window() {
+    let mut p = person();
+    p.does(Event::Resize([720, 480]));
+    p.app.run(Command::Preferences);
+    p.wait(0.2);
+    // At the foot of the page, whatever has to scroll above it.
+    p.clicks_at(360.0 + 260.0 - 24.0 - 45.0, 480.0 - 8.0 - 18.0 - 17.0);
+    p.presses(Key::Letter('u'));
+    assert_eq!(p.app.prefs.unit, Unit::Mil);
+}
+
+#[test]
 fn the_name_of_the_app_and_whose_work_it_is_can_be_found() {
     let mut p = person();
     p.app.run(Command::Start);

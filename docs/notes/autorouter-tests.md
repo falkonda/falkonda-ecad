@@ -3,6 +3,7 @@
 - A board needs its `.kicad_pro` next to it, else it gets default rules and looks impossible. Fair rules from the finished tracks: `--example rules_of -- BOARD FOLDER` (used for issue832, issue22475, issue24951, issue6284, issue5093, ultrasound).
 - `--example quality -- HUMAN ROUTED` compares detours, bends, tiny pieces, odd angles and the tips of `ecad-advice`. People complain about too many vias, clock lines far too long, tracks too thin for their current, long setup, open ends.
 
+- `--example against` lets another router do the same work: it takes the tracks off, KiCad writes a `.dsn` (`kicad-cli pcb export specctra`), and the `.ses` of the other router comes back onto the board. Freerouting is on Maven Central (`app.freerouting:freerouting`, the executable jar, needs Java 25). To be fair, teardrops of the old tracks go away, and outer layers that KiCad calls `power` have to be made `signal` in the `.dsn`, or Freerouting leaves them empty.
 ## Numbers
 - 2026-12-26, with pairs that start anywhere: the same 41 boards, 6 open and 4 violations as before (issue21482 and the antenna of issue24951). 110.5 m of track (110.8), 7,244 vias (7,298). Tips: impedance 0 (4 before, originals 2), plane-gap 6 (7), no-ground 1 (3), pair-skew 1 (1), noise 1 (1). 1,146 s with three boards at a time (1,193).
 - Boards with many pairs: fw16_MCIO8i 76 s (138), One-Air-Max 41 s (173), CM5_MINIMA_3 50 s (29), issue22826 33 s (13); tinytapeout 390 vias (445). On 36 pairs of 5 boards 170 mm lie alone and 40 mm are uneven before the lengths are evened out.

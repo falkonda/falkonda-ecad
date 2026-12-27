@@ -23,6 +23,8 @@ struct Looks {
     sharp: usize,
     tiny: usize,
     odd: usize,
+    /// Open holes in pads that a part is soldered to without having heat to lead away.
+    in_pads: usize,
     /// Millimetres on layers that are planes.
     on_planes: f64,
     tips: BTreeMap<String, usize>,
@@ -55,6 +57,8 @@ fn look(path: &Path) -> Looks {
     for p in board.footprints.iter().flat_map(|f| &f.pads) {
         pads.entry(p.net).or_default().push(p.position);
     }
+    let cold: Vec<_> = task.pins.iter().filter(|p| p.keeps_solder).flat_map(|p| &p.copper).collect();
+    out.in_pads = board.vias.iter().filter(|v| cold.iter().any(|c| c.1.distance(v.position.vec(), 1.0) == 0.0)).count();
     let mut length: HashMap<NetId, f64> = HashMap::new();
     let mut ends: HashMap<(Pt, ecad_board::Layer), Vec<(Pt, i32)>> = HashMap::new();
     for t in &board.tracks {
@@ -186,6 +190,9 @@ fn main() {
         }
         if a.on_planes + b.on_planes > 0.0 {
             println!("    on planes: {} mm", two(&|l| format!("{:.0}", l.on_planes)));
+        }
+        if a.in_pads + b.in_pads > 0 {
+            println!("    open holes in pads that only hold a part: {}", two(&|l| l.in_pads.to_string()));
         }
         if let Some(w) = b.detours.last() {
             println!("    our worst: {} with {:.2}", w.1, w.0);

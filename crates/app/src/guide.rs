@@ -80,6 +80,12 @@ impl Guide {
         self.run.as_ref()
     }
 
+    /// Whether the course marks this pin for a part. With its middle there, the part would lie on the pin.
+    pub(crate) fn marks_place_beside(&self, at: Pt) -> bool {
+        let ask = self.run.as_ref().and_then(|r| r.ask.as_ref());
+        ask.is_some_and(|a| matches!(a.act, Do::Place(_)) && a.pin.is_some_and(|p| p.1 == at))
+    }
+
     pub fn is_asking(&self) -> bool {
         self.asked.is_some()
     }
@@ -296,6 +302,7 @@ impl App {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        self.begin_course_at_once();
         let is_time = self.guide.due.is_some_and(|due| due <= self.now);
         // The advice still holds after a check, so only the rest is worked out again.
         let is_idle = self.guide.due.is_none() && self.guide.asked.is_none();
@@ -334,6 +341,18 @@ impl App {
             }
         });
         self.guide.asked = Some(asked);
+    }
+
+    /// The first task of a course on an empty page shows without waiting for the board to load.
+    fn begin_course_at_once(&mut self) {
+        let Some(run) = self.guide.run.as_ref().filter(|_| self.guide.path.is_none()) else { return };
+        let Some(pages) = self.doc.as_ref().and_then(|d| d.pages.as_ref()) else { return };
+        if pages.design.parts.is_empty() {
+            let page = Some((&pages.design, &*pages.nets));
+            let none = From::Kept(Advice::default());
+            let found = look(page, Some(&Board::blank()), Some(run.course), false, None, none);
+            self.guide.take(found);
+        }
     }
 
     /// Seconds until the design is looked at again.
@@ -514,6 +533,10 @@ impl App {
         };
         match act {
             Do::Place(name) | Do::Power(name) => {
+                // What is in the list of usual parts needs no search.
+                if let Some((_, id)) = crate::usual::by_name(name) {
+                    return self.take_one(id);
+                }
                 self.choose_named(matches!(act, Do::Power(_)), name);
                 self.choose_only_one();
             }

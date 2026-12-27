@@ -158,6 +158,13 @@ fn a_course_begins_in_a_project_of_its_own_and_goes_on_there() {
         p.waits_for_the_path();
     };
     p.app.take_course(light);
+    while p.app.is_loading() {
+        std::thread::sleep(Duration::from_millis(1));
+        p.wait(0.01);
+    }
+    // The first task is there with the empty page, whatever else is still being read.
+    assert!(p.app.guide.path().is_some());
+    assert_eq!(p.app.guide.run().unwrap().task().unwrap().0, 0);
     opens(&mut p);
     let file = home.join("Light an LED/Light an LED.kicad_sch");
     assert_eq!(p.doc().path, file);
@@ -192,12 +199,25 @@ fn follows(p: &mut Person, places: &[(f64, f64)]) {
         match ask.act {
             Do::Next => return,
             Do::Place(_) | Do::Power(_) => {
+                let run = p.app.guide.run().unwrap();
+                let is_timing = run.task().unwrap().1.title.ends_with("timing resistor");
+                assert!(!is_timing || run.ask.as_ref().unwrap().pin.is_some(), "its pin is marked");
                 p.app.do_task();
                 p.waits_until("the libraries are read", |p| !p.app.is_reading_libraries());
-                p.presses(Key::Enter);
+                // What is not in the list of usual parts is searched for.
+                if p.app.is_choosing_part() {
+                    p.presses(Key::Enter);
+                }
                 let own =
                     || *places.next().unwrap_or_else(|| panic!("a part for “{}”", task.title));
-                let (x, y) = ask.pin.map_or_else(own, |(_, at)| mm(at));
+                let is_part = matches!(ask.act, Do::Place(_));
+                if let (true, Some((_, pin))) = (is_part, ask.pin) {
+                    // Right on the pin that is marked, it stays in the hand.
+                    let before = p.parts();
+                    p.clicks(mm(pin).0, mm(pin).1);
+                    assert_eq!(p.parts(), before);
+                }
+                let (x, y) = ask.pin.filter(|_| !is_part).map_or_else(own, |(_, at)| mm(at));
                 p.clicks(x, y);
             }
             Do::Wire => {
