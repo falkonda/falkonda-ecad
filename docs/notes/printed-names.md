@@ -29,7 +29,15 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 - `signs/check.rs` finds words at the wrong pin. Stitching vias count as test points in `ecad_roles`, but nobody measures there.
 - When parts move, a label that people could take for another pin at every free place is left out, and `left_out` in `ecad-finish` says so. A wrong + is worse than none.
 
+- A word for a whole part, such as BOOT, has to be twice as near to its own part as to any other that people touch (`CLEARLY` in `signs/place.rs`). It was printed between two buttons before.
+- The word of a lamp makes names go somewhere else, but is left out sooner than that a name has no place. New boards keep 1 mm along each lamp free for it (`signs::lamps`).
+
+## Names of parts (`crates/arrange/src/labels.rs`)
+- All names are placed together: each has up to 160 places (`choices`), and a search (`choose`) finds the best set, first with chance and then without. One after the other, the last ones ended up far away. 920 names on 15 boards of professionals, placed again: farther than 2 mm 29 before and 15 now, than 4 mm 17 and 6, nearer to another part with the same letters 44 and 12. The people who made them: 16, 0 and 30. It takes 0.1 s for a board.
+- Not solved: on boards made very small, a few names are still 4 to 5 mm away. Nothing keeps room for names.
+
 ## How to check
+- `cargo run --release -p ecad-arrange --example names -- BOARDS` measures how far names are from their parts (`KEEP=1` as they are, `TELL=1` lists the bad ones).
 - `cargo run --release -p ecad-arrange --example signs -- [--print FOLDER] BOARDS` lists the words and compares them with what people printed. On 104 boards 2,099 words, 1,280 of them have room (most of the others are test points and LEDs on full boards), and no plus or minus without a place.
 - `cargo run --release -p ecad-advice --example names -- [--fix] BOARDS`. On 81 finished boards: 3 marks at the wrong end, all in KiCad's demos and true (sonde xilinx D1 and D2, video D6), 15 boards with names beside others, 17 with missing names, 3 with names twice, no wrong name. No word at a wrong pin on 104 boards.
 - After `--fix` 4 boards still have one or two strayed names, where there is no room.

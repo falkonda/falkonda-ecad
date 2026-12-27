@@ -276,8 +276,10 @@ fn sign(board: &Board, reader: &Reader, i: usize) -> Option<Sign> {
         }
         Kind::Led if f.pads.len() == 2 => {
             let words = pin_words(&wires, reader);
-            let of = |kind: NetKind| wires.iter().zip(&words).find(|(w, _)| w.as_ref().is_some_and(|w| w.kind == kind)).and_then(|(_, w)| w.clone());
-            out.title = of(NetKind::Signal).or_else(|| of(NetKind::Supply)).and_then(short).filter(|w| w != "K" && w != "A");
+            // Not every supply is known as one, and every lamp has it.
+            let is_supply = |w: &Wire| w.kind == NetKind::Supply || is_voltage(w.name.trim_start_matches('+'));
+            let of = |supply: bool| wires.iter().zip(&words).find(|(w, _)| w.as_ref().is_some_and(|w| w.kind != NetKind::Ground && is_supply(w) == supply)).and_then(|(_, w)| w.clone());
+            out.title = of(false).or_else(|| of(true)).and_then(short).filter(|w| w != "K" && w != "A");
         }
         Kind::TestPoint if letters(f.reference()) == Some("TP") => {
             out.title = pin_words(&wires, reader).pop().flatten().and_then(short);
