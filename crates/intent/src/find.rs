@@ -16,6 +16,12 @@ pub struct Pins {
     pub chip_parts: Vec<Words>,
 }
 
+/// Of sound: no line of it is quick, unless it is a clock.
+const SOUND: [&str; 24] = [
+    "EAR", "EARP", "EARN", "EARPIECE", "SPK", "SPKP", "SPKN", "SPKR", "SPEAKER", "LOUDSPEAKER", "HEADPHONE",
+    "HPL", "HPR", "MIC", "MICP", "MICN", "MICBIAS", "AUDIO", "AOUT", "LINEOUT", "LINEIN", "BUZZER", "BUZZ", "BEEP",
+];
+
 /// Of a pair of nets. `base` is the name without its sign.
 pub fn pair_bus(own: &Words, pins: &Pins) -> Option<Bus> {
     let by_name = named_pair(own);
@@ -23,11 +29,6 @@ pub fn pair_bus(own: &Words, pins: &Pins) -> Option<Bus> {
         return by_name;
     }
     let at = |part: &[&str]| pins.socket_parts.iter().any(|p| p.mentions(part));
-    // `D+` and `U1D+` are USB if something says so, or if there is nothing but a D.
-    let is_data = |w: &Words| {
-        w.any(&["D", "DP", "DM", "D+", "DN"])
-            && w.iter().all(|w| w.trim_matches(|c: char| c.is_ascii_digit()).len() <= 2)
-    };
     let on_data_pin = pins.chips.iter().any(is_data);
     if is_data(own) || (on_data_pin && own.whole.trim_end_matches(['+', '-']).ends_with('D')) {
         return Some(Bus::Usb2);
@@ -52,6 +53,17 @@ pub fn pair_bus(own: &Words, pins: &Pins) -> Option<Bus> {
     })
 }
 
+/// `D+` and `U1D+` are USB if something says so, or if there is nothing but a D.
+fn is_data(w: &Words) -> bool {
+    w.any(&["D", "DP", "DM", "D+", "DN"])
+        && w.iter().all(|w| w.trim_matches(|c: char| c.is_ascii_digit()).len() <= 2)
+}
+
+/// What the name of a pin says of the pair that it belongs to.
+pub fn pin_pair(w: &Words) -> Option<Bus> {
+    named_pair(w).or_else(|| is_data(w).then_some(Bus::Usb2))
+}
+
 fn named_pair(w: &Words) -> Option<Bus> {
     let usb = w.mentions(&["USB"]);
     let is_link = w.any(&["TX", "RX", "TXP", "TXN", "RXP", "RXN", "TXD", "RXD", "ML", "LANE"]);
@@ -59,6 +71,8 @@ fn named_pair(w: &Words) -> Option<Bus> {
     Some(
         if w.any(&[
             "AUX", "AUXP", "AUXN", "SBU", "CC", "VBUS", "SENSE", "SNS", "ISNS", "CS", "IN", "AIN",
+            // Of a programmer, which has no pairs.
+            "SWCLK", "SWDCLK", "TCK",
         ]) {
             return None;
         } else if w
@@ -99,6 +113,8 @@ fn named_pair(w: &Words) -> Option<Bus> {
             Bus::Ethernet
         } else if w.mentions(&["LVDS", "FPDLINK", "GMSL"]) {
             Bus::Lvds
+        } else if w.any(&SOUND) {
+            Bus::Slow
         } else {
             return None;
         },
@@ -131,12 +147,18 @@ pub fn single_bus(own: &Words, pins: &Pins) -> Option<Bus> {
         is_socket(&["ANTENNA", "U.FL", "UFL", "IPEX", "MHF", "_SMA", "SMA_", "COAXIAL"])
             && !is_socket(&["BNC", "RCA", "NFC"]);
     let mut named_pins = pins.chips.iter().chain(&pins.sockets);
-    let radio = pins.chips.iter().any(is_radio_pin);
-    if radio || (is_antenna && is_radio_name(own)) {
+    let is_plain = pins.chip_parts.iter().any(is_plain_radio);
+    let radio = pins.chips.iter().any(|w| is_radio_pin(w, is_plain));
+    let is_coil = pins.chip_parts.iter().chain(&pins.socket_parts).any(|p| p.mentions(&COILS));
+    let is_called = own.any(&["ANT", "ANTENNA"]) && !own.any(&["DET", "DETECT", "PWR", "BIAS", "SW", "NC", "SHORT"]);
+    if !is_coil && (radio || is_called || (is_antenna && is_radio_name(own))) {
         return Some(Bus::Radio);
     }
     named_pins.find_map(|w| named(w, memory))
 }
+
+/// Chips for cards and tags. Their antennas are coils, far smaller than the wave.
+const COILS: [&str; 9] = ["NFC", "RFID", "PN532", "PN512", "PN71", "RC522", "RC663", "ST25", "TRF79"];
 
 fn is_radio_name(w: &Words) -> bool {
     w.any(&[
@@ -145,14 +167,33 @@ fn is_radio_name(w: &Words) -> bool {
     ])
 }
 
-fn is_radio_pin(w: &Words) -> bool {
-    w.any(&[
-        "ANT", "ANTENNA", "RF", "RFIO", "RFIN", "RFOUT", "RF_IN", "RF_OUT", "RFI", "RFO", "LNAIN",
-    ]) && !w.any(&[
-        "EN", "SW", "SEL", "CTRL", "VDD", "VCC", "GND", "VSS", "AVDD", "DVDD", "VR", "PA", "NC",
-        "ON", "OFF", "KILL", "LDO", "NFC", "CTX", "CRX",
-    ]) && !w.mentions(&["GPIO", "VDD", "VCC", "GND", "VSS"])
+/// Pins of the ports that a PIC has, `RA0` to `RG9`.
+pub fn is_port(word: &str) -> bool {
+    let number = word.strip_prefix('R').and_then(|w| w.strip_prefix(['A', 'B', 'C', 'D', 'E', 'F', 'G']));
+    number.is_some_and(|n| !n.is_empty() && n.len() < 3 && n.bytes().all(|b| b.is_ascii_digit()))
 }
+
+/// `is_radio`: whether the chip is one of those that call their pins only `TX` and `RXP`.
+fn is_radio_pin(w: &Words, is_radio: bool) -> bool {
+    const PINS: [&str; 20] = [
+        "ANT", "ANTENNA", "ANTP", "ANTN", "RF", "RFP", "RFN", "RFIO", "RFIOP", "RFION", "RFIN", "RFIP", "RFOUT",
+        "RFI", "RFO", "RFC", "LNA", "LNAIN", "SUBG", "PAO",
+    ];
+    const ABOUT: [&str; 34] = [
+        "EN", "SW", "SEL", "CTRL", "VDD", "VCC", "GND", "VSS", "AVDD", "DVDD", "VR", "NC", "ON", "OFF", "KILL",
+        "LDO", "NFC", "CTX", "CRX", "DET", "DETECT", "SHORT", "USE", "SYNC", "MOD", "BYPASS", "DECOUPL", "ACTIVE",
+        "BIAS", "PWR", "LED", "FEM", "VBAT", "TXD",
+    ];
+    let is_named = w.any(&PINS) || w.mentions(&["PA_OUT", "PAOUT", "PA_BOOST"]);
+    let is_named = is_named || (is_radio && w.any(&["TX", "TXP", "TXM", "RXP", "RXN"]));
+    is_named && !w.any(&ABOUT) && !w.mentions(&["GPIO", "VDD", "VCC", "GND", "VSS"])
+}
+
+/// Radios with pins that are only called `TX` or `RXP`.
+fn is_plain_radio(w: &Words) -> bool {
+    w.iter().any(|w| ["SI40", "SI43", "SI44", "SI46", "RFM2", "RFM4", "MRF89"].iter().any(|r| w.starts_with(r)))
+}
+
 
 /// Memories whose pins have no names that would tell, by how the names of the chips start.
 const MEMORIES: [(&str, MemoryKind); 24] = [
@@ -231,6 +272,8 @@ fn named(w: &Words, memory: Option<MemoryKind>) -> Option<Bus> {
         Bus::Slow
     } else if clock {
         if w.any(&["RTC", "LR", "SLOW", "32K", "LF"]) { Bus::Slow } else { Bus::Clock }
+    } else if w.any(&SOUND) {
+        Bus::Slow
     } else {
         return None;
     })
@@ -283,6 +326,9 @@ mod tests {
             ("/RS485_DATA1_P", Some(Bus::Slow)),
             ("/Battery/SRP", None),
             ("/OUT+", None),
+            ("/EAR+", Some(Bus::Slow)),
+            ("/SPK_CLK+", Some(Bus::ClockPair)),
+            ("PA01_SWCLK", None),
         ] {
             assert_eq!(pair_bus(&Words::of_net(name), &Pins::default()), bus, "{name}");
         }
@@ -306,8 +352,32 @@ mod tests {
             ("Net-(U1-DP)", None),
             ("/M.2/SUSCLK", Some(Bus::Slow)),
             ("/SWCLK", Some(Bus::Slow)),
+            ("/SPEAKER", Some(Bus::Slow)),
+            ("/ANT", Some(Bus::Radio)),
+            ("/ANT_SEL", Some(Bus::Slow)),
+            ("/ANT_DET", Some(Bus::Slow)),
+            ("/MIC_CLK", Some(Bus::Clock)),
         ] {
             assert_eq!(single_bus(&Words::of_net(name), &Pins::default()), bus, "{name}");
         }
+    }
+    #[test]
+    fn knows_pins_of_radios() {
+        let is = |name: &str| is_radio_pin(&Words::of(name), false);
+        for name in [
+            "ANT", "RF_P", "RFP", "RFIOP", "LNA_IN", "SUBG_O0", "PA_BOOST", "RFO_HP", "RFI_N", "ANT1", "RF2G4_IO1", "RF_OUT",
+            "PAO_M", "2.4G_Ant",
+        ] {
+            assert!(is(name), "{name}");
+        }
+        for name in [
+            "VR_PA", "LNA_EN", "ANT_SEL", "RF_GND", "VDDRF", "VBAT_RF", "ANTSEL", "BOOST", "ANT_DETECT", "PA_EN", "PA_IN", "PA3",
+            "RADIOLED", "TX", "VSSRF",
+        ] {
+            assert!(!is(name), "{name}");
+        }
+        assert!(is_radio_pin(&Words::of("RXp"), true));
+        assert!(is_port("RF3") && is_port("RB12") && !is_port("RFO") && !is_port("RF") && !is_port("RX1"));
+        assert!(!is_radio_pin(&Words::of("SEG21/RF3").without(is_port), false));
     }
 }

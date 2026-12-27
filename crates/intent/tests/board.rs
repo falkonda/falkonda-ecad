@@ -239,3 +239,42 @@ fn knows_the_pairs_of_a_converter() {
     assert_eq!((link.from, link.to, link.nets.len()), (0, 1, 8));
     assert_eq!(link.nets[0], id(&board, "/ADC1_LCLK_P"));
 }
+
+/// A radio chip that uses the pins of its programmer for a loudspeaker.
+fn talking(speaker: String) -> Board {
+    let chip = part("QFN:QFN-40", "U1", "EFR32FG23", &[
+        ("1", "/OUT_P", "PA01_SWCLK", "bidirectional"),
+        ("2", "/OUT_N", "PA02_SWDIO", "bidirectional"),
+        ("3", "GND", "GND", "power_in"),
+        ("4", "+3V3", "VDD", "power_in"),
+        ("5", "Net-(U1-SUBG_O0)", "SUBG_O0", "bidirectional"),
+        ("6", "/PUSH", "PA13_SWDCLK", "bidirectional"),
+    ]);
+    let rest = [
+        two("Capacitor_SMD:C_0402", "C1", "10p", "Net-(U1-SUBG_O0)", "/WHIP"),
+        part("Connector_Wire:SolderWire", "J1", "wire", &[("1", "/WHIP", "1", "passive")]),
+        two("Button_Switch_SMD:SW_SPST", "SW1", "talk", "/PUSH", "GND"),
+    ];
+    let text = format!(r#"(kicad_pcb (version 20260206) (generator "x") {chip}{speaker}{})"#, rest.concat());
+    Board::parse(text).unwrap()
+}
+
+#[test]
+fn what_a_pin_goes_to_counts_more_than_its_name() {
+    for speaker in [
+        two("Speaker:PUI", "LS1", "8R", "/OUT_P", "/OUT_N"),
+        [("J2", "/OUT_P"), ("J3", "/OUT_N")]
+            .map(|(name, net)| part("Connector_Wire:SolderWire", name, "earpiece", &[("1", net, "1", "passive")]))
+            .concat(),
+    ] {
+        let board = talking(speaker);
+        let intent = read(&board);
+        for net in ["/OUT_P", "/OUT_N"] {
+            let net = intent.net(id(&board, net));
+            assert!(matches!(net.bus, Bus::Slow | Bus::Unknown), "{:?}", net.bus);
+            assert_eq!(net.ohms, None);
+        }
+        assert_eq!(intent.net(id(&board, "/PUSH")).bus, Bus::Slow);
+        assert_eq!(intent.net(id(&board, "/WHIP")).bus, Bus::Radio);
+    }
+}
