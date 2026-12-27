@@ -101,9 +101,9 @@ fn wires_and_tracks_stand_for_their_net() {
     let (mut p, _) = Person::with_project("nets");
     p.clicks(63.0, 50.8);
     p.presses(Key::Tab);
-    assert_eq!(p.has(), ["Net  /IN"]);
+    assert_eq!(p.has(), ["Net  IN"]);
     p.presses(Key::Tab);
-    assert_eq!(p.has(), ["Net  /IN"]);
+    assert_eq!(p.has(), ["Net  IN"]);
 }
 
 #[test]
@@ -255,4 +255,19 @@ fn enter_is_enough_for_a_new_board() {
     assert_eq!(p.doc().path.file_stem().unwrap(), "Board 2");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_search_on_a_board_finds_sheets() {
+    let (mut p, _) = Person::with_project("sheet-search");
+    p.app.run(ecad_app::app::Command::Switch);
+    p.wait(0.1);
+    assert!(p.sees_board());
+    p.command('k');
+    p.types("power");
+    // The sheet comes before the net on it.
+    p.presses(Key::Enter);
+    p.wait(0.1);
+    assert!(!p.sees_board());
+    assert_eq!(p.sheet(), "Power");
 }

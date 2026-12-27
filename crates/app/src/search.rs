@@ -32,6 +32,8 @@ pub enum Action {
     Layer(Surface),
     /// For the other half of the project: goes there first.
     There(Command),
+    /// A sheet of the schematic, also from the board.
+    Sheet(usize),
     /// Opens a lesson.
     Read(&'static str),
 }
@@ -79,8 +81,13 @@ impl App {
     }
 }
 
-/// The entries that fit `query`, the best first.
-pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
+/// The entries that fit `query`, the best first. `other` is the other half of the project.
+pub fn find(
+    doc: Option<&Document>,
+    other: Option<&Document>,
+    names: &Names,
+    query: &str,
+) -> Vec<Entry> {
     let query = query.trim().to_lowercase();
     let mut found: Vec<(i32, Entry)> = Vec::new();
     for &(c, keys) in &names.keys {
@@ -125,6 +132,10 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
     if let Some(doc) = doc.filter(|_| !query.is_empty()) {
         if let Some(pages) = &doc.pages {
             on_pages(doc, pages, &query, &mut found);
+        }
+        // From the board one gets to a sheet too.
+        if let Some(pages) = doc.pages.as_ref().or(other.and_then(|o| o.pages.as_ref())) {
+            sheets(pages, &query, &mut found);
         }
         for (i, f) in doc.board.footprints.iter().enumerate() {
             let own = score(&query, f.reference());
@@ -208,7 +219,7 @@ fn other_word(query: &str, command: Command, origin: Origin) -> Option<(i32, Str
     scored.max_by_key(|s| s.0).map(|(score, w)| (score, w.told(origin)))
 }
 
-/// Parts, nets and sheets of a whole schematic.
+/// Parts and nets of a whole schematic.
 fn on_pages(doc: &Document, pages: &Pages, query: &str, found: &mut Vec<(i32, Entry)>) {
     let design = &pages.design;
     let several = design.sheets.len() > 1;
@@ -254,6 +265,11 @@ fn on_pages(doc: &Document, pages: &Pages, query: &str, found: &mut Vec<(i32, En
             found.push((score, entry));
         }
     }
+}
+
+fn sheets(pages: &Pages, query: &str, found: &mut Vec<(i32, Entry)>) {
+    let design = &pages.design;
+    let several = design.sheets.len() > 1;
     for (i, s) in design.sheets.iter().enumerate().filter(|_| several) {
         let name = crate::pages::sheet_name(design, i);
         // KiCad calls the first one "Root".
@@ -263,7 +279,7 @@ fn on_pages(doc: &Document, pages: &Pages, query: &str, found: &mut Vec<(i32, En
                 title: name.to_owned(),
                 also: String::new(),
                 note: format!("page {}", s.number),
-                action: Action::Select(Goal::Sheet(i)),
+                action: Action::Sheet(i),
             };
             found.push((score, entry));
         }
