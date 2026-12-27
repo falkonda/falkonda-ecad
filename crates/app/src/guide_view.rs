@@ -164,7 +164,7 @@ impl App {
             Some(n) => match App::command_for(n.act) {
                 Some((label, command)) => (label, Ok(command)),
                 None if n.stage == Stage::Check => ("Show the mistakes", Ok(Command::Check)),
-                None => ("Show what is open", Err(n.stage)),
+                None => ("Show what to fix", Err(n.stage)),
             },
         };
         // The same button stands in the panel that is open.
@@ -178,7 +178,7 @@ impl App {
         }
         let style = text(theme::BODY, theme::TEXT).semibold();
         // As wide for all words as for the longest, so that what is beside it keeps its place.
-        let longest = self.ui.width("Show the mistakes", style).max(self.ui.width("Show what is open", style));
+        let longest = self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style));
         let w = longest.max(self.ui.width(label, style)) + 28.0;
         if rest.w < w + others {
             return;
