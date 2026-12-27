@@ -845,7 +845,9 @@ impl Task {
             }
             // Contacts at the edge of a board slide into a socket and have to stay smooth, whatever they are part of.
             cold.extend(footprint.pads.iter().filter(|p| p.kind == PadKind::Connector).map(|p| p.node));
-            let pads: Vec<&Pad> = footprint.pads.iter().filter(|p| p.kind == PadKind::Smd).collect();
+            // Where the solder mask is closed, nothing can be soldered, such as on touch keys.
+            let is_open = |p: &Pad| [Layer::F_MASK, Layer::B_MASK].iter().any(|&l| p.layers.contains(l));
+            let pads: Vec<&Pad> = footprint.pads.iter().filter(|p| p.kind == PadKind::Smd && is_open(p)).collect();
             let mut areas: Vec<f64> = pads.iter().map(|p| area(p)).collect();
             areas.sort_by(f64::total_cmp);
             let usual = areas.get(areas.len() / 2).copied().unwrap_or(0.0);

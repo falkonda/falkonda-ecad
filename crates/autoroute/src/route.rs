@@ -606,7 +606,7 @@ impl<'a> Router<'a> {
                 last.push_back(net);
                 if last.len() > CORE.1 {
                     last.pop_front();
-                    if last.iter().collect::<HashSet<_>>().len() <= CORE.0 {
+                    if gives_up && last.iter().collect::<HashSet<_>>().len() <= CORE.0 {
                         // This shows where it is really too tight, unlike what was open at first.
                         if lacking(self) <= best.0 {
                             best.1 = Some(self.routes.clone());
