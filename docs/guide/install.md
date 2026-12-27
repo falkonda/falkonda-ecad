@@ -2,9 +2,22 @@
 
 Falkonda runs on Linux. Windows and macOS have never been tried.
 
-## Build it yourself
+## Download
 
-There is no ready download yet.
+[**Download Falkonda for Linux**](https://github.com/roskuttan/falkonda/releases/latest/download/ecad-linux.tar.xz)
+(about 47 MB, for 64-bit PCs with a system from 2018 or newer)
+
+1. Unpack the file.
+2. Open the folder and double-click **Install Falkonda**. It asks for no password.
+3. Falkonda opens, and is in the app menu from now on.
+
+If nothing happens, right-click it and choose *Run as a program*. The command `ecad` comes with it: type `ecad help`
+in a new terminal. If it is not found, log out and in once.
+
+For a newer version, do the same again. Your designs and settings stay. To take it away, right-click Falkonda in the
+app menu and choose *Remove Falkonda*.
+
+## Build it yourself
 
 You need [Rust](https://rustup.rs) 1.92 or newer, and on Ubuntu or Debian these packages:
 
