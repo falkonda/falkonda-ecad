@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths: [crates/**, Cargo.lock, .github/workflows/windows.yml]
   pull_request:
-    paths: [crates/app/windows/**, crates/app/build.rs, crates/app/src/windows.rs, crates/app/src/start.rs, crates/xtask/**, .github/workflows/windows.yml]
+    paths: [crates/app/windows/**, crates/app/build.rs, crates/app/src/windows.rs, crates/app/src/start.rs, crates/xtask/**, crates/cli/**, crates/render/**, .github/workflows/windows.yml]
   workflow_dispatch:
   workflow_call:
 
@@ -33,7 +33,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: target/windows-download/Falkonda-Setup.exe
+          path: |
+            target/windows-download/Falkonda-Setup.exe
+            target/windows-download/ecad-headless-windows.zip
           if-no-files-found: error
 
   # On a computer where nothing was built, as for the people who download it.
@@ -63,6 +65,12 @@ jobs:
           ecad make blinker/blinker.kicad_sch
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem -Recurse blinker | Select-Object FullName, Length
+      - name: Try the command alone
+        run: |
+          Expand-Archive ecad-headless-windows.zip alone
+          Get-ChildItem -Recurse alone | Select-Object FullName, Length
+          .\alone\ecad\ecad.exe draw blinker\blinker.kicad_pcb alone\board.png
+          if ($LASTEXITCODE -or !(Test-Path alone\board.png)) { exit 1 }
       - name: Open the window
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force

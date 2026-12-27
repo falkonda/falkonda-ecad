@@ -38,7 +38,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: linux
-          path: target/linux-download/ecad-linux.tar.xz
+          path: target/linux-download/*.tar.xz
           if-no-files-found: error
 
   windows:
