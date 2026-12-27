@@ -22,6 +22,8 @@ pub struct Trial {
     placed: Board,
     /// How many connections are not as long as the rules want them, also after shapes were laid for them.
     uneven: usize,
+    /// How many names of parts have no good place, see [`crate::labels::astray`].
+    astray: f64,
     /// How much the router had to look at.
     steps: u64,
 }
@@ -50,7 +52,7 @@ impl Trial {
     fn worth(&self) -> f64 {
         match area(&self.proposal) {
             0.0 => self.cost(),
-            area => self.cost().sqrt() * area,
+            area => self.cost().sqrt() * area * (1.0 + NAMES * self.astray),
         }
     }
 
@@ -65,6 +67,9 @@ impl Trial {
         Ok(with_lengths(&self.placed, &self.routed)?.0)
     }
 }
+
+/// How much larger a new board may be for a name that people find at its part.
+const NAMES: f64 = 0.02;
 
 /// A board with its tracks, and how many of them are not as long as they should be. If the router laid all
 /// of them, those get the lengths that the rules ask for.
@@ -307,7 +312,8 @@ fn try_soon(
         let own = race.as_ref().map_or_else(|| watch.part(), |r| r.part(watch));
         let routed = route_soon(&placed, &rules, &only_ways(&placed), compute, &own);
         let uneven = with_lengths(&placed, &routed)?.1;
-        let trial = Trial { proposal, routed, placed, uneven, steps: own.steps() };
+        let astray = crate::labels::astray(board, &placed);
+        let trial = Trial { proposal, routed, placed, uneven, astray, steps: own.steps() };
         if let Some(race) = race.as_ref().filter(|_| trial.is_good()) {
             race.others_may(SLOWER.saturating_mul(trial.steps));
         }

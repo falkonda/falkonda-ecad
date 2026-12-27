@@ -43,6 +43,8 @@ const NEARER: f64 = 2.5;
 /// What a millimetre more costs from here on: nobody looks for a name further away.
 const FAR: f64 = 2.0;
 const FAR_FROM: f64 = 1.2;
+/// So many millimetres later it is as good as gone.
+const FAR_AWAY: f64 = 2.5;
 /// A name that has to be hidden, as something else is there.
 const LOST: f64 = 12.0;
 /// How many places are looked at for each name, and how many changes are tried.
@@ -185,6 +187,25 @@ pub fn covered(board: &Board, moved: &HashSet<NodeId>) -> HashSet<NodeId> {
     };
     let others = board.footprints.iter().filter(|f| !moved.contains(&f.node) && !f.locked);
     others.filter(|f| names_of(f).any(is_covered)).map(|f| f.node).collect()
+}
+
+/// How many names people do not find at their parts any more: those that are gone since `before`, those that are
+/// far away, by how far they are, and half of those that are nearer to another part with the same letters.
+pub(crate) fn astray(before: &Board, board: &Board) -> f64 {
+    let bodies: Vec<(Option<&str>, [Rect; 2])> = board.footprints.iter().map(|f| (letters(f.reference()), body(f))).collect();
+    let names = |b: &Board| b.footprints.iter().map(|f| names_of(f).filter(|t| t.text == f.reference()).count()).sum::<usize>();
+    let one = |(f, (like, own)): (&Footprint, &(Option<&str>, [Rect; 2]))| {
+        let of = |t: &Text| {
+            let side = usize::from(t.layer == Layer::B_SILK);
+            let room = item::text(t, &t.text, MAX_ERROR).bounds();
+            let far = if own[side].is_empty() { 0.0 } else { gap(&room, &own[side]) };
+            let is_other = |b: &(Option<&str>, [Rect; 2])| like.is_some() && b.0 == *like && !b.1[side].is_empty() && gap(&room, &b.1[side]) < far;
+            ((far - FAR_FROM) / FAR_AWAY).clamp(0.0, 1.0) + if bodies.iter().any(is_other) { 0.5 } else { 0.0 }
+        };
+        names_of(f).filter(|t| t.text == f.reference()).map(of).sum::<f64>()
+    };
+    let gone = names(before).saturating_sub(names(board)) as f64;
+    gone + board.footprints.iter().zip(&bodies).map(one).sum::<f64>()
 }
 
 /// Finds places for the names of some parts. The others are left alone.
