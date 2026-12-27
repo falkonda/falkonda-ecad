@@ -68,6 +68,8 @@ pub(crate) struct Whole {
     pub wanted: bool,
     /// Its parts are to be placed, and nothing else.
     pub only_places: bool,
+    /// Its parts get their footprints, and then the schematic is brought over, and nothing else.
+    only_updates: bool,
     /// So it is as soon as the parts have their footprints.
     waits: bool,
     /// So it is once a footprint was chosen for a part that has no usual one. So many had none.
@@ -117,7 +119,13 @@ impl App {
     /// Makes the board, or goes on with one that has parts already: these stay, and new ones get a
     /// place.
     pub(crate) fn make_whole(&mut self) {
-        self.whole.only_places = false;
+        (self.whole.only_places, self.whole.only_updates) = (false, false);
+        self.prepare();
+    }
+
+    /// Gives the parts the footprints that they lack, and goes on with the update that showed that.
+    pub(crate) fn give_footprints_for_update(&mut self) {
+        self.whole.only_updates = !self.whole.wanted;
         self.prepare();
     }
 
@@ -133,7 +141,7 @@ impl App {
         let board = self.halves().find(|d| !d.is_schematic());
         let is_empty = board.is_none_or(|d| d.board.footprints.is_empty());
         if is_empty && self.halves().any(Document::is_schematic) {
-            self.whole.only_places = true;
+            (self.whole.only_places, self.whole.only_updates) = (true, false);
             return self.prepare();
         }
         if self.on_schematic() {
@@ -188,6 +196,9 @@ impl App {
 
     /// Begins, unless something on the board is worth a look first.
     pub(crate) fn review_whole(&mut self) {
+        if std::mem::take(&mut self.whole.only_updates) {
+            return self.review_update();
+        }
         self.whole.wanted = true;
         self.review_update();
         self.whole.wanted &= self.review.is_some();
@@ -338,7 +349,7 @@ impl App {
     /// Ends it. What has tracks already is kept.
     pub(crate) fn stop_whole(&mut self) {
         if self.whole.waits {
-            (self.whole.waits, self.usual) = (false, false);
+            (self.whole.waits, self.whole.only_updates, self.usual) = (false, false, false);
         }
         let Some(running) = &self.whole.running else { return };
         if running.is_worth {

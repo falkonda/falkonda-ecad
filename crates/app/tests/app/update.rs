@@ -134,6 +134,27 @@ fn a_whole_board_asks_for_footprints_that_nobody_can_guess() {
 }
 
 #[test]
+fn an_update_offers_to_choose_the_footprints() {
+    let (mut p, dir) = Person::with_schematic("update-chooses");
+    library(&dir);
+    // One has a footprint already, so that the others like it get the same.
+    p.clicks(50.8, 50.8);
+    let doc = p.app.doc.as_mut().unwrap();
+    let (all, footprint) = (doc.selection.clone(), Setting::Field("Footprint".into()));
+    doc.set(&all, &footprint, "Parts:Small", Unit::default()).unwrap();
+    p.presses(Key::F8);
+    p.wait(0.2);
+    assert!(p.app.review.is_some());
+    p.clicks_button("Choose footprints for me");
+    p.waits_until("the parts are on the board", |p| p.sees_board());
+    assert!(p.app.review.is_none() && !p.app.is_making_whole());
+    assert_eq!(p.doc().board.footprints.len(), 3);
+    // They are brought over, and nothing more.
+    assert!(p.doc().board.tracks.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_footprint_is_changed_on_the_board_and_the_schematic_follows() {
     let (mut p, dir) = Person::with_schematic("exchange");
     library(&dir);

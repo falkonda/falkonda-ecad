@@ -201,6 +201,9 @@ fn reason(needs: &Needs, layers: usize) -> String {
         return all.join(", and ");
     }
     let n = needs.room.signals + needs.room.supplies;
+    if n == 0 {
+        return "there is nothing to connect yet".to_owned();
+    }
     format!("all {n} connections fit, and nothing on this board needs more")
 }
 
