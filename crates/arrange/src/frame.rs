@@ -18,6 +18,9 @@ const EDGE_USE: [f64; 2] = [0.6, 0.85];
 const ROUND: f64 = 1.15;
 /// The corners of a round board where it is worked with as a polygon.
 const CORNERS: usize = 180;
+/// Boards that are to be about square stay so, and a part counts as long that takes so much of the width.
+const WIDE: f64 = 1.2;
+const LONG: f64 = 0.6;
 /// No board is lower than this, in millimetres.
 const LEAST: f64 = 3.0;
 /// How far usual new boards reach around their parts. Factories want about this where boards are broken
@@ -127,7 +130,19 @@ pub fn frame(board: &Board, parts: &[Part], options: &Options, gaps: f64) -> (Ou
     };
     let most = parts.iter().filter(|p| !p.is_fixed).map(must).fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)));
     height = height.max(most.1 + 2.0);
-    let width = (height * aspect).max(most.0 + 2.0);
+    let mut width = (height * aspect).max(most.0 + 2.0);
+    // A long connector gets to the edge only between the holes in the corners. That makes a board longer, but it
+    // can be lower then. Without it, the search often put the connector onto the holes and found no way out.
+    let is_hole = |p: &&Part| p.kind == Kind::MountingHole && !p.is_fixed && p.wish.is_none();
+    let holes: Vec<f64> = parts.iter().filter(is_hole).map(|p| must(p).0 + f64::from(HOLE_GAP[0]) / mm).collect();
+    let between = most.0 + 2.0 * holes.iter().copied().fold(0.0, f64::max) + 1.0;
+    if holes.len() >= 4 && aspect >= WIDE && most.0 > LONG * width && width < between {
+        width = between;
+    }
+    // What is longer than it should be for something long may be lower instead.
+    if width > 1.001 * height * aspect {
+        height = (area / width).max(most.1 + 2.0).max(around / 2.0 - width).max(LEAST).min(height);
+    }
     // And what a person wants at a place far from the corner.
     let least = parts.iter().filter_map(|p| {
         let (w, h) = p.shapes[0].extent.size();

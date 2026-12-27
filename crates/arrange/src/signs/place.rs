@@ -53,6 +53,8 @@ pub struct Printed {
     pub no_room: Vec<NodeId>,
     /// Parts that cover the words at their pins once they are there.
     pub covered: Vec<NodeId>,
+    /// How many words found no place. A plus or a minus counts twice, as something breaks without it.
+    pub lost: usize,
 }
 
 /// A word that is on the board already, but has no place yet.
@@ -430,6 +432,8 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         e.delete(&[extra])?;
     }
     out.texts = new.iter().map(|n| n.1).filter(|n| placed.contains(n)).collect();
+    let lost = new.iter().filter(|n| !placed.contains(&n.1));
+    out.lost = lost.map(|(i, _, pad)| if signs[*i].is_polar && pad.is_some() { 2 } else { 1 }).sum();
     Ok(out)
 }
 

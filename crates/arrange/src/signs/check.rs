@@ -1,11 +1,11 @@
 //! Words that somebody typed on the board and that stand at the wrong pin: a "+" beside a ground test
 //! point, "5V" beside one with 3.3 V.
 
-use super::{Reader, is_for_people, sign};
+use super::{Reader, Sign, is_for_people, sign};
 use crate::labels::GAP;
 use crate::loose::{Label, Piece, around, from_middle, is_sign, pad_room, side_of, Taken};
 use crate::state::middle;
-use ecad_board::{Board, Edit, EditError, NetId};
+use ecad_board::{Board, Edit, EditError, NetId, Text};
 use ecad_geom::{Angle, MM, Nm, Rect};
 use ecad_roles::{Kind, NetKind, Roles};
 use ecad_sexpr::NodeId;
@@ -104,6 +104,38 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
         }
     }
     out
+}
+
+/// Connectors where only one of plus and minus is printed, with the sign that is missing.
+pub fn half_marked(board: &Board, roles: &Roles) -> Vec<Sign> {
+    let reader = Reader { board, roles };
+    let is_shown = |t: &&Text| t.visible && side_of(t.layer).is_some() && is_sign(&t.text);
+    let mut shown: Vec<&Text> = board.texts.iter().chain(board.footprints.iter().flat_map(|f| &f.texts)).filter(is_shown).collect();
+    shown.retain(|t| ["+", "-"].contains(&plain(&t.text).as_str()));
+    if shown.is_empty() {
+        return Vec::new();
+    }
+    let all = board.footprints.iter().enumerate().filter(|(i, _)| matches!(roles.parts[*i].kind, Kind::Connector | Kind::Battery));
+    all.filter_map(|(i, f)| {
+        let mut own = sign(board, &reader, i).filter(|s| s.is_polar && s.pins.len() == 2)?;
+        let away = |t: &Text, pad: NodeId| {
+            let side = side_of(t.layer).unwrap_or(0);
+            let room = pad_room(f, pad, side);
+            if room.is_empty() { f64::INFINITY } else { from_middle(&around(t), &room) }
+        };
+        let [a, b] = [own.pins[0].0, own.pins[1].0];
+        // The sign has to stand nearer to its own pin than to the other one.
+        let is_marked = |pad: NodeId, other: NodeId, word: &str| {
+            shown.iter().any(|t| plain(&t.text) == word && away(t, pad) <= READ && away(t, pad) < away(t, other))
+        };
+        let marked = [is_marked(a, b, &own.pins[0].1), is_marked(b, a, &own.pins[1].1)];
+        if marked[0] == marked[1] {
+            return None;
+        }
+        own.pins.remove(usize::from(marked[1]));
+        own.title = None;
+        Some(own)
+    }).collect()
 }
 
 /// Moves such a word to the pin that it means. Gives whether there is a place for it.
