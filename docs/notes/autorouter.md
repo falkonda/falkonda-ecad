@@ -47,7 +47,8 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 - With 5 times as much, one track of a full two-layer board still went through. 11 times needs more rounds on boards that are full around the crystal.
 
 ## Vias in pads
-- Off unless wished. Only in surface-mounted pads that are narrower than 2.5 vias, and only with the whole hole inside (`Pin::misses`). In the search such a via costs 2.5 times as much, so it only comes where it saves room. Points of the grid near the middle of a pad are moved there for vias (`middles_of_pads`), or holes would not fit into pads that are hardly wider.
+- Open holes only stand in pads that lead heat away: large ones of chips, transistors and LEDs, and tabs that are more than twice as large as the other pads of their part. All other pads only hold a part (`Pin.keeps_solder`, `find_cold_pads`), and a hole would draw their solder off, however large they are. The same for the contacts of plugs at the edge of a board. Before, capacitors, diodes and the contacts of a USB plug got some (`quality` counts them).
+- In other pads: off unless wished. Only in surface-mounted pads that are narrower than 2.5 vias, and only with the whole hole inside (`Pin::misses`). In the search such a via costs 2.5 times as much, so it only comes where it saves room. Points of the grid near the middle of a pad are moved there for vias (`middles_of_pads`), or holes would not fit into pads that are hardly wider.
 - `NewVia.in_pad` names the pad. The file says `capping` and `filling` for them (from file version 20250228 on), which the factory files know.
 - They also lead off a layer that is forbidden for the net.
 
