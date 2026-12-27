@@ -59,6 +59,7 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | 3D | [board-3d](docs/notes/board-3d.md) |
 | Scripts | [scripting](docs/notes/scripting.md) |
 | README, website, user guide, downloads | [user-guide](docs/notes/user-guide.md) |
+| Checks, releases and settings on GitHub | [github](docs/notes/github.md) |
 
 ## In work and next
 
