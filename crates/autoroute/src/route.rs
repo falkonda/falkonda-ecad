@@ -1434,7 +1434,22 @@ impl<'a> Router<'a> {
             let margin = ((3.0 * MM + 0.3 * far) + self.margin as f64 * grid.step) * wider;
             let [x0, y0, x1, y1] = grid.around(&near, margin);
             let window = Window { x0: x0 / SQUARE * SQUARE, y0: y0 / SQUARE * SQUARE, x1, y1 };
-            way = Query { window, ..query }.run(scratch);
+            // Of nets with a thousand pins, only a few are near.
+            const MANY: usize = 1_000;
+            way = if query.is_pair || query.starts.len() + query.ends.len() < MANY {
+                Query { window, ..query }.run(scratch)
+            } else {
+                let reach = (query.via_distance / grid.step) as usize + 2;
+                let is_in = |node: u32, more: usize| {
+                    let i = node as usize % grid.sheet;
+                    let (x, y) = (i % grid.columns, i / grid.columns);
+                    x + more >= x0 && x < x1 + more && y + more >= y0 && y < y1 + more
+                };
+                let near = |ports: &[Port]| ports.iter().filter(|p| is_in(p.node, SQUARE)).copied().collect::<Vec<Port>>();
+                let (starts, ends) = (near(query.starts), near(query.ends));
+                let vias: Vec<u32> = query.vias.iter().copied().filter(|&v| is_in(v, reach)).collect();
+                Query { window, starts: &starts, ends: &ends, vias: &vias, ..query }.run(scratch)
+            };
             saw_all = (x0, y0, x1, y1) == (0, 0, grid.columns, grid.rows);
             if way.is_some() || saw_all {
                 break;

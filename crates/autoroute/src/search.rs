@@ -178,6 +178,14 @@ impl Queue {
         self.buckets[i.max(self.now)].push(item);
     }
 
+    /// Gives everything in it another cost.
+    fn change(&mut self, cost: impl Fn((f32, u32)) -> f32) {
+        let mut all = std::mem::take(&mut self.far);
+        self.buckets.iter_mut().for_each(|b| all.append(b));
+        all.iter_mut().for_each(|item| item.0 = cost(*item));
+        (self.now, self.left, self.far) = (0, 0, all);
+    }
+
     fn extend(&mut self, items: Option<(f32, u32)>) {
         items.into_iter().for_each(|i| self.push(i));
     }
@@ -361,6 +369,11 @@ impl Query<'_> {
     /// Gives up after so many points.
     fn search(&self, s: &mut Scratch, mut guide: Option<&mut Guide>, most: u64) -> Option<Way> {
         let last = s.visited.saturating_add(most);
+        // After so many points any good way will do, and those that got far come first.
+        const SLOW: u64 = 1_000_000;
+        const PAST: f32 = 0.6;
+        let slow = s.visited.saturating_add(SLOW);
+        let mut past = 1.0;
         let (maps, grid) = (self.maps, &self.maps.grid);
         let Window { x0, y0, x1, y1 } = self.window;
         let (w, h) = (x1 - x0, y1 - y0);
@@ -425,8 +438,8 @@ impl Query<'_> {
         // Those that are much further away than others can wait.
         let mut waiting: Vec<&Port> = self.starts.iter().filter(|p| !start(s, &guide, p.node, p.cost, p.side)).collect();
 
-        if let Some(planes) = &self.planes {
-            for (layer, y, from, to) in planes.islands.runs(planes.starts).filter(|_| guide.is_none()) {
+        if let Some(planes) = self.planes.as_ref().filter(|_| guide.is_none()) {
+            for (layer, y, from, to) in planes.islands.runs(planes.starts, [y0, y1]) {
                 (from..to).for_each(|x| _ = start(s, &guide, (layer * grid.sheet + y * grid.columns + x) as u32, 0.0, false));
             }
         }
@@ -463,11 +476,18 @@ impl Query<'_> {
                 continue;
             }
             let Some((total, i)) = next else { break };
-            if total >= best.0 || s.visited >= last {
+            if total >= best.0 || s.visited >= last || past < 1.0 && best.0 < f32::INFINITY {
                 break;
             }
+            if past == 1.0 && s.visited >= slow && guide.is_some() {
+                past = PAST;
+                s.heap.push((total, i));
+                let nodes = &s.nodes;
+                s.heap.change(|(total, i)| total - (1.0 - PAST) * nodes.get((i & !VIAS) as usize).cost);
+                continue;
+            }
             if i & VIAS != 0 {
-                self.look_at_vias(s, &guide, (i & !VIAS) as usize, &vias, &neck);
+                self.look_at_vias(s, &guide, (i & !VIAS) as usize, &vias, &neck, past);
                 continue;
             }
             let i = i as usize;
@@ -477,7 +497,7 @@ impl Query<'_> {
             }
             if is_extended {
                 // It may be further than was known.
-                let now = node.cost + guess(&guide, i / (w * h) % grid.layers, i % w, i / w % h);
+                let now = past * node.cost + guess(&guide, i / (w * h) % grid.layers, i % w, i / w % h);
                 if now > total + 0.5 {
                     s.heap.push((now, i as u32));
                     continue;
@@ -545,7 +565,7 @@ impl Query<'_> {
                 let cost = node.cost + long * costs[axis] * f * (1.0 + history) + turn;
                 if old.mark >> ROUND != round || cost < old.cost {
                     s.nodes.set(n, Node { cost, mark: round << ROUND | d as u32 });
-                    s.heap.push((cost + guess(&guide, layer, nx as usize, ny as usize), n as u32));
+                    s.heap.push((past * cost + guess(&guide, layer, nx as usize, ny as usize), n as u32));
                 }
             }
             // Vias next to each other on the same way make no sense. And if they were looked at from
@@ -560,7 +580,7 @@ impl Query<'_> {
                 }
                 // Most are never worth a look, so for now it only notes the least that they may cost.
                 let least = guide.as_ref().map_or(0.0, |g| g.least(lx, ly));
-                s.heap.push((node.cost + self.costs.via + least, i as u32 | VIAS));
+                s.heap.push((past * node.cost + self.costs.via + least, i as u32 | VIAS));
             }
         }
         if best.1 == u32::MAX {
@@ -605,7 +625,7 @@ impl Query<'_> {
     }
 
     /// Goes on from a node to the other layers.
-    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, i: usize, vias: &[View<'_>; 2], neck: &View<'_>) {
+    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, i: usize, vias: &[View<'_>; 2], neck: &View<'_>, past: f32) {
         let (maps, grid, round) = (self.maps, &self.maps.grid, s.round);
         let Window { x0, y0, x1, y1 } = self.window;
         let (w, h) = (x1 - x0, y1 - y0);
@@ -643,7 +663,7 @@ impl Query<'_> {
                 continue;
             }
             s.nodes.set(n, Node { cost, mark: round << ROUND | (VIA + level as u32) });
-            s.heap.push((cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly)), n as u32));
+            s.heap.push((past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly)), n as u32));
         }
     }
 

@@ -403,10 +403,12 @@ impl Islands {
     }
 
     /// The points of the pieces that are wanted, as layer, row, first column and the one after the last.
-    pub fn runs(&self, wanted: &[bool]) -> impl Iterator<Item = (usize, usize, usize, usize)> {
+    /// Only of the rows from `top` to before `end`.
+    pub fn runs(&self, wanted: &[bool], [top, end]: [usize; 2]) -> impl Iterator<Item = (usize, usize, usize, usize)> {
+        let is_any = wanted.contains(&true);
         let layers = self.layers.iter().enumerate().filter_map(|(l, rows)| Some((l, rows.as_ref()?)));
-        layers.flat_map(move |(l, (first, rows))| {
-            let rows = rows.iter().enumerate();
+        layers.filter(move |_| is_any).flat_map(move |(l, (first, rows))| {
+            let rows = rows.iter().enumerate().take(end.saturating_sub(*first)).skip(top.saturating_sub(*first));
             rows.flat_map(move |(i, row)| {
                 let own = row.iter().filter(|r| wanted[r.island as usize]);
                 own.map(move |r| (l, first + i, r.from as usize, r.to as usize))
