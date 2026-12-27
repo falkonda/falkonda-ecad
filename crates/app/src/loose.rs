@@ -1,6 +1,6 @@
 //! Connections that a board still needs, as thin lines between the places that belong together.
 
-use crate::app::App;
+use crate::app::{App, Command};
 use crate::document::{Document, Target, footprint_of};
 use crate::fanout::Fanout;
 use crate::follow::Followers;
@@ -256,6 +256,20 @@ impl App {
 
     pub fn is_looking_for_loose(&self) -> bool {
         self.doc.as_ref().is_some_and(|d| !d.is_schematic() && !matches!(d.search, Search::Done))
+    }
+
+    /// Hides the lines between pads that belong together, or shows them again.
+    pub(crate) fn loose_or_not(&mut self) {
+        self.loose = !self.loose;
+        let lines = self.doc.as_ref().and_then(|d| d.loose.as_ref()).map(|l| l.lines.len());
+        let keys = self.keys_for(Command::Loose);
+        let words = match (lines, self.loose) {
+            (Some(0), _) => "Everything is connected, so there are no open connections to show".to_owned(),
+            (_, false) if keys.is_empty() => "Open connections are hidden".to_owned(),
+            (_, false) => format!("Open connections are hidden. {keys} shows them again"),
+            (_, true) => "Open connections are shown".to_owned(),
+        };
+        self.tell(words, false);
     }
 
     /// Goes to the next connection that is missing, the shortest first.

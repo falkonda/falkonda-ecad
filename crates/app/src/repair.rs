@@ -198,7 +198,9 @@ impl App {
         self.repairs.all = None;
         let settled: usize = done.iter().map(|d| d.settled).sum();
         if settled == 0 {
-            return self.tell("No repair was found. Each mistake says why".to_owned(), false);
+            let is_clean = self.checks.found().is_some_and(<[_]>::is_empty);
+            let words = if is_clean { "There are no mistakes to repair" } else { "No repair was found. Each mistake says why" };
+            return self.tell(words.to_owned(), false);
         }
         let words = match settled {
             1 => "1 mistake is repaired".to_owned(),
