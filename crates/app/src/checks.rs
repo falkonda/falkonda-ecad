@@ -642,6 +642,13 @@ impl App {
         Some((tips.collect(), places))
     }
 
+    /// Whether the list is of a state before the last change, so that no mistakes in it says nothing.
+    pub fn is_behind(&self) -> bool {
+        let Some(doc) = self.doc.as_ref().filter(|_| self.moving.is_none()) else { return false };
+        let list = self.checks.list();
+        list.running.is_some() || !list.seen.is(doc, self.other.as_ref().map(|o| &o.doc))
+    }
+
     /// Lets go of what was found in another project.
     pub(crate) fn forget_checks(&mut self) {
         let old = std::mem::take(&mut self.checks);
@@ -789,6 +796,7 @@ impl App {
         let open_errors = found.iter().filter(is_open);
         let open_errors = open_errors.filter(|f| f.severity == Severity::Error).count();
         let (words, color) = match (errors - open_errors, found.len() - open) {
+            (_, 0) if self.is_behind() => ("Looking again…".to_owned(), theme::QUIET),
             (_, 0) if self.on_schematic() && open > 0 => ("No other mistakes".to_owned(), theme::QUIET),
             (_, 0) => ("No mistakes".to_owned(), theme::QUIET),
             (0, _) => {
@@ -798,7 +806,7 @@ impl App {
             (1, _) => ("1 mistake".to_owned(), theme::ERROR),
             (n, _) => (format!("{n} mistakes"), theme::ERROR),
         };
-        let is_good = found.len() == open;
+        let is_good = found.len() == open && !self.is_behind();
         let style = text(theme::SMALL, theme::TEXT);
         let place = rest.cut_left(self.ui.width(&words, style) + 38.0);
         let r = self.ui.sense(id("findings"), place);
@@ -832,6 +840,7 @@ impl App {
         let empty = Vec::new();
         let found = list.found.as_ref().unwrap_or(&empty);
         let shown = list.shown;
+        let is_behind = self.is_behind();
         let (mut go, mut decision, mut more) = (None, None, None);
         let state = shown.and_then(|i| self.repairs.state(i));
         let progress = self.repairs.progress();
@@ -850,6 +859,9 @@ impl App {
             match (&list.found, pages) {
                 (None, Some(_)) => says(ui, &mut y, "Looking at the schematic…", theme::QUIET),
                 (None, None) => says(ui, &mut y, "Looking at the board…", theme::QUIET),
+                (Some(f), _) if f.is_empty() && is_behind => {
+                    says(ui, &mut y, "Looking again after your change…", theme::QUIET);
+                }
                 (Some(f), _) if f.is_empty() => {
                     let words = "None found. This list follows each change you make.";
                     says(ui, &mut y, words, theme::QUIET);

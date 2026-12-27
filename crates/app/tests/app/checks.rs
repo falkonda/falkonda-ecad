@@ -171,3 +171,16 @@ fn a_board_has_a_list_of_its_own() {
     assert_eq!(near(&mut p), None);
     assert!(!step(&mut p).tips.iter().any(|t| t.key == "hole_to_hole"));
 }
+
+#[test]
+fn an_empty_list_from_before_a_change_is_no_all_clear() {
+    let (mut p, dir) = Person::with_schematic("behind");
+    p.hears_of_mistakes();
+    assert!(!p.app.is_behind());
+    p.clicks(50.8, 50.8);
+    p.presses(Key::Delete);
+    assert!(p.app.is_behind(), "nobody has looked at the change yet");
+    p.hears_of_mistakes();
+    assert!(!p.app.is_behind());
+    std::fs::remove_dir_all(dir).unwrap();
+}
