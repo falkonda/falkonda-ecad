@@ -126,3 +126,29 @@ fn a_regulator_is_heard_too() {
     assert!(around(&far) > around(&near) + 15.0);
     assert!(far.worst.over() > near.worst.over() + 5.0, "{} {}", far.worst.over(), near.worst.over());
 }
+
+#[test]
+fn a_step_up_converter_jumps_through_its_output_capacitor() {
+    let chip = [
+        (-1.0, 0.0, "+3V3", "IN"), (1.0, 0.0, "/SW", "SW"), (0.0, 1.0, "GND", "GND"), (1.0, 1.0, "/FB", "FB"),
+    ];
+    let all = |far: f64| {
+        let two = |library: &str, name: &str, value: &str, at: (f64, f64), a: &str, b: &str| {
+            part(library, name, value, at, &[(-0.8, 0.0, a, ""), (0.8, 0.0, b, "")])
+        };
+        let items = [
+            part("Package_TO_SOT_SMD:SOT-23-6", "U1", "TPS61040", (20.0, 15.0), &chip),
+            two("Inductor_SMD:L_Bourns_SRN4018", "L1", "10u", (20.0, 11.0), "+3V3", "/SW"),
+            two("Capacitor_SMD:C_0805", "C1", "10u", (17.0, 15.0), "GND", "+3V3"),
+            two("Diode_SMD:D_SOD-123", "D1", "SS14", (23.0, 15.0), "/SW", "+5V"),
+            two("Capacitor_SMD:C_0805", "C2", "22u", (far, 17.0), "GND", "+5V"),
+            track("/SW", "F.Cu", (21.0, 15.0), (22.2, 15.0)),
+        ];
+        let of = |l: &Loud| matches!(l.what, What::Regulator { with: Some(4), .. });
+        noise(&board(&items), None).into_iter().find(of).expect("the converter with its output capacitor")
+    };
+    let (near, far) = (all(23.0), all(38.0));
+    let around = |l: &Loud| if let What::Regulator { around, .. } = l.what { around } else { 0.0 };
+    assert!(around(&far) > around(&near) + 25.0, "{} {}", around(&far), around(&near));
+    assert!(far.worst.over() > near.worst.over() + 3.0, "{} {}", far.worst.over(), near.worst.over());
+}

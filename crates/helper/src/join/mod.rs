@@ -1,6 +1,7 @@
 //! Joins two chips over a whole interface in one move: finds which pins belong together, such as TX
 //! to RX, picks free ones where a controller offers several, and draws the connection.
 
+mod battery;
 mod draw;
 mod mux;
 mod names;

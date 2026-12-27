@@ -92,7 +92,7 @@ you leave the rest (it may want feedback on a comparator).
 
 ```sh
 ecad erc FILE.kicad_sch        # electrical mistakes
-ecad mistakes FILE.kicad_sch   # swapped lines, missing pull-ups, wrong levels
+ecad mistakes FILE.kicad_sch   # swapped lines, missing pull-ups, wrong levels, battery plugs
 ecad around FILE.kicad_sch     # what chips still need, such as capacitors; --add draws it
 ecad tidy FILE.kicad_sch       # moves wires and texts off each other
 ecad draw FILE.kicad_sch schematic.png

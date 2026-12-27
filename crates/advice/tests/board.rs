@@ -406,6 +406,42 @@ fn misses_a_capacitor() {
     assert!(tips[0].says.contains("right at pin 8"), "{}", tips[0].says);
 }
 
+/// A converter that steps up, with its output capacitor so far to the right of the diode.
+fn stepping_up(far: f64) -> Board {
+    let two = |library: &str, name: &str, value: &str, x: f64, [a, b]: [&str; 2]| {
+        format!(
+            r#"(footprint "{library}" (layer "F.Cu") (at {x} 30) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS")) (property "Value" "{value}" (at 0 0) (layer "F.Fab"))
+            (fp_rect (start -1.5 -0.7) (end 1.5 0.7) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+            (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "{a}") (pintype "passive")) (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "{b}") (pintype "passive")))"#
+        )
+    };
+    let more = [
+        r#"(footprint "Package_TO_SOT_SMD:SOT-23-6" (layer "F.Cu") (at 40 30) (property "Reference" "U2" (at 0 0) (layer "F.SilkS")) (property "Value" "BOOST" (at 0 0) (layer "F.Fab"))
+            (fp_rect (start -1.5 -1.5) (end 1.5 1.5) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+            (pad "1" smd rect (at 1 0) (size 0.8 0.5) (layers "F.Cu") (net "/SW") (pinfunction "SW") (pintype "output"))
+            (pad "2" smd rect (at 1 1) (size 0.8 0.5) (layers "F.Cu") (net "GND") (pinfunction "GND") (pintype "power_in"))
+            (pad "5" smd rect (at -1 0) (size 0.8 0.5) (layers "F.Cu") (net "+3V3") (pinfunction "IN") (pintype "power_in")))"#.to_owned(),
+        two("Inductor_SMD:L_1210", "L1", "10u", 40.0, ["+3V3", "/SW"]).replace("at 40 30", "at 40 26"),
+        two("Capacitor_SMD:C_0603", "C2", "10u", 37.0, ["GND", "+3V3"]),
+        two("Diode_SMD:D_SOD-123", "D1", "SS14", 43.5, ["/SW", "+5V"]),
+        two("Capacitor_SMD:C_0603", "C3", "22u", 43.5 + far, ["+5V", "GND"]),
+    ];
+    placing(2, (28.0, 28.0), "+3V3", &more.concat())
+}
+
+#[test]
+fn knows_where_the_output_capacitor_of_a_step_up_converter_belongs() {
+    let board = stepping_up(3.2);
+    let tips = advisor(&board).places(&board);
+    assert!(tips.is_empty(), "{tips:#?}");
+    let board = stepping_up(12.0);
+    let tips = advisor(&board).places(&board);
+    assert_eq!(tips.len(), 1, "{tips:#?}");
+    assert_eq!((tips[0].key, &*tips[0].title), ("far-capacitor", "The output capacitor is too far from D1"));
+    let better = fixed(&board, &tips[0]);
+    assert!(advisor(&better).places(&better).is_empty());
+}
+
 /// All that is said about the place of a part.
 fn why(board: &Board, name: &str) -> Vec<Because> {
     let i = board.footprints.iter().position(|f| f.reference() == name).unwrap();

@@ -353,21 +353,44 @@ impl Roles {
 mod tests {
     use super::*;
 
+    /// A part with its pads in a row: number, place, net, what the pin is called and what it does.
+    fn part(lib: &str, name: &str, value: &str, pads: &[(&str, i32, &str, &str, &str)]) -> String {
+        let pads: String = pads.iter().map(|(number, x, net, function, kind)| format!(
+            r#"(pad "{number}" smd rect (at {x} 0) (size 0.5 0.5) (layers "F.Cu") (net "{net}") (pinfunction "{function}") (pintype "{kind}"))"#
+        )).collect();
+        format!(
+            r#"(footprint "{lib}" (layer "F.Cu") (at 10 10) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS"))
+            (property "Value" "{value}" (at 0 0) (layer "F.Fab")) {pads})"#
+        )
+    }
+
+    fn two(lib: &str, name: &str, value: &str, a: &str, b: &str) -> String {
+        part(lib, name, value, &[("1", -1, a, "", "passive"), ("2", 1, b, "", "passive")])
+    }
+
+    fn c(name: &str, value: &str, net: &str) -> String {
+        two("Capacitor_SMD:C_0402", name, value, net, "GND")
+    }
+
+    fn parse(parts: &[String]) -> Board {
+        Board::parse(format!(r#"(kicad_pcb (version 20260206) (generator "x") {})"#, parts.concat())).unwrap()
+    }
+
+    /// Each bond as "C1 Decoupling U1.1", in the order of the alphabet.
+    fn bonds(board: &Board) -> Vec<String> {
+        let roles = Roles::of(board);
+        let mut bonds: Vec<String> = Vec::new();
+        for b in &roles.bonds {
+            let (part, to) = (roles.part(b.from), roles.part(b.to));
+            bonds.push(format!("{} {:?} {}.{}", part.reference, b.kind, to.reference, roles.pad(b.to).number));
+            assert_eq!(roles.pad(b.from).net, roles.pad(b.to).net);
+        }
+        bonds.sort();
+        bonds
+    }
+
     /// A chip with two supply pins, its capacitors, a crystal, and a regulator that feeds it.
     fn board() -> Board {
-        let part = |lib: &str, name: &str, value: &str, pads: &[(&str, i32, &str, &str, &str)]| {
-            let pads: String = pads.iter().map(|(number, x, net, function, kind)| format!(
-                r#"(pad "{number}" smd rect (at {x} 0) (size 0.5 0.5) (layers "F.Cu") (net "{net}") (pinfunction "{function}") (pintype "{kind}"))"#
-            )).collect();
-            format!(
-                r#"(footprint "{lib}" (layer "F.Cu") (at 10 10) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS"))
-                (property "Value" "{value}" (at 0 0) (layer "F.Fab")) {pads})"#
-            )
-        };
-        let two = |lib: &str, name: &str, value: &str, a: &str, b: &str| {
-            part(lib, name, value, &[("1", -1, a, "", "passive"), ("2", 1, b, "", "passive")])
-        };
-        let c = |name: &str, value: &str, net: &str| two("Capacitor_SMD:C_0402", name, value, net, "GND");
         let text = [
             part("Package_QFP:LQFP", "U1", "MCU", &[
                 ("1", -4, "+3V3", "VDD", "power_in"), ("2", 0, "Net-(U1-X1)", "X1", "input"),
@@ -390,7 +413,47 @@ mod tests {
             two("Resistor_SMD:R_0402", "R1", "1k", "/LED", "/LED_A"),
             two("LED_SMD:LED_0603", "D1", "red", "/LED_A", "GND"),
         ];
-        Board::parse(format!(r#"(kicad_pcb (version 20260206) (generator "x") {})"#, text.concat())).unwrap()
+        parse(&text)
+    }
+
+    #[test]
+    fn the_output_capacitor_of_a_boost_converter_is_in_the_loop() {
+        let input = [
+            two("Inductor_SMD:L_1210", "L1", "10u", "+3V3", "/SW"), c("C1", "10u", "+3V3"),
+            two("Ferrite:FB_0805", "FB1", "600R", "+5V", "/OUT"), c("C2", "47u", "+5V"), c("C3", "1u", "+5V"),
+        ];
+        // With a diode the current jumps from there through the capacitor to the ground of the chip.
+        let chip = part("Package_TO_SOT_SMD:SOT-23-6", "U1", "boost", &[
+            ("1", -2, "/SW", "SW", "output"), ("2", -1, "GND", "GND", "power_in"), ("3", 0, "/FB", "FB", "input"),
+            ("5", 2, "+3V3", "IN", "power_in"),
+        ]);
+        let diode = two("Diode_SMD:D_SOD-123", "D1", "SS14", "+5V", "/SW");
+        let all = bonds(&parse(&[input.to_vec(), vec![chip, diode]].concat()));
+        assert_eq!(all, [
+            "C1 HotLoop U1.5", "C2 HotLoop D1.1", "C2 HotLoop U1.2", "C3 HotLoop D1.1", "C3 HotLoop U1.2",
+            "D1 HotLoop U1.1", "L1 Switching U1.1",
+        ]);
+        // Without one the chip has a pin for its output.
+        let chip = part("Package_TO_SOT_SMD:SOT-23-6", "U1", "boost", &[
+            ("1", -2, "/SW", "SW", "output"), ("2", -1, "GND", "GND", "power_in"), ("4", 1, "+5V", "VOUT", "power_out"),
+            ("5", 2, "+3V3", "VIN", "power_in"),
+        ]);
+        let all = bonds(&parse(&[input.to_vec(), vec![chip]].concat()));
+        assert_eq!(all, ["C1 HotLoop U1.5", "C2 HotLoop U1.4", "C3 HotLoop U1.4", "L1 Switching U1.1"]);
+    }
+
+    #[test]
+    fn a_step_down_converter_has_its_loop_at_the_input() {
+        let chip = part("Package_TO_SOT_SMD:SOT-23-6", "U1", "buck", &[
+            ("1", -2, "/SW", "SW", "output"), ("2", -1, "GND", "GND", "power_in"), ("5", 2, "+12V", "VIN", "power_in"),
+            ("6", 3, "+5V", "VOUT", "input"),
+        ]);
+        let all = bonds(&parse(&[
+            chip, two("Inductor_SMD:L_1210", "L1", "10u", "+5V", "/SW"), c("C1", "10u", "+12V"), c("C2", "22u", "+5V"),
+            two("Diode_SMD:D_SOD-123", "D1", "SS14", "/SW", "GND"),
+        ]));
+        assert!(all.contains(&"C1 HotLoop U1.5".into()) && all.contains(&"D1 HotLoop U1.1".into()), "{all:?}");
+        assert!(!all.iter().any(|b| b.starts_with("C2 HotLoop")), "{all:?}");
     }
 
     #[test]
@@ -401,14 +464,7 @@ mod tests {
         assert_eq!(["U1", "U2", "Y1", "R1", "D1"].map(kind), [
             Kind::Chip, Kind::Regulator, Kind::Crystal, Kind::Resistor, Kind::Led,
         ]);
-        let mut bonds: Vec<String> = Vec::new();
-        for b in &roles.bonds {
-            let (part, to) = (roles.part(b.from), roles.part(b.to));
-            bonds.push(format!("{} {:?} {}.{}", part.reference, b.kind, to.reference, roles.pad(b.to).number));
-            assert_eq!(roles.pad(b.from).net, roles.pad(b.to).net);
-        }
-        bonds.sort();
-        assert_eq!(bonds, [
+        assert_eq!(bonds(&board), [
             "C1 Decoupling U1.1", "C2 Decoupling U1.4", "C3 Bulk U2.3", "C4 Bulk U2.1", "C5 ClockLoad Y1.1",
             "C6 ClockLoad Y1.2", "Y1 Clock U1.2", "Y1 Clock U1.3",
         ]);

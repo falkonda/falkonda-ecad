@@ -136,7 +136,7 @@ ecad: tools for KiCad boards and schematics
   ecad join SCHEMATIC CHIP CHIP [INTERFACE]
                             which pins of two chips belong together, such as I2C or USB
       --add                     also connect them
-  ecad mistakes SCHEMATIC       swapped lines, missing pull-ups and levels that are too high
+  ecad mistakes SCHEMATIC       swapped lines, missing pull-ups, too high levels, battery plugs
   ecad block SCHEMATIC make NAME PART...
                             give parts a page of their own, with a box and pins in their place
   ecad block SCHEMATIC again NAME

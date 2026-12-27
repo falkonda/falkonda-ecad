@@ -17,16 +17,22 @@ pub enum Slip {
     NoPullUp,
     /// More volts than the chip runs on.
     TooHigh,
+    /// The battery fits into another socket too.
+    SamePlug,
+    /// Nothing stops a battery that is connected the wrong way round.
+    Reversed,
 }
 
 impl Slip {
-    pub const ALL: [Slip; 3] = [Slip::Swapped, Slip::NoPullUp, Slip::TooHigh];
+    pub const ALL: [Slip; 5] = [Slip::Swapped, Slip::NoPullUp, Slip::TooHigh, Slip::SamePlug, Slip::Reversed];
 
     pub fn key(self) -> &'static str {
         match self {
             Slip::Swapped => "swapped_lines",
             Slip::NoPullUp => "missing_pull_up",
             Slip::TooHigh => "level_too_high",
+            Slip::SamePlug => "battery_fits_elsewhere",
+            Slip::Reversed => "battery_reversed",
         }
     }
 
@@ -35,6 +41,8 @@ impl Slip {
             Slip::Swapped => "Lines of an interface are swapped",
             Slip::NoPullUp => "I2C line without a pull-up resistor",
             Slip::TooHigh => "Signal with a higher voltage than the chip runs on",
+            Slip::SamePlug => "The battery fits into another socket",
+            Slip::Reversed => "A battery the wrong way round is not stopped",
         }
     }
 
@@ -49,6 +57,14 @@ impl Slip {
             Slip::TooHigh => {
                 "Look up in the datasheet whether the pin takes this voltage. If not, put a level \
                  shifter or a divider in between."
+            }
+            Slip::SamePlug => {
+                "Take another kind of connector for one of them, or one with more pins."
+            }
+            Slip::Reversed => {
+                "Plugs with batteries are sold with both orders of the wires. Put a fuse behind the \
+                 plug, and a circuit that is made to block a swapped battery. Where a charger is on \
+                 the same line, a single transistor is not enough."
             }
         }
     }
@@ -231,5 +247,6 @@ pub fn slips(design: &Design, nets: &Nets) -> Vec<Finding<Slip>> {
             }
         }
     }
+    out.extend(super::battery::batteries(design, nets, &view));
     out
 }

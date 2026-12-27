@@ -8,6 +8,8 @@ Base: hierarchical blocks, plus views on top. Order: tidy-up, one signal through
 - `ecad-helper` (PR 98): parts a chip needs, with value, reason, how sure, source. `Helper::built_in().missing(design, nets, among)`, then `ecad_helper::add(design, &advice)` (one undo step). `ecad around SCHEMATIC [CHIP...] [--add]`. Not in the window yet.
 - Whole interfaces (PR 106): `ecad_helper::join::{links, connect}`, `ecad join SCHEMATIC CHIP CHIP [INTERFACE] [--add]`. Pin tables for ESP32-C6/H2/P4 are missing.
 - Mistakes (PR 110): `join::slips` (swapped lines, missing I2C pull-ups, too high levels), `ecad mistakes SCHEMATIC`. Speaks up in 7 of 305 finished designs.
+- Plugs of batteries (`join/battery.rs`): the battery fits into another socket with the same keyed plug, or a swapped one reaches a chip with no diode or transistor in between. The transistors of a cell guard such as the DW01 do not count, as they conduct backwards. Pin headers and screw terminals are left out. Speaks up once in 53 finished designs (KiCad's demos), and rightly.
+- Not done: surge protectors that clamp above what the chip behind them stands. Our figures have the voltage that a chip is made for, not the one that destroys it, so nearly every USB board would get a false alarm.
 - The downloaded designs hold many copies: count each design once before naming a number.
 
 ## Chip helper

@@ -139,3 +139,58 @@ fn sees_a_bus_without_pull_ups() {
     assert_eq!(found(&design(&own, &own, &straight(2))), [Slip::NoPullUp]);
     assert_eq!(found(&design(&own, &own, "")), []);
 }
+
+/// A charger with a battery at J7 and a fan at J5, whose connectors have these footprints. `minus` is the
+/// net of the battery's second pin, and `more` other parts.
+fn charger(battery: &str, sensor: &str, more: &str) -> Design {
+    let pin = |kind: &str, name: &str, n: u32, x: f64, y: f64| {
+        let angle = if x > 0.0 { 180 } else { 0 };
+        format!(r#"(pin {kind} line (at {x} {y} {angle}) (length 2.54) (name "{name}" {F}) (number "{n}" {F}))"#)
+    };
+    let lib = |name: &str, letter: &str, pins: String| {
+        format!(r#"(symbol "T:{name}" (in_bom yes) (on_board yes) (property "Reference" "{letter}" (at 0 5 0) {F}) (property "Value" "{name}" (at 0 7 0) {F}) (symbol "{name}_1_1" {pins}))"#)
+    };
+    let libs = [
+        lib("CHARGER", "U", pin("power_in", "VCC", 1, -12.7, 0.0) + &pin("power_out", "BAT", 2, 12.7, 0.0) + &pin("power_in", "GND", 3, -12.7, -5.08) + &pin("input", "SPEED", 4, 12.7, -5.08)),
+        lib("PLUG", "J", pin("passive", "1", 1, -5.08, 0.0) + &pin("passive", "2", 2, -5.08, -2.54)),
+        lib("DIODE", "D", pin("passive", "K", 1, -5.08, 0.0) + &pin("passive", "A", 2, -5.08, -2.54)),
+    ];
+    let place = |lib: &str, r: &str, value: &str, footprint: &str, x: f64, nets: &[(f64, f64, &str)]| {
+        let labels: String = nets.iter().map(|(dx, dy, n)| format!(r#"(global_label "{n}" (at {} {} 0) {F})"#, x + dx, 63.5 + dy)).collect();
+        format!(
+            r#"(symbol (lib_id "T:{lib}") (at {x} 63.5 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid "30000000-0000-0000-0000-0000000000{x:.0}")
+            (property "Reference" "{r}" (at {x} 50 0) {F}) (property "Value" "{value}" (at {x} 52 0) {F}) (property "Footprint" "{footprint}" (at {x} 52 0) {F})
+            (instances (project "" (path "/10000000-0000-0000-0000-000000000000" (reference "{r}") (unit 1))))) {labels}"#
+        )
+    };
+    let two = |a, b| [(-5.08, 0.0, a), (-5.08, 2.54, b)];
+    let text = [
+        place("CHARGER", "U1", "CHARGER", "", 50.8, &[(-12.7, 0.0, "+5V"), (12.7, 0.0, "+BATT"), (-12.7, 5.08, "GND"), (12.7, 5.08, "SPEED")]),
+        place("PLUG", "J5", "FAN", sensor, 101.6, &two("SPEED", "GND")),
+        place("PLUG", "J7", "LiPo 3.7V", battery, 127.0, &two("+BATT", "GND")),
+        if more.is_empty() { String::new() } else { place("DIODE", "D1", more, "", 152.4, &two("+BATT", "GND")) },
+    ];
+    let text = format!(
+        r#"(kicad_sch (version 20250114) (generator "eeschema") (uuid "10000000-0000-0000-0000-000000000000") (paper "A3") (lib_symbols {}) {})"#,
+        libs.concat(),
+        text.concat()
+    );
+    Design::new(Path::new("t.kicad_sch"), Page::parse(text).unwrap())
+}
+
+#[test]
+fn sees_what_can_go_wrong_with_the_plug_of_a_battery() {
+    let ph = "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical";
+    let xh = "Connector_JST:JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical";
+    assert_eq!(found(&charger(ph, ph, "")), [Slip::SamePlug, Slip::Reversed]);
+    assert_eq!(found(&charger(ph, xh, "")), [Slip::Reversed]);
+    // Something is there that may stop it.
+    assert_eq!(found(&charger(ph, xh, "SMAJ5.0A")), []);
+    // People put single wires into these, whatever is printed there.
+    let screws = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_PT-1,5-2-3.5-H_1x02_P3.50mm_Horizontal";
+    assert_eq!(found(&charger(screws, screws, "")), []);
+    let d = charger(ph, ph, "");
+    let all = slips(&d, &Nets::new(&d));
+    assert_eq!(all[0].message, "The battery of J7 also fits into J5, which has the same plug");
+    assert_eq!(all[1].message, "A battery with plus and minus swapped at J7 reaches U1 with nothing in between");
+}
