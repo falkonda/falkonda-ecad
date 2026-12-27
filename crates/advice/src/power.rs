@@ -106,7 +106,8 @@ impl Advisor {
         let amps = format!("{} A", number(feed.amps, if feed.amps < 1.0 { 2 } else { 1 }));
         let who = match feed.from {
             AmpsFrom::Fuse(f) => format!("{} lets {amps} through.", self.part(f)),
-            AmpsFrom::Regulator(r) => format!("{} gives up to {amps}.", self.part(r)),
+            AmpsFrom::Regulator(r) => format!("{} passes up to {amps}.", self.part(r)),
+            AmpsFrom::Resistor(r) => format!("{} lets {amps} through.", self.part(r)),
             AmpsFrom::Told => format!("It carries up to {amps}."),
         };
         // What all of the current goes through is where wider tracks help.

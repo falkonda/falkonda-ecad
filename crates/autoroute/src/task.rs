@@ -10,7 +10,7 @@ use crate::wishes::Plan;
 use ecad_board::{Board, Islands, Layer, LayerSet, NetId, Footprint, Pad, PadCopper, PadKind, PadShape, Track, Unconnected, Via, Zone};
 use ecad_connect::Contacts;
 use ecad_geom::{Angle, Nm, Pt, Rect, Vec2};
-use ecad_intent::Intent;
+use ecad_intent::{Feed, Intent};
 use ecad_poly::{Fit, PolySet};
 use ecad_roles::{NetKind, Roles};
 use ecad_rules::{Checker, Disallow, Item, Kind, Limit, Rules, Severity, Size, ZoneConnection};
@@ -32,6 +32,8 @@ const LEAST_GAP: f64 = 1_000.0;
 const THINNEST: Nm = 100_000;
 /// How much worse a thin track is that has no current to carry.
 const NARROW: f32 = 1.5;
+/// The same for supplies with little current, where a wide one is only better. Not worth vias or long ways.
+pub const NOT_NICE: f32 = 1.2;
 
 /// So much further tracks go for one via less, in millimetres. The first is for all boards, the others
 /// for those where something stays open.
@@ -119,6 +121,8 @@ pub struct Power {
     pub amps: Option<f64>,
     /// The pins where it comes from.
     pub feeds: Vec<u32>,
+    /// Other pins whose current is known, those of one part together.
+    pub known: Vec<(Vec<u32>, f64)>,
     /// The pins that take little of it, such as those of capacitors.
     pub idle: Vec<u32>,
 }
@@ -875,11 +879,14 @@ impl Task {
                 continue;
             }
             let amps = it.amps.as_ref().map(|a| a.amps);
+            let pins = |f: &Feed| f.pads.iter().filter_map(|r| known.get(&node(r)).copied()).collect::<Vec<u32>>();
             let most = it.feeds.iter().max_by(|a, b| a.amps.total_cmp(&b.amps));
-            let feeds = most.iter().flat_map(|f| &f.pads).filter_map(|r| known.get(&node(r)).copied());
+            let feeds = most.map_or(Vec::new(), pins);
+            let others = it.feeds.iter().filter(|f| most.is_some_and(|m| !std::ptr::eq(*f, m)));
+            let known = others.map(|f| (pins(f), f.amps)).filter(|k| !k.0.is_empty()).collect();
             let is_idle = |p: &&u32| self.pins[**p as usize].node.is_some_and(|n| idle.contains(&n));
             let idle = net.pins.iter().filter(is_idle).copied().collect();
-            net.power = Some(Power { amps, feeds: feeds.collect(), idle });
+            net.power = Some(Power { amps, feeds, known, idle });
         }
     }
 
@@ -899,6 +906,8 @@ impl Task {
             let net = &self.nets[n];
             let amps = net.power.as_ref().and_then(|p| p.amps).unwrap_or(0.0);
             let widest = |l: usize| class.widest[l].min(MOST_WISHED);
+            // One with a plane only needs short tracks to it.
+            let aim = |l: usize| if self.plan.is_tight || net.is_ground || !net.planes.is_empty() { 0.0 } else { self.supply_width(net, l) };
             let width = |l: usize| {
                 let usual = class.width[l];
                 let before = match net.wished {
@@ -906,16 +915,37 @@ impl Task {
                     Some(Wide::Before(w)) => w,
                     None => 0.0,
                 };
-                let needed = self.width_for(amps, 0).min(MOST * usual).min(MOST_WIDTH).max(before).min(widest(l));
+                let needed = self.width_for(amps, 0).min(MOST * usual).min(MOST_WIDTH).max(before).max(aim(l)).min(widest(l));
                 WIDTHS.into_iter().rfind(|w| *w <= needed).filter(|w| *w > 1.3 * usual && points < LARGE).unwrap_or(usual)
             };
+            let is_needed = self.width_for(amps, 0) > 1.3 * class.width[0] || net.wished.is_some();
             let width: Vec<f64> = (0..self.layers.len()).map(width).collect();
             let is_own = width != class.width;
             let net = &mut self.nets[n];
             net.neck.iter_mut().zip(&width).for_each(|(neck, w)| *neck = neck.min(*w));
             net.width = width;
-            net.narrow = if is_own { TOO_THIN } else { NARROW };
+            net.narrow = if !is_own { NARROW } else if is_needed { TOO_THIN } else { NOT_NICE };
         }
+    }
+
+    /// Leaves wide supplies for later, when all others have found their way.
+    pub fn make_tight(&mut self) {
+        Arc::make_mut(&mut self.plan).is_tight = true;
+        self.find_widths();
+    }
+
+    /// How wide the tracks of a supply are at least where there is room: twice what is usual on the board, or what
+    /// their class says. None of that for other nets, and for the supply pin of a chip behind a resistor.
+    pub fn supply_width(&self, net: &Net, layer: usize) -> f64 {
+        const USUAL: f64 = 2.0;
+        /// In amperes.
+        const LITTLE: f64 = 0.05;
+        if net.power.as_ref().is_none_or(|p| p.amps.is_some_and(|a| a < LITTLE)) {
+            return 0.0;
+        }
+        let own = self.classes[net.class].width[layer];
+        let usual = self.classes.iter().find(|c| c.name == "Default").map_or(own, |c| c.width[layer]);
+        own.max(USUAL * usual.min(own))
     }
 
     /// The width that keeps a track on a layer cool, for some amperes.

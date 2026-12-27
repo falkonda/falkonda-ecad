@@ -13,6 +13,7 @@ mod find;
 mod fpga;
 mod link;
 mod memory;
+mod source;
 mod words;
 
 pub use bus::{Bus, Needs, Ohms};
@@ -57,6 +58,8 @@ pub enum AmpsFrom {
     Fuse(u32),
     /// The most that a regulator gives.
     Regulator(u32),
+    /// A resistor in the way.
+    Resistor(u32),
     /// The person said so.
     Told,
 }
