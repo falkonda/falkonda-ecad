@@ -100,7 +100,7 @@ fn what_is_fine_on_a_board_stays_fine() {
         p.hears_of_mistakes();
         let found = p.app.checks.found().unwrap().iter().enumerate();
         let near = |f: &ecad_app::checks::Finding| {
-            f.kind.title() == "Drilled hole too close to other hole"
+            f.kind.title() == "Holes too close to each other"
         };
         found.filter(|(_, f)| near(f)).map(|(i, f)| (i, f.at)).collect::<Vec<_>>()
     };
@@ -147,7 +147,7 @@ fn a_board_has_a_list_of_its_own() {
     let near = |p: &mut Person| {
         p.hears_of_mistakes();
         let found = p.app.checks.found().unwrap();
-        found.iter().position(|f| f.kind.title() == "Drilled hole too close to other hole")
+        found.iter().position(|f| f.kind.title() == "Holes too close to each other")
     };
     let i = near(&mut p).expect("the holes are too close");
     // The way to a finished board tells of it. KiCad counts this as a warning.
