@@ -279,9 +279,11 @@ impl App {
         if field.w > 220.0 {
             self.ui.text(inner, Side::Right, "Ctrl K", text(theme::SMALL, theme::FAINT));
         }
-        if field.w > 120.0 {
+        if field.w > 80.0 {
             let quiet = text(theme::BODY, theme::QUIET);
-            self.ui.text(inner, Side::Left, "Part, net or command", quiet);
+            // Whole words, whatever the room.
+            let hint = if field.w > 180.0 { "Part, net or command" } else { "Search" };
+            self.ui.text(inner, Side::Left, hint, quiet);
         }
         if r.clicked {
             self.run(Command::Search);
