@@ -114,7 +114,7 @@ CONT gets 10n to GND, which keeps noise out. What else is open is listed below, 
 goal: stage Parts
 do: next
 lesson: footprint
-DIP-8 for the chip and parts with legs (THT) are the easiest to solder.
+The usual ones fit: a chip with legs, and small parts of size 0805, which can still be soldered by hand.
 
 ## Place the parts
 goal: stage Place

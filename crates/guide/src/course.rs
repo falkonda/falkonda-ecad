@@ -212,7 +212,7 @@ pub struct Ask {
     pub act: Do,
     /// The wire that it is about, if both of its ends are there.
     pub gap: Option<Gap>,
-    /// The sheet and the pin that a power symbol goes to.
+    /// The sheet and the pin that the new part or power symbol goes to.
     pub pin: Option<(usize, Pt)>,
 }
 
@@ -370,12 +370,24 @@ impl Course {
             return Some(ask);
         }
         let bare = |goal: &Goal| {
-            let Goal::Joined(part, _) = goal else { return None };
+            let part = match goal {
+                Goal::Joined(part, _) => part,
+                // The new part goes to a pin that is there: one that nothing is joined to, if there is.
+                Goal::Between(_, a, b) => {
+                    let pins = [a, b].into_iter().flat_map(|end| ends(design, nets, end));
+                    let own = pins.filter(|e| !e.is_power).min_by_key(|e| e.is_used);
+                    return own.map(|e| (e.sheet, e.at));
+                }
+                _ => return None,
+            };
             let own = ends(design, nets, part).into_iter().filter(|e| !e.is_power && !e.is_used);
             own.min_by_key(|e| e.turn).map(|e| (e.sheet, e.at))
         };
-        let wants_power = matches!(act, Do::Power(_));
-        let pin = ways.iter().filter(|_| wants_power).find_map(bare);
+        let pin = match act {
+            Do::Power(_) => ways.iter().find_map(bare),
+            Do::Place(_) => ways.iter().filter(|g| matches!(g, Goal::Between(..))).find_map(bare),
+            _ => None,
+        };
         Some(Ask { act, gap: None, pin })
     }
 
