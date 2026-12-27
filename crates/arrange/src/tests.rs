@@ -1321,3 +1321,23 @@ fn channels_from_one_page_get_their_own_numbers() {
     // Better no number than a wrong one.
     assert_eq!(titles(["/Left/", "/Right/"]), Vec::<String>::new());
 }
+
+#[test]
+fn the_name_of_a_large_part_stays_with_it() {
+    // Print all around leaves no room beside the socket, but there is some past its end, on the pads of J2.
+    let pads: String = (0..5).map(|i| format!(r#"(pad "{i}" thru_hole circle (at 0 {}) (size 1.8 1.8) (drill 1) (layers "*.Cu" "*.Mask"))"#, 2 * i)).collect();
+    let bar = |x: f64, y: f64, to_x: f64, to_y: f64| format!(r#"(fp_line (start {x} {y}) (end {to_x} {to_y}) (stroke (width 7) (type solid)) (layer "F.SilkS"))"#);
+    let print = [bar(14.0, 5.0, 75.0, 5.0), bar(14.0, 30.0, 75.0, 30.0), bar(8.5, 3.0, 8.5, 34.0), bar(77.0, 3.0, 77.0, 34.0)].concat();
+    let board = Board::parse(format!(r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 100 50) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))
+        (footprint "a:Socket" (layer "F.Cu") (at 60 25)
+            (property "Reference" "J1" (at 0 30 0) (layer "F.SilkS") (effects (font (size 2 2) (thickness 0.3))))
+            (fp_rect (start -30 -8) (end 30 8) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+            (fp_rect (start -30 -8) (end 30 8) (stroke (width 0.1) (type solid)) (fill no) (layer "F.SilkS")))
+        (footprint "a:Pins" (layer "F.Cu") (at 17 8) {pads} {print}
+            (property "Reference" "J2" (at 0 0 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))))"#)).unwrap();
+    let j1 = board.footprints[0].node;
+    let l = labels::labels(&board, &[j1].into()).remove(0);
+    let own = labels::body(&board.footprints[0])[0];
+    assert!(!l.hide && labels::gap(&own, &Rect::of([l.to])) < 9.0, "{l:?}");
+}

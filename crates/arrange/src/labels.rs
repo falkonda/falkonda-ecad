@@ -17,6 +17,8 @@ const WORD: Nm = 500_000;
 /// Rows of places around a part, each this much further away. The far ones only win if the others are taken.
 const ROWS: Nm = 14;
 const ROW: Nm = 500_000;
+/// How far past the end of its part a name may stand.
+const PAST: Nm = 3 * MM;
 /// Rounds in which each name looks for a better place among the others.
 const ROUNDS: usize = 4;
 
@@ -26,6 +28,9 @@ const ON_NAME: f64 = 30.0;
 const ON_LINE: f64 = 20.0;
 /// Under another part it cannot be read, and beside it, it seems to be that part's name.
 const ON_PART: f64 = 6.0;
+/// The same under its own part, and the most of that. In the middle of a large part is better than far away.
+const ON_OWN: f64 = 1.5;
+const ON_LARGE: f64 = 6.0;
 const OFF_BOARD: f64 = 60.0;
 /// Where people take it for the name of another part.
 const MISTAKEN: f64 = 8.0;
@@ -255,7 +260,7 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
         let reach = own.grown(far);
         let near = things[usize::from(is_back)].iter().filter(|t| t.1.touches(&reach));
         // Over the body of its own part is not nice, but better than nowhere.
-        let near = near.map(|&(node, r, cost)| (r, if node == f.node && cost == ON_PART { 1.5 } else { cost })).collect();
+        let near = near.map(|&(node, r, cost)| (r, if node == f.node && cost == ON_PART { ON_OWN } else { cost })).collect();
         let (like, side) = (bodies[i].0, usize::from(is_back));
         let others = bodies.iter().enumerate().filter(|(j, b)| *j != i && like.is_some() && b.0 == like);
         let alike = others.map(|(_, b)| b.1[side]).filter(|b| !b.is_empty() && b.touches(&reach)).collect();
@@ -293,7 +298,7 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
             let rate = |at: Pt, turned: usize, extra: f64| {
                 let r = shifted(&me.boxes[turned], at);
                 let bodies = me.near.iter().filter(|(_, cost)| *cost < ON_LINE);
-                let bodies: f64 = bodies.map(|(t, cost)| cost * clash(&r, t)).sum();
+                let bodies: f64 = bodies.map(|(t, cost)| (cost * clash(&r, t)).min(if *cost == ON_OWN { ON_LARGE } else { f64::INFINITY })).sum();
                 let mistaken = me.alike.iter().any(|b| seems_of(&r, &me.body, b));
                 faults(&r) + bodies + extra + if mistaken { MISTAKEN } else { 0.0 }
             };
@@ -347,7 +352,9 @@ fn places(me: &Name) -> Vec<(Pt, usize, f64)> {
             // In the middle of a side, in line with its ends, between those, and half past the ends.
             let along_side = |middle: Nm, first: Nm, last: Nm| {
                 let (a, b) = (middle / 2 + first / 2, middle / 2 + last / 2);
-                [(middle, 0.0), (first, 0.1), (last, 0.1), (a, 0.15), (b, 0.15), (2 * first - a, 0.3), (2 * last - b, 0.3)]
+                // Beside large parts that would be far away, where nobody looks for it.
+                let past = ((a - first).abs()).min(PAST) * (a - first).signum();
+                [(middle, 0.0), (first, 0.1), (last, 0.1), (a, 0.15), (b, 0.15), (first - past, 0.3), (last + past, 0.3)]
             };
             let across = along_side(center.x - half.x, own.min.x - b.min.x, own.max.x - b.max.x);
             let along = along_side(center.y - half.y, own.min.y - b.min.y, own.max.y - b.max.y);

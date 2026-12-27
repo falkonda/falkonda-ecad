@@ -40,6 +40,8 @@ Goal: very accurate, no LLM, one click without setup. Report numbers honestly, a
 - Of several layouts that are routed at once, those that need twice the steps of the first complete one stop (`Race` in `ecad-compute`, `SLOWER` and `HARDER` in `trial.rs`). It counts steps and not time, so results stay the same on every computer. StickHub got 2 tries for a smaller board in 200 s before, and 5 now.
 - Texts in copper make way like print does (`Loose`), but before there are tracks. pic_programmer within its own edge had 19 faults without that, and has none now.
 - What a chip or a module is put on from above has no opening, however far its lever or its drawing reaches (`is_for_chips`, `BOARD` in `edge.rs`). Example `edges` on 42 boards: 131 right and 9 wrong, 12 wrong before. The GPS tracker went from 9.2 to 9.9 points.
+- Tried on 2026-12-27 and dropped: pushing a finished layout together for a smaller board (parts end up without room, and it is hardly faster), half the search (3 to 10 % worse), 1 to 3 lines instead of 5 with more tries each (1 to 2 % better at most, within chance).
+- With a time limit, sizes differ with the speed of the computer: 4980 to 5040 or 4368 mm² for complex_hierarchy. Compare code without `--seconds`.
 - Ideas, not started: names placed alike in channels, room in a drawn outline for a connector's notch, more parallel work in the last steps on large boards, the holes that hold an M.2 card.
 
 ## Design
