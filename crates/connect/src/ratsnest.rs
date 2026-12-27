@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The connections a board still needs, chosen as KiCad does: the shortest set of straight lines
 //! that would join everything of a net.
 

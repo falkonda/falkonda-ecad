@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Which of our layers each of Altium's becomes, and how the board is built up.
 
 use crate::props::Props;

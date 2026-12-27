@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! A chain of tracks between two joints, perhaps with a via at its end, and the ways to drag it.
 
 use crate::chain::Chain;

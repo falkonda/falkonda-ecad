@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Circles that touch two lines, for rounded corners.
 
 use crate::seg::{Line, distance, distance_sq, seg};

@@ -39,6 +39,7 @@ cargo run --release -p ecad-cli -- help                 # the command `ecad`
   draw anything in the window.
 - **Everything works in the window and as a command**, on the same engine.
 - **No copied data.** Only add symbols, models or test boards whose licence allows it, and say where they are from.
+  New packages, too: `cargo run -p xtask -- notices` puts their licences into [NOTICES.txt](NOTICES.txt).
 
 ## Test
 

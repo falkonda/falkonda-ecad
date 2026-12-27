@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The job file: which Gerber file is what, and what the board is made of.
 
 use super::solid::{Form, bounds};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The frame and title block around a page: what KiCad calls a drawing sheet, a `.kicad_wks` file.
 
 use std::borrow::Cow;

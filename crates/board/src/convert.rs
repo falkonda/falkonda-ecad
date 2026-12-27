@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Turns a footprint from a library into one that a board of another version can hold.
 
 use crate::read::{arc_around, since};

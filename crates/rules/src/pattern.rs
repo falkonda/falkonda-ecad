@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Name patterns: `*` and `?`, and the regular expressions of net class assignments.
 
 use fancy_regex::Regex;

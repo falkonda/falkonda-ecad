@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Pieces of copper that no pad is connected to, and pieces outside of the board.
 
 use crate::plot::Plot;

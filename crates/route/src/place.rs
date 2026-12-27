@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Lays a new track from a point to the mouse.
 //!
 //! The line has two parts. The tail is settled and stays as the mouse moves on. The head goes

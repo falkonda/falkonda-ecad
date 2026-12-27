@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What single items say about themselves in the file and the board model does not hold.
 
 use ecad_board::{Board, Footprint, Layer, PadStack};

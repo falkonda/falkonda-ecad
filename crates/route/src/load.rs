@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Fills the router's world with what lies on a board. What tracks cannot be moved, such as pads,
 //! texts and the outline of the board, is made of simple solid shapes.
 

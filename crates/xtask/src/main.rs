@@ -26,6 +26,10 @@
 //!
 //!     cargo run -p xtask --features icon -- icon
 //!
+//! The notices of others, which the downloads need, see `notices.rs`:
+//!
+//!     cargo run -p xtask -- notices
+//!
 //! The website with the user guide needs `zola` and `pagefind`, see `site.rs`:
 //!
 //!     cargo run -p xtask -- site
@@ -34,6 +38,7 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 
+mod notices;
 mod site;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -51,11 +56,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         ["linux-download"] => linux_download(),
         ["windows-download"] => windows_download(),
         ["icon"] => icon(),
+        ["notices"] => notices::run(&root(), false),
+        ["notices", "--check"] => notices::run(&root(), true),
         ["site", rest @ ..] => {
             site::build(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?, rest)
         }
         _ => Err("usage: xtask stroke-font KICAD_SOURCE | pack SYMBOLS FOOTPRINTS | sheets FOLDER | \
-            models MODELS | linux-download | windows-download | icon | site"
+            models MODELS | linux-download | windows-download | icon | notices [--check] | site"
             .into()),
     }
 }
@@ -64,6 +71,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn linux_download() -> Result<(), Box<dyn Error>> {
     const TARGET: &str = "x86_64-unknown-linux-gnu";
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
+    notices::run(&root, true)?;
     let build = last_change(&root)?;
     run(Command::new("cargo")
         .args(["zigbuild", "--profile", "download", "-p", "ecad-app"])
@@ -79,15 +87,20 @@ fn linux_download() -> Result<(), Box<dyn Error>> {
     std::fs::copy(program, folder.join("Install Falkonda"))?;
     std::fs::copy(root.join("crates/app/linux/Read me.txt"), folder.join("Read me.txt"))?;
     std::fs::copy(root.join("LICENSE"), folder.join("LICENSE"))?;
+    std::fs::copy(root.join("NOTICES.txt"), folder.join("NOTICES.txt"))?;
     let file = out.join("ecad-linux.tar.xz");
     run(Command::new("tar")
         .args(["--owner=0", "--group=0", "-cJf"])
         .arg(&file)
-        .args(["Falkonda/Install Falkonda", "Falkonda/Read me.txt", "Falkonda/LICENSE"])
+        .args(["Falkonda/Install Falkonda", "Falkonda/Read me.txt", "Falkonda/LICENSE", "Falkonda/NOTICES.txt"])
         .env("XZ_OPT", "-9e")
         .current_dir(&out))?;
     println!("{} ({} MB)", file.display(), std::fs::metadata(&file)?.len() / 1_000_000);
     Ok(())
+}
+
+fn root() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// The date and commit, which people see as the version.
@@ -103,6 +116,7 @@ fn last_change(root: &Path) -> Result<String, Box<dyn Error>> {
 fn windows_download() -> Result<(), Box<dyn Error>> {
     const TARGET: &str = "x86_64-pc-windows-msvc";
     let root = std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    notices::run(&root, true)?;
     let build = last_change(&root)?;
     run(Command::new("cargo")
         .args(["build", "--profile", "download", "-p", "ecad-app", "-p", "ecad-cli"])

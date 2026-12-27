@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Variables in texts that nothing has a value for, and names of fields with stray spaces.
 
 use crate::facts::full_uuid;

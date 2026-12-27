@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Reads schematic pages from KiCad 6 to KiCad 11. Follows `SCH_IO_KICAD_SEXPR_PARSER`.
 
 use crate::graphics::Drawing;

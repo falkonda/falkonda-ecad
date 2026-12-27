@@ -80,6 +80,7 @@ pub mod names;
 mod naming;
 mod neat;
 mod noise;
+mod notices;
 pub mod number;
 pub mod origin;
 mod packs;

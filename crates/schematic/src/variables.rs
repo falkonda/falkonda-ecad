@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Text variables, `${NAME}`, and formulas, `@{1 + 2}`, as far as they can be part of a net's name.
 
 use std::borrow::Cow;

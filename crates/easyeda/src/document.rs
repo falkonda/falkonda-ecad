@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The documents in a file: boards, sheets, and parts of libraries. A file has one of them, all
 //! sheets of a schematic, or a whole project as an archive.
 

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Finds a model for simple parts by their value alone: `R1` with `4k7` is a resistor.
 
 use crate::fields::{DEVICE, Fields, LIBRARY, NAME, PARAMS, PINS, SUBTYPE, quote};

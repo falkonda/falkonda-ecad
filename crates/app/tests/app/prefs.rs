@@ -78,6 +78,14 @@ fn the_name_of_the_app_and_whose_work_it_is_can_be_found() {
     p.presses(Key::Letter('r'));
     assert!(p.app.place_of_button("choose colours").is_none());
     assert!(p.app.is_about_open());
+    p.clicks_button("notices");
+    p.wait(0.1);
+    p.presses(Key::End);
+    p.presses(Key::PageUp);
+    assert!(p.app.are_notices_open());
+    p.presses(Key::Escape);
+    p.wait(0.1);
+    assert!(p.app.is_about_open() && !p.app.are_notices_open());
     p.presses(Key::Escape);
     p.wait(0.1);
     assert!(!p.app.is_about_open());

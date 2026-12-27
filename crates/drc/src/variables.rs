@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Variables in texts that nothing has a value for, and reminders that people put in texts.
 
 use crate::Kind;

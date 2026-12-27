@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Finds places for the texts of a symbol beside its body. Follows `AUTOPLACER` in KiCad's
 //! `autoplace_fields.cpp`, down to its rounding, so both programs put them at the same places.
 

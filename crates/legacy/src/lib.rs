@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Reads schematics (`.sch`) and symbol libraries (`.lib`) of KiCad 5 and older, and gives them
 //! as the files that KiCad has since version 6. Port of KiCad's `SCH_IO_KICAD_LEGACY`.
 

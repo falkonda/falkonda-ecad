@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Cuts areas into triangles, because the way around a shape is only worked out for convex ones.
 //! Picks the same triangles as KiCad for areas without holes, so that tracks take the same way.
 

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! A whole schematic: the root page, all below it, and the symbols they use.
 
 use crate::Error;

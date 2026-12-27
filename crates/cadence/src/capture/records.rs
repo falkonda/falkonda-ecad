@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What the pages of OrCAD Capture hold. Places are in units of 10 mil, down is positive.
 
 use super::bytes::{Age, Bytes, Frame, Props};

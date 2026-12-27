@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Copper shapes and the distances between them. The results have KiCad's rounding, because
 //! design rule checks compare them with a clearance and show them to the user.
 

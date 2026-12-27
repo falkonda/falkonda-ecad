@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What lies on the board, as the router sees it: pads and other fixed copper, straight and
 //! round tracks, vias, and the holes of pads and vias.
 

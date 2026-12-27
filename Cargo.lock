@@ -6211,6 +6211,7 @@ dependencies = [
  "ecad-solid",
  "rayon",
  "resvg",
+ "serde_json",
  "zstd",
 ]
 

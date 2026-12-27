@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! How teardrops look: copper that widens the end of a track towards a pad, a via or a wider track.
 
 use crate::settings::nm;

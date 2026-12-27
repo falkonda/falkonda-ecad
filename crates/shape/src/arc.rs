@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use crate::Hit;
 use crate::line::{Round, distance, distance_sq, halfway, nearest_on, nearest_points};
 use ecad_geom::{Angle, Arc, Nm, Pt, Rect, Vec2, pt, round};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Nearest points of straight lines and circles.
 
 use ecad_geom::{Pt, Vec2, pt, round};

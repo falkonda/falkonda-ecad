@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Brings a board up to date with its schematic: new parts, changed values and nets. Port of
 //! KiCad's `BOARD_NETLIST_UPDATER`, except that new parts are laid out side by side below the
 //! board instead of on one pile.

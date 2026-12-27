@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What may be how close to what, from the design rules of a board.
 
 use crate::hash::FastMap;

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Board geometry in whole nanometres, with y pointing down and angles counter-clockwise on
 //! screen, as in KiCad. Rounding follows KiCad too, so positions computed here match its own.
 

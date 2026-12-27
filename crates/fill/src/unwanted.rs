@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Teardrops that are not needed, because a zone already joins the pad and the track.
 
 use crate::islands::{Contacts, remove};

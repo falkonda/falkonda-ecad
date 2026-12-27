@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Symbol libraries: `.lib` files, with descriptions in `.dcm` files beside them.
 
 use crate::Error;

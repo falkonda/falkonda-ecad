@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Angles in degrees, with the shortcuts KiCad takes, so the last bit comes out the same.
 
 use ecad_geom::{Pt, Vec2};
