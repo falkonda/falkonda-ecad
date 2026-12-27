@@ -8,12 +8,13 @@ on:
   pull_request:
     paths: [crates/app/windows/**, crates/app/build.rs, crates/app/src/windows.rs, crates/app/src/start.rs, crates/xtask/**, .github/workflows/windows.yml]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: windows-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -26,15 +27,12 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
       - name: Get Inno Setup
         run: if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-      - run: cargo run -p xtask -- windows-download
+      - run: cargo run -p xtask --locked -- windows-download
       - uses: actions/upload-artifact@v4
         with:
-          name: Falkonda-Setup
+          name: windows
           path: target/windows-download/Falkonda-Setup.exe
           if-no-files-found: error
 
@@ -47,7 +45,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          name: Falkonda-Setup
+          name: windows
       - name: Install
         run: |
           $end = Start-Process .\Falkonda-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log" -Wait -PassThru
@@ -87,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: window
+          name: picture
           path: window.png
       - name: Take it away again
         run: |
@@ -111,7 +109,4 @@ jobs:
     name: test (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - run: cargo test --no-fail-fast ${{ matrix.what }}
+      - run: cargo test --locked --no-fail-fast ${{ matrix.what }}

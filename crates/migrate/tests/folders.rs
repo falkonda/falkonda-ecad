@@ -108,9 +108,14 @@ fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-fn shown(plan: &Plan) -> Vec<(&str, &str)> {
-    let designs = plan.designs.iter();
-    designs.map(|d| (d.shown.to_str().unwrap(), d.goal.to_str().unwrap())).collect()
+/// Windows writes paths its own way.
+fn plain(path: impl AsRef<Path>) -> String {
+    path.as_ref().to_str().unwrap().replace('\\', "/")
+}
+
+/// Which designs there are, and where each goes.
+fn shown(plan: &Plan) -> Vec<[String; 2]> {
+    plan.designs.iter().map(|d| [plain(&d.shown), plain(&d.goal)]).collect()
 }
 
 #[test]
@@ -136,10 +141,10 @@ fn every_design_is_there_once() {
     assert_eq!(
         shown(&plan),
         [
-            ("Lamp/Lamp.PrjPcb", "Lamp"),
-            ("Loose/Board.PcbDoc", "Loose/Board"),
-            ("Loose/Main.SchDoc", "Loose/Main"),
-            ("clock.brd", "clock"),
+            ["Lamp/Lamp.PrjPcb", "Lamp"],
+            ["Loose/Board.PcbDoc", "Loose/Board"],
+            ["Loose/Main.SchDoc", "Loose/Main"],
+            ["clock.brd", "clock"],
         ]
     );
     assert_eq!((plan.own.len(), plan.unreadable.len()), (1, 1));
@@ -152,7 +157,7 @@ fn every_design_is_there_once() {
         assert!(f.there(file), "{file}: {done}");
     }
     assert!(f.there("Loose/Main/Main.kicad_sch") && f.there("clock/clock.kicad_pcb"));
-    let notes = fs::read_to_string(f.0.join("new/import-notes.txt")).unwrap();
+    let notes = plain(fs::read_to_string(f.0.join("new/import-notes.txt")).unwrap());
     assert!(notes.contains("Files of DipTrace, which cannot be brought over yet: Radio.dip"));
     assert!(notes.contains("Lamp/Lamp.kicad_pro, from Lamp/Lamp.PrjPcb (Altium Designer)"));
     assert!(notes.contains("names is there: Empty.PrjPcb"), "{notes}");
@@ -182,7 +187,7 @@ fn a_zip_is_like_a_folder() {
     f.has("backup/2019.zip", zip(&outside));
     f.has("pictures.zip", zip(&[("a.png", b"x")]));
     let plan = f.look();
-    assert_eq!(shown(&plan), [("backup/2019/Lamp/Lamp.PrjPcb", "backup/2019/Lamp")]);
+    assert_eq!(shown(&plan), [["backup/2019/Lamp/Lamp.PrjPcb", "backup/2019/Lamp"]]);
     assert!(!f.0.join("evil.brd").exists());
     let unpacked = plan.designs[0].file.clone();
     assert!(unpacked.is_file());
@@ -195,9 +200,9 @@ fn a_zip_is_like_a_folder() {
         ecad_migrate::is_packed(&file) && !ecad_migrate::is_packed(&f.0.join("old/pictures.zip"))
     );
     let plan = Plan::look(&file, &|_| true).unwrap();
-    assert_eq!(shown(&plan), [("Lamp/Lamp.PrjPcb", "Lamp")]);
+    assert_eq!(shown(&plan), [["Lamp/Lamp.PrjPcb", "Lamp"]]);
     let place = ecad_migrate::place_for(&file, None);
-    assert_eq!(place, f.0.canonicalize().unwrap().join("old/backup/2019 (imported)"));
+    assert_eq!(place, dunce::canonicalize(&f.0).unwrap().join("old/backup/2019 (imported)"));
     assert_eq!(plan.run(&place, None, &|_| true).unwrap().projects().count(), 1);
 }
 
@@ -275,9 +280,9 @@ fn halves_of_a_design_find_each_other() {
     assert_eq!(
         shown(&plan),
         [
-            ("PCB_Clock_2023-09-02.json", "Clock"),
-            ("PCB_PCB_Lamp_2023-09-02.json", "Lamp"),
-            ("SCH_Clock_2023-09-02.json", "Clock 2"),
+            ["PCB_Clock_2023-09-02.json", "Clock"],
+            ["PCB_PCB_Lamp_2023-09-02.json", "Lamp"],
+            ["SCH_Clock_2023-09-02.json", "Clock 2"],
         ]
     );
     f.run();

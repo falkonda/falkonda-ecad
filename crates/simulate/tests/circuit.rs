@@ -11,7 +11,8 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Folder {
-        let path = std::env::temp_dir().join(format!("ecad-{name}-{}", std::process::id()));
+        let temp = dunce::canonicalize(std::env::temp_dir()).unwrap();
+        let path = temp.join(format!("ecad-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         Folder(path)
     }
@@ -104,7 +105,7 @@ fn writes_a_netlist() {
                  (text \".ac dec 10 1 1k\" (exclude_from_sim yes) (at 10 20 0))
                  (text \"Some notes\" (exclude_from_sim no) (at 10 30 0))";
     let circuit = circuit(&folder.0, &page(&parts, texts));
-    let start = format!(".title KiCad schematic\n.include \"{}/parts.lib\"\n", folder.0.display());
+    let start = format!(".title KiCad schematic\n.include \"{}/parts.lib\"\n", folder.0.display()).replace('\\', "/");
     let wanted = start
         + ".model D1.fast D\n+              is=1p\n+              rs=2\n\
            +              cjo=4p\n.tran 1u 10m\n\

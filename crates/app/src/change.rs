@@ -247,7 +247,7 @@ impl Document {
             return Ok(());
         }
         // A link stays a link: what it leads to is written.
-        let path = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
+        let path = dunce::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
         write(&path, self.board.doc.write(Style::Normal).as_bytes())?;
         // The net classes of fast signals that came with a board made here go to its project, and
         // the finer rules of a smaller one.

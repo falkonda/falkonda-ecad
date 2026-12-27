@@ -282,7 +282,7 @@ fn a_program_is_dropped_and_built_anew() {
     // Built anew, it is taken without a word.
     std::fs::write(&file, PROGRAM).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
-    std::fs::File::open(&file).unwrap().set_modified(later).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
     p.sees("the program", Person::has_begun);
     assert_eq!(p.worker().trouble, None);
     std::fs::remove_dir_all(folder).unwrap();

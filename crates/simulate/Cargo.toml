@@ -17,3 +17,6 @@ ecad-sim.workspace = true
 ecad-spice.workspace = true
 ecad-text.workspace = true
 serde_json = "1"
+
+[dev-dependencies]
+dunce.workspace = true

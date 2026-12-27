@@ -62,7 +62,7 @@ pub struct LibraryDone {
 /// A new folder for the projects next to the source, or in another place if nothing can be
 /// written there.
 pub fn place_for(source: &Path, other: Option<&Path>) -> PathBuf {
-    let source = source.canonicalize().unwrap_or_else(|_| source.to_owned());
+    let source = dunce::canonicalize(source).unwrap_or_else(|_| source.to_owned());
     let stem = if source.is_dir() { source.file_name() } else { source.file_stem() };
     let name = format!("{} (imported)", stem.unwrap_or_default().to_string_lossy());
     let beside = free_folder(source.parent().unwrap_or(Path::new("")), name.trim_start());

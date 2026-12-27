@@ -1756,7 +1756,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ====================================================================================================
-The 358 packages
+The 359 packages
 ====================================================================================================
 
 ab_glyph 0.2.33  Apache-2.0  https://github.com/alexheretic/ab-glyph
@@ -1820,6 +1820,7 @@ dlib 0.5.3  MIT  https://github.com/elinorbgr/dlib
 document-features 0.2.12  MIT OR Apache-2.0  https://github.com/slint-ui/document-features
 downcast-rs 1.2.1  MIT/Apache-2.0  https://github.com/marcianx/downcast-rs
 dpi 0.1.2  Apache-2.0 AND MIT  https://github.com/rust-windowing/winit
+dunce 1.0.5  CC0-1.0 OR MIT-0 OR Apache-2.0  https://gitlab.com/kornelski/dunce
 earcut 0.4.13  MIT OR Apache-2.0  https://github.com/georust/earcut
 either 1.19.0  MIT OR Apache-2.0  https://github.com/rayon-rs/either
 enum-primitive-derive 0.3.0  MIT  https://gitlab.com/cardoe/enum-primitive-derive.git
@@ -4064,7 +4065,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-For constant_time_eq 0.6.2, wayland-protocols-plasma 0.3.12:
+For constant_time_eq 0.6.2, dunce 1.0.5, wayland-protocols-plasma 0.3.12:
 
 Creative Commons Legal Code
 

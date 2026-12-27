@@ -58,7 +58,7 @@ struct Way {
 /// paths where KiCad would save them. Nothing is written. Pages that are missing are left out.
 pub fn schematic(root: &Path) -> Result<Vec<(PathBuf, String)>, Failure> {
     let folder = root.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let folder = folder.canonicalize().map_err(|e| Failure::Io(folder.to_owned(), e))?;
+    let folder = dunce::canonicalize(folder).map_err(|e| Failure::Io(folder.to_owned(), e))?;
     let root = folder.join(root.file_name().unwrap_or_default());
     let mut files = Vec::new();
     open(&root, &mut files)?;
@@ -107,7 +107,7 @@ fn open(path: &Path, files: &mut Vec<File>) -> Result<usize, Failure> {
     files.push(File { path: path.to_owned(), page, children, ways });
     for file in below {
         let path = folder.join(file).with_extension("sch");
-        let child = match open(&path.canonicalize().unwrap_or(path), files) {
+        let child = match open(&dunce::canonicalize(&path).unwrap_or(path), files) {
             Ok(i) => Some(i),
             Err(Failure::Io(..)) => None,
             Err(e) => return Err(e),

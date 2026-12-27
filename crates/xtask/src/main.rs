@@ -59,7 +59,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ["notices"] => notices::run(&root(), false),
         ["notices", "--check"] => notices::run(&root(), true),
         ["site", rest @ ..] => {
-            site::build(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?, rest)
+            site::build(&dunce::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?, rest)
         }
         _ => Err("usage: xtask stroke-font KICAD_SOURCE | pack SYMBOLS FOOTPRINTS | sheets FOLDER | \
             models MODELS | linux-download | windows-download | icon | notices [--check] | site"
@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// Builds the window and packs it with a name that makes it install itself on a double click.
 fn linux_download() -> Result<(), Box<dyn Error>> {
     const TARGET: &str = "x86_64-unknown-linux-gnu";
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
+    let root = dunce::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
     notices::run(&root, true)?;
     let build = last_change(&root)?;
     run(Command::new("cargo")
