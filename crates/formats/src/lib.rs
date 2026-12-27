@@ -153,8 +153,8 @@ fn exported(path: &Path) -> Option<(&'static str, String, String)> {
 
 /// The project a file belongs to: one next to it or in the folder above that names it.
 fn project_of(path: &Path) -> Option<PathBuf> {
-    let same = |a: &Path| a.canonicalize().ok() == path.canonicalize().ok();
-    for folder in path.canonicalize().ok()?.ancestors().skip(1).take(2) {
+    let same = |a: &Path| dunce::canonicalize(a).ok() == dunce::canonicalize(path).ok();
+    for folder in dunce::canonicalize(path).ok()?.ancestors().skip(1).take(2) {
         let all = fs::read_dir(folder).ok()?.filter_map(Result::ok).map(|f| f.path());
         let mut projects: Vec<PathBuf> = all
             .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("PrjPcb")))

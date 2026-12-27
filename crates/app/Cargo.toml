@@ -11,6 +11,7 @@ name = "ecad-app"
 path = "src/main.rs"
 
 [dependencies]
+dunce.workspace = true
 ecad-arrange.workspace = true
 ecad-autoroute.workspace = true
 ecad-advice.workspace = true

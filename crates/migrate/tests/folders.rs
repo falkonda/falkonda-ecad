@@ -197,7 +197,7 @@ fn a_zip_is_like_a_folder() {
     let plan = Plan::look(&file, &|_| true).unwrap();
     assert_eq!(shown(&plan), [("Lamp/Lamp.PrjPcb", "Lamp")]);
     let place = ecad_migrate::place_for(&file, None);
-    assert_eq!(place, f.0.canonicalize().unwrap().join("old/backup/2019 (imported)"));
+    assert_eq!(place, dunce::canonicalize(&f.0).unwrap().join("old/backup/2019 (imported)"));
     assert_eq!(plan.run(&place, None, &|_| true).unwrap().projects().count(), 1);
 }
 

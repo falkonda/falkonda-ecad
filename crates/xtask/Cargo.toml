@@ -14,6 +14,7 @@ pack = ["dep:ecad-models", "dep:ecad-solid", "dep:zstd"]
 icon = ["dep:resvg"]
 
 [dependencies]
+dunce.workspace = true
 ecad-models = { workspace = true, optional = true }
 ecad-library.workspace = true
 ecad-sexpr.workspace = true

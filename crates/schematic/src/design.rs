@@ -322,7 +322,7 @@ impl Design {
     }
 
     fn open(&mut self, path: &Path) -> Result<usize, LoadError> {
-        let path = path.canonicalize().unwrap_or(path.to_owned());
+        let path = dunce::canonicalize(path).unwrap_or(path.to_owned());
         if let Some(i) = self.pages.iter().position(|(p, _)| *p == path) {
             return Ok(i);
         }

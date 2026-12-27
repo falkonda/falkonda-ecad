@@ -39,7 +39,7 @@ pub fn schematic_of(folder: &Path, data: &[u8]) -> Option<PathBuf> {
 pub fn partner(path: &Path, data: &[u8]) -> Option<(PathBuf, Vec<u8>)> {
     let own = Names::read(data)?;
     let ending = if own.is_board() { "dsn" } else { "brd" };
-    let path = path.canonicalize().ok()?;
+    let path = dunce::canonicalize(path).ok()?;
     let inside = |folder: &Path| -> Vec<PathBuf> {
         let all = fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok);
         let mut all: Vec<PathBuf> = all.map(|f| f.path()).collect();
