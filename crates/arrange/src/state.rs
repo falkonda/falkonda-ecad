@@ -6,6 +6,7 @@ use crate::heat::Warming;
 use crate::shield::Cover;
 use crate::problem::{Place, Problem, Pull, shifted};
 use crate::random::Random;
+use crate::through::Through;
 use ecad_congest::{Estimate, Move};
 use ecad_geom::{Nm, Pt, Rect, pt};
 
@@ -90,6 +91,7 @@ pub struct State<'a> {
     row_costs: Vec<f64>,
     warm_costs: Vec<f64>,
     cover_costs: Vec<f64>,
+    through_costs: Vec<f64>,
     /// That sides which have to be far apart are mixed.
     mixed_cost: f64,
     // What it takes to go back.
@@ -98,6 +100,7 @@ pub struct State<'a> {
     old_rows: Vec<(u32, f64)>,
     old_warm: Vec<(u32, f64)>,
     old_covers: Vec<(u32, f64)>,
+    old_throughs: Vec<(u32, f64)>,
     old_mixed: f64,
     old_cost: Cost,
     // Kept to not ask for memory again and again.
@@ -154,12 +157,14 @@ impl<'a> State<'a> {
             row_costs: Vec::new(),
             warm_costs: Vec::new(),
             cover_costs: Vec::new(),
+            through_costs: Vec::new(),
             mixed_cost: 0.0,
             old_places: Vec::new(),
             old_pulls: Vec::new(),
             old_rows: Vec::new(),
             old_warm: Vec::new(),
             old_covers: Vec::new(),
+            old_throughs: Vec::new(),
             old_mixed: 0.0,
             old_cost: Cost::default(),
             found: Vec::new(),
@@ -182,6 +187,8 @@ impl<'a> State<'a> {
         s.cost.pulls += s.warm_costs.iter().sum::<f64>();
         s.cover_costs = problem.covers.iter().map(|c| s.cover_cost(c)).collect();
         s.cost.pulls += s.cover_costs.iter().sum::<f64>();
+        s.through_costs = problem.throughs.iter().map(|t| s.through_cost(t)).collect();
+        s.cost.pulls += s.through_costs.iter().sum::<f64>();
         s.mixed_cost = problem.apart.as_ref().map_or(0.0, |a| a.mixed(&s.places));
         s.old_mixed = s.mixed_cost;
         s.cost.pulls += s.mixed_cost;
@@ -352,6 +359,7 @@ impl<'a> State<'a> {
             let at = c.parts.map(|p| if p as usize == i { place } else { self.places[p as usize] });
             c.cost(&problem.parts[c.parts[1] as usize], at[0], at[1])
         }).sum::<f64>();
+        sum += problem.throughs_of[i].iter().map(|&k| self.through_with(&problem.throughs[k as usize], (i, place))).sum::<f64>();
         sum + self.warm_at(i, place) + self.near_edge(i, place) + problem.parts[i].edge.as_ref().map_or(0.0, |e| e.cost(&problem.region, place))
     }
 
@@ -392,6 +400,18 @@ impl<'a> State<'a> {
     fn cover_cost(&self, c: &Cover) -> f64 {
         let [shield, part] = c.parts.map(|p| self.places[p as usize]);
         c.cost(&self.problem.parts[c.parts[1] as usize], shield, part)
+    }
+
+    /// What it costs that a via between two pads has no room.
+    fn through_cost(&self, t: &Through) -> f64 {
+        let i = t.parts[0] as usize;
+        self.through_with(t, (i, self.places[i]))
+    }
+
+    /// The same with one part at another place.
+    fn through_with(&self, t: &Through, moved: (usize, Place)) -> f64 {
+        let place = |part: usize| if part == moved.0 { moved.1 } else { self.places[part] };
+        t.cost(self.problem, t.parts.map(|p| place(p as usize)))
     }
 
     /// What it costs that one part warms another.
@@ -469,6 +489,15 @@ impl<'a> State<'a> {
                 self.cost.pulls += cost - old;
             }
         }
+        for &(part, _) in new {
+            let problem = self.problem;
+            for &k in &problem.throughs_of[part as usize] {
+                let cost = self.through_cost(&problem.throughs[k as usize]);
+                let old = std::mem::replace(&mut self.through_costs[k as usize], cost);
+                self.old_throughs.push((k, old));
+                self.cost.pulls += cost - old;
+            }
+        }
         let (alike, from) = (&self.problem.alike, self.old_rows.len());
         for &r in new.iter().flat_map(|&(part, _)| alike.rows_of(part as usize)) {
             if !self.old_rows[from..].iter().any(|o| o.0 == r) {
@@ -511,6 +540,7 @@ impl<'a> State<'a> {
         self.old_rows.clear();
         self.old_warm.clear();
         self.old_covers.clear();
+        self.old_throughs.clear();
         self.old_mixed = self.mixed_cost;
         self.old_cost = self.cost;
     }
@@ -523,6 +553,9 @@ impl<'a> State<'a> {
         }
         while let Some((k, old)) = self.old_pulls.pop() {
             self.pull_costs[k as usize] = old;
+        }
+        while let Some((k, old)) = self.old_throughs.pop() {
+            self.through_costs[k as usize] = old;
         }
         while let Some((k, old)) = self.old_covers.pop() {
             self.cover_costs[k as usize] = old;

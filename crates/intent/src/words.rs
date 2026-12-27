@@ -38,6 +38,12 @@ impl Words {
         Words { all, whole }
     }
 
+    /// The same name without some of its words.
+    pub fn without(&self, is_out: impl Fn(&str) -> bool) -> Words {
+        let left = self.whole.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !is_out(w));
+        Words::of(&left.collect::<Vec<_>>().join("_"))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.whole.is_empty()
     }

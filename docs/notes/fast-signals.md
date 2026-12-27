@@ -11,6 +11,7 @@ Crate `ecad-classes`. It finds the fast signals of a board, works out how wide t
 - A chip is a memory by its pins, with the names of JEDEC. If its own name is that of a memory (`MT41`), strange pins beside them do not matter. Lowered letters, as in `V_{DD}` of KiCad's own symbols, are put back in the line when `ecad-roles` reads a pin (`markup::level`); 795 of KiCad's 24,908 symbols have such pins. SDRAM, octal memory (HyperRAM), DDR1 to DDR5, LPDDR3 to LPDDR5. Both chips and modules; half bytes of server modules too.
 - `Intent::memories` lists for each: bytes (data, mask, strobe), commands with their clock, channels. A processor or FPGA beside it is not taken for one.
 - Right on vme-wren (DDR4), and on antmicro's `lpddr4-testbed`, `ddr5-testbed` and `ddr5-tester` on GitHub.
+- What a signal goes to counts more than what a pin could be (`ends.rs`): lines from a chip that lead only to lamps, buttons, coils and loudspeakers are slow, whatever the pin is called, and pins that disagree (`SWCLK`, `SWDIO`) are no clock pair. Port F of a PIC (`RF3`) is no antenna. The name of the net still counts most.
 - `Intent::doubts` tells what looks like a memory but was not taken for one. `ecad signals` says it, with what to do. None on the 23 boards that we have here. Pins of an FPGA that start with `IO_` say nothing about what is on them.
 
 ## Commands from chip to chip (`chain.rs` in `ecad-intent`)
