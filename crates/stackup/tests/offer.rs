@@ -104,7 +104,7 @@ fn fast_signals_get_ground_beside_them() {
     assert_eq!(best.order[1], Purpose::Ground);
     let two = offer.with(2);
     assert!(two.why.starts_with("cheaper, but"), "{}", two.why);
-    assert!(two.loses[0].contains("radiate about"), "{:?}", two.loses);
+    assert!(two.loses[0].starts_with("Tracks radiate about"), "{:?}", two.loses);
     assert!(two.loses[1].starts_with("Tracks of USB 3 have to be"), "{:?}", two.loses);
 
     assert_eq!(self::best(&joined(&["GND", "+3V3", "RF_ANT", "RGMII_TXD0"])), 4);

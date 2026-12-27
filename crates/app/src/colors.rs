@@ -296,7 +296,7 @@ impl App {
                 }
             }
             y += rows(all.len());
-            let note = "Colour files of KiCad on this computer are found by themselves.";
+            let note = "Colour files of KiCad on this computer are found automatically.";
             let small = text(theme::SMALL, theme::QUIET);
             y += ui.paragraph(Area::new(at.x, y, at.w, 1e3), note, 17.0, small);
             y - at.y

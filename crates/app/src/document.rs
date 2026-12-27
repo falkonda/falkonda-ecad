@@ -561,6 +561,11 @@ impl Document {
         self.net_names.get(n.0 as usize).map_or("", String::as_str)
     }
 
+    /// A net as people read it.
+    pub(crate) fn net_shown(&self, n: NetId) -> String {
+        crate::facts::connected(self.net_name(n)).into_owned()
+    }
+
     /// The net with this name, as it is read.
     pub(crate) fn net_named(&self, name: &str) -> Option<NetId> {
         let i = self.net_names.iter().position(|n| n == name).filter(|&i| i > 0)?;

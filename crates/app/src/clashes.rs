@@ -299,7 +299,7 @@ fn name_of(doc: &Document, node: NodeId) -> Option<(NodeId, String)> {
             return Some((f.node, "the edge".to_owned()));
         }
     }
-    let of = |what: &str, net: NetId| match doc.net_name(net) {
+    let of = |what: &str, net: NetId| match doc.net_shown(net).as_str() {
         "" => what.to_owned(),
         net => format!("{what} of {net}"),
     };

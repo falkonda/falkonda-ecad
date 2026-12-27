@@ -2,6 +2,7 @@
 
 use crate::app::{App, DIMMED};
 use crate::document::Target;
+use crate::facts::connected;
 use crate::names;
 use crate::theme::{self, Color, Over};
 use crate::ui::Area;
@@ -132,7 +133,7 @@ impl App {
                     along = [sin * self.camera.side(), cos];
                 }
                 let along = upright(along);
-                let net = short(doc.net_name(p.net));
+                let net = &*connected(short(doc.net_name(p.net)));
                 let (f, i) = n.index;
                 let lit = selected.contains(&Target::Part(f))
                     || doc.pad_item(f, i).is_some_and(|i| selected.contains(&Target::Item(i)));
@@ -192,7 +193,7 @@ impl App {
             let Some((a, b)) = inside(on(t.start), on(t.end), screen) else { continue };
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let length = dx.hypot(dy);
-            let name = short(doc.net_name(t.net));
+            let name = &*connected(short(doc.net_name(t.net)));
             let item = doc.first_track + n.index.0;
             let moves = self.moving.as_ref().filter(|m| !m.copy);
             let is_moved = |items: &[u32]| items.binary_search(&item).is_ok();

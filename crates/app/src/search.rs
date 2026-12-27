@@ -152,7 +152,7 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
                     .filter(|&&i| matches!(doc.item(i).source, ecad_scene::Source::Pad { .. }));
                 let entry = Entry {
                     kind: "Net",
-                    title: name.to_owned(),
+                    title: doc.net_shown(net),
                     also: String::new(),
                     note: match pads.count() {
                         1 => "1 pad".to_owned(),
@@ -242,7 +242,7 @@ fn on_pages(doc: &Document, pages: &Pages, query: &str, found: &mut Vec<(i32, En
             });
             let entry = Entry {
                 kind: if net.members.is_empty() { "Net" } else { "Bus" },
-                title: name.to_owned(),
+                title: doc.net_shown(NetId(i)),
                 also: String::new(),
                 note: match (pins.count(), net.members.len()) {
                     (_, n) if n > 0 => format!("{n} nets"),

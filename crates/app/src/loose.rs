@@ -274,7 +274,7 @@ impl App {
         let name = |t: Option<Target>| t.map_or_else(area, |t| doc.place_name(t));
         let (from, to) = (name(ends[0]), name(ends[1]));
         let (net, length) = (
-            doc.net_name(line.net).to_owned(),
+            doc.net_shown(line.net),
             self.unit.length((line.length() / 1e4).round() * 1e4),
         );
         let ends: Vec<Target> = ends.into_iter().flatten().collect();

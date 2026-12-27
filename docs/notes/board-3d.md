@@ -9,6 +9,7 @@ On falkonda main since 2026-12-25: `ecad-solid` (PR 19), `ecad-space` (PR 22), `
 - Modules of Espressif use our body instead of the built-in model of KiCad, which lacks marking and antenna. A model file that the person has still comes first.
 - Pads for springs or clips have no body: all pads lie on the board, `exclude_from_bom` is set, and there is no paste or the name says so (`is_bare` in `made.rs`).
 - `Part::is_guess` says whether a body is an estimate; the window counts only those.
+- A footprint with only pads of the kind `connect` and no paste is copper of the board itself (a plug cut out of the board, a solder bridge) and gets no body (`is_bare` in `made.rs`).
 - `render3d`: wgpu. The board's face is put together per pixel from coverage, so it is sharp at any zoom. 24 pictures are averaged while nothing moves.
 - App: `App::in_space()` says whether 3D is shown, the state is in `App.depth`. The selection is the shared `doc.selection`. A new command that only makes sense on the flat board goes into `Command::is_flat`, and then leaves 3D first. Code that flies the flat camera or draws marks must call `leave_space()` first.
 - PR 61: works with OpenGL too (check with `WGPU_BACKEND=gl`). Do not use `sample_mask` in shaders, it is not valid there. If drawing fails, the app returns to the flat board with a message.
