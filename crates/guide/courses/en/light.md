@@ -27,7 +27,7 @@ text center silk 64,54 LED
 goal: part Device:LED*
 do: place LED
 lesson: schematic
-Press {Part}, or the button here, and search for LED. Click on the page to put it down. Esc puts a tool away.
+Click LED in the list of usual parts, or the button here. Then click on the page to put it down. Esc puts a tool away.
 
 ## Add a resistor
 goal: part Device:R|Device:R_US|Device:R_Small*
@@ -37,9 +37,9 @@ It keeps the LED from burning out. Put it beside the LED. R rotates it while it 
 
 ## Add a connector for the power
 goal: part Connector*:*01x02*|Device:Battery*
-do: place Conn_01x02_Pin
+do: place Conn_01x02
 lesson: power
-Two pins are enough: one for plus, one for minus. A pin header, a screw terminal or a battery will do.
+Two pins are enough: one for plus, one for minus. Wires or a plug go there later. A pin header, a screw terminal or a battery will do.
 
 ## Wire plus to the resistor
 goal: joined Connector*:*|Device:Battery*.* Device:R*.* or joined Connector*:*|Device:Battery*.* Device:LED*.A

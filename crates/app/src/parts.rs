@@ -541,13 +541,22 @@ impl App {
 
     /// Hangs a part on the pointer as soon as the libraries have been read.
     pub(crate) fn take_part(&mut self, id: &str) {
+        self.take_named(id, false);
+    }
+
+    /// The same for one of them, after which the pointer is free again.
+    pub(crate) fn take_one(&mut self, id: &str) {
+        self.take_named(id, true);
+    }
+
+    fn take_named(&mut self, id: &str, once: bool) {
         if self.refuses() {
             return;
         }
         self.ui.unfocus();
         self.choose_part(id.starts_with("power:"));
         if let Some(c) = &mut self.chooser {
-            c.wanted = Some(id.to_owned());
+            (c.wanted, c.once) = (Some(id.to_owned()), once);
         }
         self.take_wanted();
     }

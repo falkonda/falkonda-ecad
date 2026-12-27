@@ -463,7 +463,7 @@ impl App {
                     self.around_panel(Area { h: more.min(rest.h), ..rest });
                 }
             }
-        } else if self.guide.is_open() && self.guide.run().is_some() {
+        } else if self.guide.shown && self.guide.run().is_some() {
             self.tasks(rest);
         } else if sheets.is_some() {
             if is_split {
@@ -541,7 +541,9 @@ impl App {
         let count = own.len();
         let done = own.iter().filter(|&&i| run.done.get(i).is_some_and(|d| *d)).count();
         let head = rest.cut_top(theme::HEAD_ROW);
-        self.ui.head(head, &run.course.title, &format!("{done} of {count} done"));
+        // How far one is comes a moment later than the tasks.
+        let far = self.guide.path().map_or(String::new(), |_| format!("{done} of {count} done"));
+        self.ui.head(head, &run.course.title, &far);
         rest.cut_top(6.0);
         // The pads are drawn with the panel's own colour in them, so the track goes first.
         let mut pads = Vec::new();

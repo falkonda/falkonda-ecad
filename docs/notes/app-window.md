@@ -50,4 +50,5 @@
 - The empty search begins with `search::FIRST`: the way from the first part to the files.
 - New wires keep off the edges of symbols (`ecad_schematic::kept_free`), except those where pins end.
 - A net that nobody named reads as its pin wherever a person sees it: "D1 pin A", not `Net-(D1-A)` (`facts::connected`, `Document::net_shown`). `net_name` stays the name in the file, for looking up and for fields.
+- The start screen without boards of one's own stands in the middle of the window (`welcome.rs`); with them it begins at the top.
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.
