@@ -14,6 +14,8 @@ use std::collections::HashSet;
 const MAX_ERROR: Nm = 10_000;
 /// Between a name and what it stands beside.
 pub(crate) const GAP: Nm = 150_000;
+/// Nearer than this it touches: a check would find it.
+const CLOSE: Nm = 30_000;
 /// And between two names in one line, as they would read as one word.
 const WORD: Nm = 500_000;
 /// Rows of places around a part, each this much further away. The far ones only win if the others are taken.
@@ -237,7 +239,7 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
         for t in f.texts.iter().filter(|t| t.visible && !own_names.contains(&t.node)) {
             for (side, layer) in [Layer::F_SILK, Layer::B_SILK].into_iter().enumerate() {
                 if t.layer == layer {
-                    things[side].push((f.node, item::text(t, &t.text, MAX_ERROR).bounds(), ON_NAME));
+                    things[side].push((f.node, item::text(t, &t.text, MAX_ERROR).bounds().grown(GAP / 2), ON_NAME));
                 }
             }
         }
@@ -246,7 +248,7 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
     for t in board.texts.iter().filter(|t| t.visible) {
         for (side, layer) in [Layer::F_SILK, Layer::B_SILK].into_iter().enumerate() {
             if t.layer == layer {
-                things[side].push((t.node, item::text(t, &t.text, MAX_ERROR).bounds(), ON_NAME));
+                things[side].push((t.node, item::text(t, &t.text, MAX_ERROR).bounds().grown(GAP / 2), ON_NAME));
             }
         }
     }
@@ -285,10 +287,9 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
     let on_board = |r: &Rect| !edge.is_good || corners(r).iter().all(|&c| edge.area.contains(c));
     let choices: Vec<Vec<Choice>> = names.par_iter().map(|n| choices(n, &on_board)).collect();
     let places = choose(&names, &choices);
-    let shown = |i: usize| choices[i][places[i]].room.grown(-GAP / 2);
+    let shown = |i: usize| choices[i][places[i]].room.grown(CLOSE / 2);
     let mut bad = vec![false; names.len()];
     for i in 0..names.len() {
-        // Boxes are larger than what a check compares by the gaps that names keep.
         let own = shown(i);
         bad[i] = choices[i][places[i]].is_bad
             || (0..names.len()).any(|j| j != i && !(bad[j] && j < i) && names[j].is_back == names[i].is_back && common(&own, &shown(j)) > 0.0);
@@ -320,7 +321,8 @@ fn choices(me: &Name, on_board: &dyn Fn(&Rect) -> bool) -> Vec<Choice> {
         let room = shifted(&me.boxes[turned], at);
         let grown = room.grown(GAP / 2);
         let by = if turned % 2 == 0 { pt(WORD, 0) } else { pt(0, WORD) };
-        let shown = room.grown(-GAP / 2);
+        // The things around have half the gap already.
+        let shown = room.grown(CLOSE - GAP / 2);
         let mut cost = extra;
         let mut is_bad = !on_board(&shown);
         for (t, dear) in &me.near {
@@ -353,7 +355,7 @@ fn between(a: &Choice, b: &Choice) -> f64 {
         return 0.0;
     }
     let area = clash(&a.room, &b.apart).max(clash(&b.room, &a.apart));
-    let is_lost = common(&a.room.grown(-GAP / 2), &b.room.grown(-GAP / 2)) > 0.0;
+    let is_lost = common(&a.room.grown(CLOSE / 2), &b.room.grown(CLOSE / 2)) > 0.0;
     ON_NAME * area + if is_lost { LOST } else { 0.0 }
 }
 
