@@ -1,0 +1,111 @@
+# Builds Falkonda-Setup.exe, installs it on Windows and makes a board with it. Runs the tests there too.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: [crates/**, Cargo.lock, .github/workflows/windows.yml]
+  pull_request:
+    paths: [crates/app/windows/**, crates/app/build.rs, crates/app/src/windows.rs, crates/app/src/start.rs, crates/xtask/**, .github/workflows/windows.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  download:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Get Inno Setup
+        run: if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: cargo run -p xtask -- windows-download
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Falkonda-Setup
+          path: target/windows-download/Falkonda-Setup.exe
+          if-no-files-found: error
+
+  # On a computer where nothing was built, as for the people who download it.
+  try:
+    needs: download
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: Falkonda-Setup
+      - name: Install
+        run: |
+          $end = Start-Process .\Falkonda-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log" -Wait -PassThru
+          if ($end.ExitCode) { Get-Content setup.log; exit 1 }
+          Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs\Falkonda" | Select-Object FullName, Length
+          # A new terminal has the folder of the command from here.
+          $path = [Environment]::GetEnvironmentVariable("Path", "User")
+          if ($path -notlike "*\Falkonda\bin*") { echo "not in PATH: $path"; exit 1 }
+          $path -split ";" | Where-Object { $_ } | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Make a board with the command
+        run: |
+          ecad help
+          ecad new blinker/blinker
+          ecad script blinker/blinker.kicad_sch examples/blinker.kern
+          ecad make blinker/blinker.kicad_sch
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem -Recurse blinker | Select-Object FullName, Length
+      - name: Open the window
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $program = "$env:LOCALAPPDATA\Programs\Falkonda\Falkonda.exe"
+          $board = Get-Item blinker\blinker.kicad_pcb
+          Start-Process $program "`"$($board.FullName)`""
+          Start-Sleep 45
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $picture.Save("$pwd\window.png")
+          $own = "$env:APPDATA\ecad"
+          Get-ChildItem -Recurse $own | Select-Object FullName, Length
+          Get-Content "$own\start\*.log", "$own\problem.txt" -ErrorAction SilentlyContinue
+          # The window makes this file once its first picture is on screen.
+          if (!(Test-Path "$own\start\*.shown")) { echo "no picture"; exit 1 }
+          if (!(Get-Process Falkonda -ErrorAction SilentlyContinue)) { echo "it ended"; exit 1 }
+          Stop-Process -Name Falkonda
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window
+          path: window.png
+      - name: Take it away again
+        run: |
+          Start-Process "$env:LOCALAPPDATA\Programs\Falkonda\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 5
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Falkonda\Falkonda.exe") { echo "still there"; exit 1 }
+          $path = [Environment]::GetEnvironmentVariable("Path", "User")
+          if ($path -like "*\Falkonda\bin*") { echo "still in PATH: $path"; exit 1 }
+
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: window
+            what: -p ecad-app
+          - name: the rest
+            what: --workspace --exclude ecad-app
+    name: test (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo test --no-fail-fast ${{ matrix.what }}

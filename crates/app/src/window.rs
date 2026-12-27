@@ -99,6 +99,15 @@ impl Shell {
             let look = wayland::WindowAttributesExtWayland::with_name(look, "ecad-app", "");
             x11::WindowAttributesExtX11::with_name(look, "ecad-app", "ecad-app")
         };
+        #[cfg(windows)]
+        let look = {
+            use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+            let icon = |size| {
+                let size = winit::dpi::PhysicalSize::new(size, size);
+                winit::window::Icon::from_resource(crate::windows::ICON, Some(size)).ok()
+            };
+            look.with_window_icon(icon(32)).with_taskbar_icon(icon(256))
+        };
         let window = Arc::new(on.create_window(look)?);
         let size = window.inner_size();
         let instance =

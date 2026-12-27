@@ -1,3 +1,6 @@
+// Else a black window for text opens too. For terminals there is `ecad`.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use ecad_app::install::Reach;
 use ecad_app::{install, start, window};
 use std::path::{Path, PathBuf};
@@ -53,7 +56,7 @@ fn main() -> ExitCode {
 
 fn put_in_menu(open: bool) -> Result<(), window::Error> {
     if !cfg!(target_os = "linux") {
-        return Err("only Linux has this menu".into());
+        return Err("only Linux has this menu. For Windows there is Falkonda-Setup.exe".into());
     }
     let data = install::data_folder().ok_or("there is no home folder")?;
     let program = install::install(&std::env::current_exe()?, &data)

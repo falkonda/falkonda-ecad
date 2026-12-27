@@ -80,6 +80,12 @@ wgpu = "31"
 winit = "0.30.13"
 zeno = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1"
+
 [dev-dependencies]
 ecad-altium.workspace = true
 png = "0.18"

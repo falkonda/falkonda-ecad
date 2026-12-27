@@ -125,3 +125,5 @@ mod welcome;
 mod whole;
 mod why;
 pub mod window;
+#[cfg(windows)]
+mod windows;

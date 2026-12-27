@@ -1,0 +1,108 @@
+; The installer for Windows, made by `cargo run -p xtask -- windows-download` with Inno Setup 6.
+; For one user, without a password. Designs and settings stay when it is taken away.
+
+#define Name "Falkonda"
+#define Home "https://github.com/roskuttan/falkonda"
+
+[Setup]
+; Never change this: by it an older version is found and replaced.
+AppId={{B6B0C3E4-52D7-4C0B-9C6E-6F1E3F0A7D21}
+AppName={#Name}
+AppVersion={#Version}
+AppVerName={#Name} ({#Build})
+AppPublisher={#Name}
+AppPublisherURL={#Home}
+AppSupportURL={#Home}/issues
+VersionInfoVersion={#Version}
+PrivilegesRequired=lowest
+DefaultDirName={autopf}\{#Name}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+LicenseFile=..\..\..\LICENSE
+SetupIconFile=falkonda.ico
+UninstallDisplayIcon={app}\Falkonda.exe
+UninstallDisplayName={#Name}
+OutputBaseFilename=Falkonda-Setup
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+ChangesAssociations=yes
+ChangesEnvironment=yes
+CloseApplications=yes
+
+[Tasks]
+Name: desktop; Description: "Put an icon on the desktop"; Flags: unchecked
+Name: files; Description: "Open KiCad files with {#Name} on a double click"; Flags: unchecked
+
+[Files]
+Source: "{#Programs}\ecad-app.exe"; DestDir: "{app}"; DestName: "Falkonda.exe"; Flags: ignoreversion
+Source: "{#Programs}\ecad.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "..\..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\Falkonda.exe"; Comment: "Draw schematics, make circuit boards and try them out"
+Name: "{autodesktop}\{#Name}"; Filename: "{app}\Falkonda.exe"; Tasks: desktop
+
+; In the list "Open with" always. KiCad keeps its files unless the user chose otherwise.
+#define Kind(Ending, Words) \
+  'Root: HKA; Subkey: "Software\Classes\Falkonda.' + Ending + '"; ValueType: string; ValueData: "' + Words + '"; Flags: uninsdeletekey' + NewLine + \
+  'Root: HKA; Subkey: "Software\Classes\Falkonda.' + Ending + '\DefaultIcon"; ValueType: string; ValueData: "{app}\Falkonda.exe,0"' + NewLine + \
+  'Root: HKA; Subkey: "Software\Classes\Falkonda.' + Ending + '\shell\open\command"; ValueType: string; ValueData: """{app}\Falkonda.exe"" ""%1"""' + NewLine + \
+  'Root: HKA; Subkey: "Software\Classes\.' + Ending + '\OpenWithProgids"; ValueType: string; ValueName: "Falkonda.' + Ending + '"; ValueData: ""; Flags: uninsdeletevalue' + NewLine + \
+  'Root: HKA; Subkey: "Software\Classes\.' + Ending + '"; ValueType: string; ValueData: "Falkonda.' + Ending + '"; Tasks: files; Flags: uninsclearvalue'
+
+[Registry]
+#emit Kind("kicad_pro", "KiCad project")
+#emit Kind("kicad_sch", "KiCad schematic")
+#emit Kind("kicad_pcb", "KiCad board")
+
+[Run]
+Filename: "{app}\Falkonda.exe"; Description: "Open {#Name}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+{ The command `ecad` works in every terminal once its folder is in the PATH of the user. }
+
+const
+  Settings = 'Environment';
+
+function Folder: String;
+begin
+  Result := ExpandConstant('{app}\bin');
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+var
+  Path: String;
+begin
+  if Step <> ssPostInstall then
+    exit;
+  if not RegQueryStringValue(HKCU, Settings, 'Path', Path) then
+    Path := '';
+  if Pos(';' + Lowercase(Folder) + ';', ';' + Lowercase(Path) + ';') > 0 then
+    exit;
+  if (Path <> '') and (Path[Length(Path)] <> ';') then
+    Path := Path + ';';
+  RegWriteExpandStringValue(HKCU, Settings, 'Path', Path + Folder);
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Path: String;
+  At: Integer;
+begin
+  if Step <> usUninstall then
+    exit;
+  if not RegQueryStringValue(HKCU, Settings, 'Path', Path) then
+    exit;
+  At := Pos(';' + Lowercase(Folder) + ';', ';' + Lowercase(Path) + ';');
+  if At = 0 then
+    exit;
+  Delete(Path, At, Length(Folder) + 1);
+  { It was the last one. }
+  if (At > 1) and (At > Length(Path)) then
+    Delete(Path, Length(Path), 1);
+  RegWriteExpandStringValue(HKCU, Settings, 'Path', Path);
+end;

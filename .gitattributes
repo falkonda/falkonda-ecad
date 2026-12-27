@@ -1,1 +1,3 @@
+# Files stay as they are, also on Windows: tests compare them byte by byte.
+* -text
 *.pack binary
