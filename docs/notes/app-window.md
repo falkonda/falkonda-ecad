@@ -65,7 +65,7 @@
 - "None found" is only said of the board as it is now: until the new check is done the list says that it looks again (`App::is_behind`).
 - What a part keeps free (around an antenna) is drawn up to the board's edge only, as a line out there looks like stray copper (`edges.rs`). Names on tracks keep off printed words (`labels.rs`).
 - The panel for the layers does not count connections: the layouts count those of the ground area too, and two numbers look like a mistake.
-- A card of a layout is called by what it is best at (`strengths` in `lay.rs`: Best, Smallest, Shortest tracks, Fewest vias), and only then by its size, as several often have the same.
+- A card of a layout is called by what it is best at (`strengths` in `lay.rs`: Best, Smallest, Shortest tracks, Fewest vias), and only then by its size, as several often have the same. One that looks like another (every pad within 0.3 mm) is not offered (`looks_like`).
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.
 - Ctrl A takes everything, hidden layers too, and says how much of it is hidden: a board that is moved without its solder mask would be broken. If the whole edge moves along, the router stays out of it (`is_whole` in `aside.rs`), as it only knows the old edge.
 - The list of mistakes says of lengths only the net and how far it is off (`off_words` in `checks.rs`), and the search knows layers by both names.
