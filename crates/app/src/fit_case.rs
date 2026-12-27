@@ -2,20 +2,34 @@
 //! be. A program around this one hands that over, as the case is made there.
 
 use crate::app::App;
-use crate::document::Target;
+use crate::document::{Document, Target};
+use crate::follow::{Followers, Way};
 use crate::layers::Made;
 use crate::shapes::{New, Shaping, draw, outside_of};
-use ecad_arrange::FIELD;
 pub use ecad_arrange::Wish as Place;
 pub use ecad_arrange::wish::Spot;
 use ecad_arrange::wish::wish;
-use ecad_board::{Board, EditError, Footprint};
-use ecad_geom::{MM, Nm};
+use ecad_arrange::{FIELD, Here};
+use ecad_board::{Board, Edit, EditError, Footprint};
+use ecad_geom::{MM, Nm, Pt, Rect, pt};
+use ecad_outline::{Path, find};
+use ecad_roles::{Kind, Roles};
 use ecad_sexpr::NodeId;
 
 const LABEL: &str = "Fit the board to its case";
 /// Sizes that differ by less than this are the same, in millimetres.
 const SAME: f64 = 0.005;
+
+/// A plug that has to be somewhere else.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Plug {
+    /// Its reference.
+    pub part: String,
+    pub to: Place,
+    /// How far it goes along the edge where it is already, to the right or down, seen from the middle
+    /// of the board.
+    pub by: Option<f64>,
+}
 
 /// What a case asks of its board, in millimetres. What it says nothing about stays.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -24,16 +38,114 @@ pub struct Order {
     pub size: Option<[f64; 2]>,
     /// How tall parts may be on the front and on the back.
     pub tall: [Option<f64>; 2],
-    /// Parts by their reference, and where each has to be.
-    pub places: Vec<(String, Place)>,
+    pub plugs: Vec<Plug>,
 }
 
 /// The parts of a board that are to go elsewhere, with their new place.
 fn wanted(board: &Board, order: &Order) -> Vec<(NodeId, String)> {
-    let of = |f: &Footprint| order.places.iter().find(|p| p.0 == f.reference()).map(|p| p.1);
+    let of = |f: &Footprint| order.plugs.iter().find(|p| p.part == f.reference()).map(|p| p.to);
     let has = |f: &Footprint, new: &Place| wish(f).is_some_and(|w| w.as_ref() == Ok(new));
     let all = board.footprints.iter().filter_map(|f| Some((f, of(f)?)));
     all.filter(|(f, new)| !has(f, new)).map(|(f, new)| (f.node, new.to_string())).collect()
+}
+
+/// So near to an edge a screw hole belongs to it, in millimetres or as a part of the board.
+const NEAR: f64 = 10.0;
+const PART: f64 = 0.2;
+/// So near to an edge any other part stands at it.
+const AT: f64 = 1.0;
+
+/// What goes along by itself, each with the way it goes: holes and plugs keep their distance from the
+/// edge they are at, so that the screws of the case and its openings still meet them.
+fn ways(doc: &Document, new: Option<Rect>, order: &Order) -> Vec<(Pt, Vec<NodeId>)> {
+    let old = find(&doc.board).map(|f| f.bounds);
+    let nm = |mm: f64| (mm * f64::from(MM)).round() as Nm;
+    // By how much the edges move that lie before and behind.
+    let goes = |at: [Nm; 2], has: [Nm; 2], gets: [Nm; 2], near: Nm| {
+        let (before, behind) = (at[0] - has[0], has[1] - at[1]);
+        match before.min(behind) {
+            d if d > near => 0,
+            d if d == before => gets[0] - has[0],
+            _ => gets[1] - has[1],
+        }
+    };
+    let roles = Roles::of(&doc.board);
+    let mut all: Vec<(Pt, Vec<NodeId>)> = Vec::new();
+    for (i, f) in doc.board.footprints.iter().enumerate().filter(|(_, f)| !f.locked) {
+        let plug = order.plugs.iter().find(|p| p.part == f.reference());
+        let mut by = pt(0, 0);
+        if let (Some(old), Some(new)) = (old, new) {
+            let body = doc.body(i as u32);
+            let is_hole = roles.parts[i].kind == Kind::MountingHole;
+            let near = |size: i64| match is_hole {
+                true => nm(NEAR).min((size as f64 * PART) as Nm),
+                false => nm(AT),
+            };
+            let (w, h) = old.size();
+            by.x = goes(
+                [body.min.x, body.max.x],
+                [old.min.x, old.max.x],
+                [new.min.x, new.max.x],
+                near(w),
+            );
+            by.y = goes(
+                [body.min.y, body.max.y],
+                [old.min.y, old.max.y],
+                [new.min.y, new.max.y],
+                near(h),
+            );
+        }
+        match plug.map(|p| (p.by, p.to.spot)) {
+            Some((Some(mm), Some(Spot::Edge(edge, _)))) => match edge & 1 {
+                0 => by.y = nm(mm),
+                _ => by.x = nm(mm),
+            },
+            // It goes to another edge, for which somebody has to find room.
+            Some(_) => continue,
+            None => {}
+        }
+        if by == pt(0, 0) {
+            continue;
+        }
+        match all.iter_mut().find(|a| a.0 == by) {
+            Some(a) => a.1.push(f.node),
+            None => all.push((by, vec![f.node])),
+        }
+    }
+    all
+}
+
+/// Moves parts with the tracks that end on them.
+fn shift(doc: &mut Document, by: Pt, nodes: &[NodeId], along: bool) -> Result<(), EditError> {
+    let parts = doc.board.footprints.iter().enumerate().filter(|(_, f)| nodes.contains(&f.node));
+    let parts: Vec<Target> = parts.map(|(i, _)| Target::Part(i as u32)).collect();
+    let mut items = doc.items_of(&parts);
+    items.sort_unstable();
+    let followers = Followers::of(doc, &items);
+    let mut nodes = nodes.to_vec();
+    nodes.extend(followers.carried.iter().map(|&i| doc.node(Target::Item(i))));
+    let way = Way { steps: &[], about: pt(0, 0), by };
+    let put = |e: &mut Edit| -> Result<Option<Vec<NodeId>>, EditError> {
+        followers.apply(e, &way)?;
+        way.apply(e, &nodes)?;
+        Ok(None)
+    };
+    if along { doc.change_along(LABEL, put) } else { doc.change(LABEL, put) }
+}
+
+/// Whether a part lies on another one of the same side.
+fn is_on_another(doc: &Document, part: usize) -> bool {
+    let all = &doc.board.footprints;
+    let body = doc.body(part as u32);
+    let is_on = |(i, f): (usize, &Footprint)| {
+        let other = doc.body(i as u32);
+        let is_apart = body.max.x <= other.min.x
+            || other.max.x <= body.min.x
+            || body.max.y <= other.min.y
+            || other.max.y <= body.min.y;
+        i != part && f.side == all[part].side && !is_apart
+    };
+    all.iter().enumerate().any(is_on)
 }
 
 impl App {
@@ -91,9 +203,9 @@ impl App {
         });
         let had = outside_of(&doc.board);
         let missing: Vec<String> = order
-            .places
+            .plugs
             .iter()
-            .map(|p| p.0.clone())
+            .map(|p| p.part.clone())
             .filter(|r| !doc.board.footprints.iter().any(|f| f.reference() == *r))
             .collect();
 
@@ -148,7 +260,7 @@ impl App {
                 let mut base = Board::clone(&origin.base);
                 fit(&mut base).map(|()| self.place_on(base, origin))
             }
-            _ => self.fit_by_hand(edge.as_ref(), places, &moved, had),
+            _ => self.fit_by_hand(edge.as_ref(), places, order, had),
         };
         if let Err(e) = done {
             return self.tell(format!("{LABEL} did not work: {e}"), true);
@@ -166,15 +278,23 @@ impl App {
         &mut self,
         edge: Option<&New>,
         places: Vec<(NodeId, String)>,
-        moved: &[NodeId],
+        order: &Order,
         had: Vec<NodeId>,
     ) -> Result<(), EditError> {
         let Some(doc) = &mut self.doc else { return Ok(()) };
+        let ways = ways(doc, edge.and_then(|new| new.paths.first()).map(Path::bounds), order);
         if let Some(new) = edge {
             doc.change(LABEL, |e| draw(e, new).map(|(nodes, _)| Some(nodes)))?;
+        }
+        let mut along = edge.is_some();
+        for (by, nodes) in ways {
+            shift(doc, by, &nodes, along)?;
+            along = true;
+        }
+        if along {
             self.after_change();
         }
-        self.write_places(LABEL, places, edge.is_some());
+        self.write_places(LABEL, places, along);
         let Some(doc) = &self.doc else { return Ok(()) };
         if ecad_finish::is_open(&doc.board) {
             self.tell("The board has the size for its case".to_owned(), false);
@@ -183,7 +303,16 @@ impl App {
         let out: Vec<NodeId> =
             outside_of(&doc.board).into_iter().filter(|n| !had.contains(n)).collect();
         let all = doc.board.footprints.iter().enumerate();
-        let all = all.filter(|(_, f)| moved.contains(&f.node) || out.contains(&f.node));
+        // What could not simply go along, or came to stand on something, gets a place around the others.
+        let here = Here::of(&doc.board);
+        let is_wanted = |i: usize, f: &Footprint| {
+            let plug = order.plugs.iter().find(|p| p.part == f.reference());
+            plug.is_some_and(|p| {
+                here.as_ref().is_none_or(|h| !h.holds(f, &p.to)) && p.by.is_none_or(|_| f.locked)
+                    || is_on_another(doc, i)
+            })
+        };
+        let all = all.filter(|(i, f)| is_wanted(*i, f) || out.contains(&f.node));
         let (stay, go): (Vec<_>, Vec<_>) = all.partition(|(_, f)| f.locked);
         let locked: Vec<String> = stay.iter().map(|(_, f)| f.reference().to_owned()).collect();
         let go: Vec<Target> = go.iter().map(|(i, _)| Target::Part(*i as u32)).collect();
