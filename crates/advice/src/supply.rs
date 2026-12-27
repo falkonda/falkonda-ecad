@@ -128,7 +128,10 @@ impl Advisor {
         if others > 0 {
             says += &format!(" The same goes for {}.", count(others, "more supply pin"));
         }
-        let title = format!("{chip} needs a capacitor closer to its supply pin");
+        let title = match self.roles.part(rail.pin).kind {
+            Kind::Diode => format!("The output capacitor is too far from {chip}"),
+            _ => format!("{chip} needs a capacitor closer to its supply pin"),
+        };
         Tip::new("far-capacitor", Level::Advice, title)
             .says(says)
             .basis(Basis::Calculated)
@@ -206,6 +209,28 @@ impl Advisor {
                     is_switching: input.is_some(),
                     nearest: nearest.map(nearest_to),
                 });
+            }
+        }
+        // The output of a converter that steps up, at its diode or at a pin of its own.
+        for b in self.roles.bonds.iter().filter(|b| b.kind == BondKind::HotLoop) {
+            let net = self.net_of(b.to);
+            let is_told = |r: &Rail| r.net == net && r.pin.part == b.to.part;
+            let ends = [Some(b.to), Some(b.from), self.other_pad(b.from)];
+            let is_there = |r: Option<PadRef>| r.is_some_and(|r| self.room.is_inside(at(r)));
+            if self.roles.kind(net) == NetKind::Ground || !ends.into_iter().all(is_there) {
+                continue;
+            }
+            let away = mm(at(b.to), at(b.from));
+            let across = self.other_pad(b.from).map_or(0.0, |g| mm(at(g), at(b.from)));
+            let inductance = self.loop_through(net, [at(b.to), at(b.from)], across);
+            let nearest = Nearest { pad: b.from, away, inductance };
+            // Two capacitors there make one loop, which is as small as that of the nearer one.
+            match out.iter_mut().find(|r| is_told(r)) {
+                Some(rail) if rail.is_switching && rail.nearest.as_ref().is_some_and(|n| n.away > away) => {
+                    rail.nearest = Some(nearest);
+                }
+                Some(_) => {}
+                None => out.push(Rail { net, pin: b.to, is_switching: true, nearest: Some(nearest) }),
             }
         }
         out

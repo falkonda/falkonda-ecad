@@ -8,7 +8,7 @@ use ecad_board::{Board, NetId};
 use ecad_channel::Traffic;
 use ecad_geom::{MM, Pt, Rect};
 use ecad_intent::{Bus, regulator_amps};
-use ecad_roles::{BondKind, PadRef};
+use ecad_roles::{Bond, BondKind, NetKind, PadRef};
 use ecad_poly::{Fit, PolySet};
 use ecad_rules::Item;
 use ecad_shape::item::Outlines;
@@ -74,10 +74,18 @@ pub fn find(advisor: &Advisor, board: &Board, told: &(impl Fn(NetId) -> Option<f
         let value = f.field("Value").unwrap_or_default();
         let facts = ecad_library::facts(value);
         let figure = |key: &str| facts.and_then(|f| f.usual(key).or_else(|| f.most(key)));
-        let hot = roles.bonds.iter().filter(|b| b.kind == BondKind::HotLoop && b.to.part == chip);
+        // With one that steps up, the coil hangs on the input, whose capacitor has a steady current.
+        let input = roles.other_side(bond.from).map(|p| roles.pad(p).net);
+        let is_hot = |b: &&Bond| {
+            let net = roles.pad(b.to).net;
+            b.kind == BondKind::HotLoop && b.to.part == chip && Some(net) != input && roles.kind(net) != NetKind::Ground
+        };
+        let hot = roles.bonds.iter().filter(is_hot);
         let hot = hot.min_by(|a, b| at(a.from).distance(at(bond.to)).total_cmp(&at(b.from).distance(at(bond.to))));
+        let behind = hot.and_then(|h| behind_diode(advisor, h, &at));
         // What the pin jumps to is what the capacitor of the loop holds.
-        let volts = hot.and_then(|h| advisor.intent.net(roles.pad(h.to).net).volts);
+        let holds = behind.as_ref().map(|b| b.0.to).or(hot.map(|h| h.to));
+        let volts = holds.and_then(|h| advisor.intent.net(roles.pad(h).net).volts);
         let hertz = told(net).map(|h| (h, Known::Told)).or_else(|| Some((figure("fsw")?, Known::Named)));
         let (hertz, known) = hertz.unwrap_or((USUAL.0, Known::Guessed));
         let amps = figure("iout").or_else(|| regulator_amps(f));
@@ -133,9 +141,13 @@ pub fn find(advisor: &Advisor, board: &Board, told: &(impl Fn(NetId) -> Option<f
         let (mut around, mut highest) = (0.0, 0.0f64);
         if let Some(h) = hot {
             let mut way = vec![at(h.from), at(h.to)];
+            let mut is_closed = h.back.is_some();
             if let Some((own, chip)) = h.back {
                 way.insert(0, at(own));
                 way.push(at(chip));
+            } else if let Some((capacitor, ground)) = behind {
+                way = [ground.from, capacitor.from, capacitor.to, h.from, h.to, ground.to].map(&at).to_vec();
+                is_closed = true;
             }
             let current = Complex::from(amps.unwrap_or(USUAL.2));
             let mut flow = |a: Pt, b: Pt, more: f64| {
@@ -152,7 +164,7 @@ pub fn find(advisor: &Advisor, board: &Board, told: &(impl Fn(NetId) -> Option<f
             let (first, last) = (way[0], way[way.len() - 1]);
             around += first.distance(last) / f64::from(MM);
             let layer = if is_front { 0 } else { layers.len() - 1 };
-            if h.back.is_some() && advisor.is_filled(layer, middle(Rect::of([first, last]))) {
+            if is_closed && advisor.is_filled(layer, middle(Rect::of([first, last]))) {
                 flow(last, first, 0.0);
             }
         }
@@ -162,13 +174,25 @@ pub fn find(advisor: &Advisor, board: &Board, told: &(impl Fn(NetId) -> Option<f
             source,
             amps: amps.unwrap_or(USUAL.2),
             is_known: amps.is_some(),
-            with: hot.map(|h| h.from.part),
+            with: behind.map(|b| b.0.from.part).or(hot.map(|h| h.from.part)),
             around,
             drivers,
             height: highest * 1e3,
         });
     }
     out
+}
+
+/// The capacitor behind the diode of a converter that steps up, where the current goes on: how it is joined to
+/// the diode, and to the ground of the chip. The one with the smallest loop, if there are several.
+fn behind_diode(advisor: &Advisor, diode: &Bond, at: &impl Fn(PadRef) -> Pt) -> Option<(Bond, Bond)> {
+    let bonds = || advisor.roles.bonds.iter().filter(|b| b.kind == BondKind::HotLoop).copied();
+    let capacitors = bonds().filter(|b| b.to.part == diode.from.part);
+    let loops = capacitors.filter_map(|c| {
+        Some((c, bonds().find(|b| b.from.part == c.from.part && b.to.part == diode.to.part)?))
+    });
+    let long = |(c, g): &(Bond, Bond)| at(c.from).distance(at(c.to)) + at(g.from).distance(at(g.to));
+    loops.min_by(|a, b| long(a).total_cmp(&long(b)))
 }
 
 /// An area of so many square metres that jumps by some volts.
