@@ -53,6 +53,7 @@
 - The start screen without boards of one's own stands in the middle of the window (`welcome.rs`); with them it begins at the top.
 - Grounds that a file gives sheets, symbols and notes (white, yellow) keep only a tint in dark colours (`below_light` in `look.rs`), as the words on them are light there. The choice of layers always shows what the board has and what is best; the rest gives way.
 - The first sheet is shown under the design's name (`pages::sheet_name`), not as "Root" as in the files. The search finds it under both.
+- The list of mistakes: those of a kind go by name (R9 before R10), each line says which pad (`name_of`), nets and layers have their plain names (`plain::item`).
 - The row of steps gives way in two stages (`jobs::Fit`): first the arrows go and the names move together, and only below about 700 points the names of the other steps.
 - The smallest window is 720 × 480 points (`window.rs`): look at each dialog there. What needs more scrolls between a title and buttons that stay (`Ui::begin_clip` with `scrolled`, as in Preferences).
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.
