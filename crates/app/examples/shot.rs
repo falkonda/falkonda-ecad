@@ -1,13 +1,13 @@
 //! Runs the app without a window and saves what it shows.
 //!
 //! `shot BOARD WIDTH HEIGHT SCALE STEP...` where a step is one of
-//! `at X Y`, `press`, `release`, `click`, `middle`, `wheel N`, `key NAME`, `type TEXT`, `new FOLDER/NAME`, `drop FILE`,
+//! `at X Y`, `press`, `release`, `click`, `middle`, `wheel N`, `key NAME`, `do COMMAND`, `type TEXT`, `new FOLDER/NAME`, `drop FILE`,
 //! `ctrl`, `shift`, `alt`, `up`, `wait SECONDS`, `sleep SECONDS` for work in the background, `models` until all 3D models
 //! are read, `router` until the router is done, `whole` until the whole board is made, `power` until the simulation is, `layouts` until those to choose from are known, `layout N` to take one, `live` until the board runs, `save FILE`, `time`, and `took` for the step before
 //! it. `strip X Y WIDTH HEIGHT N SECONDS` takes N pictures of a place while something moves, and `sheet FILE` saves
 //! all strips below each other. Places are in points.
 
-use ecad_app::app::{App, Request};
+use ecad_app::app::{App, Command, Request};
 use ecad_app::gpu::Stage;
 use ecad_app::input::{Button, Event, Key, Mods};
 use std::sync::Arc;
@@ -103,6 +103,12 @@ fn main() -> Outcome<()> {
             "type" => run.send(Event::Text(next()?.to_owned())),
             "key" => run.send(Event::Key(key(next()?)?)),
             "keyup" => run.send(Event::KeyUp(key(next()?)?)),
+            "do" => {
+                let name = next()?;
+                let command = Command::ALL.iter().find(|c| format!("{c:?}") == name);
+                run.app.run(*command.ok_or("no such command")?);
+                run.settle(0.5);
+            }
             "drop" => run.send(Event::File(next()?.into())),
             "new" => run.send(Event::Create(next()?.into())),
             "sleep" => {

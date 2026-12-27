@@ -1123,9 +1123,13 @@ impl App {
             Command::Variants => self.open_variants(),
             Command::Usual => self.usual_footprints(),
             Command::Check => {
+                let was_whole = self.sees_all();
                 self.checks.open = !self.checks.open;
                 if self.checks.open {
                     self.close_beside(Command::Check);
+                }
+                if was_whole && !self.sees_all() {
+                    self.run(Command::Fit);
                 }
             }
             Command::Simulate => self.power_up_or_not(),

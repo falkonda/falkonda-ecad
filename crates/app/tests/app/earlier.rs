@@ -78,6 +78,12 @@ fn a_board_that_a_new_layout_replaced_comes_back() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// All files below a folder, to see what happened where nobody can look.
+fn files_in(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let all = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
+    all.flat_map(|p| if p.is_dir() { files_in(&p) } else { vec![p] }).collect()
+}
+
 #[test]
 fn small_changes_are_kept_without_words() {
     let folder = folder("small");
@@ -114,7 +120,8 @@ fn a_schematic_comes_back_and_what_was_there_stays_in_the_list() {
     assert_eq!(symbols(&p), all);
     assert!(p.doc().is_unsaved());
     let store = p.app.store.clone().unwrap();
-    assert_eq!(store.versions(&path).len(), 2);
+    let kept: Vec<_> = store.versions(&path).iter().map(|v| (v.then(), v.age())).collect();
+    assert_eq!(kept.len(), 2, "{kept:?}, {}, {:?}", p.notice(), files_in(&folder.join("kept")));
     p.command('s');
     assert_eq!(p.app.question, None);
     assert!(!p.doc().is_unsaved(), "{}", p.notice());

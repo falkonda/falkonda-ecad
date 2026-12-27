@@ -328,18 +328,29 @@ struct Shown {
 /// One job in the row, as it is drawn.
 struct Tab {
     job: Job,
-    state: State,
+    sign: Option<Sign>,
     /// It is what one is at.
     is_at: bool,
-    is_done: bool,
     named: bool,
-    note: String,
     w: f32,
 }
 
-/// Beside the words of a job, and for the tick before them.
+/// How far a job is, as a shape and not only as a colour.
+#[derive(Clone, Copy)]
+enum Sign {
+    Done,
+    /// Something is open.
+    Open,
+    /// The board runs.
+    On,
+    /// Its turn has not come.
+    Ahead,
+}
+
+/// Beside the words of a job, and for the sign before them, which is always there. So nothing moves when
+/// something is done or open: one would click on the wrong job.
 const GAP: f32 = 10.0;
-const SIGN: f32 = 19.0;
+const SIGN: f32 = 18.0;
 
 fn name_style() -> TextStyle {
     text(theme::BODY, theme::TEXT).medium()
@@ -409,38 +420,50 @@ impl App {
             (false, now) => s.stage.is_some() && s.stage == now,
         };
         let mut tabs = Vec::new();
-        // As much as fits: all names and notes, then the note of the current one alone, then no
-        // notes, then only signs for the others.
-        for tight in 0..4 {
+        // All names if they fit, else only signs for the others. What is open is said in the list.
+        for tight in [false, true] {
             tabs.clear();
             let mut whole = 0.0;
             for s in &all {
                 let is_at = is_at(s);
-                let named = tight < 3 || is_at || s.job == Job::More;
-                let noted = tight == 0 || tight == 1 && is_at;
-                let note = if noted { s.note.clone() } else { String::new() };
-                let is_done = s.state == State::Done;
+                let named = !tight || is_at || s.job == Job::More;
                 let mut w = 2.0 * GAP + 4.0;
-                if is_done {
+                if s.job != Job::More {
                     w += SIGN;
                 }
                 if named {
                     w += self.ui.width(s.job.name(), name_style().semibold()) + 14.0;
                 }
-                if !note.is_empty() {
-                    w += self.ui.width(&note, text(theme::SMALL, theme::QUIET)) + 6.0;
-                }
                 whole += w;
-                tabs.push(Tab { job: s.job, state: s.state, is_at, is_done, named, note, w });
+                let sign = match s.state {
+                    _ if s.job == Job::More => None,
+                    State::Done => Some(Sign::Done),
+                    State::Open => Some(Sign::Open),
+                    _ if !s.note.is_empty() => Some(Sign::On),
+                    _ => Some(Sign::Ahead),
+                };
+                tabs.push(Tab { job: s.job, sign, is_at, named, w });
             }
-            if whole <= room || tight == 3 {
+            if whole <= room || tight {
                 return (tabs, whole);
             }
         }
         (tabs, 0.0)
     }
 
-    /// The jobs in a row, those that are done with a tick.
+    fn sign(&mut self, at: Area, sign: Sign) {
+        let dot = |d: f32| Area::new(at.x + (at.w - d) / 2.0, at.y + (at.h - d) / 2.0, d, d);
+        match sign {
+            Sign::Done => self.ui.icon(at, Icon::Check, 13.0, theme::QUIET),
+            Sign::Open => {
+                self.ui.frame(dot(9.0), 4.5, theme::WARNING.fade(0.25), theme::WARNING);
+            }
+            Sign::On => self.ui.fill(dot(8.0), 4.0, self.ui.light),
+            Sign::Ahead => self.ui.frame(dot(9.0), 4.5, theme::HEAD, theme::FAINT),
+        }
+    }
+
+    /// The jobs in a row, each with the sign how far it is.
     pub(crate) fn jobs_row(&mut self, area: Area) {
         self.jobs.places.clear();
         if area.w <= 0.0 || area.h <= 0.0 {
@@ -466,21 +489,15 @@ impl App {
                 self.ui.fill(Area { y: own.bottom() - 2.0, h: 2.0, ..own }, 0.0, theme::TEXT);
             }
             let mut inner = own.inset(GAP, 0.0);
-            if tab.is_done {
-                self.ui.icon(inner.cut_left(14.0), Icon::Check, 13.0, theme::QUIET);
-                inner.cut_left(SIGN - 14.0);
+            if let Some(sign) = tab.sign {
+                self.sign(inner.cut_left(12.0), sign);
+                inner.cut_left(SIGN - 12.0);
             }
             let color = if tab.is_at { theme::TEXT } else { theme::QUIET.mix(theme::TEXT, lit) };
             let style = TextStyle { color, ..name_style() };
             let style = if tab.is_at { style.semibold() } else { style };
             if tab.named {
                 let used = self.ui.text(inner, Side::Left, tab.job.name(), style);
-                inner.cut_left(used + 6.0);
-            }
-            if !tab.note.is_empty() {
-                let is_open = tab.state == State::Open && !tab.is_done;
-                let color = if is_open { theme::WARNING } else { theme::QUIET };
-                let used = self.ui.text(inner, Side::Left, &tab.note, text(theme::SMALL, color));
                 inner.cut_left(used + 6.0);
             }
             if tab.named {

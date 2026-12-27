@@ -206,9 +206,17 @@ fn age(t: SystemTime) -> u64 {
 
 /// The same file has the same name from every folder and through links.
 fn whole(path: &Path) -> PathBuf {
+    // A file that is being replaced, or is not there yet, still has its folder.
+    let by_folder = || {
+        let (folder, name) = (path.parent()?, path.file_name()?);
+        let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
+        Some(fs::canonicalize(folder).ok()?.join(name))
+    };
     fs::canonicalize(path)
-        .or_else(|_| std::path::absolute(path))
-        .unwrap_or_else(|_| path.to_owned())
+        .ok()
+        .or_else(by_folder)
+        .or_else(|| std::path::absolute(path).ok())
+        .unwrap_or_else(|| path.to_owned())
 }
 
 /// FNV-1a. The names have to be the same in every version of this program.
@@ -229,12 +237,17 @@ fn number(list: &Path) -> Option<u64> {
     list.file_stem()?.to_str()?.parse().ok()
 }
 
-fn read_all(folder: &Path) -> Vec<Version> {
+/// The versions as files, the one kept last first.
+fn lists(folder: &Path) -> Vec<PathBuf> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
     let mut lists: Vec<_> =
         files.filter(|p| p.extension().is_some_and(|e| e == "version")).collect();
     lists.sort_by_key(|p| std::cmp::Reverse(number(p)));
-    lists.iter().filter_map(|l| understand(l)).collect()
+    lists
+}
+
+fn read_all(folder: &Path) -> Vec<Version> {
+    lists(folder).iter().filter_map(|l| understand(l)).collect()
 }
 
 fn understand(list: &Path) -> Option<Version> {
@@ -270,6 +283,11 @@ fn thin_out(folder: &Path) {
         if (taken.insert(slot) || i < NEWEST) && stay.len() < MOST {
             stay.insert(i);
         }
+    }
+    // One that cannot be read right now may be fine later, so what it needs has to stay.
+    let is_new = |l: &PathBuf| fs::metadata(l).and_then(|m| m.modified()).is_ok_and(|t| age(t) < DAY);
+    if lists(folder).iter().filter(|l| !all.iter().any(|v| v.list == **l)).any(is_new) {
+        return;
     }
     let mut used = HashSet::new();
     for (i, v) in all.iter().enumerate() {

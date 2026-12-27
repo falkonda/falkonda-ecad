@@ -90,6 +90,7 @@ mod page_facts;
 pub mod pages;
 mod panels;
 mod parts;
+mod plain;
 mod plans;
 mod plot;
 pub mod power;
