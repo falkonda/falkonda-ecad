@@ -11,7 +11,7 @@ use crate::blocks::Blocks;
 use crate::bring::Bringing;
 use crate::camera::{Camera, Insets, Point, Pose};
 use crate::carry::Carry;
-use crate::checks::Checks;
+use crate::checks::{Checks, is_blank};
 use crate::colors::Colors;
 use crate::compare::{Along, Compared};
 use crate::desk::Beside;
@@ -1011,6 +1011,9 @@ impl App {
         if !command.only_looks() && !self.on_schematic() && self.whole_is_in_the_way() {
             return;
         }
+        if self.lacks_a_board(command) {
+            return;
+        }
         if command != Command::What {
             self.stop_asking();
         }
@@ -1202,6 +1205,25 @@ impl App {
         self.camera.flip();
         let now = self.camera.to_screen(under);
         self.camera.pan([middle[0] - now[0], middle[1] - now[1]]);
+    }
+
+    /// Says it where a command would do its work on nothing.
+    fn lacks_a_board(&mut self, command: Command) -> bool {
+        use Command::*;
+        if !matches!(command, Route | Arrange | Fill | Make | Space) || self.in_space() {
+            return false;
+        }
+        let Some(board) = self.halves().find(|d| !d.is_schematic()) else { return false };
+        if !is_blank(&board.board) {
+            return false;
+        }
+        let has_parts = self.halves().filter_map(|d| d.pages.as_ref()).any(|p| !p.design.parts.is_empty());
+        let words = match has_parts {
+            true => format!("The board is still empty. {} makes it from the schematic", self.keys_for(Whole)),
+            false => "The board is still empty. Begin with a part in the schematic".to_owned(),
+        };
+        self.tell(words, false);
+        true
     }
 
     fn select_net(&mut self) {

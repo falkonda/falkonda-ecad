@@ -800,3 +800,19 @@ fn a_whole_board_moves_as_it_is() {
     assert!(by.x > 4_000_000 && by.y > 2_000_000, "{by:?}");
     assert_eq!(after, before.iter().map(|b| *b + by).collect::<Vec<_>>());
 }
+
+#[test]
+fn an_empty_board_stays_as_it_is() {
+    let empty = r#"(kicad_pcb (version 20240108) (generator "test")
+      (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (net 0 ""))"#;
+    let mut p = Person::at(Document::new("board.kicad_pcb".into(), Board::parse(empty).unwrap()));
+    for command in [Command::Route, Command::Arrange, Command::Fill, Command::Make, Command::Space] {
+        p.app.notice = None;
+        p.app.run(command);
+        p.wait(0.1);
+        let says = p.app.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default();
+        assert!(says.starts_with("The board is still empty"), "{command:?}: {says}");
+        assert!(!p.app.in_space() && p.app.doubts().is_none());
+    }
+    assert!(!p.app.is_unsaved(), "nothing was changed");
+}
