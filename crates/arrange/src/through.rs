@@ -1,11 +1,12 @@
 //! Room for the vias between the two sides. A small part right behind the pin that it is connected to has
 //! the shortest way there is, but none that can be made, as its pad is where the via would have to go.
 //! And behind a chip with a field of pins, parts belong behind those that need no via of their own.
+//! Beside that, the room that weak signals need around the coils of converters.
 
-use crate::problem::{Part, PinShape, Problem};
+use crate::problem::{Part, PinShape, Problem, Pull};
 use ecad_congest::Layout;
-use ecad_geom::{Nm, Pt, Rect};
-use ecad_roles::Kind;
+use ecad_geom::{MM, Nm, Pt, Rect};
+use ecad_roles::{BondKind, Kind};
 
 /// What it costs, in millimetres of track, if two pads of a net cover each other.
 const BEHIND: f64 = 15.0;
@@ -15,6 +16,11 @@ const IN_THE_WAY: f64 = 5.0;
 const MANY: usize = 12;
 /// Chips with fewer pins have them at their sides, where tracks get out without a via.
 const FIELD: usize = 40;
+
+/// What it costs if a part with a weak signal touches the coil of a converter that is not its own. It falls to
+/// nothing over so many millimetres, on both sides of the board, as the field goes through it.
+const LOUD: f64 = 12.0;
+const QUIET: f64 = 5.5;
 
 /// Two parts that can be on different sides, and pads of theirs that keep vias from having room.
 #[derive(Clone, Debug)]
@@ -29,6 +35,23 @@ pub enum Way {
     Pair([u32; 2]),
     /// Pins of the first part that carry signals. The second one is a small part.
     Field(Vec<u32>),
+    /// The first part carries a weak signal, and the second one is a coil that is switched.
+    Quiet,
+}
+
+/// Parts with weak signals and the coils that do not belong to them. A regulator listens beside its own coil,
+/// there is no other way.
+pub(crate) fn quiet(parts: &[Part], pulls: &[Pull]) -> Vec<Through> {
+    let of = |kinds: &'static [BondKind]| pulls.iter().filter(move |p| kinds.contains(&p.kind)).map(|p| p.parts);
+    let mut weak: Vec<[u32; 2]> = of(&[BondKind::Clock, BondKind::Sensitive]).collect();
+    weak.sort_unstable();
+    weak.dedup_by_key(|w| w[0]);
+    let mut coils: Vec<[u32; 2]> = of(&[BondKind::Switching]).collect();
+    coils.sort_unstable();
+    coils.dedup_by_key(|c| c[0]);
+    let pairs = weak.iter().flat_map(|w| coils.iter().filter(|c| c[1] != w[1] && c[0] != w[0]).map(|c| [w[0], c[0]]));
+    let pairs = pairs.filter(|p| p.iter().any(|&i| !parts[i as usize].is_fixed));
+    pairs.map(|parts| Through { parts, kind: Way::Quiet }).collect()
 }
 
 /// `pins_of`: the pins of each net, and `owner` the part of each pin and its place there.
@@ -56,7 +79,7 @@ pub(crate) fn throughs(parts: &[Part], layout: &Layout, pins_of: &[Vec<u32>], ow
         }
     }
     for (chip, pins) in signals.into_iter().enumerate() {
-        if parts[chip].kind != Kind::Chip || parts[chip].pads.len() < FIELD || !has_field(&parts[chip]) {
+        if !is_dense(&parts[chip]) {
             continue;
         }
         // The two rows at each side get out between the others on their own side of the board.
@@ -77,6 +100,11 @@ pub(crate) fn throughs(parts: &[Part], layout: &Layout, pins_of: &[Vec<u32>], ow
 fn from_side(at: Pt, r: &Rect) -> f64 {
     let near = [at.x - r.min.x, r.max.x - at.x, at.y - r.min.y, r.max.y - at.y];
     f64::from(near.into_iter().min().unwrap_or(0))
+}
+
+/// Whether a chip has so many pins, and in rows behind each other, that tracks need all the room around it.
+pub(crate) fn is_dense(p: &Part) -> bool {
+    p.kind == Kind::Chip && p.pads.len() >= FIELD && has_field(p)
 }
 
 /// Whether many pins of a chip are far from its sides.
@@ -100,6 +128,12 @@ impl Through {
         let [a, b] = [0, 1].map(|k| problem.shape(self.parts[k] as usize, at[k]));
         let (by, via) = (at[0].at - at[1].at, f64::from(problem.via_size));
         match &self.kind {
+            Way::Quiet => {
+                let far = |a_min: Nm, a_max: Nm, b_min: Nm, b_max: Nm| f64::from((b_min - a_max).max(a_min - b_max).max(0)) / f64::from(MM);
+                let (p, q) = (a.copper, b.copper);
+                let gap = far(p.min.x + by.x, p.max.x + by.x, q.min.x, q.max.x).hypot(far(p.min.y + by.y, p.max.y + by.y, q.min.y, q.max.y));
+                LOUD * (1.0 - gap / QUIET).max(0.0)
+            }
             Way::Pair([p, q]) => {
                 let gap = gap(&a.pins[*p as usize], &b.pins[*q as usize], by);
                 gap.map_or(0.0, |g| BEHIND * (1.0 - g / via).max(0.0))

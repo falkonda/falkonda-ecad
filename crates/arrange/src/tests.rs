@@ -1365,3 +1365,101 @@ fn parts_on_the_back_leave_room_for_vias() {
         }
     }
 }
+
+#[test]
+fn a_new_board_ends_below_an_antenna() {
+    // The first 6 mm of the module are its antenna. Areas of footprints are drawn where they are on the board.
+    let name = r#"(property "Reference" "U1""#;
+    let area = r#"(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) (copperpour not_allowed) (footprints allowed))
+        (polygon (pts (xy 51 -5) (xy 69 -5) (xy 69 1) (xy 51 1))))"#;
+    let text = new_board().doc.write(Default::default());
+    let at = text.find(name).unwrap();
+    let mut board = Board::parse(format!("{}{area}{}", &text[..at], &text[at..])).unwrap();
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    assert!(best.no_room.is_empty());
+    let edge = best.outline.as_ref().unwrap().bounds;
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    let u1 = board.footprints.iter().find(|f| f.reference() == "U1").unwrap();
+    let outside = |y: i32| {
+        let p = u1.transform.apply(pt(0, y * MM));
+        (edge.min.x - p.x).max(p.x - edge.max.x).max(edge.min.y - p.y).max(p.y - edge.max.y)
+    };
+    assert!((5 * MM..=6 * MM + MM / 4).contains(&outside(-15)), "{} of the antenna is over the edge", outside(-15));
+    for p in &u1.pads {
+        assert!(edge.grown(-MM / 4).contains(p.position), "a pad is over the edge");
+    }
+    // It counts as at the edge once the outline is drawn.
+    let review = review::review(&board, Roles::of(&board));
+    assert!(review.of(review::Habit::Openings).unwrap().remarks.is_empty());
+}
+
+#[test]
+fn words_of_two_buttons_are_not_mixed_up() {
+    // The way of the word beside the second button is nearly as near to the first.
+    let button = |name: &str, x: i32, net: &str| format!(
+        r#"(footprint "Button_Switch_SMD:SW_SPST_TL3342" (layer "F.Cu") (at {x} 10) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "SW_Push" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+        (pad "1" smd rect (at -3 0) (size 1 1) (layers "F.Cu") (net "{net}")) (pad "2" smd rect (at 3 0) (size 1 1) (layers "F.Cu") (net "GND")))"#);
+    let pull = |name: &str, x: i32, net: &str| format!(
+        r#"(footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at {x} 2) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "10k" (at 0 0 0) (layer "F.Fab"))
+        (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "{net}")) (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "+3V3")))"#);
+    let mut board = Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {}{}{}{})"#, pull("R1", 10, "CHIP_PU"), pull("R2", 21, "BOOT"), button("SW1", 10, "CHIP_PU"), button("SW2", 21, "BOOT")
+    )).unwrap();
+    print_words(&mut board);
+    let far = |word: &str, x: i32| {
+        let t = board.texts.iter().find(|t| t.text == word).unwrap();
+        let ink = ecad_shape::item::text(t, &t.text, 10_000).bounds();
+        let d = |a: i32, b: i32, lo: i32, hi: i32| f64::from((lo - b).max(a - hi).max(0));
+        d(ink.min.x, ink.max.x, (x - 3) * MM, (x + 3) * MM).hypot(d(ink.min.y, ink.max.y, 7 * MM, 13 * MM)) / 1e6
+    };
+    assert!(far("RESET", 21) > 2.0 * far("RESET", 10), "{} {}", far("RESET", 21), far("RESET", 10));
+    assert!(far("BOOT", 10) > 2.0 * far("BOOT", 21), "{} {}", far("BOOT", 10), far("BOOT", 21));
+}
+
+#[test]
+fn every_lamp_of_a_new_board_says_what_it_shows() {
+    let lamp = |i: usize, net: &str| format!(
+        r#"(footprint "LED_SMD:LED_0603" (layer "F.Cu") (at -20 5) (property "Reference" "D{i}" (at 0 -1.5 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)))) (property "Value" "red" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -1.5 -0.75) (end 1.5 0.75) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+        (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "{net}") (pinfunction "K")) (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "+3V3") (pinfunction "A")))"#);
+    // The chip that switches them.
+    let pads: String = ["CHRG", "STDBY", "STATUS", "GND", "+3V3"].iter().enumerate()
+        .map(|(i, n)| format!(r#"(pad "{}" smd rect (at {} 0) (size 0.6 1.2) (layers "F.Cu") (net "{n}") (pinfunction "{n}"))"#, i + 1, i as f64 - 2.0)).collect();
+    let chip = format!(r#"(footprint "Package_SO:SOIC" (layer "F.Cu") (at -20 5) (property "Reference" "U1" (at 0 0) (layer "F.Fab")) (property "Value" "x" (at 0 0) (layer "F.Fab"))
+        (fp_rect (start -3 -1.5) (end 3 1.5) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")) {pads})"#);
+    let all: String = ["CHRG", "STDBY", "STATUS"].iter().enumerate().map(|(i, n)| lamp(i + 1, n)).collect::<String>() + &chip;
+    let (mut board, found) = placed(heap((0.0, 0.0), false, 30, &all));
+    assert!(found.no_room.is_empty());
+    print_words(&mut board);
+    let mut words: Vec<&str> = board.texts.iter().map(|t| t.text.as_str()).collect();
+    words.sort_unstable();
+    assert_eq!(words, ["CHRG", "STATUS", "STDBY"]);
+}
+
+#[test]
+fn a_crystal_keeps_away_from_the_coil_of_a_converter() {
+    let part = |lib: &str, name: &str, value: &str, half: f64, pads: &[(&str, f64, f64, &str, &str)]| {
+        let pads: String = pads.iter().map(|(n, x, y, net, pin)| format!(r#"(pad "{n}" smd rect (at {x} {y}) (size 0.8 0.6) (layers "F.Cu") (net "{net}") (pinfunction "{pin}"))"#)).collect();
+        format!(r#"(footprint "{lib}" (layer "F.Cu") (at -20 5) (property "Reference" "{name}" (at 0 0) (layer "F.Fab")) (property "Value" "{value}" (at 0 0) (layer "F.Fab"))
+            (fp_rect (start -{half} -{half}) (end {half} {half}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")) {pads})"#)
+    };
+    let converter = part("Package_TO_SOT_SMD:SOT-23-6", "U2", "TPS54331", 1.8, &[
+        ("1", -1.1, -1.0, "GND", "GND"), ("2", -1.1, 0.0, "SW", "SW"), ("3", -1.1, 1.0, "+5V", "VIN"), ("4", 1.1, 1.0, "+3V3", "FB"),
+    ]) + &part("Inductor_SMD:L_4x4", "L1", "4.7uH", 2.2, &[("1", -1.6, 0.0, "SW", "1"), ("2", 1.6, 0.0, "+3V3", "2")]);
+    let text = board().doc.write(Default::default());
+    // Hardly more room than the parts need.
+    let text = text.replace("(end 40 30)", "(end 21 16)").replace("(at 35 15 90)", "(at 17 8 90)").replace("(at 20 15)", "(at 10 1)");
+    let end = text.rfind(')').unwrap();
+    let (board, _) = placed(Board::parse(format!("{}{converter})", &text[..end])).unwrap());
+    let problem = Problem::new(&board, Roles::of(&board), &Options::default());
+    let names = |t: &through::Through| t.parts.map(|p| problem.parts[p as usize].reference.clone());
+    let pair = problem.throughs.iter().find(|t| matches!(t.kind, through::Way::Quiet) && names(t) == ["Y1", "L1"]).unwrap();
+    let at = |x: i32| Place { at: pt(x * MM, 0), pose: 0 };
+    let cost = |x: i32| pair.cost(&problem, [at(0), at(x)]);
+    assert!(cost(3) > 5.0 && cost(5) < cost(3) && cost(9) == 0.0, "{} {} {}", cost(3), cost(5), cost(9));
+    // And in the places that were found.
+    let now = pair.parts.map(|p| problem.parts[p as usize].start);
+    assert!(pair.cost(&problem, now) < 2.0);
+}

@@ -13,7 +13,7 @@ const NEAR: f64 = 1.5;
 /// Closer than this is in line.
 const SAME: Nm = 1_000;
 /// What a pair in line is worth in track, compared with the size of a typical part.
-const WORTH: f64 = 0.6;
+const WORTH: f64 = 0.8;
 const OVERLAP: f64 = 1e5;
 
 struct Lines {
