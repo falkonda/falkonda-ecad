@@ -1368,10 +1368,10 @@ fn parts_on_the_back_leave_room_for_vias() {
 
 #[test]
 fn a_new_board_ends_below_an_antenna() {
-    // The first 6 mm of the module are its antenna.
+    // The first 6 mm of the module are its antenna. Areas of footprints are drawn where they are on the board.
     let name = r#"(property "Reference" "U1""#;
     let area = r#"(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) (copperpour not_allowed) (footprints allowed))
-        (polygon (pts (xy -9 -15) (xy 9 -15) (xy 9 -9) (xy -9 -9))))"#;
+        (polygon (pts (xy 51 -5) (xy 69 -5) (xy 69 1) (xy 51 1))))"#;
     let text = new_board().doc.write(Default::default());
     let at = text.find(name).unwrap();
     let mut board = Board::parse(format!("{}{area}{}", &text[..at], &text[at..])).unwrap();
@@ -1400,9 +1400,12 @@ fn words_of_two_buttons_are_not_mixed_up() {
         r#"(footprint "Button_Switch_SMD:SW_SPST_TL3342" (layer "F.Cu") (at {x} 10) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "SW_Push" (at 0 0 0) (layer "F.Fab"))
         (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
         (pad "1" smd rect (at -3 0) (size 1 1) (layers "F.Cu") (net "{net}")) (pad "2" smd rect (at 3 0) (size 1 1) (layers "F.Cu") (net "GND")))"#);
+    let pull = |name: &str, x: i32, net: &str| format!(
+        r#"(footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at {x} 2) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "10k" (at 0 0 0) (layer "F.Fab"))
+        (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "{net}")) (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "+3V3")))"#);
     let mut board = Board::parse(format!(
         r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
-        (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {}{})"#, button("SW1", 10, "CHIP_PU"), button("SW2", 21, "BOOT")
+        (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {}{}{}{})"#, pull("R1", 10, "CHIP_PU"), pull("R2", 21, "BOOT"), button("SW1", 10, "CHIP_PU"), button("SW2", 21, "BOOT")
     )).unwrap();
     print_words(&mut board);
     let far = |word: &str, x: i32| {
@@ -1421,7 +1424,12 @@ fn every_lamp_of_a_new_board_says_what_it_shows() {
         r#"(footprint "LED_SMD:LED_0603" (layer "F.Cu") (at -20 5) (property "Reference" "D{i}" (at 0 -1.5 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)))) (property "Value" "red" (at 0 0 0) (layer "F.Fab"))
         (fp_rect (start -1.5 -0.75) (end 1.5 0.75) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
         (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "{net}") (pinfunction "K")) (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "+3V3") (pinfunction "A")))"#);
-    let all: String = ["CHRG", "STDBY", "STATUS"].iter().enumerate().map(|(i, n)| lamp(i + 1, n)).collect();
+    // The chip that switches them.
+    let pads: String = ["CHRG", "STDBY", "STATUS", "GND", "+3V3"].iter().enumerate()
+        .map(|(i, n)| format!(r#"(pad "{}" smd rect (at {} 0) (size 0.6 1.2) (layers "F.Cu") (net "{n}") (pinfunction "{n}"))"#, i + 1, i as f64 - 2.0)).collect();
+    let chip = format!(r#"(footprint "Package_SO:SOIC" (layer "F.Cu") (at -20 5) (property "Reference" "U1" (at 0 0) (layer "F.Fab")) (property "Value" "x" (at 0 0) (layer "F.Fab"))
+        (fp_rect (start -3 -1.5) (end 3 1.5) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")) {pads})"#);
+    let all: String = ["CHRG", "STDBY", "STATUS"].iter().enumerate().map(|(i, n)| lamp(i + 1, n)).collect::<String>() + &chip;
     let (mut board, found) = placed(heap((0.0, 0.0), false, 30, &all));
     assert!(found.no_room.is_empty());
     print_words(&mut board);
