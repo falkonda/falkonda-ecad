@@ -73,76 +73,10 @@ pub(crate) fn on_page(kind: OnPage) -> &'static str {
     }
 }
 
-/// What is wrong on a board.
+/// What is wrong on a board. The checks have these words themselves, as the page for the factory and the
+/// commands say them, too.
 pub(crate) fn on_board(kind: OnBoard) -> &'static str {
-    use OnBoard::*;
-    match kind {
-        UnconnectedItems => "Connection is missing",
-        ShortingItems => "Two nets touch",
-        ItemsNotAllowed => "Something lies where a rule forbids it",
-        TextOnEdgeCuts => "Text on the layer of the board's edge",
-        Clearance => "Copper too close to other copper",
-        Creepage => "Way along the surface is too short",
-        TracksCrossing => "Tracks of two nets cross",
-        CopperEdgeClearance => "Copper too close to the edge of the board",
-        IsolatedCopper => "Piece of copper that is joined to nothing",
-        StarvedThermal => "Pad is joined weakly to the copper around it",
-        ViaDangling => "Via joins nothing on one side",
-        TrackDangling => "Track ends nowhere",
-        HoleToHole => "Holes too close to each other",
-        HolesCoLocated => "Two holes in the same place",
-        HoleClearance => "Copper too close to a hole",
-        TrackWidth => "Track is too narrow or too wide",
-        TrackAngle => "Track bends too sharply",
-        TrackSegmentLength => "Piece of a track is too short or too long",
-        AnnularWidth => "Ring of copper around a hole is too thin",
-        ConnectionWidth => "Copper gets too narrow",
-        DrillOutOfRange => "Hole is too small or too large",
-        ViaDiameter => "Via is too small or too large",
-        Padstack => "Pad is made in an odd way",
-        PadstackInvalid => "Pad can't be made like this",
-        MicroviaDrillOutOfRange => "Hole of a microvia is too small or too large",
-        MalformedMicroviaStackSpan => "Stacked microvias don't meet",
-        MicroviaStackNotFilled => "Microvia on a microvia that is not filled",
-        MicroviaStackDepth => "Too many microvias on each other",
-        HoleAspectRatio => "Hole is too deep for its width",
-        MicroviaCrossesCore => "Microvia goes through the core",
-        MicroviaSpansDielectrics => "Microvia goes through more than one layer",
-        CourtyardsOverlap => "Parts stand in each other's way",
-        MissingCourtyard => "Footprint doesn't say how much room it needs",
-        MalformedCourtyard => "The room that a footprint needs is not a closed shape",
-        PthInsideCourtyard => "Hole under another part",
-        NpthInsideCourtyard => "Screw hole under another part",
-        ItemOnDisabledLayer => "Something lies on a layer that the board doesn't have",
-        InvalidOutline => "Edge of the board is not closed",
-        MissingFootprint => "Part of the schematic is not on the board",
-        DuplicateFootprints => "Two parts have the same name",
-        ExtraFootprint => "Part is not in the schematic",
-        NetConflict => "Pad is connected in another way than in the schematic",
-        FootprintSymbolMismatch | FootprintSymbolFieldMismatch => {
-            "Part differs from the schematic"
-        }
-        FootprintFiltersMismatch => "Footprint is none of those that the symbol wants",
-        FootprintTypeMismatch => "Pads don't fit the way the part is soldered",
-        LibFootprintIssues => "Footprint is not in the libraries",
-        LibFootprintMismatch => "Footprint differs from the one in the library",
-        ThroughHolePadWithoutHole => "Pad for a wire has no hole",
-        Footprint => "Footprint has a fault",
-        FootprintScaledWithPads => "Footprint was made larger or smaller, the real part is not",
-        UnresolvedVariable => "Text with a variable that nobody knows",
-        CopperSliver => "Thin sliver of copper that can come off",
-        SolderMaskBridge => "No mask between two nets",
-        SilkOverCopper => "Print is cut off at a pad",
-        SilkEdgeClearance => "Print is cut off at the edge of the board",
-        SilkOverlap => "Print lies on other print",
-        TextHeight => "Text is too small or too large",
-        LineWidth => "Line of a text is too thin or too thick",
-        LengthOutOfRange => "Track is too short or too long",
-        NetChainStubLength => "Branch of a signal is too short or too long",
-        NetChainReturnPath => "Signal has no whole copper area beside it",
-        NetChainTuningProfiles => "Pieces of one signal are tuned in different ways",
-        other => other.title(),
-    }
+    kind.in_words()
 }
 
 /// The net that a report names with an item, as in "Track [GND] on F.Cu, length 3.2 mm".

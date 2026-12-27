@@ -41,6 +41,7 @@ mod stitches;
 mod texts;
 mod thermal;
 mod variables;
+mod words;
 
 pub use decisions::{Decisions, usual};
 pub use describe::{name, place};
