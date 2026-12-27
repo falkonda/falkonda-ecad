@@ -236,3 +236,33 @@ fn enter_before_the_libraries_are_read_takes_what_they_have() {
     p.clicks(63.5, 120.65);
     assert!(p.parts().contains(&"R4 4k7".to_owned()), "{:?}", p.parts());
 }
+
+#[test]
+fn the_last_choice_counts_while_the_libraries_are_read() {
+    let (mut p, _) = Person::with_schematic("hasty");
+    let before = p.parts().len();
+    let reads = |p: &mut Person| {
+        while p.app.is_reading_libraries() {
+            std::thread::sleep(Duration::from_millis(2));
+            p.wait(0.01);
+        }
+        p.wait(0.1);
+    };
+    let click = |p: &mut Person, part: &str| {
+        let row = p.app.ui.place(ecad_app::ui::id(("usual part", part))).expect("its row");
+        p.clicks_at(f64::from(row.x + 20.0), f64::from(row.y + 10.0));
+    };
+    p.wait(0.1);
+    click(&mut p, "Device:R");
+    click(&mut p, "Device:LED");
+    reads(&mut p);
+    p.clicks(120.0, 120.0);
+    assert!(p.parts().iter().any(|p| p == "D1 LED"), "{:?}", p.parts());
+    p.presses(Key::Escape);
+    // Escape takes the choice back, however early it comes.
+    click(&mut p, "Device:R");
+    p.presses(Key::Escape);
+    reads(&mut p);
+    p.clicks(140.0, 120.0);
+    assert_eq!(p.parts().len(), before + 1);
+}

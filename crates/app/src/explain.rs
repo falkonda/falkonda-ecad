@@ -2,7 +2,7 @@
 //! people who see it for the first time.
 
 use crate::document::{Document, Target};
-use crate::facts::{Unit, connected};
+use crate::facts::Unit;
 use crate::pages::{Owner, Pages};
 use ecad_board::{Board, NetId, PadKind};
 use ecad_roles::{Bond, BondKind, Kind, NetKind, PadRef, Roles};
@@ -298,8 +298,9 @@ impl Circuit<'_> {
             return self.part(r.part);
         }
         let mut title = format!("Pin {} of {}", pad.number, part.reference);
-        let function = connected(&pad.function);
-        if !function.is_empty() && function != pad.number && function == pad.function {
+        let function = pad.function.as_str();
+        let is_net = function.contains("Net-(") || function.starts_with("unconnected-(");
+        if !function.is_empty() && function != pad.number && !is_net {
             let _ = write!(title, ", {function}");
         }
         let what = match pad.pin {

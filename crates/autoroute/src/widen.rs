@@ -15,8 +15,6 @@ const PIECE: f64 = 250_000.0;
 const STEP: f64 = 50_000.0;
 /// More than this is a matter for planes.
 const WIDEST: f64 = 3_000_000.0;
-/// Supplies whose current is not known get this many times the usual width.
-const USUAL: f64 = 2.0;
 /// Changes of width that come sooner than so many widths look bad and help little.
 const STEADY: f64 = 2.0;
 
@@ -58,7 +56,7 @@ impl Tidy<'_> {
         let net = &task.nets[s.net as usize];
         let class = &task.classes[net.class];
         let needed = amps.filter(|a| *a > 0.0).map_or(0.0, |a| task.width_for(a, s.layer));
-        let usual = if net.power.is_some() { USUAL * class.width[s.layer] } else { 0.0 };
+        let usual = task.supply_width(net, s.layer);
         let wish = match net.wished {
             Some(Wide::Asked(w)) => w,
             Some(Wide::Before(w)) => w.max(needed.max(usual).min(WIDEST)),

@@ -51,7 +51,7 @@ pub fn run(board: &str) -> crate::Outcome {
         let volts = net.volts.map(|v| format!(" {v} V")).unwrap_or_default();
         let amps = net.amps.as_ref().map(|a| {
             let from = match a.from {
-                AmpsFrom::Fuse(p) | AmpsFrom::Regulator(p) => roles.parts[p as usize].reference.as_str(),
+                AmpsFrom::Fuse(p) | AmpsFrom::Regulator(p) | AmpsFrom::Resistor(p) => roles.parts[p as usize].reference.as_str(),
                 AmpsFrom::Told => "told",
             };
             format!(" up to {} A ({from})", a.amps)

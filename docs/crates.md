@@ -35,7 +35,7 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `guide` | What a design still needs and why: open points as tips, short [lessons](../crates/guide/lessons/en), and courses that build a real board |
 | `fab` | Files for making the board: Gerbers, drill files and part positions |
 | `solid` | Reads the 3D models of parts, STEP and VRML, as triangles with colours |
-| `script` | Scripts that read and change boards and schematics, in [PartScript](https://github.com/roskuttan/PartScript). The guides for [boards](../crates/script/GUIDE.md) and [schematics](../crates/script/SHEET_GUIDE.md) are also for language models. In the app, F9 opens a panel to write and run them |
+| `script` | Scripts that read and change boards and schematics, in [PartScript](https://github.com/falkonda/PartScript). The guides for [boards](../crates/script/GUIDE.md) and [schematics](../crates/script/SHEET_GUIDE.md) are also for language models. In the app, F9 opens a panel to write and run them |
 | `casing` | True bodies of parts, drawn from the dimensions in their data sheets |
 | `datasheet` | Reads pins and package sizes out of data sheets (PDF), each in two ways, and makes the part |
 | `space` | The board as a body in space, and where the models of its parts stand |

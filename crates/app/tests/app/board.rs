@@ -37,7 +37,7 @@ const BOARD: &str = r#"(kicad_pcb (version 20240108) (generator "test")
 fn a_click_takes_what_is_on_top_and_the_next_what_is_below() {
     let mut p = Person::new();
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Track  Front  /power/VCC"]);
+    assert_eq!(p.has(), ["Track  Front  power/VCC"]);
     p.wait(1.0);
     p.clicks(20.0, 10.0);
     assert_eq!(p.has(), ["Track  Back  GND"]);
@@ -46,7 +46,7 @@ fn a_click_takes_what_is_on_top_and_the_next_what_is_below() {
     assert_eq!(p.has(), ["Copper area  GND"]);
     p.wait(1.0);
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Track  Front  /power/VCC"]);
+    assert_eq!(p.has(), ["Track  Front  power/VCC"]);
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn a_double_click_takes_the_whole_net() {
     let mut p = Person::new();
     p.clicks(20.0, 10.0);
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Net  /power/VCC"]);
+    assert_eq!(p.has(), ["Net  power/VCC"]);
     assert_eq!(p.doc().items_of(&p.doc().selection).len(), 3);
 }
 
@@ -348,7 +348,7 @@ fn delete_takes_parts_and_the_tracks_of_a_net() {
     assert!(p.has().is_empty());
     p.clicks(20.0, 10.0);
     p.presses(Key::Letter('n'));
-    assert_eq!(p.has(), ["Net  /power/VCC"]);
+    assert_eq!(p.has(), ["Net  power/VCC"]);
     p.presses(Key::Delete);
     assert_eq!(p.doc().board.tracks.len(), 1);
     assert_eq!(p.doc().board.footprints[0].pads.len(), 2);

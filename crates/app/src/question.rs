@@ -1,6 +1,7 @@
 //! Questions that must be answered before work could get lost.
 
 use crate::app::{App, Request};
+use crate::desk::Beside;
 use crate::document::Document;
 use crate::input::Key;
 use crate::theme::{self, Color};
@@ -41,6 +42,12 @@ impl App {
             && self.other.as_ref().is_some_and(|o| o.doc.path == *path)
         {
             return self.switch();
+        }
+        if let Next::Open(path) = &next
+            && self.goes_beside(path)
+        {
+            let design = Beside { path: path.clone(), is_new: false };
+            return self.requests.push(Request::Beside(design));
         }
         if self.is_unsaved() {
             self.question = Some(Question::Unsaved(next));

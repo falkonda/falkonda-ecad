@@ -41,25 +41,30 @@ impl Palette {
     }
 
     pub fn new(doc: Option<&Document>, names: Names) -> Palette {
-        let found = search::find(doc, &names, "");
+        let found = search::find(doc, None, &names, "");
         Palette { query: Line::default(), chosen: 0, found, names, about: about(doc) }
     }
 
     /// Files are read in the background, so another one may be shown than when this was found.
-    fn keep_up(&mut self, doc: Option<&Document>) {
+    fn keep_up(&mut self, doc: Option<&Document>, other: Option<&Document>) {
         let about = about(doc);
         if self.about != about {
-            self.found = search::find(doc, &self.names, self.query.text());
+            self.found = search::find(doc, other, &self.names, self.query.text());
             self.chosen = 0;
             self.about = about;
         }
     }
 
-    fn edit(&mut self, doc: Option<&Document>, change: impl FnOnce(&mut Line)) {
+    fn edit(
+        &mut self,
+        doc: Option<&Document>,
+        other: Option<&Document>,
+        change: impl FnOnce(&mut Line),
+    ) {
         let before = self.query.text().to_owned();
         change(&mut self.query);
         if self.query.text() != before {
-            self.found = search::find(doc, &self.names, self.query.text());
+            self.found = search::find(doc, other, &self.names, self.query.text());
             self.chosen = 0;
         }
     }
@@ -69,7 +74,7 @@ impl App {
     pub(crate) fn interface(&mut self, window: Area) {
         self.ui.blocked = self.review.is_some()
             || self.palette.is_some()
-            || self.chooser.is_some()
+            || self.chooser.is_some() && self.awaited_part().is_none()
             || self.prefs_open
             || self.about_open
             || self.earlier.is_some()
@@ -170,6 +175,20 @@ impl App {
         }
     }
 
+    /// The logo leads back to all designs.
+    fn home_button(&mut self, place: Area) {
+        let r = self.ui.sense(id("start"), place);
+        let lit = self.ui.glide(id("start"), r.hovered as u8 as f32);
+        self.ui.fill(place, 0.0, theme::PRESSED.fade(lit));
+        self.ui.mark(Area { x: place.x + 13.0, ..place }, 18.0, theme::TEXT);
+        if r.clicked {
+            self.run(Command::Start);
+        }
+        if self.ui.hovers(place) {
+            self.tip = Some((place, Command::Start));
+        }
+    }
+
     fn bar(&mut self, area: Area, window: Area) {
         self.dock(area);
         self.ui.fill(area, 0.0, theme::HEAD);
@@ -183,17 +202,11 @@ impl App {
         let project = !on_board || self.has_other_half();
         let mut row = area;
 
-        // The logo leads back to all designs.
-        let place = row.cut_left(44.0);
-        let r = self.ui.sense(id("start"), place);
-        let lit = self.ui.glide(id("start"), r.hovered as u8 as f32);
-        self.ui.fill(place, 0.0, theme::PRESSED.fade(lit));
-        self.ui.mark(Area { x: place.x + 13.0, ..place }, 18.0, theme::TEXT);
-        if r.clicked {
-            self.run(Command::Start);
-        }
-        if self.ui.hovers(place) {
-            self.tip = Some((place, Command::Start));
+        if self.inside {
+            // The program around it has the logo.
+            row.cut_left(6.0);
+        } else {
+            self.home_button(row.cut_left(44.0));
         }
         // Before the name, so that it stays under the pointer when the name changes.
         if self.has_other_half() && !has_jobs {
@@ -642,6 +655,11 @@ impl App {
         let rest = area.inset(0.0, 4.0);
         let Some(pages) = self.doc.as_ref().and_then(|d| d.pages.as_ref()) else { return };
         let mut go = None;
+        // Wherever one comes from, the sheet that is shown can be seen in the list.
+        if self.listed_sheet.replace(pages.sheet) != Some(pages.sheet) {
+            let top = pages.sheet as f32 * theme::ROW;
+            self.ui.reveal("sheets", rest.h, top, top + theme::ROW);
+        }
         self.ui.scrolled("sheets", rest, |ui, at| {
             for (i, s) in pages.design.sheets.iter().enumerate() {
                 let y = at.y + i as f32 * theme::ROW;
@@ -816,10 +834,11 @@ impl App {
         self.ui.covered = true;
         self.ui.fill(window, 0.0, Color::hex(0).fade(0.35));
         let doc = self.doc.as_ref();
-        palette.keep_up(doc);
+        let other = self.other.as_ref().map(|h| &h.doc);
+        palette.keep_up(doc, other);
         let typed = std::mem::take(&mut self.ui.input.text);
         if !typed.is_empty() {
-            palette.edit(doc, |q| q.insert(&typed));
+            palette.edit(doc, other, |q| q.insert(&typed));
         }
         let (mut run, mut close) = (None, false);
         let mods = self.ui.input.mods;
@@ -832,7 +851,7 @@ impl App {
                 Key::Up => palette.chosen = palette.chosen.saturating_sub(1),
                 Key::PageDown => palette.chosen = (palette.chosen + 8).min(last),
                 Key::PageUp => palette.chosen = palette.chosen.saturating_sub(8),
-                key => palette.edit(doc, |q| {
+                key => palette.edit(doc, other, |q| {
                     q.key(key, mods);
                 }),
             }
@@ -933,6 +952,12 @@ impl App {
                 }
                 Action::Read(id) => self.read(id),
                 Action::Select(t) => self.go_to(t),
+                Action::Sheet(i) => {
+                    if self.doc.as_ref().is_some_and(|d| d.pages.is_none()) {
+                        self.run(Command::Switch);
+                    }
+                    self.go_to(Goal::Sheet(i));
+                }
                 Action::Layer(s) => {
                     if let Some(doc) = self.doc.as_mut().filter(|d| d.active != Some(s)) {
                         doc.activate(s);

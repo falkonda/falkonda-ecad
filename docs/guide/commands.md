@@ -24,7 +24,7 @@ Many commands take `--try`, which changes nothing and only tells you what would 
 
 ## Scripts
 
-Scripts are written in [PartScript](https://github.com/roskuttan/PartScript). They draw schematics and change boards.
+Scripts are written in [PartScript](https://github.com/falkonda/PartScript). They draw schematics and change boards.
 [blinker.kern](https://github.com/falkonda/falkonda-ecad/blob/main/examples/blinker.kern) draws a whole circuit.
 
 ```sh

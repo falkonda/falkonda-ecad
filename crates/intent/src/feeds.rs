@@ -25,9 +25,14 @@ pub fn most(feeds: &[(Feed, Way)]) -> Option<Amps> {
 }
 
 /// What feeds a net, if that is known.
-fn comes_in(feeds: &[(Feed, Way)]) -> Option<f64> {
+pub fn comes_in(feeds: &[(Feed, Way)]) -> Option<Amps> {
     let is_known = feeds.iter().any(|f| f.1 != Way::Out);
-    most(feeds).filter(|_| is_known).map(|m| m.amps)
+    most(feeds).filter(|_| is_known)
+}
+
+/// What is taken from a net, if nothing tells where it comes from.
+pub fn demand(feeds: &[(Feed, Way)]) -> Option<Amps> {
+    most(feeds).filter(|_| feeds.iter().all(|f| f.1 != Way::In))
 }
 
 /// Part of the power that a switching regulator passes on.
@@ -100,19 +105,20 @@ impl Finder<'_> {
                 let Some(most) = comes_in(&out[before.0 as usize]) else { continue };
                 for (feed, _) in &mut out[behind.0 as usize] {
                     if feed.from == AmpsFrom::Regulator(part) {
-                        feed.amps = feed.amps.min(most * ratio);
+                        feed.amps = feed.amps.min(most.amps * ratio);
                     }
                 }
             }
         }
         for feeds in &mut out {
             if let Some(most) = comes_in(feeds) {
-                feeds.iter_mut().for_each(|f| f.0.amps = f.0.amps.min(most));
+                feeds.iter_mut().for_each(|f| f.0.amps = f.0.amps.min(most.amps));
             }
             // Nobody wants to read that 1.4666667 A flow somewhere.
             feeds.iter_mut().for_each(|f| f.0.amps = (f.0.amps * 100.0).round() / 100.0);
         }
         self.pass_on(&mut out);
+        self.find_sources(&mut out);
         out
     }
 
@@ -190,16 +196,20 @@ impl Finder<'_> {
 
     /// Where a regulator takes its supply from.
     fn input(&self, part: u32) -> Vec<PadRef> {
-        let is_input = |r: PadRef| {
-            let pad = self.roles.pad(r);
-            let words = Words::of(&pad.function);
-            !matches!(pad.pin, Some(PinKind::Input | PinKind::Output))
-                && words.any(&["VIN", "IN", "PVIN", "VI", "INPUT"])
-                && !words.any(&["SENSE", "SNS", "EN", "S"])
+        let named = |words: &'static [&str]| {
+            move |r: PadRef| {
+                let pad = self.roles.pad(r);
+                let own = Words::of(&pad.function);
+                !matches!(pad.pin, Some(PinKind::Input | PinKind::Output))
+                    && own.any(words)
+                    && !own.any(&["SENSE", "SNS", "EN", "S"])
+            }
         };
+        // Many chargers and small regulators only call it VCC. Where there is an input, that is something else.
+        let all = [&["VIN", "IN", "PVIN", "VI", "INPUT"][..], &["VCC", "VDD", "VBUS", "ACIN", "DCIN", "CHGIN"]];
+        let all = all.into_iter().map(|words| self.by_net(part, named(words))).find(|found| !found.is_empty());
         // The one with the most pads carries the current, the others only control something.
-        let all = self.by_net(part, is_input);
-        all.into_iter().rev().max_by_key(Vec::len).unwrap_or_default()
+        all.into_iter().flatten().rev().max_by_key(Vec::len).unwrap_or_default()
     }
 
     fn is_output(&self, r: PadRef) -> bool {

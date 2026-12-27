@@ -187,7 +187,10 @@ fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool
         // On full boards much depends on what goes first. Another price leads to another order.
         // A wished price is changed by as much.
         let via_price = task.plan.via_price.map_or(via_price, |p| p * via_price / task::VIA_PRICES[0]);
-        let task = Task { via_price, ..task.clone() };
+        let mut task = Task { via_price, ..task.clone() };
+        if i > 0 {
+            task.make_tight();
+        }
         let is_last = i + 1 == task::VIA_PRICES.len() || effort.is_over();
         let (out, hopeless) = with_pairs(task, board, rules, watch, log, &effort, is_last).unwrap_or_else(|task| {
             let mut router = Router::new(&task, task.grid_step(), watch);

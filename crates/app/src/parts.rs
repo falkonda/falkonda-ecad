@@ -678,6 +678,11 @@ impl App {
         self.chooser.is_some()
     }
 
+    /// The part that goes to the pointer once the libraries have been read.
+    pub(crate) fn awaited_part(&self) -> Option<&str> {
+        self.chooser.as_ref()?.wanted.as_deref()
+    }
+
     /// Whether the libraries are still being read.
     pub fn is_reading_libraries(&self) -> bool {
         self.shelves.symbols.coming.is_some() || self.shelves.footprints.coming.is_some()
@@ -801,6 +806,9 @@ impl App {
             }
         }
         if c.wanted.is_some() {
+            if self.ui.input.keys.contains(&Key::Escape) {
+                return;
+            }
             self.chooser = Some(c);
             return self.take_wanted();
         }

@@ -14,6 +14,7 @@ use crate::carry::Carry;
 use crate::checks::Checks;
 use crate::colors::Colors;
 use crate::compare::{Along, Compared};
+use crate::desk::Beside;
 use crate::document::{Document, Goal, Preset, Target, is_zone};
 use crate::drawing::{Drawing, Habits, Tool};
 use crate::facts::Unit;
@@ -135,6 +136,12 @@ pub enum Request {
     Copy(String),
     /// Wants the text of the clipboard, as `Event::Paste`.
     Paste,
+    /// Shows the start of the program that this app is inside of.
+    Home,
+    /// The program around this app is to have these colours, as they were chosen here.
+    Shade(theme::Shade),
+    /// Opens a design in a tab of its own. Only an app inside another program asks for it.
+    Beside(Beside),
 }
 
 macro_rules! commands {
@@ -542,6 +549,8 @@ pub struct App {
     /// For the window to pick up.
     pub requests: Vec<Request>,
     loading: Option<Loading>,
+    /// The sheet that the list of sheets was last scrolled to.
+    pub(crate) listed_sheet: Option<usize>,
     pub other: Option<Half>,
     pub(crate) loading_other: Option<LoadingHalf>,
     /// In pixels.
@@ -581,6 +590,11 @@ pub struct App {
     pub rescue: Option<Rescue>,
     /// Documents that are still to be opened with what was not saved.
     pub(crate) recovering: Vec<LostDoc>,
+    /// The app is a tab of another program, which has the logo and the start screen. A second design
+    /// goes into a tab of its own.
+    pub inside: bool,
+    /// The colours of that program, which win over those of the preferences.
+    pub(crate) outer_shade: Option<theme::Shade>,
 }
 
 impl App {
@@ -666,6 +680,7 @@ impl App {
             file_over: false,
             requests: Vec::new(),
             loading: None,
+            listed_sheet: None,
             other: None,
             loading_other: None,
             pointer: None,
@@ -693,6 +708,8 @@ impl App {
             home: None,
             rescue: None,
             recovering: Vec::new(),
+            inside: false,
+            outer_shade: None,
         }
     }
 
@@ -1032,6 +1049,7 @@ impl App {
             Command::New => self.name_board(),
             Command::Open => self.requests.push(Request::ChooseFile),
             Command::Window => self.requests.push(Request::Window),
+            Command::Start if self.inside => self.requests.push(Request::Home),
             Command::Start => {
                 self.at_start = true;
                 self.scripts.let_go();

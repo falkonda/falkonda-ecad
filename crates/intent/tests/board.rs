@@ -164,6 +164,67 @@ fn what_a_fuse_lets_through_comes_back_by_the_other_wire() {
     }
 }
 
+/// A solar panel and a plug for a programmer charge a battery, whose other pole goes to ground through two transistors
+/// in one package.
+#[test]
+fn a_supply_is_followed_back_to_where_it_comes_from() {
+    let passive = "passive";
+    let parts = [
+        two("TerminalBlock:TerminalBlock_1x02", "J1", "Solar", "/SOLAR", "GND"),
+        two("Diode_SMD:D_SMA", "D1", "SMAJ6.0A", "/SOLAR", "GND"),
+        part("Diode_SMD:D_SOD-123", "D2", "B5819W", &[("1", "/VCHG", "K", passive), ("2", "/SOLAR", "A", passive)]),
+        two("Connector_PinHeader:PinHeader_1x02", "J2", "Programmer", "+5V", "GND"),
+        part("Diode_SMD:D_SOD-123", "D3", "B5819W", &[("1", "/VCHG", "K", passive), ("2", "+5V", "A", passive)]),
+        // A clamp, which only guards a signal.
+        part("Diode_SMD:D_SOD-123", "D4", "1N4148", &[("1", "+BATT", "K", passive), ("2", "/BUTTON", "A", passive)]),
+        two("Connector_PinHeader:PinHeader_1x02", "J4", "Button", "/BUTTON", "GND"),
+        part(
+            "Package_SO:SOIC-8",
+            "U1",
+            r#"TP4056" (at 0 0) (layer "F.Fab")) (property "Description" "1A linear battery charger"#,
+            &[
+                ("2", "/PROG", "PROG", passive),
+                ("3", "GND", "GND", "power_in"),
+                ("4", "/VCHG", "V_{CC}", "power_in"),
+                ("5", "+BATT", "BAT", "power_out"),
+                ("8", "/VCHG", "CE", "input"),
+            ],
+        ),
+        two("Connector_JST:JST_PH_1x02", "J3", "18650", "+BATT", "/BAT_N"),
+        part(
+            "Package_SO:TSSOP-8",
+            "Q1",
+            "FS8205A",
+            &[("1", "/MIDDLE", "D12", passive), ("2", "/BAT_N", "S1_2", passive), ("4", "/OD", "G1", "input"), ("5", "/OC", "G2", "input"), ("6", "GND", "S2", passive)],
+        ),
+        two("Resistor_SMD:R_0603", "R1", "10k", "/PROG", "GND"),
+        two("Capacitor_SMD:C_0805", "C1", "10uF", "/VCHG", "GND"),
+        two("Capacitor_SMD:C_0805", "C2", "10uF", "+BATT", "GND"),
+        two("Capacitor_SMD:C_0805", "C3", "10uF", "+5V", "GND"),
+        two("Jumper:SolderJumper-2", "JP1", "Measure", "+BATT", "VCC"),
+        two("Resistor_SMD:R_0603", "R2", "500", "+BATT", "/VDD_GUARD"),
+        two("Capacitor_SMD:C_0603", "C4", "100nF", "/VDD_GUARD", "GND"),
+        two("Capacitor_SMD:C_0603", "C5", "100nF", "VCC", "GND"),
+        part(
+            "Package_TO_SOT_SMD:SOT-23-6",
+            "U2",
+            "DW01A",
+            &[("1", "/OD", "OD", "output"), ("3", "/OC", "OC", "output"), ("5", "/VDD_GUARD", "VCC", "power_in"), ("6", "/BAT_N", "GND", "power_in")],
+        ),
+    ];
+    let text = parts.concat();
+    let board = Board::parse(format!("(kicad_pcb (version 20260206) (generator \"x\") {text})")).unwrap();
+    let intent = read(&board);
+    let amps = |name: &str| intent.net(id(&board, name)).amps.as_ref().map(|a| a.amps);
+    for supply in ["+BATT", "/VCHG", "/SOLAR", "+5V", "/BAT_N", "/MIDDLE", "VCC"] {
+        assert_eq!(amps(supply), Some(1.0), "{supply}");
+    }
+    assert_eq!(amps("/VDD_GUARD"), Some(5.0 / 500.0));
+    for quiet in ["/BUTTON", "/PROG", "/OD", "/OC", "GND"] {
+        assert_eq!(amps(quiet), None, "{quiet}");
+    }
+}
+
 /// A DDR3 chip with the pins of `pin`, and a controller that says nothing about its own.
 fn memory(value: &str, pin: impl Fn(&str) -> String) -> Board {
     let pins = [

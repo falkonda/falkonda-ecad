@@ -36,4 +36,4 @@ multiple-versions = "allow"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/roskuttan/PartScript", "https://github.com/Thrivima-Labs/OCCT-Rust"]
+allow-git = ["https://github.com/falkonda/PartScript", "https://github.com/Thrivima-Labs/OCCT-Rust"]

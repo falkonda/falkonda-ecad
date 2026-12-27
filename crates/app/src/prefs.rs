@@ -190,7 +190,7 @@ impl App {
         self.ui.text(row, Side::Left, "Pictures at the tools", body);
         rest.cut_top(8.0);
         let mut row = rest.cut_top(32.0);
-        let label = format!("{}…", new.shade.name());
+        let label = format!("{}…", self.shade().name());
         let colors = self.ui.side_button("choose colours", row.cut_right(168.0), &label);
         self.ui.text(row, Side::Left, "Colours", body);
 
