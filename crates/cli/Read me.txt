@@ -9,8 +9,8 @@ Windows:  .\ecad.exe help
 To call it from everywhere, put the file into a folder of your PATH, on Linux
 for example ~/.local/bin.
 
-All commands: https://github.com/roskuttan/falkonda/blob/main/docs/guide/commands.md
+All commands: https://github.com/falkonda/falkonda-ecad/blob/main/docs/guide/commands.md
 
 Free software under the GNU GPL, version 3 or later (see LICENSE).
 It is built on the work of KiCad and many others (see NOTICES.txt).
-Source: https://github.com/roskuttan/falkonda
+Source: https://github.com/falkonda/falkonda-ecad
