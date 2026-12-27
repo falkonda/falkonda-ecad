@@ -96,7 +96,7 @@ impl Advisor {
         let stack = Stack::of(board);
         let known = known.filter(|l| l.stack == stack).cloned();
         Advisor {
-            lines: known.unwrap_or_else(|| Lines::of(stack)),
+            lines: known.unwrap_or_else(|| Arc::new(Lines::new(stack))),
             room: Room::of(board, rules, inside),
             ends: route::ends(board, &roles),
             profiles: profiles(board, rules),
