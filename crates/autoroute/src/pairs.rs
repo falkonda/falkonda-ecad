@@ -758,7 +758,7 @@ fn gate_pin(net: u32, s: &Station) -> Pin {
         (1 << l, Arc::new(Solid { parts, boxes, bounds }))
     });
     Pin {
-        net, node: None, copper: copper.collect(), center: s.middle, width: 2.0 * DOT, is_pad: false, takes_vias: false, middle: None,
+        net, node: None, copper: copper.collect(), center: s.middle, width: 2.0 * DOT, is_pad: false, takes_vias: false, keeps_solder: false, middle: None,
         // No pad has these numbers.
         group: u32::MAX - s.pins[0], joints: Vec::new(), gates: s.gates.clone(),
     }
