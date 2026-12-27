@@ -14,7 +14,7 @@ ecad make my-board.kicad_sch
 
 ## Choose from several boards
 
-![Three finished boards at the same scale: the coolest, the cheapest and the smallest](../pictures/choose-a-layout.webp)
+![Four finished boards at the same scale, from the coolest to the smallest, and what the smallest one costs more](../pictures/four-boards.webp)
 
 **Smaller, cheaper or cooler boards** (`Alt F8`) makes several and shows them at the same scale. Beside each stands
 what it gains and what it costs. You say what may be given up for a smaller one, such as parts that are easy to

@@ -35,7 +35,7 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/pictures/choose-a-layout.webp" alt="Several finished boards side by side to choose from"><br>
+<td width="50%" valign="top"><img src="docs/pictures/four-boards.webp" alt="Several finished boards side by side to choose from"><br>
 <b>Placing.</b> Several finished boards to choose from, each at its true size: smallest, cheapest, coolest. In any shape, also from a drawing of your case.</td>
 <td width="50%" valign="top"><img src="docs/pictures/tracks-close.webp" alt="Tracks around a chip, laid by the autorouter"><br>
 <b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses and length tuning.</td>
