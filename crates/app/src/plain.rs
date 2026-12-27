@@ -1,6 +1,7 @@
 //! What the checks find, in words that need no other program to be understood. KiCad's own words stand below
 //! them once a mistake is open, so that one can look them up.
 
+use crate::facts::connected;
 use ecad_drc::Kind as OnBoard;
 use ecad_erc::Kind as OnPage;
 
@@ -197,22 +198,52 @@ pub(crate) fn item(name: &str) -> String {
         let part = after.strip_prefix("of ").unwrap_or(&after);
         let part = part.split(" on ").next().unwrap_or(part);
         let number = before.trim();
-        let net = if net == "<no net>" { "not connected".to_owned() } else { net };
+        let net = if net == "<no net>" { "not connected".to_owned() } else { connected(&net).into_owned() };
         let pad = if number.is_empty() { "a pad".to_owned() } else { format!("pad {number}") };
+        // A net that is named after this very pad says nothing more.
+        if net.strip_prefix(part).is_some_and(|n| n.starts_with(" pin ") && n.ends_with(&format!("({number})"))) {
+            return format!("{part}, {pad}");
+        }
         return format!("{part}, {pad}, {net}");
     }
     if let Some((what, net, after)) = brackets(name) {
-        let is_known = ["Track", "Via", "Zone", "Arc", "Teardrop"].contains(&what.as_str());
+        let is_known = ["Track", "Track (arc)", "Via", "Zone", "Arc", "Teardrop"].contains(&what.as_str());
         if is_known {
-            let what = if what == "Zone" { "Area" } else { what.as_str() };
+            let what = match what.as_str() {
+                "Zone" => "Area",
+                "Track (arc)" => "Track",
+                what => what,
+            };
             let after = after.split(", priority").next().unwrap_or("");
             // A via goes through all layers, mostly.
             let after = if what == "Via" { "" } else { after };
             let after = after.replace("length ", "");
-            return format!("{what} {net} {after}").trim_end().to_owned();
+            let net = connected(&net);
+            return format!("{what} {net} {}", in_plain_layers(&after)).trim_end().to_owned();
         }
     }
-    name.to_owned()
+    let name = in_plain_layers(name);
+    name.strip_prefix("Segment on ").map_or(name.clone(), |rest| format!("Line on {rest}"))
+}
+
+/// The layer as in the list of layers: "on F.Cu, 3 mm" is "on the front, 3 mm".
+fn in_plain_layers(text: &str) -> String {
+    let Some(start) = text.find("on ").filter(|i| *i == 0 || text[..*i].ends_with(' ')) else {
+        return text.to_owned();
+    };
+    let (before, rest) = text.split_at(start + 3);
+    let end = rest.find(',').unwrap_or(rest.len());
+    let (layer, after) = rest.split_at(end);
+    let inner = layer.strip_prefix("In").and_then(|l| l.strip_suffix(".Cu"));
+    let plain = match layer {
+        "F.Cu" => "the front".to_owned(),
+        "B.Cu" => "the back".to_owned(),
+        "F.Silkscreen" => "the front print".to_owned(),
+        "B.Silkscreen" => "the back print".to_owned(),
+        "Edge.Cuts" => "the board edge".to_owned(),
+        _ => inner.map_or_else(|| layer.to_owned(), |n| format!("inner {n}")),
+    };
+    format!("{before}{plain}{after}")
 }
 
 #[cfg(test)]
@@ -232,10 +263,14 @@ mod tests {
             ("Reference field of R1", "Name of R1"),
             ("PTH pad 1 [GND] of J1", "J1, pad 1, GND"),
             ("Pad 2 [<no net>] of U1 on F.Cu", "U1, pad 2, not connected"),
-            ("Track [GND] on F.Cu, length 3.2 mm", "Track GND on F.Cu, 3.2 mm"),
+            ("Track [GND] on F.Cu, length 3.2 mm", "Track GND on the front, 3.2 mm"),
+            ("Track [Net-(D1-A)] on In2.Cu, length 3.2 mm", "Track D1 pin A on inner 2, 3.2 mm"),
+            ("Track (arc) [GND] on B.Cu, length 3.2 mm", "Track GND on the back, 3.2 mm"),
+            ("Pad 27 [Net-(IC29-GL-Pad27)] of IC29 on F.Cu", "IC29, pad 27"),
+            ("Track [GND] on L2GND, length 3.2 mm", "Track GND on L2GND, 3.2 mm"),
             ("Via [GND] on F.Cu - B.Cu", "Via GND"),
-            ("Zone [GND] on F.Cu, priority 0", "Area GND on F.Cu"),
-            ("Segment on F.Silkscreen", "Segment on F.Silkscreen"),
+            ("Zone [GND] on F.Cu, priority 0", "Area GND on the front"),
+            ("Segment on F.Silkscreen", "Line on the front print"),
         ] {
             assert_eq!(item(theirs), ours);
         }

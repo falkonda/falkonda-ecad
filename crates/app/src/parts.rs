@@ -745,6 +745,9 @@ impl App {
 
     /// Puts down the part that hangs on the pointer, and holds the next one.
     pub(crate) fn put_part(&mut self, at: Spot) {
+        if self.guide.marks_place_beside(at.at) {
+            return self.tell("Put it beside the pin, then a wire joins them".to_owned(), false);
+        }
         let Some(held) = self.drawing.as_ref().and_then(|d| d.part.as_ref()) else { return };
         let (what, label) = (held.at(at.at), format!("Place {}", held.sample.info.name));
         let mut new = None;

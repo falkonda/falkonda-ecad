@@ -199,6 +199,9 @@ fn follows(p: &mut Person, places: &[(f64, f64)]) {
         match ask.act {
             Do::Next => return,
             Do::Place(_) | Do::Power(_) => {
+                let run = p.app.guide.run().unwrap();
+                let is_timing = run.task().unwrap().1.title.ends_with("timing resistor");
+                assert!(!is_timing || run.ask.as_ref().unwrap().pin.is_some(), "its pin is marked");
                 p.app.do_task();
                 p.waits_until("the libraries are read", |p| !p.app.is_reading_libraries());
                 // What is not in the list of usual parts is searched for.
@@ -207,7 +210,14 @@ fn follows(p: &mut Person, places: &[(f64, f64)]) {
                 }
                 let own =
                     || *places.next().unwrap_or_else(|| panic!("a part for “{}”", task.title));
-                let (x, y) = ask.pin.map_or_else(own, |(_, at)| mm(at));
+                let is_part = matches!(ask.act, Do::Place(_));
+                if let (true, Some((_, pin))) = (is_part, ask.pin) {
+                    // Right on the pin that is marked, it stays in the hand.
+                    let before = p.parts();
+                    p.clicks(mm(pin).0, mm(pin).1);
+                    assert_eq!(p.parts(), before);
+                }
+                let (x, y) = ask.pin.filter(|_| !is_part).map_or_else(own, |(_, at)| mm(at));
                 p.clicks(x, y);
             }
             Do::Wire => {
