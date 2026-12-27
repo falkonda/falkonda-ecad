@@ -1129,7 +1129,7 @@ impl App {
 impl Document {
     /// `USB_D+` for one net, `USB_D+ / -` for a pair, and `USB_D+ and 2 more` for others.
     pub(crate) fn name_of_nets(&self, nets: &[NetId]) -> Option<String> {
-        let name = |n: &NetId| ecad_schematic::unescape(self.net_name(*n));
+        let name = |n: &NetId| ecad_schematic::unescape(&self.net_shown(*n));
         let mut names = nets.iter().filter(|&&n| n != NetId::NONE).map(name);
         let (first, second, more) = (names.next()?, names.next(), names.count());
         Some(match second {

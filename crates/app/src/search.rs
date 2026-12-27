@@ -155,6 +155,10 @@ pub fn find(
         for i in 1..doc.board.nets.len() as u32 {
             let net = NetId(i);
             let name = doc.net_name(net);
+            // Such a pad is found by its part.
+            if name.starts_with("unconnected-(") {
+                continue;
+            }
             if let Some(score) = net_score(&query, name).filter(|_| !doc.net_items(net).is_empty())
             {
                 let pads = doc
@@ -175,9 +179,11 @@ pub fn find(
             }
         }
         for r in &doc.layers {
-            if let Some(score) = score(&query, &r.name) {
-                let (title, action) = (r.name.clone(), Action::Layer(r.surface));
-                let (also, note) = (String::new(), String::new());
+            // Under both names, as in the list of layers.
+            let title = r.title();
+            if let Some(score) = score(&query, &title).max(score(&query, &r.name)) {
+                let also = if title == r.name { String::new() } else { r.name.clone() };
+                let (note, action) = (String::new(), Action::Layer(r.surface));
                 found.push((score, Entry { kind: "Layer", title, also, note, action }));
             }
         }

@@ -137,8 +137,8 @@ impl Document {
         let nets = count(|t| matches!(t, Target::Net(_)));
         let others = count(|t| matches!(t, Target::Item(_)));
         let (whole, other) = match self.is_schematic() {
-            true => ("Parts, labels and sheets", "Wires and others"),
-            false => ("Parts", "Tracks, vias and others"),
+            true => ("Parts and labels", "Wires and others"),
+            false => ("Parts", "Tracks and others"),
         };
         let counts = [(whole, parts), ("Nets", nets), (other, others)];
         let counts = counts.into_iter().filter(|c| c.1 > 0);
