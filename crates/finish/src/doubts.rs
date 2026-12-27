@@ -130,8 +130,8 @@ fn broken_rules(board: &Board, told: &[NodeId], outline_is_told: bool) -> (usize
     let nodes = errors.first().iter().flat_map(|f| f.items.iter().map(|i| i.node)).collect();
     let mut kinds: Vec<&str> = Vec::new();
     for f in &errors {
-        if !kinds.contains(&f.kind.title()) {
-            kinds.push(f.kind.title());
+        if !kinds.contains(&f.kind.in_words()) {
+            kinds.push(f.kind.in_words());
         }
     }
     (errors.len() + checked.left_out, kinds, nodes, checked.rule_error.is_some())
@@ -170,7 +170,8 @@ pub fn doubts(board: &Board, old: bool) -> Vec<Doubt> {
         const FEW: usize = 3;
         let more = if kinds.len() > FEW { " and others" } else { "" };
         let which = if kinds.is_empty() { "" } else { ": " };
-        let kinds = kinds[..kinds.len().min(FEW)].join(", ");
+        let small = |k: &&str| k[..1].to_lowercase() + &k[1..];
+        let kinds = kinds.iter().take(FEW).map(small).collect::<Vec<_>>().join(", ");
         let text = format!("{n} the rules of this board{which}{kinds}{more}");
         add(About::Rules, text, places);
     }

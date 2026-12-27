@@ -71,3 +71,4 @@
 - The list of mistakes says of lengths only the net and how far it is off (`off_words` in `checks.rs`), and the search knows layers by both names.
 - A board or schematic with nothing on it has no mistakes: the missing edge counts from the first thing on (`is_blank` in `checks.rs`).
 - What a mistake is about is said in the words of the list of layers (`plain::item`), and its things stand apart with "·", as their names have commas.
+- Mistakes that read the same are one line with a count (`alike` in `checks.rs`), and each click on it goes to the next of them.

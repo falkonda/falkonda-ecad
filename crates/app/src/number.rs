@@ -170,8 +170,11 @@ impl App {
         }
 
         rest.cut_top(6.0);
+        let is_new = page.renamed.iter().any(|r| r.from.ends_with('?'));
         let words = match page.renamed.len() {
             0 => "Nothing changes".to_owned(),
+            1 if !is_new => "All have a number already. 1 would get another one".to_owned(),
+            n if !is_new => format!("All have a number already. {n} would get another one"),
             1 => "1 part gets a new number".to_owned(),
             n => format!("{n} parts get new numbers"),
         };
@@ -194,7 +197,7 @@ impl App {
         rest.cut_top(18.0);
         let mut row = rest.cut_top(34.0);
         if !page.renamed.is_empty() {
-            go |= self.ui.main_button("Number them", row.cut_right(130.0));
+            go |= self.ui.main_button(if is_new { "Number them" } else { "Number them anew" }, row.cut_right(150.0));
             row.cut_right(8.0);
         }
         let place = row.cut_right(90.0);

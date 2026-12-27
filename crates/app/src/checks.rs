@@ -23,6 +23,7 @@ use ecad_guide::{Level, Tip};
 use ecad_helper::join::{self, Slip};
 use ecad_scene::Source;
 use ecad_schematic::{Audience, Component, Design, Nets, natural_order};
+use std::ops::Range;
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -319,6 +320,26 @@ impl Looked {
         let hidden = checked.hidden.into_iter().map(Kind::Board).collect();
         Looked { found, fine, hidden, trouble, wanted }.sorted()
     }
+}
+
+/// Those that stand next to each other and read the same, as hundreds of equal vias do.
+fn alike(group: &[Finding]) -> Vec<Range<usize>> {
+    // Its message says which pad.
+    let is_pad = |f: &Finding| f.message.starts_with("No pad found");
+    let same = |a: &Finding, b: &Finding| {
+        let is_same = a.sheet == b.sheet && a.items.len() == b.items.len() && !a.items.is_empty();
+        is_same
+            && a.items.iter().zip(&b.items).all(|(a, b)| a.name == b.name)
+            && (a.message == b.message || !is_pad(a))
+    };
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for i in 0..group.len() {
+        match out.last_mut() {
+            Some(last) if same(&group[i - 1], &group[i]) => last.end = i + 1,
+            _ => out.push(i..i + 1),
+        }
+    }
+    out
 }
 
 /// Whether nothing was put on the board yet.
@@ -824,10 +845,12 @@ impl App {
         let open_at: HashSet<_> = found.iter().filter(is_pin).map(|f| (f.sheet, f.at)).collect();
         // KiCad wants a flag wherever power comes in through a connector. The step for the
         // schematic knows connectors, and tells which supplies nothing feeds.
+        // The open list has them all, so the count has them, too.
         let is_told = is_on_way && !self.checks.open;
+        let is_listed = self.checks.open;
         let is_open = |f: &&Finding| {
             let is_supply = f.kind == Kind::Page(OnPage::PowerPinNotDriven);
-            open_at.contains(&(f.sheet, f.at)) || (is_told && is_supply)
+            !is_listed && (open_at.contains(&(f.sheet, f.at)) || (is_told && is_supply))
         };
         let open = found.iter().filter(is_open).count();
         if found.len() == open && !self.checks.open {
@@ -967,11 +990,16 @@ impl App {
                     }
                 }
                 let most = if is_quiet { 0 } else { FEW };
-                let is_short = !is_quiet && group.len() <= FEW + 1;
+                let alike = alike(group);
+                let is_short = !is_quiet && alike.len() <= FEW + 1;
                 let is_whole = is_short || list.whole.contains(&kind);
-                let few = if is_whole { group.len() } else { most };
-                for (i, f) in (from..).zip(&group[..few]) {
-                    let is_shown = shown == Some(i);
+                let few = if is_whole { alike.len() } else { most };
+                for these in &alike[..few] {
+                    // One line stands for all that read the same. Each click goes to the next.
+                    let at_shown = shown.and_then(|s| s.checked_sub(from)).filter(|s| these.contains(s));
+                    let is_shown = at_shown.is_some();
+                    let one = at_shown.unwrap_or(these.start);
+                    let (i, f) = (from + one, &group[one]);
                     let names = name_of(f);
                     let wide = at.w - 44.0;
                     let (mut lines, mut help) = (vec![names], Vec::new());
@@ -985,7 +1013,11 @@ impl App {
                             (Some(r), _) => r.to_owned(),
                             (None, _) => f.message.clone(),
                         };
-                        help = ui.wrapped(&words, wide, 8, small);
+                        if these.len() > 1 {
+                            let which = one - these.start + 1;
+                            help.push(format!("{which} of {}. Click again for the next.", these.len()));
+                        }
+                        help.extend(ui.wrapped(&words, wide, 8, small));
                         for detail in f.details.iter().take(MOST_DETAILS) {
                             help.extend(ui.wrapped(detail, wide, 3, small));
                         }
@@ -1020,11 +1052,18 @@ impl App {
                         ui.fill(area, 0.0, theme::HOVER);
                     }
                     if r.clicked {
-                        go = Some(i);
+                        let next = at_shown.map_or(one, |s| if s + 1 < these.end { s + 1 } else { these.start });
+                        go = Some(from + next);
                     }
                     let mut inner = area.inset(14.0, if is_shown { GAP } else { 0.0 });
                     inner.cut_left(16.0);
                     if !is_shown {
+                        if these.len() > 1 {
+                            let count = format!("×{}", these.len());
+                            let w = ui.width(&count, small);
+                            ui.text(inner.cut_right(w), Side::Right, &count, small);
+                            inner.cut_right(8.0);
+                        }
                         // Only on another sheet one needs to know which.
                         let other = pages.filter(|p| f.sheet.is_some_and(|s| s != p.sheet));
                         let other = other.and_then(|p| Some((p, f.sheet.filter(|s| *s < p.design.sheets.len())?)));
@@ -1089,7 +1128,7 @@ impl App {
                     }
                     let mut inner = row.inset(14.0, 0.0);
                     inner.cut_left(16.0);
-                    let words = match (is_quiet, group.len() - most) {
+                    let words = match (is_quiet, group.len() - alike[..most].iter().map(Range::len).sum::<usize>()) {
                         (true, 1) => "Show it".to_owned(),
                         (true, n) => format!("Show all {n}"),
                         (false, n) => format!("{n} more"),
@@ -1211,6 +1250,22 @@ fn fold(ui: &mut Ui, at: Area, y: &mut f32, words: &str, open: &mut bool) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_reads_the_same_is_one_line() {
+        let node = Board::parse("(kicad_pcb (version 20240108))").unwrap().doc.root();
+        let of = |name: &str, message: &str| {
+            let at = ecad_geom::pt(0, 0);
+            let mut f = Finding::new(Kind::Board(OnBoard::Padstack), Severity::Error, message.to_owned(), at);
+            let name = name.to_owned();
+            f.items.push(Involved { node, uuid: String::new(), sheet: None, at, name });
+            f
+        };
+        let via = || of("Via [A] on F.Cu - B.Cu", "x");
+        let pad = |n: &str| of("Footprint J1", &format!("No pad found for pin {n} in schematic"));
+        let all = [via(), via(), via(), of("Via [B] on F.Cu - B.Cu", "x"), pad("1"), pad("2")];
+        assert_eq!(alike(&all), [0..3, 3..4, 4..5, 5..6]);
+    }
 
     #[test]
     fn a_new_board_has_no_mistakes() {
