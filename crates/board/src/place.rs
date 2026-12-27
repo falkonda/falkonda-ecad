@@ -91,6 +91,12 @@ impl Board {
         parts.into_iter().for_each(|n| out.append(root, n));
         Ok(out)
     }
+
+    /// Whether this version of the file format has a place for this part or attribute of a
+    /// footprint, such as `units` or `dnp`.
+    pub fn can_hold(&self, name: &str) -> bool {
+        knows(self.version, name)
+    }
 }
 
 impl Edit<'_> {
@@ -100,10 +106,9 @@ impl Edit<'_> {
         Reader::resume(&b.doc, b.version, b.names.clone(), b.nets.clone()).footprint(node)
     }
 
-    /// Whether the board's version of the file format has a place for this part or attribute of a
-    /// footprint, such as `units` or `dnp`.
+    /// As [`Board::can_hold`].
     pub fn can_hold(&self, name: &str) -> bool {
-        knows(self.board.version, name)
+        self.board.can_hold(name)
     }
 
     /// Adds a footprint from a library, given as its file. `lib_id` is `Library:Name`. It gets

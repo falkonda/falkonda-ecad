@@ -174,7 +174,7 @@ pub fn run(words: &[&str]) -> crate::Outcome {
     }
     let poured = ecad_fill::refill(board.clone());
     board.edit("Fill zones", |e| poured.store(e))?;
-    std::fs::write(out, board.doc.write(Default::default()))?;
+    crate::files::save(&board, out)?;
 
     notes.iter().chain(&found.notes).for_each(|n| println!("note: {n}"));
     let open = found.open.len();

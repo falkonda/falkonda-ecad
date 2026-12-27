@@ -62,7 +62,8 @@ ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
 Real part shapes, in any colour of solder mask. Then one click makes the files for the factory.
 
-**Everything it chose can be changed**, and everything the window does is also a command. It also brings over
+**Everything it chose can be changed**, and what a save replaces is kept, so you can go back. Everything the
+window does is also a command. It also brings over
 designs from Altium, Eagle, EasyEDA, Allegro, OrCAD and PADS. [The whole list](docs/what-works.md).
 
 > [!WARNING]

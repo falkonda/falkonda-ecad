@@ -36,6 +36,7 @@ pub fn run(schematic: &str, id: &str, place: &[&str]) -> crate::Outcome {
         all.number_symbols(page, &new, Renumber::New)?;
         ecad_scene::place_fields(all, page, &new, false)
     })?;
+    crate::files::keep_pages(&design);
     let (path, page) = &design.pages[page];
     std::fs::write(path, page.doc.write(Default::default()))?;
     eprintln!("{} symbols placed", symbols.len());

@@ -83,6 +83,7 @@ pub fn run(words: &[&str]) -> Outcome {
         _ => return Err("make NAME PART..., again NAME, keep NAME or put NAME or ready usb-c|supply?".into()),
     }
     let new = texts(&design);
+    crate::files::keep_pages(&design);
     for (i, (path, _)) in design.pages.iter().enumerate() {
         if design.is_used(i) && old.get(i) != Some(&new[i]) {
             std::fs::write(path, &new[i])?;

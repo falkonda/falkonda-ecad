@@ -30,6 +30,7 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     }
     if write && let Some((pages, _)) = design.undo() {
         design.redo();
+        crate::files::keep_pages(&design);
         for page in pages {
             let (path, page) = &design.pages[page];
             std::fs::write(path, page.doc.write(Default::default()))?;

@@ -15,7 +15,15 @@ fn home(name: &str) -> PathBuf {
 
 /// Runs it as a desktop would, but without a screen.
 fn run(program: &Path, home: &Path, args: &[&str]) -> Output {
-    Command::new(program).args(args).env_clear().env("HOME", home).output().unwrap()
+    loop {
+        // While another test starts a program, that one holds a file that was just written.
+        match Command::new(program).args(args).env_clear().env("HOME", home).output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            out => return out.unwrap(),
+        }
+    }
 }
 
 #[test]

@@ -96,7 +96,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         };
         let mut placed = board.clone();
         with_ground(&mut placed)?;
-        std::fs::write(&name, placed.doc.write(Default::default()))?;
+        crate::files::save(&placed, &name)?;
         ecad_finish::keep(&mut placed, &name)?;
         tell_locked(&board, &old);
         println!("wrote {}{}", name.display(), if old.is_empty() { "" } else { ", without the old tracks of these parts" });
@@ -159,7 +159,7 @@ fn routed(board: &Board, all: &[Trial], is_stopped: bool, out: &str, tells: bool
     let (mut finished, homeless) = ecad_finish::complete(best.finished()?, &moved, gets_ground, compute, &Watch::default())?;
     let mut doubts: Vec<_> = homeless.into_iter().collect();
     doubts.extend(ecad_finish::doubts(&finished, false));
-    std::fs::write(out, finished.doc.write(Default::default()))?;
+    crate::files::save(&finished, out)?;
     ecad_finish::keep(&mut finished, Path::new(out))?;
     println!("wrote layout 1 with its tracks to {out}");
     crate::fab::tell(&doubts);
