@@ -8,7 +8,6 @@ use crate::document::{Document, Target};
 use crate::drawing::Drawing;
 use crate::fanout::Fanout;
 use crate::guide_view::color_of;
-use crate::icons::Icon;
 use crate::input::Key;
 use crate::lane::{Answer, Ask, How, Kind, Laid, LaidLine, Lane, Lines};
 use crate::matching::Matching;
@@ -882,7 +881,7 @@ impl App {
             ),
             None if t.is_on => return None,
             None => {
-                let layer = doc.layer_name(t.layer);
+                let layer = doc.layer_in_words(t.layer);
                 match (is_pair, t.only_pairs) {
                     _ if kind == Kind::Several => format!(
                         "{count} tracks   Click lays them side by side, Shift click takes one more or less   On {layer}"
@@ -945,23 +944,19 @@ impl App {
         let via = if via.0 > 0 { format!("{} / {}", short(via.0), size(via.1)) } else { size(0) };
 
         let needs = self.needed_sizes().filter(|n| n.sizing.reason != Reason::Class);
-        let needs = needs.map(|n| (n.width, n.sizing.reason.says(|l| doc.layer_name(l))));
+        let needs = needs.map(|n| (n.width, n.sizing.reason.says(|l| doc.layer_in_words(l))));
         let mut rest = area;
-        let head = rest.cut_top(62.0).inset(theme::PADDING, 0.0);
-        let place = Area { y: head.y + 10.0, h: 18.0, ..head };
         let word = match kind {
             Kind::One => "Track".to_owned(),
             Kind::Pair => "Pair".to_owned(),
             Kind::Several => format!("{count} tracks side by side"),
         };
-        self.ui.text(place, Side::Left, &word, text(theme::SMALL, theme::QUIET));
-        let name = Area { y: head.y + 29.0, h: 22.0, w: head.w - 28.0, ..head };
-        self.ui.text(name, Side::Left, &title, text(theme::TITLE, theme::TEXT).semibold());
-        let close = Area::new(area.right() - 36.0, area.y + 8.0, 28.0, 28.0);
-        if self.ui.icon_button("no track", close, Icon::Close, false) {
+        if self.ui.closable(rest.cut_top(theme::HEAD_ROW), &word, "", "no track") {
             self.drop_tool();
             return;
         }
+        let name = rest.cut_top(theme::TOOL_TITLE).inset(theme::PADDING, 0.0);
+        self.ui.text(name, Side::Left, &title, text(theme::TITLE, theme::TEXT).semibold());
         let shown = |l: f64| unit.length((l / 1e3).round() * 1e3);
         let rows = [
             Some(("Layer", layer)),

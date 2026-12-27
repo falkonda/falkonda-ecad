@@ -63,6 +63,18 @@ impl Others {
     }
 }
 
+/// The part of a symbol that wires had better keep out of. `body` reaches to the ends of its pins, and
+/// wires may run along those. Along any other edge one would look as if it belonged to the symbol.
+pub fn kept_free(body: Rect, pins: impl Iterator<Item = Pt> + Clone) -> Rect {
+    const RIM: i32 = 400_000;
+    let by = |ends: &dyn Fn(Pt) -> bool| if pins.clone().any(ends) { RIM } else { -1 };
+    let (low, high) = (body.min, body.max);
+    Rect {
+        min: low + ecad_geom::pt(by(&|p| p.x <= low.x + RIM), by(&|p| p.y <= low.y + RIM)),
+        max: high - ecad_geom::pt(by(&|p| p.x >= high.x - RIM), by(&|p| p.y >= high.y - RIM)),
+    }
+}
+
 fn inside(r: &Rect, p: Pt) -> bool {
     r.min.x < p.x && p.x < r.max.x && r.min.y < p.y && p.y < r.max.y
 }
@@ -111,6 +123,18 @@ mod tests {
         let plain = vec![at(0, 0), at(10, 0)];
         let way = others.way([at(0, 0), at(10, 0)], std::slice::from_ref(&plain)).unwrap();
         assert!(way.len() > 2 && !way.windows(2).any(|w| runs_through(&body, [w[0], w[1]])));
+    }
+
+    #[test]
+    fn a_wire_keeps_off_the_edge_of_a_symbol() {
+        let body = Rect { min: at(4, -2), max: at(6, 2) };
+        let pin = at(4, 0);
+        let kept = kept_free(body, [pin].into_iter());
+        assert!(kept.min.x > body.min.x);
+        let others = Others::new(Vec::new(), Vec::new(), vec![kept]);
+        let (from, to) = (at(0, 2), at(10, 2));
+        let way = others.way([from, to], &[vec![from, to]]).unwrap();
+        assert!(way.len() > 2, "{way:?}");
     }
 
     #[test]

@@ -95,7 +95,7 @@ pub(crate) fn summary(j: &Judgement) -> String {
 
 fn layer_name(board: &Board, layer: Layer) -> String {
     let own = board.layers.iter().find(|l| l.layer == layer);
-    own.and_then(|l| l.user_name.clone()).unwrap_or_else(|| layer.name())
+    crate::document::layer_in_words(layer, own.and_then(|l| l.user_name.as_deref()))
 }
 
 fn reasons(board: &Board, known: &Known, about: Source) -> Vec<Because> {
@@ -118,7 +118,9 @@ fn reasons(board: &Board, known: &Known, about: Source) -> Vec<Because> {
         Source::Via(i) => board.vias.get(i as usize).map(|v| (v.net, v.node)),
         _ => None,
     };
-    all.extend(laid.into_iter().flat_map(|(net, node)| known.isolation.of_copper(board, net, node)));
+    all.extend(
+        laid.into_iter().flat_map(|(net, node)| known.isolation.of_copper(board, net, node)),
+    );
     all
 }
 

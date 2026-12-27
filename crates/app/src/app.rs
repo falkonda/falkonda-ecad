@@ -1238,6 +1238,10 @@ impl App {
             // What is said about a move, and its lines, were laid out before it went on.
             self.pass(0.0);
         }
+        // A panel that opens doesn't cover a board that was seen as a whole.
+        if self.drag.is_none() && self.moving.is_none() && self.drawing.is_none() {
+            self.camera.keep_framed(self.insets());
+        }
         if let Some(f) = &mut self.followed {
             f.advance(dt);
         }

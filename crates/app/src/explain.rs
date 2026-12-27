@@ -168,7 +168,7 @@ impl Circuit<'_> {
                 let what = format!(
                     "A wire of copper on {}. With up to about {} it gets no more than {WARMER} °C \
                      warmer.",
-                    doc.layer_name(t.layer),
+                    doc.layer_in_words(t.layer),
                     amount(bar.amps_for(WARMER), "A")
                 );
                 let lesson = match self.roles.kind(t.net) {
@@ -182,8 +182,8 @@ impl Circuit<'_> {
                 let v = &board.vias[i as usize];
                 let what = format!(
                     "A hole with copper on its wall. It takes the signal from {} to {}.",
-                    doc.layer_name(v.top),
-                    doc.layer_name(v.bottom)
+                    doc.layer_in_words(v.top),
+                    doc.layer_in_words(v.bottom)
                 );
                 with_net("Via".into(), what, v.net, "via")
             }
@@ -234,7 +234,7 @@ impl Circuit<'_> {
         let name = self.board.nets.get(net.0 as usize).map(String::as_str)?;
         let short = name.rsplit('/').next().unwrap_or(name);
         let is_own = net != NetId::NONE && !short.is_empty() && !short.starts_with("Net-(");
-        (is_own && connected(short) == short).then_some(short)
+        (is_own && !short.starts_with("unconnected-(")).then_some(short)
     }
 
     fn pads_on(&self, net: NetId) -> &[PadRef] {

@@ -191,7 +191,7 @@ fn settings_of_zones_and_tracks() {
     assert_eq!((z.priority, z.clearance, z.min_thickness), (3, 300_000, 200_000));
     p.clicks(25.0, 10.0);
     p.set(Setting::Layer, "B.Cu").unwrap();
-    assert_eq!(p.has(), ["Track  B.Cu  /power/VCC"]);
+    assert_eq!(p.has(), ["Track  Back  /power/VCC"]);
     assert!(p.set(Setting::Width, "0").is_err());
 }
 

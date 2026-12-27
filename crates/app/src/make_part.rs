@@ -476,7 +476,7 @@ impl App {
 
         // The dimensions get the room they need, the pins what is left.
         let fields = new.fields();
-        let others = 3.0 * STEP + 8.0;
+        let others = 4.0 * STEP + 8.0;
         // Lower ones where the window is.
         let room = (area.h - 4.0 * STEP - others - TABLE) / fields.len().max(1) as f32 - 2.0;
         let low = room.clamp(20.0, FIELD);
@@ -525,8 +525,14 @@ impl App {
         self.ui.text(row, Side::Left, about, quiet);
         let mut choices = vec![("None".to_owned(), None)];
         choices.extend(Form::ALL.map(|f| (f.name().to_owned(), Some(f))));
-        let place = line(FIELD);
-        if let Some(form) = self.one_of("package", place, &choices, new.form) {
+        // In two rows, as the names need their room.
+        let half = choices.len().div_ceil(2);
+        let rows = [line(FIELD), line(FIELD)];
+        let mut taken = None;
+        for (place, some) in rows.into_iter().zip(choices.chunks(half)) {
+            taken = self.one_of("package", place, some, new.form).or(taken);
+        }
+        if let Some(form) = taken {
             new.take_form(form);
             let name = form.map_or("", Form::name);
             *new.line_at(Spot::Family) = Line::new(name.to_owned());

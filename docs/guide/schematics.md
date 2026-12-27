@@ -3,10 +3,10 @@
 | To | Press |
 | --- | --- |
 | place a part | `A`, then search for a name, a value or what it does |
-| draw a wire | `W`, then click one pin and the other |
+| draw a wire | `W`, then click one pin and the other; it keeps off other parts and wires |
 | place ground or a supply | `P` |
 | name a net | `L`; wires with the same name belong together |
-| set a value | `V` |
+| set a value | `V`; a resistor without one is asked for before the board is made |
 | mark a pin as unused | `X` |
 | number all parts | `Shift N` |
 

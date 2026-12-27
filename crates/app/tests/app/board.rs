@@ -37,16 +37,16 @@ const BOARD: &str = r#"(kicad_pcb (version 20240108) (generator "test")
 fn a_click_takes_what_is_on_top_and_the_next_what_is_below() {
     let mut p = Person::new();
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Track  F.Cu  /power/VCC"]);
+    assert_eq!(p.has(), ["Track  Front  /power/VCC"]);
     p.wait(1.0);
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Track  B.Cu  GND"]);
+    assert_eq!(p.has(), ["Track  Back  GND"]);
     p.wait(1.0);
     p.clicks(20.0, 10.0);
     assert_eq!(p.has(), ["Copper area  GND"]);
     p.wait(1.0);
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Track  F.Cu  /power/VCC"]);
+    assert_eq!(p.has(), ["Track  Front  /power/VCC"]);
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn shift_adds_and_takes_away() {
 fn a_box_to_the_right_takes_whole_things_only() {
     let mut p = Person::new();
     p.drags([5.0, 4.0], [22.0, 16.0]);
-    assert_eq!(p.has(), ["Part on the front  R1", "Track  B.Cu  GND"]);
+    assert_eq!(p.has(), ["Part on the front  R1", "Track  Back  GND"]);
     p.drags([22.0, 16.0], [5.0, 4.0]);
     assert_eq!(p.has().len(), 3, "{:?}", p.has());
 }
@@ -97,7 +97,7 @@ fn hidden_layers_cannot_be_clicked() {
     let mut p = Person::new();
     p.app.run(Command::Back);
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Track  B.Cu  GND"]);
+    assert_eq!(p.has(), ["Track  Back  GND"]);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn the_board_can_be_used_from_the_back() {
     p.presses(Key::Letter('f'));
     assert!(p.app.camera.flipped());
     p.clicks(20.0, 10.0);
-    assert_eq!(p.has(), ["Track  B.Cu  GND"]);
+    assert_eq!(p.has(), ["Track  Back  GND"]);
     p.clicks(32.0, 10.0);
     assert_eq!(p.has(), ["Pad  R2 2  ~{RESET}"]);
 }
@@ -527,4 +527,16 @@ fn a_track_pulled_off_its_pads_stays_joined() {
     let joined =
         [[[12.0, 10.0], [14.0, 12.0]], [[14.0, 12.0], [26.0, 12.0]], [[26.0, 12.0], [28.0, 10.0]]];
     assert_eq!(p.tracks(Layer::F_CU), joined);
+}
+
+#[test]
+fn what_one_can_do_is_found_before_what_one_can_read() {
+    let mut p = Person::new();
+    p.app.run(Command::Search);
+    p.wait(0.1);
+    p.types("track");
+    p.presses(Key::Enter);
+    p.wait(0.1);
+    assert!(p.app.palette.is_none());
+    assert!(p.app.track_note().is_some_and(|n| n.starts_with("Track ")));
 }

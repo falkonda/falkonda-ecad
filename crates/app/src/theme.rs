@@ -326,6 +326,8 @@ pub const ROW: f32 = 24.0;
 pub const BUTTON: f32 = 26.0;
 /// The head of a part of a panel.
 pub const HEAD_ROW: f32 = 28.0;
+/// The name of what a tool works on, below the head of its panel.
+pub const TOOL_TITLE: f32 = 34.0;
 pub const LARGE: f32 = 22.0;
 pub const TITLE: f32 = 16.0;
 pub const BODY: f32 = 12.5;

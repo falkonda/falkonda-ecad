@@ -119,9 +119,10 @@ pub fn usb_c(ask: UsbC) -> Ready {
         );
     }
     let summary = match ask.data {
-        true => "USB-C input: 5 V and USB 2.0 data, no power delivery",
+        true => "USB-C input with data: 5 V and USB 2.0 data, no power delivery",
         false => "USB-C input: 5 V only, no power delivery",
     };
+    let title = if ask.data { "USB-C input with data" } else { "USB-C input" };
     let words = (30, y + ground + 10);
-    Ready::new("USB-C input".into(), summary.into(), check, d, words)
+    Ready::new(title.into(), summary.into(), check, d, words)
 }

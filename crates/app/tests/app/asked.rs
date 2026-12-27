@@ -183,7 +183,10 @@ fn a_track_says_why_and_can_be_put_right() {
     asks(&mut p, 20.0, 10.0);
     let says: Vec<&str> = p.app.why().iter().map(|b| b.says.as_str()).collect();
     assert_eq!(says[0], "It joins TP1 with TP2.");
-    assert!(says[1].ends_with("longer than the shortest way, which is free on F.Cu."), "{says:?}");
+    assert!(
+        says[1].ends_with("longer than the shortest way, which is free on the front."),
+        "{says:?}"
+    );
     p.app.settle_why(1);
     p.wait(0.1);
     assert!(p.app.asked().is_none());

@@ -187,7 +187,9 @@ impl App {
         let mut room = Area { h: 1e5, ..area.inset(edge, 0.0) };
         room.w = room.w.min(WIDEST);
         let tiles = Tiles::new(room, NAMES, 3);
-        let lessons = Tiles::new(room, WORDS, 3);
+        // Two alone may be larger, but not below others of another size.
+        let most = if recent.is_empty() { courses().len().min(3) } else { 3 };
+        let lessons = Tiles::new(room, WORDS, most);
         let mut height = 20.0 + HEAD + 26.0 + lessons.height(courses().len()) + 16.0;
         if !recent.is_empty() {
             height += HEAD + tiles.height(recent.len()) + 12.0;
@@ -219,7 +221,7 @@ impl App {
         let place = Area { y: rest.y - 10.0, h: 20.0, ..rest };
         self.ui.text(place, Side::Left, says, text(theme::BODY, theme::QUIET));
         rest.cut_top(26.0);
-        let mut tiles = Tiles::new(rest, WORDS, 3);
+        let mut tiles = Tiles::new(rest, WORDS, most);
         for c in courses() {
             let (picture, words) = tiles.next();
             if self.course_tile(picture, words, c) {

@@ -253,6 +253,8 @@ impl App {
         };
         let field = row.cut_right(search + 8.0).inset(0.0, 6.0);
         self.search_field(Area { w: search, ..field });
+        // The first sheet has the name of the design.
+        let sheet = if sheet == name { String::new() } else { sheet };
         let mut names = Area { w: row.w - 8.0, ..row };
         let used = self.ui.text(names, Side::Left, &name, style);
         names.cut_left(used + 6.0);
@@ -409,7 +411,7 @@ impl App {
         let list = match sheets {
             _ if is_split => 0.0,
             Some(1) => 0.0,
-            Some(n) => n as f32 * theme::ROW + 16.0,
+            Some(n) => theme::HEAD_ROW + n as f32 * theme::ROW + 8.0,
             None if self.in_space() => self.space_panel_height(),
             None => self.stack_height(),
         };
@@ -424,11 +426,14 @@ impl App {
         let layouts = !doc.is_schematic() && !lays && self.shows_layouts();
         let has_facts = !doc.selection.is_empty() || lays || auto || layouts;
         let most = if has_facts { rest.h * 0.56 } else { rest.h };
-        let upper = rest.cut_top(list.min(most));
+        let mut upper = rest.cut_top(list.min(most));
         match sheets {
             _ if is_split => {}
             Some(1) => {}
-            Some(_) => self.sheets(upper),
+            Some(n) => {
+                self.ui.head(upper.cut_top(theme::HEAD_ROW), "Sheets", &n.to_string());
+                self.sheets(upper);
+            }
             None if self.in_space() => self.space_panel(upper),
             None => self.stack(upper),
         }
@@ -513,7 +518,15 @@ impl App {
             self.ui.text(row, Side::Right, &value, text(theme::BODY, theme::TEXT));
         }
         rest.cut_top(8.0);
-        let hint = "Click on anything to see what it is and to change it.";
+        let is_empty = match &doc.pages {
+            Some(p) => p.design.parts.is_empty(),
+            None => doc.board.footprints.is_empty(),
+        };
+        let hint = match is_empty {
+            true if doc.is_schematic() => "Begin with a part from the list on the left.",
+            true => "The parts come from the schematic.",
+            false => "Click anything to see and change it.",
+        };
         self.ui.paragraph(rest.inset(theme::PADDING, 0.0), hint, 16.0, text(theme::SMALL, theme::FAINT));
     }
 
