@@ -11,7 +11,7 @@ use crate::blocks::Blocks;
 use crate::bring::Bringing;
 use crate::camera::{Camera, Insets, Point, Pose};
 use crate::carry::Carry;
-use crate::checks::Checks;
+use crate::checks::{Checks, is_blank};
 use crate::colors::Colors;
 use crate::compare::{Along, Compared};
 use crate::desk::Beside;
@@ -1003,12 +1003,15 @@ impl App {
 
     pub fn run(&mut self, command: Command) {
         if !command.fits(self.doc.as_ref()) {
-            return;
+            return self.run_on_board(command);
         }
         if !command.only_looks() && self.refuses() {
             return;
         }
         if !command.only_looks() && !self.on_schematic() && self.whole_is_in_the_way() {
+            return;
+        }
+        if self.lacks_something(command) {
             return;
         }
         if command != Command::What {
@@ -1202,6 +1205,48 @@ impl App {
         self.camera.flip();
         let now = self.camera.to_screen(under);
         self.camera.pan([middle[0] - now[0], middle[1] - now[1]]);
+    }
+
+    /// Jobs that belong to the board can be asked for in the schematic, too.
+    fn run_on_board(&mut self, command: Command) {
+        use Command::*;
+        let is_job = matches!(command, Make | Route | Fill | Simulate | Analyzer | Signals);
+        if !is_job || !self.on_schematic() || self.lacks_something(command) {
+            return;
+        }
+        if let Some(loading) = &mut self.loading_other {
+            loading.then = Some(command);
+            return;
+        }
+        self.run(Switch);
+        if command.fits(self.doc.as_ref()) {
+            self.run(command);
+        }
+    }
+
+    /// Says it where a command would do its work on nothing.
+    fn lacks_something(&mut self, command: Command) -> bool {
+        use Command::*;
+        if matches!(command, Number | Tidy | Usual)
+            && self.doc.as_ref().and_then(|d| d.pages.as_ref()).is_some_and(|p| p.design.parts.is_empty())
+        {
+            self.tell(format!("There are no parts yet. {} places one", self.keys_for(Part)), false);
+            return true;
+        }
+        if !matches!(command, Route | Arrange | Fill | Make | Space | Simulate | Analyzer | Signals) || self.in_space() {
+            return false;
+        }
+        let Some(board) = self.halves().find(|d| !d.is_schematic()) else { return false };
+        if !is_blank(&board.board) {
+            return false;
+        }
+        let has_parts = self.halves().filter_map(|d| d.pages.as_ref()).any(|p| !p.design.parts.is_empty());
+        let words = match has_parts {
+            true => format!("The board is still empty. {} makes it from the schematic", self.keys_for(Whole)),
+            false => "The board is still empty. Begin with a part in the schematic".to_owned(),
+        };
+        self.tell(words, false);
+        true
     }
 
     fn select_net(&mut self) {
