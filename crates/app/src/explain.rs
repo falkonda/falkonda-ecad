@@ -234,7 +234,7 @@ impl Circuit<'_> {
         let name = self.board.nets.get(net.0 as usize).map(String::as_str)?;
         let short = name.rsplit('/').next().unwrap_or(name);
         let is_own = net != NetId::NONE && !short.is_empty() && !short.starts_with("Net-(");
-        (is_own && connected(short) == short).then_some(short)
+        (is_own && !short.starts_with("unconnected-(")).then_some(short)
     }
 
     fn pads_on(&self, net: NetId) -> &[PadRef] {

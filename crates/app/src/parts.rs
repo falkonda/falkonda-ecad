@@ -12,6 +12,7 @@ use crate::joins::Rewired;
 use crate::line::Line;
 use crate::moving::Step;
 use crate::page_change::numbered;
+use crate::origin::Origin;
 use crate::pages::Owner;
 use crate::settings::Setting;
 use crate::shelf::{self, Fit, Hit, Known, Place, Sample, Shelf};
@@ -948,6 +949,7 @@ impl App {
         let mut chosen = c.chosen;
         let moved = self.ui.input.pointer != c.pointer && c.pointer.is_some();
         c.pointer = self.ui.input.pointer;
+        let is_plain = self.origin() != Origin::KiCad;
         self.ui.scrolled("parts", list, |ui, at| {
             let row_of = |i: usize| Area::new(at.x + 6.0, at.y + i as f32 * ROW, at.w - 12.0, ROW);
             for (i, deed) in c.blocks.iter().enumerate() {
@@ -987,7 +989,10 @@ impl App {
                     ui.fill(row, theme::SMALL_RADIUS, theme::PRESSED);
                 }
                 let known = shelf.known(&c.used, hit.at);
-                let bare = known.info.description.is_empty();
+                let plain = is_plain.then(|| crate::usual::plain_name(&known.id)).flatten();
+                let name = plain.as_deref().unwrap_or(&known.info.name);
+                let says = crate::usual::told(&known.info.description);
+                let bare = says.is_empty() || says == name;
                 let mut inner = row.inset(12.0, if bare { 12.0 } else { 4.0 });
                 let mut first = inner.cut_top(18.0);
                 let note = match known.used {
@@ -999,7 +1004,13 @@ impl App {
                 ui.text(place, Side::Right, &note, text(theme::SMALL, theme::FAINT));
                 first.cut_right(12.0);
                 let title = text(theme::BODY, theme::TEXT).medium();
-                let wide = ui.text(first, Side::Left, &known.info.name, title);
+                let wide = ui.text(first, Side::Left, name, title);
+                if name != known.info.name && hit.value.is_none() {
+                    // Its name in the library, for who looks for that.
+                    first.cut_left(wide + 8.0);
+                    let faint = text(theme::SMALL, theme::FAINT);
+                    ui.text(first, Side::Left, &known.info.name, faint);
+                }
                 if let Some(value) = &hit.value {
                     first.cut_left(wide + 8.0);
                     let more = hit.passive.as_ref().map_or(String::new(), |p| p.summary());
@@ -1007,8 +1018,10 @@ impl App {
                     let style = text(theme::BODY, ui.light).medium();
                     ui.text(first, Side::Left, value.trim_end(), style);
                 }
-                let quiet = text(theme::SMALL, theme::QUIET);
-                ui.text(inner.cut_top(16.0), Side::Left, &known.info.description, quiet);
+                if !bare {
+                    let quiet = text(theme::SMALL, theme::QUIET);
+                    ui.text(inner.cut_top(16.0), Side::Left, says, quiet);
+                }
             }
             (c.blocks.len() + c.found.len()) as f32 * ROW
         });
@@ -1087,11 +1100,16 @@ impl App {
         }
         rest.cut_top(12.0);
         let title = text(theme::TITLE, theme::TEXT).semibold();
-        self.ui.text(rest.cut_top(22.0), Side::Left, &known.info.name, title);
+        let plain = (self.origin() != Origin::KiCad).then(|| crate::usual::plain_name(&known.id));
+        let name = plain.flatten().unwrap_or(known.info.name.clone());
+        self.ui.text(rest.cut_top(22.0), Side::Left, &name, title);
         let quiet = text(theme::BODY, theme::QUIET);
         let mut words = rest;
         words.h = 54.0;
-        let used = self.ui.paragraph(words, &known.info.description, 18.0, quiet);
+        let used = match crate::usual::told(&known.info.description) {
+            says if says == name => 0.0,
+            says => self.ui.paragraph(words, says, 18.0, quiet),
+        };
         rest.cut_top(used + 8.0);
         let info = &known.info;
         let pins = match (info.pins, info.units) {

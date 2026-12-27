@@ -302,7 +302,7 @@ impl App {
         let mut nets: Vec<NetId> = open.iter().map(|o| o.0).collect();
         nets.sort_unstable();
         nets.dedup();
-        let names: Vec<&str> = nets.iter().map(|&n| doc.net_name(n)).collect();
+        let names: Vec<String> = nets.iter().map(|&n| doc.net_shown(n)).collect();
         Some(match names.as_slice() {
             [] => return None,
             [one] => format!("No room here for a track of {one}"),

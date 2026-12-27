@@ -210,7 +210,7 @@ fn loses(needs: &Needs, choice: &Choice, ideal: &Choice) -> Vec<String> {
     let (height, near) = (choice.height(), ideal.height());
     if needs.is_fast && height > 2.0 * near {
         out.push(format!(
-            "The ground is {height:.1} mm below the tracks instead of {near:.2}, so they radiate about {:.0} times as much",
+            "Tracks radiate about {:.0} times as much, with ground {height:.1} mm below them instead of {near:.2}",
             height / near
         ));
     }

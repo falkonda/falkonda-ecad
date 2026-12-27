@@ -11,7 +11,7 @@ use ecad_board::{Board, Layer, NetId, PadKind};
 use ecad_geom::{Pt, Rect};
 use ecad_render::{Only, Paint, look};
 use ecad_scene::{Bar, Item, Memory, Scene, Sheet, Source, Surface, Vertex};
-use ecad_schematic::{Design, Others};
+use ecad_schematic::{Design, Others, kept_free};
 use ecad_sexpr::markup::unescape;
 use rayon::prelude::*;
 use std::collections::HashSet;
@@ -501,15 +501,15 @@ impl Document {
         let pages = self.pages.as_ref()?;
         let page = pages.page();
         let lines = page.lines.iter().map(|l| [l.from, l.to]).collect();
-        let places = crate::spots::ends(pages).iter().map(|s| s.at).collect();
+        let places: Vec<Pt> = crate::spots::ends(pages).iter().map(|s| s.at).collect();
         let symbols = page.symbols.iter().map(|s| s.node).chain(page.sheets.iter().map(|s| s.node));
         let bodies = symbols.filter_map(|n| {
             let b = self.body(pages.part_of(Source::Node(n))?);
-            // The pins end on the edge.
-            let rim = ecad_geom::pt(400_000, 400_000);
-            Some(Rect { min: b.min + rim, max: b.max - rim })
+            let own = places.iter().copied().filter(|p| b.contains(*p));
+            Some(kept_free(b, own))
         });
-        Some(Others::new(lines, places, bodies.collect()))
+        let bodies = bodies.collect();
+        Some(Others::new(lines, places, bodies))
     }
 
     /// Box around a part without its texts.
@@ -559,6 +559,11 @@ impl Document {
 
     pub fn net_name(&self, n: NetId) -> &str {
         self.net_names.get(n.0 as usize).map_or("", String::as_str)
+    }
+
+    /// A net as people read it.
+    pub(crate) fn net_shown(&self, n: NetId) -> String {
+        crate::facts::connected(self.net_name(n)).into_owned()
     }
 
     /// The net with this name, as it is read.

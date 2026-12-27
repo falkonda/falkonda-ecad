@@ -286,7 +286,7 @@ impl App {
             crate::why::sign(&mut self.ui, sign, because.verdict);
             let net = self.doc.as_ref().map_or(String::new(), |d| match part {
                 Some(i) => d.board.footprints[*i as usize].reference().to_owned(),
-                None => d.net_name(*net).to_owned(),
+                None => d.net_shown(*net),
             });
             let wide = self.ui.width(&net, quiet).min(row.w * 0.4);
             self.ui.text(row.cut_right(wide), Side::Right, &net, quiet);

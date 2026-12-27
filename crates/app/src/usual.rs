@@ -26,6 +26,20 @@ const FIRST: [(&str, &str); 14] = [
     ("Ground", "power:GND"),
     ("+5 V", "power:+5V"),
 ];
+/// What a part of the library is, in plain words, if its name alone doesn't say it.
+pub(crate) fn plain_name(id: &str) -> Option<String> {
+    if let Some(pins) = id.strip_prefix("Connector_Generic:Conn_01x") {
+        let count: u32 = pins.parse().ok()?;
+        return Some(if count == 1 { "1 pin".to_owned() } else { format!("{count} pins in a row") });
+    }
+    FIRST.iter().find(|(_, of)| *of == id).map(|(name, _)| (*name).to_owned())
+}
+
+/// The description of a part without what only its makers need to know.
+pub(crate) fn told(description: &str) -> &str {
+    description.split_once(", script generated").map_or(description, |(what, _)| what)
+}
+
 /// Of the list.
 const COLUMNS: usize = 2;
 
@@ -154,5 +168,19 @@ impl App {
         }
         self.tell(says, false);
         self.footprints_are_given();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usual_parts_have_plain_names() {
+        assert_eq!(plain_name("Device:C_Polarized").unwrap(), "Capacitor +");
+        assert_eq!(plain_name("Connector_Generic:Conn_01x02").unwrap(), "2 pins in a row");
+        assert_eq!(plain_name("Connector_Generic:Conn_01x02_Pin"), None);
+        assert_eq!(plain_name("Timer:NE555P"), None);
+        assert_eq!(told("Connector, single row, script generated (made/here)"), "Connector, single row");
     }
 }
