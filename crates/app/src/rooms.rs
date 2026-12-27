@@ -21,7 +21,7 @@ const TABS: f32 = 28.0;
 const ONE_ROW: f32 = 1160.0;
 /// From this width on both panels have room, and from the other one a list between them too.
 const TWO_SIDES: f32 = 1080.0;
-const THREE: f32 = 1460.0;
+const THREE: f32 = 1360.0;
 /// Between panels, where the ground is seen.
 pub(crate) const SEAM: f32 = 1.0;
 
@@ -60,7 +60,8 @@ impl App {
         let (mut tools, mut side, mut prompt) = <(Area, Area, Area)>::default();
         let (mut left, mut tabs) = <(Area, Area)>::default();
         let is_beside = self.shows_checks() || self.shows_power() || self.shows_signals();
-        let is_beside = is_beside || self.shows_live() || self.shows_analyzer() || self.shows_wanted();
+        let is_beside =
+            is_beside || self.shows_live() || self.shows_analyzer() || self.shows_wanted();
         if self.panels {
             side = rest.cut_right(SIDE);
             rest.cut_right(SEAM);

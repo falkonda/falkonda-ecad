@@ -10,6 +10,20 @@ use ecad_scene::Surface;
 use ecad_schematic::{Item, unescape};
 
 const MOST: usize = 60;
+/// What is offered first while nothing is typed: the way from the first part to the files.
+const FIRST: [Command; 11] = [
+    Command::Part,
+    Command::Wire,
+    Command::Arrange,
+    Command::Route,
+    Command::Track,
+    Command::Whole,
+    Command::Check,
+    Command::Live,
+    Command::Space,
+    Command::Make,
+    Command::Print,
+];
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Action {
@@ -77,7 +91,7 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
             Some(false) if c.is_for_schematic() => "In the schematic",
             _ => continue,
         };
-        if !is_here && query.is_empty() {
+        if query.is_empty() && (!is_here || c == Command::Search) {
             continue;
         }
         let title = c.title(doc).to_owned();
@@ -96,7 +110,8 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
     for lesson in lessons().iter().filter(|_| doc.is_some() && !query.is_empty()) {
         if let Some(score) = score(&query, &lesson.title).max(score(&query, lesson.id)) {
             found.push((
-                score - 150,
+                // Whoever types what they want to do gets that first, and then what there is to read.
+                score - 450,
                 Entry {
                     kind: "Learn",
                     title: lesson.title.clone(),
@@ -137,7 +152,7 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
                     .filter(|&&i| matches!(doc.item(i).source, ecad_scene::Source::Pad { .. }));
                 let entry = Entry {
                     kind: "Net",
-                    title: name.to_owned(),
+                    title: doc.net_shown(net),
                     also: String::new(),
                     note: match pads.count() {
                         1 => "1 pad".to_owned(),
@@ -161,6 +176,14 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
             b.cmp(a)
                 .then_with(|| x.title.len().cmp(&y.title.len()))
                 .then_with(|| x.title.cmp(&y.title))
+        });
+    }
+    if query.is_empty() {
+        // What most people come for, then what else works on the design, then files and settings.
+        found.sort_by_key(|(_, e)| match e.action {
+            Action::Run(c) if FIRST.contains(&c) => FIRST.iter().position(|f| *f == c),
+            Action::Run(c) if c.is_for_board() || c.is_for_schematic() => Some(FIRST.len()),
+            _ => Some(FIRST.len() + 1),
         });
     }
     found.truncate(MOST);
@@ -219,7 +242,7 @@ fn on_pages(doc: &Document, pages: &Pages, query: &str, found: &mut Vec<(i32, En
             });
             let entry = Entry {
                 kind: if net.members.is_empty() { "Net" } else { "Bus" },
-                title: name.to_owned(),
+                title: doc.net_shown(NetId(i)),
                 also: String::new(),
                 note: match (pins.count(), net.members.len()) {
                     (_, n) if n > 0 => format!("{n} nets"),

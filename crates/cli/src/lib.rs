@@ -8,6 +8,7 @@ mod convert;
 mod coil;
 mod drag;
 mod draw;
+mod earlier;
 mod drc;
 mod erc;
 mod edge;
@@ -28,6 +29,7 @@ mod repair;
 mod names;
 mod print;
 mod join;
+mod judge;
 mod layers;
 mod layouts;
 mod mistakes;
@@ -282,9 +284,15 @@ ecad: tools for KiCad boards and schematics
       --all                     also move connectors and holes that are on the board
       --both-sides  --count LAYOUTS  --effort TIMES  --seed NUMBER
       --layers NUMBER           so many copper layers for a new board, whatever would be best
+  ecad judge BOARD [OTHER...]   points for the places of the parts, as an engineer would give them who looks
+                                over the board, and what could be better; who placed them does not matter
+      --all                     every remark, not only the worst
+      --json                    for other programs
   ecad mask BOARD COLOR [-o FILE]
                                 the colour of the solder mask: green, red, yellow, blue, white,
                                 black, purple, or your own as #RRGGBB
+  ecad earlier FILE             the versions from before a board or a schematic was saved over
+  ecad earlier FILE --back N    go back to one of them; the one of now is kept too
   ecad repair BOARD [-o FILE]   repair what breaks the design rules, where tracks and vias can do
                                 that, and tell what stays and why. No repair causes a new mistake
       --try                     only tell what it would do
@@ -442,8 +450,10 @@ pub fn run() -> ExitCode {
         ["names", board, options @ ..] => names::run(board, options),
         ["why", board, places @ ..] => why::run(board, places),
         ["arrange", board, options @ ..] => arrange::run(board, options),
+        ["judge", options @ ..] => judge::run(options),
         ["mask", board, color, options @ ..] => mask::run(board, color, options),
         ["repair", board, options @ ..] => repair::run(board, options),
+        ["earlier", file, options @ ..] => earlier::run(file, options),
         ["route", words @ ..] if !words.is_empty() => route::run(words),
         ["track", board, words @ ..] => track::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),

@@ -285,7 +285,7 @@ impl Live {
             let now = self.shown.volts(probe.net).map_or("–".to_owned(), volts);
             let strong = text(theme::BODY, theme::TEXT).semibold();
             ui.text(row.cut_right(78.0), Side::Right, &now, strong);
-            ui.text(row, Side::Left, &probe.name, text(theme::BODY, theme::TEXT));
+            ui.text(row, Side::Left, &crate::facts::connected(&probe.name), text(theme::BODY, theme::TEXT));
             let place = at.inset(14.0, 0.0);
             let seen = self.shown.probes.iter().find(|p| p.0 == probe.net);
             if let Some((_, seen)) = seen.filter(|s| s.1.trace.len() > 1) {
@@ -380,7 +380,7 @@ impl Live {
             let used = ui.text(inner, Side::Left, &format!("{part}.{number}"), body);
             inner.cut_left(used + 8.0);
             let net = doc.board.footprints[pin.pad.part as usize].pads[pin.pad.pad as usize].net;
-            ui.text(inner, Side::Left, doc.net_name(net), small);
+            ui.text(inner, Side::Left, &doc.net_shown(net), small);
             // A probe there brings its buttons along.
             if r.clicked && self.probes.iter().all(|p| p.net != net) {
                 self.probe(doc, net, None);

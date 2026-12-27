@@ -322,7 +322,9 @@ impl Design {
     }
 
     fn open(&mut self, path: &Path) -> Result<usize, LoadError> {
-        let path = dunce::canonicalize(path).unwrap_or(path.to_owned());
+        // A page that is only known and in no file still has its folder.
+        let by_folder = || Some(dunce::canonicalize(path.parent()?).ok()?.join(path.file_name()?));
+        let path = dunce::canonicalize(path).ok().or_else(by_folder).unwrap_or(path.to_owned());
         if let Some(i) = self.pages.iter().position(|(p, _)| *p == path) {
             return Ok(i);
         }

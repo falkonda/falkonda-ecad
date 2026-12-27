@@ -72,6 +72,7 @@ impl App {
             || self.chooser.is_some()
             || self.prefs_open
             || self.about_open
+            || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
             || self.making.is_some()
@@ -144,6 +145,7 @@ impl App {
         self.show_chooser(window);
         self.show_prefs(window);
         self.show_about(window);
+        self.show_earlier(window);
         self.show_colors(window);
         self.show_packs(window);
         self.show_making(window);
@@ -251,6 +253,8 @@ impl App {
         };
         let field = row.cut_right(search + 8.0).inset(0.0, 6.0);
         self.search_field(Area { w: search, ..field });
+        // The first sheet has the name of the design.
+        let sheet = if sheet == name { String::new() } else { sheet };
         let mut names = Area { w: row.w - 8.0, ..row };
         let used = self.ui.text(names, Side::Left, &name, style);
         names.cut_left(used + 6.0);
@@ -275,9 +279,11 @@ impl App {
         if field.w > 220.0 {
             self.ui.text(inner, Side::Right, "Ctrl K", text(theme::SMALL, theme::FAINT));
         }
-        if field.w > 120.0 {
+        if field.w > 80.0 {
             let quiet = text(theme::BODY, theme::QUIET);
-            self.ui.text(inner, Side::Left, "Part, net or command", quiet);
+            // Whole words, whatever the room.
+            let hint = if field.w > 180.0 { "Part, net or command" } else { "Search" };
+            self.ui.text(inner, Side::Left, hint, quiet);
         }
         if r.clicked {
             self.run(Command::Search);
@@ -407,7 +413,7 @@ impl App {
         let list = match sheets {
             _ if is_split => 0.0,
             Some(1) => 0.0,
-            Some(n) => n as f32 * theme::ROW + 16.0,
+            Some(n) => theme::HEAD_ROW + n as f32 * theme::ROW + 8.0,
             None if self.in_space() => self.space_panel_height(),
             None => self.stack_height(),
         };
@@ -422,11 +428,14 @@ impl App {
         let layouts = !doc.is_schematic() && !lays && self.shows_layouts();
         let has_facts = !doc.selection.is_empty() || lays || auto || layouts;
         let most = if has_facts { rest.h * 0.56 } else { rest.h };
-        let upper = rest.cut_top(list.min(most));
+        let mut upper = rest.cut_top(list.min(most));
         match sheets {
             _ if is_split => {}
             Some(1) => {}
-            Some(_) => self.sheets(upper),
+            Some(n) => {
+                self.ui.head(upper.cut_top(theme::HEAD_ROW), "Sheets", &n.to_string());
+                self.sheets(upper);
+            }
             None if self.in_space() => self.space_panel(upper),
             None => self.stack(upper),
         }
@@ -456,7 +465,7 @@ impl App {
                     self.around_panel(Area { h: more.min(rest.h), ..rest });
                 }
             }
-        } else if self.guide.is_open() && self.guide.run().is_some() {
+        } else if self.guide.shown && self.guide.run().is_some() {
             self.tasks(rest);
         } else if sheets.is_some() {
             if is_split {
@@ -511,7 +520,15 @@ impl App {
             self.ui.text(row, Side::Right, &value, text(theme::BODY, theme::TEXT));
         }
         rest.cut_top(8.0);
-        let hint = "Click on anything to see what it is and to change it.";
+        let is_empty = match &doc.pages {
+            Some(p) => p.design.parts.is_empty(),
+            None => doc.board.footprints.is_empty(),
+        };
+        let hint = match is_empty {
+            true if doc.is_schematic() => "Begin with a part from the list on the left.",
+            true => "The parts come from the schematic.",
+            false => "Click anything to see and change it.",
+        };
         self.ui.paragraph(rest.inset(theme::PADDING, 0.0), hint, 16.0, text(theme::SMALL, theme::FAINT));
     }
 
@@ -526,7 +543,9 @@ impl App {
         let count = own.len();
         let done = own.iter().filter(|&&i| run.done.get(i).is_some_and(|d| *d)).count();
         let head = rest.cut_top(theme::HEAD_ROW);
-        self.ui.head(head, &run.course.title, &format!("{done} of {count} done"));
+        // How far one is comes a moment later than the tasks.
+        let far = self.guide.path().map_or(String::new(), |_| format!("{done} of {count} done"));
+        self.ui.head(head, &run.course.title, &far);
         rest.cut_top(6.0);
         // The pads are drawn with the panel's own colour in them, so the track goes first.
         let mut pads = Vec::new();

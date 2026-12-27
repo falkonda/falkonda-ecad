@@ -20,6 +20,8 @@ const STEP: f32 = 16.0;
 const SMALL: TextStyle = text(theme::SMALL, theme::QUIET);
 /// The most lines of words.
 const LINES: usize = 5;
+/// Another sentence is only added if all fit in this.
+const SHORT: usize = 3;
 
 /// What counts for the choice. Where the parts are does not matter.
 #[derive(Clone, Copy, PartialEq)]
@@ -155,7 +157,10 @@ fn says(offer: &Offer, choice: &Choice) -> Vec<String> {
     }
     let mut loses = choice.loses.iter();
     let Some(first) = loses.next() else {
-        return vec![format!("{n} layers: {}.", choice.why)];
+        return vec![match choice.why.strip_prefix("costs more") {
+            Some(why) => format!("{n} layers cost more{why}."),
+            None => format!("{n} layers: {}.", choice.why),
+        }];
     };
     let but = if n < offer.best().layers() { "cost less" } else { "cost more" };
     let mut rest = first.chars();
@@ -366,16 +371,22 @@ impl App {
         let mut hovered = None;
         let mut taken = None;
         // One control with a field for each, as only one of them can be true.
+        let label = |n: usize| if n == best { format!("{n}  best") } else { n.to_string() };
+        let style = text(theme::BODY, theme::TEXT).semibold();
+        let all = (2..=most).step_by(2).map(|n| (n, self.ui.width(&label(n), style) + 20.0));
+        let mut shown: Vec<(usize, f32)> = all.collect();
+        while shown.iter().map(|s| s.1).sum::<f32>() > row.w - 26.0 {
+            // What the board has and what is best stay, and the rest goes from the far end.
+            let others = shown.iter().map(|s| s.0).filter(|&n| n != now && n != best);
+            // Who asked for more wants to see the largest.
+            let wants_more = self.layers.most > last;
+            let far = |n: &usize| if wants_more { most - n } else { n.abs_diff(now) };
+            let Some(far) = others.max_by_key(far) else { break };
+            shown.retain(|s| s.0 != far);
+        }
         let mut fields = Vec::new();
-        for n in (2..=most).step_by(2) {
-            let label = if n == best { format!("{n}  best") } else { n.to_string() };
-            let style = text(theme::BODY, theme::TEXT).semibold();
-            let place = row.cut_left(self.ui.width(&label, style) + 20.0);
-            // Beyond this there is no room for more.
-            if row.w < 26.0 {
-                break;
-            }
-            fields.push((n, label, place));
+        for (n, w) in shown {
+            fields.push((n, label(n), row.cut_left(w)));
         }
         let end = fields.last().map_or(0.0, |f| f.2.right());
         if let Some((_, _, first)) = fields.first().cloned() {
@@ -438,7 +449,7 @@ fn lines(ui: &mut Ui, w: f32, words: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     for n in 1..=words.len() {
         let longer = ui.wrapped(&words[..n].join(" "), w, LINES + 1, SMALL);
-        if n > 1 && longer.len() > LINES {
+        if n > 1 && longer.len() > SHORT {
             break;
         }
         lines = longer;

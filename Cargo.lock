@@ -874,6 +874,7 @@ dependencies = [
  "ecad-connect",
  "ecad-datasheet",
  "ecad-drc",
+ "ecad-earlier",
  "ecad-edit",
  "ecad-erc",
  "ecad-fab",
@@ -946,6 +947,7 @@ dependencies = [
  "ecad-project",
  "ecad-roles",
  "ecad-rules",
+ "ecad-schematic",
  "ecad-sexpr",
  "ecad-shape",
  "ecad-space",
@@ -1119,6 +1121,7 @@ dependencies = [
  "ecad-connect",
  "ecad-datasheet",
  "ecad-drc",
+ "ecad-earlier",
  "ecad-erc",
  "ecad-fab",
  "ecad-fill",
@@ -1274,6 +1277,14 @@ dependencies = [
  "ecad-project",
  "ecad-sexpr",
  "ecad-text",
+]
+
+[[package]]
+name = "ecad-earlier"
+version = "0.1.1"
+dependencies = [
+ "dunce",
+ "flate2",
 ]
 
 [[package]]

@@ -18,6 +18,6 @@ pub fn run(file: &str, color: &str, options: &[&str]) -> crate::Outcome {
     };
     let mut board = Board::open(Path::new(file)).map_err(|e| format!("{file}: {e}"))?;
     board.edit("Colour of the solder mask", |e| e.set_mask_color(color))?;
-    std::fs::write(out, board.doc.write(Default::default()))?;
+    crate::files::save(&board, out)?;
     Ok(ExitCode::SUCCESS)
 }

@@ -8,9 +8,11 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad make SCHEMATIC` | the whole way: placed, routed, checked, factory files |
 | `ecad layouts SCHEMATIC` | several finished boards to choose from |
 | `ecad arrange BOARD` | place the parts |
+| `ecad judge BOARD` | points for the places of the parts, and what could be better |
 | `ecad route BOARD` | lay the missing tracks |
 | `ecad erc SCHEMATIC`, `ecad drc BOARD` | check; `--json` for programs |
 | `ecad repair BOARD` | repair what tracks and vias can repair |
+| `ecad earlier FILE` | what a board or schematic was before each save; `--back 1` goes back to the newest of them |
 | `ecad why BOARD [PLACE]` | why things are as they are |
 | `ecad simulate BOARD` | volts, amps and heat |
 | `ecad live BOARD STEP...` | run the board |

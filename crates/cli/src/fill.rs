@@ -20,7 +20,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
     board.edit("Fill zones", |e| new.store(e))?;
     let took = start.elapsed();
     if !new.is_empty() || out != file {
-        std::fs::write(out, board.doc.write(Default::default()))?;
+        crate::files::save(&board, out)?;
     }
     let zones = board.zones.iter().filter(|z| z.keepout.is_none() && z.teardrop.is_none());
     let zones: HashSet<NodeId> = zones.map(|z| z.node).collect();

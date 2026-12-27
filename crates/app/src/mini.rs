@@ -90,10 +90,13 @@ impl Mini {
         if let Some(mini) = Board::open(&board).ok().and_then(|b| Mini::of_board(&b)) {
             return Some(mini);
         }
-        let design = Design::load(&path.with_extension("kicad_sch")).ok()?;
-        let nets = Nets::new(&design);
-        let classes = Classes::new(&design, &nets);
-        let scene = ecad_scene::build_page(&design, &classes, 0);
+        Mini::of_design(&Design::load(&path.with_extension("kicad_sch")).ok()?)
+    }
+
+    pub(crate) fn of_design(design: &Design) -> Option<Mini> {
+        let nets = Nets::new(design);
+        let classes = Classes::new(design, &nets);
+        let scene = ecad_scene::build_page(design, &classes, 0);
         let kinds = [Ink::Note, Ink::Sheet, Ink::Bus, Ink::Wire, Ink::Body, Ink::Pin];
         let bars = |i: Ink| of(&scene, Surface::Ink(i, None));
         let all: Vec<_> =

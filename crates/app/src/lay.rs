@@ -10,6 +10,7 @@ use crate::layers::chosen;
 use crate::mini::Mini;
 use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
+use ecad_arrange::review::{Review, review};
 use ecad_arrange::{
     Form, Options, Proposal, arrange, old_tracks, place_and_route_from, try_out_with,
 };
@@ -29,6 +30,8 @@ use std::sync::{Arc, Weak};
 const STEP: f32 = 18.0;
 /// Height of the drawing of a layout.
 const PICTURE: f32 = 96.0;
+/// So many remarks about a layout are shown.
+const REMARKS: usize = 5;
 /// A smaller board with another edge is only offered if it needs at most this much of the area.
 const WORTH: f64 = 0.95;
 
@@ -55,6 +58,8 @@ struct Layout {
     routed: Option<Routed>,
     /// What is wrong with it, once that is known.
     doubts: Option<Vec<Doubt>>,
+    /// What an engineer would say to the places of its parts.
+    review: Review,
     /// Millimetres of track and vias that people laid and that have to go for it.
     lost: (f64, usize),
     /// Nothing moves for it.
@@ -70,6 +75,7 @@ struct Own {
     length: f64,
     vias: usize,
     doubts: Option<Vec<Doubt>>,
+    review: Option<Review>,
     /// It is the one on the screen.
     is_on: bool,
 }
@@ -83,6 +89,7 @@ impl Own {
             length: board.tracks.iter().map(track_length).sum::<f64>() / 1e6,
             vias: board.vias.len(),
             doubts: None,
+            review: None,
             is_on: true,
         })
     }
@@ -135,8 +142,8 @@ struct Trial {
     result: Answer,
 }
 
-/// What is wrong with the board as it was.
-type Checks = Receiver<Vec<Doubt>>;
+/// What is wrong with the board as it was, and what there is to say to the places of its parts.
+type Checks = Receiver<(Vec<Doubt>, Review)>;
 
 impl Drop for Trial {
     fn drop(&mut self) {
@@ -349,8 +356,10 @@ fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Lay
     };
     let is_as_before = proposal.outline.is_none() && places(was) == places(&placed.board);
     let size = size_of(&placed.board);
+    let review = review(&placed.board, own.ready.roles.clone());
     Ok(Layout {
         size,
+        review,
         placed,
         proposal,
         routed,
@@ -370,7 +379,7 @@ fn others(mut all: Vec<Layout>) -> Vec<Layout> {
 }
 
 /// Width and height in millimetres.
-fn size_of(board: &Board) -> [f64; 2] {
+pub(crate) fn size_of(board: &Board) -> [f64; 2] {
     let (w, h) = ecad_shape::closed::board_area(board, 10_000).area.bounds().size();
     [w as f64 / 1e6, h as f64 / 1e6]
 }
@@ -454,7 +463,7 @@ fn is_same(a: &Proposal, b: &Proposal) -> bool {
     a.outline == b.outline && places(a) == places(b)
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
+pub(crate) fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -476,6 +485,14 @@ fn field(ui: &mut Ui, key: u64, row: Area, is_chosen: bool, mini: &Option<Mini>)
     (r.clicked && !is_chosen, inner)
 }
 
+/// How good the places of the parts are, at the right end of a line.
+fn points(ui: &mut Ui, line: Area, review: Option<&Review>) {
+    if let Some(r) = review {
+        let words = format!("{:.1} of 10", r.points());
+        ui.text(line, Side::Right, &words, text(theme::SMALL, theme::TEXT));
+    }
+}
+
 /// Whether something else than open connections is known to be wrong.
 fn is_wrong(doubts: &Option<Vec<Doubt>>) -> bool {
     doubts.iter().flatten().any(|d| d.about != About::Connections)
@@ -491,6 +508,36 @@ fn verdict(ui: &mut Ui, mut at: Area, doubts: &Option<Vec<Doubt>>) {
         false => ("No mistakes", theme::QUIET),
     };
     ui.text(at.cut_top(STEP), Side::Left, words, text(theme::SMALL, color));
+}
+
+/// Says at the foot of the panel what is wrong with the chosen layout, and which one is right. That
+/// is found out later, so nothing above it moves.
+fn wrong_with_it(ui: &mut Ui, choice: &Choice, said: &[String], is_bad: bool, rest: &mut Area) {
+    let (quiet, warning) =
+        (text(theme::SMALL, theme::QUIET), text(theme::SMALL, theme::WARNING));
+    let mut lines = Vec::new();
+    let is_right = |l: &&Layout| {
+        let is_whole = l.routed.as_ref().is_none_or(|r| r.open == 0);
+        is_whole && l.doubts.is_some() && !is_wrong(&l.doubts) && l.proposal.no_room.is_empty()
+    };
+    if is_bad && let Some(l) = choice.all.iter().find(is_right) {
+        let [w, h] = l.size;
+        let words = format!("The one of {w:.0} × {h:.0} mm has no mistakes.");
+        lines.extend(ui.wrapped(&words, rest.w, 2, quiet).into_iter().map(|l| (l, quiet)));
+    }
+    for words in said {
+        lines.extend(ui.wrapped(words, rest.w, 3, warning).into_iter().map(|l| (l, warning)));
+    }
+    if lines.is_empty() {
+        return;
+    }
+    lines.truncate((rest.h * 0.4 / STEP) as usize);
+    let mut foot = rest.cut_bottom(lines.len() as f32 * STEP + 10.0);
+    ui.fill(foot.cut_top(1.0), 0.0, theme::PANEL_EDGE);
+    foot.cut_top(9.0);
+    for (line, style) in &lines {
+        ui.text(foot.cut_top(STEP), Side::Left, line, *style);
+    }
 }
 
 impl App {
@@ -649,7 +696,10 @@ impl App {
                 wake();
                 if let Some(was) = was {
                     // Nobody waits for it once the choice is made.
-                    let _ = send_checked.send(compute.pool.install(|| faults(was)));
+                    let _ = send_checked.send(compute.pool.install(|| {
+                        let seen = review(&was, own.ready.roles.clone());
+                        (faults(was), seen)
+                    }));
                     wake();
                 }
                 if all.is_empty() || routing.is_stopped() {
@@ -771,8 +821,8 @@ impl App {
     fn look_at_doubts(&mut self) {
         let Some(choice) = &mut self.layouts.choice else { return };
         let found = choice.checks.as_ref().and_then(|c| c.try_recv().ok());
-        if let Some((own, found)) = choice.own.as_mut().zip(found) {
-            own.doubts = Some(found);
+        if let Some((own, (found, review))) = choice.own.as_mut().zip(found) {
+            (own.doubts, own.review) = (Some(found), Some(review));
         }
     }
 
@@ -1029,12 +1079,14 @@ impl App {
             true => d.text.clone(),
             false => format!("Once it has its tracks: {}", d.text),
         }));
-        for words in said {
-            let warning = text(theme::SMALL, theme::WARNING);
-            for line in self.ui.wrapped(&words, rest.w, 3, warning) {
-                self.ui.text(rest.cut_top(STEP), Side::Left, &line, warning);
-            }
+        // Right below the head, as what is found later must not push it away from the pointer.
+        let (mut switch, mut route) = (false, false);
+        if !is_own && !choice.with_tracks {
+            rest.cut_top(8.0);
+            route = self.ui.main_button("Route: lay the tracks", rest.cut_top(theme::BUTTON));
+            rest.cut_top(6.0);
         }
+        wrong_with_it(&mut self.ui, choice, &said, is_wrong(known) && !is_own, &mut rest);
         // The layers above say it already, if they are there.
         let words = choice.layers.as_deref().filter(|_| !is_own && self.layers.offer.is_none());
         for words in plain.as_deref().into_iter().chain(words) {
@@ -1043,11 +1095,6 @@ impl App {
             }
         }
         rest.cut_top(8.0);
-        let (mut switch, mut route) = (false, false);
-        if !is_own && !choice.with_tracks {
-            route = self.ui.main_button("Route: lay the tracks", rest.cut_top(theme::BUTTON));
-            rest.cut_top(10.0);
-        }
         if let Some(trial) = &choice.trial {
             let (done, total) = trial.watch.progress();
             let mut row = rest.cut_top(20.0);
@@ -1082,6 +1129,7 @@ impl App {
         let (mut pick, mut go, mut keep) = (None, None, false);
         let place = Area { x: area.x, w: area.w, ..rest };
         let doc = self.doc.as_ref();
+        let own_review = choice.own.as_ref().and_then(|o| o.review.as_ref());
         self.ui.scrolled("layouts", place, |ui, at| {
             let mut y = at.y;
             let name = text(theme::BODY, theme::TEXT).medium();
@@ -1091,7 +1139,9 @@ impl App {
                 y += PICTURE;
                 let (clicked, mut inner) = field(ui, id("own layout"), row, is_own, &own.mini);
                 keep = clicked;
-                ui.text(inner.cut_top(20.0), Side::Left, "Yours", name);
+                let line = inner.cut_top(20.0);
+                ui.text(line, Side::Left, "Yours", name);
+                points(ui, line, own.review.as_ref());
                 let [w, h] = own.size;
                 let size = format!("{w:.0} × {h:.0} mm");
                 ui.text(inner.cut_top(STEP), Side::Left, &size, quiet);
@@ -1119,7 +1169,9 @@ impl App {
                 }
                 let [w, h] = l.size;
                 let size = format!("{w:.0} × {h:.0} mm");
-                ui.text(inner.cut_top(20.0), Side::Left, &size, name);
+                let line = inner.cut_top(20.0);
+                ui.text(line, Side::Left, &size, name);
+                points(ui, line, Some(&l.review));
                 if let Some(r) = &l.routed {
                     let (words, style) = match r.open {
                         0 if !choice.with_tracks => ("Can be routed fully".to_owned(), quiet),
@@ -1142,6 +1194,32 @@ impl App {
                     ui.text(inner.cut_top(STEP), Side::Left, &words, warning);
                 } else {
                     verdict(ui, inner, &l.doubts);
+                }
+            }
+            // What an engineer would say who looks over it.
+            let review = if is_own { own_review } else { Some(&l.review) };
+            let remarks = review.into_iter().flat_map(|r| r.worst()).take(REMARKS);
+            for (i, r) in remarks.enumerate() {
+                if i == 0 {
+                    let points = review.map_or(10.0, |r| r.points());
+                    let head_words = format!("Why {points:.1} and not 10");
+                    let head = Area::new(at.x, y + 8.0, at.w, 24.0).inset(theme::PADDING, 0.0);
+                    ui.text(head, Side::Left, &head_words, quiet);
+                    y += 34.0;
+                }
+                let lines = ui.wrapped(&r.says, at.w - 2.0 * theme::PADDING, 3, quiet);
+                let row = Area::new(at.x, y, at.w, lines.len() as f32 * STEP + 8.0);
+                y += row.h;
+                let seen = ui.sense(id(("remark", i)), row);
+                if seen.hovered {
+                    ui.fill(row, 0.0, theme::HOVER);
+                }
+                if seen.clicked {
+                    go = doc.map(|d| d.targets_of(&r.parts));
+                }
+                let mut inner = row.inset(theme::PADDING, 4.0);
+                for line in &lines {
+                    ui.text(inner.cut_top(STEP), Side::Left, line, quiet);
                 }
             }
             if is_own {

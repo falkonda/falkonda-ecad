@@ -51,6 +51,7 @@ Original / before / now, all without open connections. Times with three boards a
 | CM5 carrier | 3055 / 4368 / 4368 | 2777 / 1609 / 1537 | 444 / 180 / 149 | 2 / 0 / 0 | 162 s |
 
 - New boards of up to 200 parts are tried again 14 % smaller, as long as everything gets connected and tracks, vias and pulls grow less than the area shrinks (until 26 December: than the sides; `place_and_route_with` in `trial.rs`). The estimate decides first, as routing takes most of the time: on the CM5 carrier it says 6892 after 3537, and routing that one took 3 minutes for nothing.
+- 2026-12-27, `ecad make --seconds 120`, two at once on 4 cores, before and after the points of [part-placement](part-placement.md): ecc83-pp 1800 and 1800 mm², complex_hierarchy 4980 and 4368, multichannel_mixer 9512 and 9348, pic_programmer 8424 and 9348 (track 1269 and 975 mm, vias 7 and 2). StickHub, alone with 200 s: 1200 and 1200 mm², track 555 and 527 mm. All connected, no rule broken.
 - StickHub and CM5 stay larger than the originals, which have parts on both sides and, for CM5, 6 layers.
 - Which chip a capacitor belongs to: example `owners` compares the guess with finished boards. With the schematic 82 % are right (79 % before), without it 63 %. So `compare` and other checks have to give the schematic to `Roles::with_hints`; an earlier remark here about 11 wrong ones on vme-wren came from not doing so.
 

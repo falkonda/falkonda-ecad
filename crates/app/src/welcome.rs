@@ -186,18 +186,25 @@ impl App {
         let edge = if area.w < NARROW { 16.0 } else { EDGE };
         let mut room = Area { h: 1e5, ..area.inset(edge, 0.0) };
         room.w = room.w.min(WIDEST);
+        // The first time there is little here, and it stands in the middle.
+        if recent.is_empty() {
+            room.x = area.x + ((area.w - room.w) / 2.0).round();
+        }
         let tiles = Tiles::new(room, NAMES, 3);
-        let lessons = Tiles::new(room, WORDS, 3);
+        // Two alone may be larger, but not below others of another size.
+        let most = if recent.is_empty() { courses().len().min(3) } else { 3 };
+        let lessons = Tiles::new(room, WORDS, most);
         let mut height = 20.0 + HEAD + 26.0 + lessons.height(courses().len()) + 16.0;
         if !recent.is_empty() {
             height += HEAD + tiles.height(recent.len()) + 12.0;
         }
+        let spare = if recent.is_empty() { (0.4 * (area.h - height)).max(0.0).round() } else { 0.0 };
         // Everything is drawn inside, so that it is cut off at the edges.
         self.ui.scrolled("start", area, |_, at| {
             offset = at.y - area.y;
             height
         });
-        let mut rest = Area { y: area.y + offset + 20.0, ..room };
+        let mut rest = Area { y: area.y + offset + 20.0 + spare, ..room };
         let title = text(theme::LARGE, theme::TEXT).semibold();
         if !recent.is_empty() {
             self.ui.text(rest.cut_top(HEAD), Side::Left, "Go on with", title);
@@ -219,7 +226,7 @@ impl App {
         let place = Area { y: rest.y - 10.0, h: 20.0, ..rest };
         self.ui.text(place, Side::Left, says, text(theme::BODY, theme::QUIET));
         rest.cut_top(26.0);
-        let mut tiles = Tiles::new(rest, WORDS, 3);
+        let mut tiles = Tiles::new(rest, WORDS, most);
         for c in courses() {
             let (picture, words) = tiles.next();
             if self.course_tile(picture, words, c) {

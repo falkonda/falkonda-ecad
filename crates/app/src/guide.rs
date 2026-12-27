@@ -514,6 +514,10 @@ impl App {
         };
         match act {
             Do::Place(name) | Do::Power(name) => {
+                // What is in the list of usual parts needs no search.
+                if let Some((_, id)) = crate::usual::by_name(name) {
+                    return self.take_one(id);
+                }
                 self.choose_named(matches!(act, Do::Power(_)), name);
                 self.choose_only_one();
             }

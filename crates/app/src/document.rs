@@ -11,7 +11,7 @@ use ecad_board::{Board, Layer, NetId, PadKind};
 use ecad_geom::{Pt, Rect};
 use ecad_render::{Only, Paint, look};
 use ecad_scene::{Bar, Item, Memory, Scene, Sheet, Source, Surface, Vertex};
-use ecad_schematic::{Design, Others};
+use ecad_schematic::{Design, Others, kept_free};
 use ecad_sexpr::markup::unescape;
 use rayon::prelude::*;
 use std::collections::HashSet;
@@ -38,6 +38,63 @@ pub enum Goal {
     Sheet(usize),
 }
 
+/// What a layer is, in plain words, or what a person called it.
+pub(crate) fn layer_title(layer: Layer, own: Option<&str>) -> String {
+    // KiCad writes these as if a person had chosen them.
+    const USUAL: [&str; 10] = [
+        "F.Silkscreen",
+        "B.Silkscreen",
+        "F.Courtyard",
+        "B.Courtyard",
+        "F.Adhesive",
+        "B.Adhesive",
+        "User.Drawings",
+        "User.Comments",
+        "User.Eco1",
+        "User.Eco2",
+    ];
+    if let Some(own) = own.filter(|n| *n != layer.name() && !USUAL.contains(n)) {
+        return own.to_owned();
+    }
+    let words = match layer {
+        Layer::F_CU => "Front",
+        Layer::B_CU => "Back",
+        Layer::EDGE => "Board edge",
+        Layer::F_SILK => "Front print",
+        Layer::B_SILK => "Back print",
+        Layer::F_MASK => "Front mask",
+        Layer::B_MASK => "Back mask",
+        Layer::F_PASTE => "Front paste",
+        Layer::B_PASTE => "Back paste",
+        Layer::F_ADHES => "Front glue",
+        Layer::B_ADHES => "Back glue",
+        Layer::F_FAB => "Front assembly",
+        Layer::B_FAB => "Back assembly",
+        Layer::F_COURTYARD => "Front room",
+        Layer::B_COURTYARD => "Back room",
+        Layer::DWGS => "Drawings",
+        Layer::CMTS => "Comments",
+        Layer::ECO1 => "Changes 1",
+        Layer::ECO2 => "Changes 2",
+        Layer::MARGIN => "Room at the edge",
+        l => match l.copper_depth() {
+            Some(n) => return format!("Inner {n}"),
+            None => return l.name(),
+        },
+    };
+    words.to_owned()
+}
+
+/// The same inside of a sentence, as in "free on the front".
+pub(crate) fn layer_in_words(layer: Layer, own: Option<&str>) -> String {
+    let title = layer_title(layer, own);
+    match title.as_str() {
+        "Front" | "Back" => format!("the {}", title.to_lowercase()),
+        _ if title.starts_with("Inner ") => title.to_lowercase(),
+        _ => title,
+    }
+}
+
 /// One row of the layer list, and one sheet of the picture.
 #[derive(Clone, Debug)]
 pub struct LayerRow {
@@ -49,37 +106,9 @@ pub struct LayerRow {
 }
 
 impl LayerRow {
-    /// Whether KiCad named it, and not a person.
-    fn is_usual(&self) -> bool {
-        const USUAL: [&str; 4] = ["F.Silkscreen", "B.Silkscreen", "F.Courtyard", "B.Courtyard"];
-        USUAL.contains(&self.name.as_str())
-    }
-
     /// What it is, in plain words. The name in the file stands beside it.
     pub fn title(&self) -> String {
-        let Some(l) = self.layer().filter(|l| l.name() == self.name || self.is_usual()) else {
-            return self.name.clone();
-        };
-        let words = match l {
-            Layer::F_CU => "Front",
-            Layer::B_CU => "Back",
-            Layer::EDGE => "Board edge",
-            Layer::F_SILK => "Front print",
-            Layer::B_SILK => "Back print",
-            Layer::F_MASK => "Front mask",
-            Layer::B_MASK => "Back mask",
-            Layer::F_PASTE => "Front paste",
-            Layer::B_PASTE => "Back paste",
-            Layer::F_FAB => "Front assembly",
-            Layer::B_FAB => "Back assembly",
-            Layer::F_COURTYARD => "Front room",
-            Layer::B_COURTYARD => "Back room",
-            l => match l.copper_depth() {
-                Some(n) => return format!("Inner {n}"),
-                None => return self.name.clone(),
-            },
-        };
-        words.to_owned()
+        self.layer().map_or(self.name.clone(), |l| layer_title(l, Some(&self.name)))
     }
 
     pub fn color(&self) -> Color {
@@ -472,15 +501,15 @@ impl Document {
         let pages = self.pages.as_ref()?;
         let page = pages.page();
         let lines = page.lines.iter().map(|l| [l.from, l.to]).collect();
-        let places = crate::spots::ends(pages).iter().map(|s| s.at).collect();
+        let places: Vec<Pt> = crate::spots::ends(pages).iter().map(|s| s.at).collect();
         let symbols = page.symbols.iter().map(|s| s.node).chain(page.sheets.iter().map(|s| s.node));
         let bodies = symbols.filter_map(|n| {
             let b = self.body(pages.part_of(Source::Node(n))?);
-            // The pins end on the edge.
-            let rim = ecad_geom::pt(400_000, 400_000);
-            Some(Rect { min: b.min + rim, max: b.max - rim })
+            let own = places.iter().copied().filter(|p| b.contains(*p));
+            Some(kept_free(b, own))
         });
-        Some(Others::new(lines, places, bodies.collect()))
+        let bodies = bodies.collect();
+        Some(Others::new(lines, places, bodies))
     }
 
     /// Box around a part without its texts.
@@ -530,6 +559,11 @@ impl Document {
 
     pub fn net_name(&self, n: NetId) -> &str {
         self.net_names.get(n.0 as usize).map_or("", String::as_str)
+    }
+
+    /// A net as people read it.
+    pub(crate) fn net_shown(&self, n: NetId) -> String {
+        crate::facts::connected(self.net_name(n)).into_owned()
     }
 
     /// The net with this name, as it is read.
@@ -828,7 +862,13 @@ impl Document {
             Target::Part(p) => match &self.pages {
                 Some(pages) => {
                     let page = pages.page();
-                    has(p, page.sheets.len() + page.symbols.len() + page.labels.len() + page.directives.len())
+                    has(
+                        p,
+                        page.sheets.len()
+                            + page.symbols.len()
+                            + page.labels.len()
+                            + page.directives.len(),
+                    )
                 }
                 None => has(p, self.board.footprints.len()),
             },

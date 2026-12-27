@@ -136,6 +136,10 @@ pub struct Problem {
     pub could_spill: bool,
     pub parts: Vec<Part>,
     pub region: Region,
+    /// The board alone, without areas where parts may not be.
+    pub rim: Region,
+    /// How far parts keep off the edge that do not belong there.
+    pub off_edge: Nm,
     /// The same for parts that are too tall for some places: without the areas of the lowest limit, of
     /// the two lowest, and so on.
     pub low: Vec<Region>,
@@ -201,6 +205,17 @@ fn extra(bus: Bus) -> u32 {
             _ => 0,
         },
     }
+}
+
+/// Courtyards keep this far from the edge of the board, so that bodies are a millimetre away. Boards are
+/// broken apart and bent there, which cracks parts, and professionals keep to it nearly always.
+const OFF_EDGE: Nm = 750_000;
+
+/// Whether a part may stand right at the edge of the board, or has no body that could break.
+pub(crate) fn may_touch_edge(p: &Part) -> bool {
+    use Kind::*;
+    let may = matches!(p.kind, Connector | Switch | MountingHole | Fiducial | Graphic | TestPoint | Led | Shield | Battery | Jumper);
+    may || p.edge.is_some() || p.ride.is_some() || p.wish.is_some_and(|w| w.spot.is_some())
 }
 
 /// Turns a box by quarter turns, counterclockwise as seen on the screen.
@@ -768,6 +783,7 @@ impl Problem {
             p.is_held = *stays && held.contains(&p.node);
         }
         let region = Region::new(&area, &blocked);
+        let rim = if blocked.is_empty() { region.clone() } else { Region::new(&area, &[]) };
         let low = heights.regions(&area, &blocked);
         crate::wish::settle(&mut parts, &region);
         if options.only.is_none() {
@@ -808,6 +824,8 @@ impl Problem {
             before: board.footprints.iter().map(|f| f.pads.len() as u32).collect(),
             parts,
             region,
+            rim,
+            off_edge: if options.tight { 0 } else { OFF_EDGE },
             low,
             layout,
             pulls: Vec::new(),

@@ -125,7 +125,7 @@ impl Document {
                 let net = item.map_or("", |i| self.net_name(i.net));
                 Link {
                     label: format!("{}  {}", p.pin.number, plain(p.name)).trim().to_owned(),
-                    note: connected(net).to_owned(),
+                    note: connected(net).into_owned(),
                     target: Goal::There(pages.sheet, source),
                 }
             })
@@ -214,7 +214,7 @@ impl Document {
         );
         Facts {
             kind: if net.members.is_empty() { "Net" } else { "Bus" }.to_owned(),
-            title: self.net_name(n).to_owned(),
+            title: self.net_shown(n),
             rows,
             links_title: "Pins".to_owned(),
             links,
@@ -310,7 +310,7 @@ impl Document {
 
     fn net_title(&self, source: Source) -> String {
         let item = self.scene.items.iter().find(|i| i.source == source);
-        item.map_or(String::new(), |i| connected(self.net_name(i.net)).to_owned())
+        item.map_or(String::new(), |i| self.net_shown(i.net))
     }
 
     fn part_link(&self, pages: &Pages, part: &Part) -> Link {

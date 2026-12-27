@@ -579,13 +579,10 @@ impl App {
         let ui = &mut self.ui;
         let (mut pressed, mut is_in_field) = (None, false);
         let mut rest = area;
-        let head = rest.cut_top(62.0).inset(theme::PADDING, 0.0);
-        let row = Area { y: head.y + 10.0, h: 18.0, ..head };
-        ui.text(row, Side::Left, "Board edge", text(theme::SMALL, theme::QUIET));
-        let close = Area::new(area.right() - 36.0, area.y + 8.0, 28.0, 28.0);
-        if ui.icon_button("no shape", close, Icon::Close, false) {
+        if ui.closable(rest.cut_top(theme::HEAD_ROW), "Board edge", "", "no shape") {
             pressed = Some(Pressed::Close);
         }
+        let head = rest.cut_top(theme::TOOL_TITLE);
 
         // The first picture stands in line with the words.
         let mut row = rest.cut_top(38.0).inset(theme::PADDING - 11.0, 2.0);
@@ -611,7 +608,7 @@ impl App {
             name = "From a drawing (DXF)";
         }
         // The name of the one under the pointer stands above them.
-        let title = Area { y: head.y + 29.0, h: 22.0, w: head.w - 28.0, ..head };
+        let title = head.inset(theme::PADDING, 0.0);
         ui.text(title, Side::Left, name, text(theme::TITLE, theme::TEXT).semibold());
         rest.cut_top(6.0);
 

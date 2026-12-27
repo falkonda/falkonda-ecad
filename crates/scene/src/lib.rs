@@ -139,6 +139,12 @@ impl Ink {
         Ink::Junction,
     ];
 
+    /// Nothing but words.
+    pub fn is_words(self) -> bool {
+        matches!(self, Ink::SheetName | Ink::SheetFile | Ink::SheetField | Ink::PinName)
+            || matches!(self, Ink::PinNumber | Ink::Reference | Ink::Value | Ink::Field)
+    }
+
     /// Areas that lie below the lines and are left out in black and white.
     pub fn is_fill(self) -> bool {
         matches!(self, Ink::SheetFill | Ink::BodyFill | Ink::NoteFill)

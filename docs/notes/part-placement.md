@@ -34,6 +34,11 @@ Goal: very accurate, no LLM, one click without setup. Report numbers honestly, a
 - Round boards, the smallest board, and whether the parts fit on a drawn one: [layouts](layouts.md).
 - Nets that need a wide gap, such as the mains (`apart.rs`): [isolation](isolation.md).
 - Places and heights that a person decides: [fixed-places](fixed-places.md).
+- Points out of 10 (`review.rs`, `ecad judge BOARD`, and beside each layout in the window): ten habits of senior engineers, such as helpers at their pins, sockets at the edge, equal channels, marks the same way. It judges any board, whoever placed it, and says what keeps it from 10. 36 finished boards of professionals get 6 to 10. The search does not see the points, but it has costs for the same things, so they are a check for us and no proof. On 14 boards of professionals, placed again within their edge: 9.53 before these costs and 9.66 with them.
+- Panels: channels with knobs, buttons or upright sockets (`Team.is_panel` in `alike.rs`) are never turned on their own, and equal knobs and sockets stand in rows across channels. Marked parts of one kind in a row look the same way.
+- Parts keep 0.75 mm from the edge of a board (`OFF_EDGE`), sockets aside, and a socket that opens into the board costs extra (`SHUT` in `edge.rs`).
+- Of several layouts that are routed at once, those that need twice the steps of the first complete one stop (`Race` in `ecad-compute`, `SLOWER` and `HARDER` in `trial.rs`). It counts steps and not time, so results stay the same on every computer. StickHub got 2 tries for a smaller board in 200 s before, and 5 now.
+- Not good yet: text in copper stays where it is and parts are placed on it (pic_programmer within its own edge: 4 to 6 faults), `edge.rs` takes the lever of a ZIF socket for its opening, and ecc83-pp has 2 helpers that are too far away.
 - Ideas, not started: names placed alike in channels, room in a drawn outline for a connector's notch, more parallel work in the last steps on large boards, the holes that hold an M.2 card.
 
 ## Design
@@ -45,6 +50,7 @@ Goal: very accurate, no LLM, one click without setup. Report numbers honestly, a
 
 ## How to check
 - With real tracks: `cargo run --release -p ecad-arrange --example routed -- ROOT crates/arrange/boards.txt --seconds 60 --save DIR [--only NAME]` (ROOT is KiCad's source folder). It routes the human placement and ours ("fixed" keeps connectors and holes, "free" moves all). Takes about 25 minutes. Boards that hit the time limit are not a fair comparison.
+- Points, quick: `cargo run --release -p ecad-arrange --example score -- --seeds 2 BOARDS` places boards of professionals again and compares; example `review` judges them as they are. Judge the finished boards too (`ecad judge`), and compare sizes only when nothing else runs, as `make` has a time limit.
 - Estimates only, quick: example `against_people -- BOARDS`. Length estimates are within about 2% of routed ones.
 - KiCad 11 `pcb drc` on the output: look only at errors between two different parts that moved.
 - StickHub is an outlier: its human layout has 116 overlapping courtyards and chips at 45 degrees. We keep courtyards legal and lose there.

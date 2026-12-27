@@ -44,12 +44,23 @@ pub struct Camera {
     flipped: bool,
     size: Point,
     motion: Motion,
+    framed: Option<Framed>,
+}
+
+/// What the view was fitted to. It stays fitted when a panel opens, until a person moves it.
+#[derive(Clone, Copy, Debug)]
+struct Framed {
+    area: Rect,
+    closest: f64,
+    insets: Insets,
+    size: Point,
+    pose: Pose,
 }
 
 impl Camera {
     pub fn new(size: Point) -> Camera {
         let pose = Pose { center: [0.0; 2], scale: 1e-5 };
-        Camera { pose, flipped: false, size, motion: Motion::Still }
+        Camera { pose, flipped: false, size, motion: Motion::Still, framed: None }
     }
 
     pub fn size(&self) -> Point {
@@ -165,6 +176,16 @@ impl Camera {
         if let Some(pose) = self.pose_for(area, insets, closest) {
             self.pose = pose;
             self.motion = Motion::Still;
+            self.framed = Some(Framed { area, closest, insets, size: self.size, pose });
+        }
+    }
+
+    /// Fits the same area again if the room for it is another than it was, and nobody has moved
+    /// the view since.
+    pub fn keep_framed(&mut self, insets: Insets) {
+        let Some(f) = self.framed else { return };
+        if (f.insets, f.size) != (insets, self.size) && f.pose == self.pose() {
+            self.jump_near(f.area, insets, f.closest);
         }
     }
 
@@ -191,6 +212,7 @@ impl Camera {
     pub fn fly(&mut self, area: Rect, insets: Insets, closest: f64) {
         if let Some(to) = self.pose_for(area, insets, closest) {
             self.motion = Motion::Flight { from: self.pose, to, time: 0.0 };
+            self.framed = Some(Framed { area, closest, insets, size: self.size, pose: to });
         }
     }
 
@@ -301,6 +323,21 @@ mod tests {
             let s = c.to_screen([p.x as f64, p.y as f64]);
             assert!(s[0] > 0.0 && s[0] < 1300.0 && s[1] > 50.0 && s[1] < 900.0, "{s:?}");
         }
+    }
+
+    #[test]
+    fn a_whole_view_stays_whole_until_it_is_moved() {
+        let mut c = Camera::new([1600.0, 900.0]);
+        let area = Rect::of([pt(0, 0), pt(100_000_000, 50_000_000)]);
+        let right = |c: &Camera| c.to_screen([100_000_000.0, 0.0])[0];
+        c.jump(area, [0.0; 4]);
+        c.keep_framed([0.0, 0.0, 600.0, 0.0]);
+        assert!(right(&c) < 1000.0);
+        c.keep_framed([0.0; 4]);
+        assert!(right(&c) > 1500.0);
+        c.pan([10.0, 0.0]);
+        c.keep_framed([0.0, 0.0, 600.0, 0.0]);
+        assert!(right(&c) > 1500.0);
     }
 
     #[test]

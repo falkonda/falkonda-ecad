@@ -514,9 +514,10 @@ impl App {
             return;
         }
         let Some(running) = &self.whole.running else { return };
-        self.ui.fill(area, 0.0, theme::GROUND);
         self.ui.covered |= self.ui.hovers(area);
+        // Until there is something new to see, the board stays as it was.
         if let Some(picture) = &running.picture {
+            self.ui.fill(area, 0.0, theme::GROUND);
             picture.draw(&mut self.ui, area.inset(40.0, 32.0));
         }
     }

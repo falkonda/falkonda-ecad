@@ -470,8 +470,8 @@ impl App {
                         go = Some(i);
                     }
                     let mut inner = area.inset(theme::PADDING, 5.0);
-                    let name = doc.map_or("", |d| d.net_name(open.net));
-                    ui.text(inner.cut_top(STEP), Side::Left, name, body);
+                    let name = doc.map_or(String::new(), |d| d.net_shown(open.net));
+                    ui.text(inner.cut_top(STEP), Side::Left, &name, body);
                     let why = match open.why {
                         Why::NoRoom => "No room between parts and edges",
                         Why::Apart(_) => "The wide gap that the rules ask for leaves no way",

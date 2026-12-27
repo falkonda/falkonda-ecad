@@ -19,6 +19,7 @@ pub use wifi::Radio;
 
 use crate::app::{App, Command};
 use crate::document::{Document, Target};
+use crate::facts::connected;
 use crate::icons::Icon;
 use crate::line::Line;
 use crate::theme::{self, Color};
@@ -639,7 +640,7 @@ impl App {
                 for (r, color) in [(6.0, theme::GROUND), (4.5, theme::TEXT), (2.0, theme::GROUND)] {
                     ui.fill(Area::new(x - r, y - r, 2.0 * r, 2.0 * r), r, color);
                 }
-                tag(ui, [x + 9.0, y - 10.0], short(&probe.name), &value);
+                tag(ui, [x + 9.0, y - 10.0], &connected(short(&probe.name)), &value);
             });
         }
 
@@ -650,7 +651,7 @@ impl App {
             && live.probes.iter().all(|p| p.net != net || p.at.is_none())
             && let Some(value) = live.shown.volts(net)
         {
-            tag(&mut self.ui, [x + 14.0, y + 12.0], short(doc.net_name(net)), &volts(value));
+            tag(&mut self.ui, [x + 14.0, y + 12.0], &connected(short(doc.net_name(net))), &volts(value));
         }
         (self.doc, self.live) = (Some(doc), live);
     }

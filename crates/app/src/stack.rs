@@ -155,7 +155,7 @@ impl App {
             }
             let color = row.color();
             let color = if row.visible { color } else { color.fade(0.35) };
-            let mut inner = own.inset(12.0, 0.0);
+            let mut inner = own.inset(if tight { 8.0 } else { 12.0 }, 0.0);
             let chip = inner.cut_left(9.0);
             self.ui.fill(Area { y: chip.y + chip.h / 2.0 - 4.5, h: 9.0, ..chip }, 1.5, color);
             inner.cut_left(7.0);
@@ -245,10 +245,8 @@ fn plain_row(ui: &mut Ui, area: Area, row: &LayerRow, active: bool) -> Option<Cl
     left.cut_left(theme::PADDING + 2.0);
     let style = text(theme::BODY, ink);
     name(ui, left, row, if active { style.semibold() } else { style });
-    // The sign for shown layers only where one points, so that hidden ones stand out.
-    if !row.visible || near || active {
-        ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, theme::FAINT);
-    }
+    let ink = if near { theme::TEXT } else { theme::FAINT };
+    ui.icon(end, if row.visible { Icon::Eye } else { Icon::EyeOff }, 14.0, ink);
     clicked(row, r.clicked, e.clicked)
 }
 

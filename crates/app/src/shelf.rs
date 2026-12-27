@@ -119,8 +119,6 @@ pub(crate) struct Sample {
     pub bounds: Rect,
     /// For each unit, where its pins are from its origin.
     pub pins: Vec<Vec<Pt>>,
-    /// How its pins go with the pads of its footprint, if it has one that could be read.
-    pub fit: Option<Pairing>,
 }
 
 impl Known {
@@ -605,15 +603,7 @@ impl Sample {
         let bounds = doc.bounds_of(&[Target::Part(0)]);
         let paints = doc.paints(false);
         let info = known.info.clone();
-        Ok(Sample {
-            symbol: None,
-            info,
-            scene: doc.scene,
-            paints,
-            bounds,
-            pins: Vec::new(),
-            fit: None,
-        })
+        Ok(Sample { symbol: None, info, scene: doc.scene, paints, bounds, pins: Vec::new() })
     }
 
     /// Puts all units of a symbol next to each other on a page of their own.
@@ -659,7 +649,7 @@ impl Sample {
         let items: Vec<u32> = items.map(|(i, _)| i).collect();
         let scene = only(&doc.scene, &items);
         let paints = doc.paints(false);
-        Ok(Sample { symbol: Some(symbol), info, scene, paints, bounds, pins, fit: None })
+        Ok(Sample { symbol: Some(symbol), info, scene, paints, bounds, pins })
     }
 }
 

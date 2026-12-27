@@ -166,6 +166,16 @@ impl Board {
         all.filter_map(read).collect()
     }
 
+    /// The names of the changes that can be taken back, the last one first.
+    pub fn labels(&self) -> Vec<&str> {
+        let mut all: Vec<&str> = self.history.labels().collect();
+        if let Some(swap) = &self.swaps.before {
+            all.push(&swap.label);
+            all.extend(swap.board.labels());
+        }
+        all
+    }
+
     /// The name of the change that [`Board::undo`] would take back.
     pub fn next_undo(&self) -> Option<&str> {
         self.history.next_undo().or(self.swaps.before.as_ref().map(|s| s.label.as_str()))

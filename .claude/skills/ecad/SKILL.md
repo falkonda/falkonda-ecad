@@ -105,6 +105,7 @@ Placing moves only parts, routing lays only tracks. Look at the result in betwee
 ```sh
 ecad update X.kicad_sch X.kicad_pcb --write     # brings the parts onto the board
 ecad arrange X.kicad_pcb -o X.kicad_pcb --why   # places them; a new board gets its size, layers and ground
+ecad judge X.kicad_pcb                          # points out of 10 for the places, and what could be better
 ecad draw X.kicad_pcb placed.png
 ecad route X.kicad_pcb -o X.kicad_pcb           # lays the tracks and pours the copper
 ecad draw X.kicad_pcb front.png; ecad draw X.kicad_pcb back.png --back
@@ -121,6 +122,8 @@ What the person wants goes in **before** `arrange`:
   sensor away from the lamp, and put knobs, switches and displays where people need them.
 - Words to print go beside parts, not under their bodies, where nobody sees them later.
 - Copper layers: `ecad layers X.kicad_sch` says what is best and why; `arrange --layers 4` decides it.
+
+Commands keep what they write over: `ecad earlier FILE` lists it, `--back N` brings it back.
 
 After a change of the schematic: `update --write`, then `arrange` and `route` again. `arrange` leaves
 connectors on the board where they are, unless `--all`. To lay all tracks anew: `route --again`.

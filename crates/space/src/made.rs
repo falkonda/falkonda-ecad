@@ -440,17 +440,22 @@ impl Plan {
 }
 
 /// Contacts of the board itself, which springs or clips touch later: nobody buys a part for them,
-/// and nothing is soldered there.
+/// and nothing is soldered there. Plugs cut out of the board and solder bridges have pads of a kind
+/// that says so.
 fn is_bare(f: &Footprint, name: &str) -> bool {
     let is_lying = f.pads.iter().all(|p| p.drill.is_none() && p.kind != PadKind::ThroughHole);
+    let paste = if f.side == Layer::B_CU { Layer::B_PASTE } else { Layer::F_PASTE };
+    let is_dry = f.pads.iter().all(|p| !p.layers.contains(paste));
+    if is_lying && is_dry && f.pads.iter().all(|p| p.kind == PadKind::Connector) {
+        return true;
+    }
     if !f.has_attribute("exclude_from_bom") || !is_lying {
         return false;
     }
-    let paste = if f.side == Layer::B_CU { Layer::B_PASTE } else { Layer::F_PASTE };
     let words = [name, f.field("Value").unwrap_or(""), f.field("Description").unwrap_or("")];
     let words = words.join(" ").to_lowercase().replace(['_', '-'], " ");
     let says = ["pogo", "test pad", "testpad", "test point", "testpoint", "contact pad", "bare pad"];
-    f.pads.iter().all(|p| !p.layers.contains(paste)) || says.iter().any(|w| words.contains(w))
+    is_dry || says.iter().any(|w| words.contains(w))
 }
 
 /// Parts whose contacts are caps at their ends, such as `R_0603_1608Metric`.
@@ -766,6 +771,20 @@ mod tests {
         assert!(plan("smd exclude_from_bom", soldered, "Thing"));
         assert!(!plan("smd exclude_from_bom", bare, "Thing"));
         assert!(!plan("smd exclude_from_bom", soldered, "Pogo_1x04"));
+    }
+
+    #[test]
+    fn a_plug_of_the_board_itself_has_no_body() {
+        let plan = |layers: &str| {
+            let board = Board::parse(format!(
+                "(kicad_pcb (version 20240108) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal)) \
+                 (footprint \"own:USB_A\" (at 0 0) (layer \"F.Cu\") \
+                 (pad \"1\" connect rect (at 0 0) (size 1.5 8) (layers {layers}))))"
+            ));
+            Plan::new(&board.unwrap().footprints[0], 1.6).is_some()
+        };
+        assert!(!plan("\"F.Cu\" \"F.Mask\""));
+        assert!(plan("\"F.Cu\" \"F.Mask\" \"F.Paste\""));
     }
 
     /// Packages with a usual name get their true leads, also when no model has these sizes.

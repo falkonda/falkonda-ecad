@@ -31,6 +31,7 @@ ecad-fill = { path = "crates/fill" }
 ecad-finish = { path = "crates/finish" }
 ecad-shape = { path = "crates/shape" }
 ecad-casing = { path = "crates/casing" }
+ecad-earlier = { path = "crates/earlier" }
 ecad-solid = { path = "crates/solid" }
 ecad-models = { path = "crates/models" }
 ecad-space = { path = "crates/space" }

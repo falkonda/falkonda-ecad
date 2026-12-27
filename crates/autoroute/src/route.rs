@@ -1070,6 +1070,7 @@ impl<'a> Router<'a> {
                 let net = job.net;
                 self.work[net as usize] = work;
                 self.looked += work;
+                self.watch.took(work);
                 self.maps.count(&self.routes[net as usize].spans, false);
                 self.maps.count(&route.spans, true);
                 let old = std::mem::replace(&mut self.routes[net as usize], route);

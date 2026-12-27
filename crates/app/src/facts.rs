@@ -1,10 +1,11 @@
 //! What the side panel says about something on the board.
 
-use crate::document::{Document, Goal, Target, track_length};
+use crate::document::{Document, Goal, Target, layer_in_words, layer_title, track_length};
 use crate::keep;
 use ecad_board::{BarcodeKind, Layer, LayerSet, NetId, PadKind, PadShape, Text, ViaKind};
 use ecad_geom::Nm;
 use ecad_scene::Source;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Unit {
@@ -94,10 +95,16 @@ pub struct Facts {
 }
 
 impl Document {
-    /// The user's name for a layer.
+    /// The same inside of a sentence.
+    pub(crate) fn layer_in_words(&self, l: Layer) -> String {
+        let user = self.board.layers.iter().find(|d| d.layer == l);
+        layer_in_words(l, user.and_then(|d| d.user_name.as_deref()))
+    }
+
+    /// What a layer is, as the list of layers says it.
     pub fn layer_name(&self, l: Layer) -> String {
         let user = self.board.layers.iter().find(|d| d.layer == l);
-        user.and_then(|d| d.user_name.clone()).unwrap_or_else(|| l.name())
+        layer_title(l, user.and_then(|d| d.user_name.as_deref()))
     }
 
     fn layer_names(&self, set: LayerSet) -> String {
@@ -108,7 +115,7 @@ impl Document {
     /// A few words for the status bar.
     pub fn brief(&self, t: Target) -> String {
         let f = self.facts(t, Unit::Millimetre);
-        let net = connected(self.net_name(self.net_of(t)));
+        let net = self.net_shown(self.net_of(t));
         match t {
             Target::Item(_) if !net.is_empty() && net != f.title => {
                 format!("{}  {}  {net}", f.kind, f.title)
@@ -146,7 +153,7 @@ impl Document {
 
     pub(crate) fn net_link(&self, n: NetId) -> Link {
         let target = Goal::Here(Target::Net(n));
-        Link { label: self.net_name(n).to_owned(), note: String::new(), target }
+        Link { label: self.net_shown(n), note: "Show all of it".to_owned(), target }
     }
 
     fn part_facts(&self, f: u32, unit: Unit) -> Facts {
@@ -174,7 +181,7 @@ impl Document {
             .filter_map(|(i, p)| {
                 Some(Link {
                     label: p.number.clone(),
-                    note: self.net_name(p.net).to_owned(),
+                    note: self.net_shown(p.net),
                     target: Goal::Here(Target::Item(self.pad_item(f, i as u32)?)),
                 })
             })
@@ -219,7 +226,7 @@ impl Document {
         rows.extend((zones > 0).then(|| ("Copper areas", zones.to_string())));
         Facts {
             kind: "Net".to_owned(),
-            title: self.net_name(n).to_owned(),
+            title: self.net_shown(n),
             rows,
             links_title: "Pads".to_owned(),
             links,
@@ -318,11 +325,15 @@ impl Document {
                 let z = &board.zones[i as usize];
                 let net = match z.net {
                     NetId::NONE => crate::settings::NO_NET.to_owned(),
-                    net => self.net_name(net).to_owned(),
+                    net => self.net_shown(net),
                 };
                 Facts {
                     kind: "Copper area".to_owned(),
-                    title: if z.name.is_empty() { net.rsplit('/').next().unwrap_or(&net).to_owned() } else { z.name.clone() },
+                    title: if z.name.is_empty() {
+                        net.rsplit('/').next().unwrap_or(&net).to_owned()
+                    } else {
+                        z.name.clone()
+                    },
                     rows: vec![
                         ("Net", net),
                         ("Layers", self.layer_names(z.layers)),
@@ -431,9 +442,24 @@ impl Document {
     }
 }
 
-/// KiCad gives pins without a wire a net of their own with a long name.
-pub(crate) fn connected(net: &str) -> &str {
-    if net.starts_with("unconnected-(") { "not connected" } else { net }
+/// A net as people read it. Files give nets that nobody named a name made of one of their pins, such
+/// as `Net-(D1-A)`, which reads as "D1 pin A" here, and pins without a wire a long one of their own.
+pub(crate) fn connected(net: &str) -> Cow<'_, str> {
+    if net.starts_with("unconnected-(") {
+        return "not connected".into();
+    }
+    let own = net.rsplit_once("Net-(").and_then(|(_, n)| n.strip_suffix(')'));
+    let Some((part, pin)) = own.and_then(|n| n.split_once('-')) else {
+        return net.into();
+    };
+    let pin = ecad_schematic::unescape(pin);
+    let (name, pad) = match pin.rsplit_once("-Pad") {
+        Some((name, pad)) => (name, format!(" ({pad})")),
+        None => (pin.as_str(), String::new()),
+    };
+    let bare = name.strip_prefix("Pin_").or(name.strip_prefix("Pad"));
+    let name = bare.filter(|n| !n.is_empty()).unwrap_or(name);
+    format!("{part} pin {name}{pad}").into()
 }
 
 pub(crate) fn degrees(a: f64) -> String {
@@ -444,6 +470,23 @@ pub(crate) fn degrees(a: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nets_that_nobody_named_read_as_their_pin() {
+        let shown = [
+            ("Net-(D1-A)", "D1 pin A"),
+            ("Net-(J1-Pin_1)", "J1 pin 1"),
+            ("/power/Net-(R3-Pad2)", "R3 pin 2"),
+            ("Net-(U1-VDD-Pad3)", "U1 pin VDD (3)"),
+            ("Net-(U2-RX{slash}TX)", "U2 pin RX/TX"),
+            ("unconnected-(U1-NC-Pad4)", "not connected"),
+            ("/USB_D+", "/USB_D+"),
+            ("", ""),
+        ];
+        for (name, words) in shown {
+            assert_eq!(connected(name), words);
+        }
+    }
 
     #[test]
     fn lengths_are_short_and_exact() {

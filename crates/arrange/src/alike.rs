@@ -23,6 +23,9 @@ pub fn along(old: Place, by: Pt, pose: u8, quarters: u8) -> Place {
 pub struct Team {
     /// For each time, its parts. The same place in each list is the same part of the circuit.
     pub channels: Vec<Vec<u32>>,
+    /// Each one has knobs, buttons or upright sockets, which people know by their place. So all of them look
+    /// the same way, as on the front of a mixer.
+    pub is_panel: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -32,10 +35,12 @@ struct Mate {
     slot: u32,
 }
 
-/// Parts that should be in line with each other.
+/// Parts that should be in line with each other, or lie the same way.
 #[derive(Clone, Debug)]
 struct Row {
     parts: Vec<u32>,
+    /// Only their angle counts.
+    is_way: bool,
     weight: f64,
 }
 
@@ -49,11 +54,24 @@ pub struct Alike {
 }
 
 /// Knobs, switches and connectors, which people see and use.
-fn is_for_hands(p: &Part) -> bool {
+pub(crate) fn is_for_hands(p: &Part) -> bool {
     let letters = p.reference.trim_end_matches(|c: char| !c.is_ascii_alphabetic());
     let is_knob = matches!(letters, "RV" | "POT" | "VR") && p.pads.len() >= 3;
     is_knob || matches!(p.kind, Kind::Connector | Kind::Switch)
 }
+
+/// Whether it matters which way round a part is soldered in. If all of a kind lie the same way, one that is
+/// wrong meets the eye, and machines and people are faster.
+pub(crate) fn is_marked(p: &Part, name: &str) -> bool {
+    let kind = p.kind;
+    let has_plus = kind == Kind::Capacitor && name.to_uppercase().contains("CP_");
+    !p.pads.is_empty() && (has_plus || kind.is_chip() || matches!(kind, Kind::Diode | Kind::Led | Kind::Transistor))
+}
+
+/// What it is worth that such a part lies like the others, in millimetres of track for a millimetre of its size.
+const SAME_WAY: f64 = 0.35;
+/// How much more channels of a panel want to stand in a row than others.
+const PANEL: f64 = 3.0;
 
 /// The way from the first page to the symbol of each part, as ids of sheets.
 fn paths(board: &Board) -> Vec<Vec<&str>> {
@@ -99,6 +117,7 @@ fn teams(board: &Board, parts: &[Part]) -> Vec<Team> {
     }
     let team = |slots: Vec<Vec<u32>>| Team {
         channels: (0..slots[0].len()).map(|c| slots.iter().map(|s| s[c]).collect()).collect(),
+        is_panel: false,
     };
     teams.into_values().filter(|slots| slots.len() > 1).map(team).collect()
 }
@@ -109,6 +128,9 @@ impl Alike {
         let mut is_taken = vec![false; parts.len()];
         teams.iter().flat_map(|t| t.channels.iter().flatten()).for_each(|&p| is_taken[p as usize] = true);
         teams.extend(repeated(board, roles, parts, is_taken));
+        for t in &mut teams {
+            t.is_panel = t.channels[0].iter().map(|&i| &parts[i as usize]).any(|p| is_for_hands(p) && p.edge.as_ref().is_none_or(|e| !e.is_facing));
+        }
         let mut mates = vec![None; parts.len()];
         for (t, team) in teams.iter().enumerate() {
             for (c, channel) in team.channels.iter().enumerate() {
@@ -120,7 +142,8 @@ impl Alike {
         // The channels themselves, each one by its first part.
         let mut rows: Vec<Row> = teams.iter().map(|t| Row {
             parts: t.channels.iter().map(|c| c[0]).collect(),
-            weight: 1.0 + 0.15 * t.channels[0].len() as f64,
+            is_way: false,
+            weight: (1.0 + 0.15 * t.channels[0].len() as f64) * if t.is_panel { PANEL } else { 1.0 },
         }).collect();
         let mut hands: BTreeMap<(&str, Option<u32>), Vec<u32>> = BTreeMap::new();
         for (i, _) in parts.iter().enumerate().filter(|(_, p)| is_for_hands(p) && p.wish.is_none()) {
@@ -131,11 +154,34 @@ impl Alike {
                 hands.entry(key).or_default().push(i as u32);
             }
         }
+        // Those of a kind that stand both in channels and beside them, such as the main output of a mixer.
+        for (name, _) in hands.keys().filter(|k| k.1.is_none()) {
+            let is_same = |i: &u32| {
+                let p = &parts[*i as usize];
+                board.footprints[*i as usize].lib_id == **name && is_for_hands(p) && p.wish.is_none()
+            };
+            let of: Vec<u32> = (0..parts.len() as u32).filter(is_same).collect();
+            let is_mixed = of.iter().any(|&i| mates[i as usize].is_some());
+            if is_mixed && of.len() > 2 {
+                rows.push(Row { parts: of, is_way: false, weight: 2.0 });
+            }
+        }
         for ((_, team), of) in hands {
             if of.len() > 2 && of.iter().any(|&i| !parts[i as usize].is_fixed) {
                 let count = team.map_or(1, |t| teams[t as usize].channels.len());
-                rows.push(Row { parts: of, weight: 5.0 * count as f64 });
+                rows.push(Row { parts: of, is_way: false, weight: 5.0 * count as f64 });
             }
+        }
+        let mut marked: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+        for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.wish.is_none()) {
+            let name = board.footprints[i].lib_id.as_str();
+            if is_marked(p, name) {
+                marked.entry(name).or_default().push(i as u32);
+            }
+        }
+        for of in marked.into_values().filter(|of| of.len() > 2 && of.iter().any(|&i| !parts[i as usize].is_fixed)) {
+            let weight = SAME_WAY * parts[of[0] as usize].area.sqrt();
+            rows.push(Row { parts: of, is_way: true, weight });
         }
         let mut rows_of = vec![Vec::new(); parts.len()];
         for (r, row) in rows.iter().enumerate() {
@@ -155,6 +201,11 @@ impl Alike {
     /// What it costs that parts are not in line or not evenly apart, in millimetres of track.
     pub fn row_cost(&self, row: usize, places: &[Place]) -> f64 {
         let row = &self.rows[row];
+        if row.is_way {
+            let mut ways = [0usize; 8];
+            row.parts.iter().for_each(|&i| ways[usize::from(places[i as usize].pose)] += 1);
+            return (row.parts.len() - ways.into_iter().max().unwrap_or(0)) as f64 * row.weight;
+        }
         let place = |k: usize| places[row.parts[k] as usize];
         // How far two are from being in line, and how far apart they are.
         let between = |a: Place, b: Place| {
@@ -250,7 +301,7 @@ impl Alike {
         };
         let apart = at(other) - at(own);
         match random.below(11) {
-            0 => {
+            0 if !team.is_panel => {
                 // To the other side of the board, turned around.
                 let about = on_grid(pt(bounds.min.x / 2 + bounds.max.x / 2, bounds.min.y / 2 + bounds.max.y / 2));
                 out.extend(team.channels[own].iter().map(|&i| (i, turned(places[i as usize], about, 2))));
@@ -275,7 +326,7 @@ impl Alike {
             _ => {
                 let quarters = 1 + random.below(3) as u8;
                 // All of them, or one alone, such as the sockets at the other edge of a board.
-                let all = if random.below(2) == 0 { 0..count } else { own..own + 1 };
+                let all = if team.is_panel || random.below(2) == 0 { 0..count } else { own..own + 1 };
                 for channel in &team.channels[all] {
                     // Around the middle of its parts.
                     let sum = channel.iter().fold((0i64, 0i64), |s, &i| {

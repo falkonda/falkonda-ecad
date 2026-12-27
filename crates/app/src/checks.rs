@@ -7,6 +7,7 @@ use crate::document::{Document, Goal, Target};
 use crate::guide::Checked;
 use crate::icons::Icon;
 use crate::keep;
+use crate::plain;
 use crate::repair::{self, State};
 use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
@@ -47,12 +48,22 @@ pub enum Unmet {
 impl Kind {
     pub fn title(self) -> &'static str {
         match self {
-            Kind::Page(k) => k.title(),
+            Kind::Page(k) => plain::on_page(k),
             Kind::Join(k) => k.title(),
-            Kind::Board(k) => k.title(),
+            Kind::Board(k) => plain::on_board(k),
             Kind::Wish(Unmet::Place) => "Part is not where it is wanted",
             Kind::Wish(Unmet::Height) => "Part is too tall",
         }
+    }
+
+    /// What KiCad calls it, if it has other words for it.
+    fn in_kicad(self) -> Option<&'static str> {
+        let own = match self {
+            Kind::Page(k) => k.title(),
+            Kind::Board(k) => k.title(),
+            _ => return None,
+        };
+        (own != self.title()).then_some(own)
     }
 
     fn place(self) -> (u8, Option<usize>) {
@@ -246,6 +257,9 @@ impl Looked {
         let checked = ecad_drc::check_against(board.clone(), components, false);
         // What is still to be connected is work, not a mistake, and has lines and a count.
         let found = checked.findings.into_iter().filter(|f| f.kind != OnBoard::UnconnectedItems);
+        // A file of an older KiCad has no place for this, so nobody could settle it.
+        let is_old = !board.can_hold("exclude_from_sim");
+        let found = found.filter(|f| !(is_old && f.message.contains("'Exclude from simulation'")));
         let found = found.filter(|f| f.severity != Severity::Ignore).map(|f| {
             let kind = Kind::Board(f.kind);
             renamed(f, kind)
@@ -348,7 +362,40 @@ fn remedy(kind: Kind) -> Option<&'static str> {
         OnPage::SimilarLabels | OnPage::SimilarPower | OnPage::SimilarLabelAndPower => {
             "These names differ only in capital letters, so they are two nets. Is one meant?"
         }
-        OnPage::MissingUnit | OnPage::MissingPowerPin | OnPage::MissingInputPin => {
+        OnPage::WiredImplicitPower => {
+            "The name of this pin joins it to all others with the same name, and the wire to what is \
+             at its end. Fine if both are one supply."
+        }
+        OnPage::DuplicateSheetNames => "Give one of them another name.",
+        OnPage::LabelMultipleWires => {
+            "It joins all wires below it. Move it onto one of them if that is not meant."
+        }
+        OnPage::SameLocalGlobalLabel | OnPage::SameLocalGlobalPower => {
+            "These are two nets with one name. Make both the same kind, or rename one."
+        }
+        OnPage::DifferentUnitFootprint | OnPage::UnitValueMismatch => {
+            "It is one part in reality. Give all its halves the same."
+        }
+        OnPage::GroundPinNotGround => {
+            "The name of this pin says ground, and it leads elsewhere. Look it up in the datasheet."
+        }
+        OnPage::NetNotBusMember | OnPage::BusToBusConflict | OnPage::BusToNetConflict => {
+            "A bus joins only the lines it is made of. Change its name or that of the wire."
+        }
+        OnPage::BusEntryNeeded => "Draw the wire to the bus again, so that it gets its entry.",
+        OnPage::EmptyLabelName | OnPage::EmptyPowerValue => "Type a name, or delete it.",
+        OnPage::LibSymbolIssues | OnPage::FootprintLinkIssues => {
+            "So nobody can tell whether it is up to date. The design works without it."
+        }
+        OnPage::LibSymbolMismatch => {
+            "Fine if you changed it on purpose. Otherwise the library may have a newer one."
+        }
+        OnPage::FootprintFilter => {
+            "The symbol lists which footprints fit, and this is none of them. Compare the pins \
+             before you keep it."
+        }
+        OnPage::UndefinedNetclass => "Choose one that exists, or make it in the rules.",
+        OnPage::MissingUnit | OnPage::MissingBidiPin | OnPage::MissingPowerPin | OnPage::MissingInputPin => {
             "A part of this chip is not on any page. Place it, so that its pins are connected."
         }
         _ => return None,
@@ -848,7 +895,7 @@ impl App {
                 let few = if is_whole { group.len() } else { most };
                 for (i, f) in (from..).zip(&group[..few]) {
                     let is_shown = shown == Some(i);
-                    let names: Vec<&str> = f.items.iter().map(|n| n.name.as_str()).collect();
+                    let names: Vec<String> = f.items.iter().map(|n| plain::item(&n.name)).collect();
                     let names = if names.is_empty() { f.message.clone() } else { names.join(", ") };
                     let wide = at.w - 44.0;
                     let (mut lines, mut help) = (vec![names], Vec::new());
@@ -868,6 +915,9 @@ impl App {
                         }
                         if f.details.len() > MOST_DETAILS {
                             help.push(format!("And {} more.", f.details.len() - MOST_DETAILS));
+                        }
+                        if let Some(theirs) = kind.in_kicad().filter(|t| !words.contains(t)) {
+                            help.extend(ui.wrapped(&format!("KiCad: “{theirs}”"), wide, 3, small));
                         }
                     }
                     let own = state.as_ref().filter(|_| is_shown);

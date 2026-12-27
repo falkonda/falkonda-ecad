@@ -632,7 +632,7 @@ impl Power {
                 let value = format!("{} V", three(r.volts));
                 ui.text(line.cut_right(66.0), Side::Right, &value, body);
                 line.cut_right(6.0);
-                ui.text(line, Side::Left, doc.net_name(r.net), body);
+                ui.text(line, Side::Left, &doc.net_shown(r.net), body);
                 if !words.is_empty() {
                     let line = Area { y: inner.y - 4.0, h: STEP, ..inner };
                     ui.text(line, Side::Left, &words.join(", "), small);
@@ -747,9 +747,11 @@ impl Power {
         place.cut_right(8.0);
         let from = f.part.filter(|&p| (p as usize) < doc.board.footprints.len());
         let from = from.map(|p| doc.board.footprints[p as usize].reference().to_owned());
+        let shown = doc.net_shown(f.net);
         let name = match &from {
-            Some(part) => format!("{net} at {part}"),
-            None => net,
+            Some(part) if shown.starts_with(&format!("{part} pin ")) => shown,
+            Some(part) => format!("{shown} at {part}"),
+            None => shown,
         };
         ui.text(
             place.cut_top(theme::BUTTON - 4.0),

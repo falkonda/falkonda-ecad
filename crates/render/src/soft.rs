@@ -112,8 +112,9 @@ impl<'a> Drawn<'a> {
         };
         let tiles = scene.tiles.iter().filter(|t| t.surface == paint.surface);
         let tiles = tiles.filter_map(|t| Shown::new(t, to)).collect();
+        let fades = crate::is_words(paint.surface) && to.thinnest > 0.0;
         let boxes: Vec<Rod> =
-            sheet.bars.iter().filter(|b| is_shown(b.item)).map(|b| Rod::new(b, to)).collect();
+            sheet.bars.iter().filter(|b| is_shown(b.item)).map(|b| Rod::new(b, to, fades)).collect();
         let mut bars = vec![Vec::new(); bands];
         for (n, b) in (0..).zip(&boxes) {
             let half = b.x[1].abs() * b.half[0] + b.x[0].abs() * b.half[1] + 2.0;
@@ -160,7 +161,7 @@ struct Rod {
 }
 
 impl Rod {
-    fn new(b: &Bar, to: &Place) -> Rod {
+    fn new(b: &Bar, to: &Place, fades: bool) -> Rod {
         let scale = to.scale[1];
         let axis = to.way(b.along);
         let length = axis[0].hypot(axis[1]);
@@ -169,6 +170,8 @@ impl Rod {
         let half = [length + more, f64::from(b.across) * scale + more];
         let thin = half[0].min(half[1]);
         let full = (2.0 * thin).min(1.0) / (thin + 0.5).min(1.0);
+        let seen = (f64::from(b.across) * scale / to.thinnest * 8.0 - 1.0).clamp(0.0, 1.0);
+        let full = if fades { full * seen } else { full };
         Rod { center: to.point(b.center), x, half, radius: f64::from(b.radius) * scale + more, full }
     }
 

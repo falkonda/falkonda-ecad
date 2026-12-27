@@ -104,6 +104,12 @@ impl Lost {
         name.unwrap_or_default().to_string_lossy().into_owned()
     }
 
+    /// Where the project is, as there can be several with the same name.
+    pub fn folder(&self) -> PathBuf {
+        let folder = self.docs.first().and_then(|d| d.path.parent());
+        folder.unwrap_or(Path::new("")).to_owned()
+    }
+
     /// How long ago it was, in words.
     pub fn age(&self) -> String {
         let minutes = self.when.elapsed().unwrap_or_default().as_secs() / 60;

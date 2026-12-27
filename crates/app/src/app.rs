@@ -47,6 +47,7 @@ use crate::project::{Half, LoadingHalf, file_of};
 use crate::properties::{Menu, Typing};
 use crate::question::{Next, Question};
 use crate::repair::Repairs;
+use crate::earlier::Earlier;
 use crate::rescue::{LostDoc, Rescue};
 use crate::scripts::Scripts;
 use crate::settings::Setting;
@@ -59,6 +60,7 @@ use crate::update::Review;
 use crate::variants::Variants;
 use crate::wanted::Wanted;
 use crate::whole::Whole;
+use ecad_earlier::Store;
 use ecad_board::{Board, Layer, NetId};
 use ecad_compute::{Choice, Compute};
 use ecad_formats::Imported;
@@ -255,6 +257,7 @@ commands! {
     Colors "Colours of the window and the design" "",
     Preferences "Preferences" "Ctrl ,",
     About "About Falkonda" "",
+    Earlier "Go back to an earlier version" "",
 }
 
 impl Command {
@@ -311,7 +314,7 @@ impl Command {
             matches!(
                 self,
                 New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
-            ) || matches!(self, Units | Colors | Preferences | About | Panels | Loose | Follow | Start)
+            ) || matches!(self, Units | Colors | Preferences | About | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
@@ -450,6 +453,9 @@ pub struct App {
     /// The page to change them is open.
     pub(crate) prefs_open: bool,
     pub(crate) about_open: bool,
+    /// Where the versions from before each save are kept. `None` keeps none.
+    pub store: Option<Store>,
+    pub(crate) earlier: Option<Earlier>,
     pub(crate) notices: Option<crate::notices::Notices>,
     /// The colours of designs, which the preferences name.
     pub(crate) look: Arc<Look>,
@@ -593,6 +599,8 @@ impl App {
             prefs: Prefs::default(),
             prefs_open: false,
             about_open: false,
+            store: None,
+            earlier: None,
             notices: None,
             look: Arc::new(Look::dark()),
             colors: None,
@@ -1097,6 +1105,7 @@ impl App {
             Command::Colors => self.open_colors(),
             Command::Preferences => self.open_prefs(),
             Command::About => self.open_about(),
+            Command::Earlier => self.open_earlier(),
             Command::Look => self.look_or_not(),
             Command::Switch => self.switch(),
             Command::Update => {
@@ -1114,9 +1123,13 @@ impl App {
             Command::Variants => self.open_variants(),
             Command::Usual => self.usual_footprints(),
             Command::Check => {
+                let was_whole = self.sees_all();
                 self.checks.open = !self.checks.open;
                 if self.checks.open {
                     self.close_beside(Command::Check);
+                }
+                if was_whole && !self.sees_all() {
+                    self.run(Command::Fit);
                 }
             }
             Command::Simulate => self.power_up_or_not(),
@@ -1224,6 +1237,10 @@ impl App {
         if self.moved_by() != before {
             // What is said about a move, and its lines, were laid out before it went on.
             self.pass(0.0);
+        }
+        // A panel that opens doesn't cover a board that was seen as a whole.
+        if self.drag.is_none() && self.moving.is_none() && self.drawing.is_none() {
+            self.camera.keep_framed(self.insets());
         }
         if let Some(f) = &mut self.followed {
             f.advance(dt);
@@ -1408,6 +1425,7 @@ impl App {
             || self.naming.is_some()
             || self.prefs_open
             || self.about_open
+            || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
             || self.followed.is_some()
@@ -1479,6 +1497,7 @@ impl App {
             || self.printing.is_some();
         let is_window = self.prefs_open
             || self.about_open
+            || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
             || self.adding.is_open()
@@ -1526,6 +1545,7 @@ impl App {
             || self.numbering.is_some()
             || self.prefs_open
             || self.about_open
+            || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
         {

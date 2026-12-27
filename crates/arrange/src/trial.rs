@@ -5,7 +5,7 @@ use crate::{Form, Options, Proposal, arrange, old_tracks};
 use ecad_autoroute::wishes::Wishes;
 use ecad_autoroute::{Outcome, route_as_wished, route_soon};
 use ecad_board::{Board, EditError};
-use ecad_compute::{Compute, Watch};
+use ecad_compute::{Compute, Race, Watch};
 use ecad_congest::Weights;
 use ecad_roles::Roles;
 use ecad_rules::Rules;
@@ -22,6 +22,8 @@ pub struct Trial {
     placed: Board,
     /// How many connections are not as long as the rules want them, also after shapes were laid for them.
     uneven: usize,
+    /// How much the router had to look at.
+    steps: u64,
 }
 
 impl Trial {
@@ -93,6 +95,12 @@ const SMALLER: f64 = 0.86;
 /// steps come first. Whether a try works out depends much on chance.
 const MISSES: [f64; 4] = [0.75, SMALLER, SMALLER, 0.93];
 
+/// When one layout has all connections, the others may take so many times more steps of the router than it.
+/// Layouts that are hard to route are seldom the best, and they hold up everything after them.
+const SLOWER: u64 = 2;
+/// The same for smaller boards, compared with the best one so far. They are harder to route.
+const HARDER: u64 = 4;
+
 /// The area of a new board, and nothing for one that is given.
 fn area(p: &Proposal) -> f64 {
     p.outline.map_or(0.0, |o| o.area())
@@ -153,7 +161,7 @@ pub fn place_and_route_from(
             // Something else than the parts may decide how large it is.
             let is_smaller = layouts.iter().any(|l| area(l) <= 0.97 * area(&all[0].proposal));
             let mut found = match is_smaller && new <= old {
-                true => try_soon(board, layouts, compute, watch, prepare)?,
+                true => try_soon(board, layouts, Some(Race::new(HARDER.saturating_mul(all[0].steps))), compute, watch, prepare)?,
                 false => Vec::new(),
             };
             if is_complete(&found) && found[0].worth() <= all[0].worth() {
@@ -166,7 +174,7 @@ pub fn place_and_route_from(
                 failed.extend(less);
             }
         } else {
-            all.extend(try_soon(board, layouts, compute, watch, prepare)?);
+            all.extend(try_soon(board, layouts, Some(Race::new(u64::MAX)), compute, watch, prepare)?);
             best_first(&mut all);
         }
         if watch.is_stopped() {
@@ -248,7 +256,7 @@ pub fn smallest(
         layouts.retain(|l| l.no_room.is_empty() && l.outline.is_some() && area(l) <= most);
         let mut found = match layouts.is_empty() {
             true => Vec::new(),
-            false => try_soon(board, layouts, compute, watch, prepare)?,
+            false => try_soon(board, layouts, Some(Race::new(best.as_ref().map_or(u64::MAX, |b| HARDER.saturating_mul(b.steps)))), compute, watch, prepare)?,
         };
         found.retain(Trial::is_good);
         found.sort_by(|a, b| area(&a.proposal).total_cmp(&area(&b.proposal)));
@@ -277,13 +285,14 @@ pub fn try_out(board: &Board, layouts: Vec<Proposal>, compute: &Compute, watch: 
 pub fn try_out_with(
     board: &Board, layouts: Vec<Proposal>, compute: &Compute, watch: &Watch, prepare: Prepare,
 ) -> Result<Vec<Trial>, EditError> {
-    let mut all = try_soon(board, layouts, compute, watch, prepare)?;
+    let mut all = try_soon(board, layouts, None, compute, watch, prepare)?;
     take_time(&mut all, compute, watch)?;
     Ok(all)
 }
 
+/// With a race, layouts that are much harder to route than another one are left out.
 fn try_soon(
-    board: &Board, layouts: Vec<Proposal>, compute: &Compute, watch: &Watch, prepare: Prepare,
+    board: &Board, layouts: Vec<Proposal>, race: Option<Race>, compute: &Compute, watch: &Watch, prepare: Prepare,
 ) -> Result<Vec<Trial>, EditError> {
     watch.begin("laying tracks");
     let one = |proposal: Proposal| {
@@ -295,12 +304,21 @@ fn try_soon(
         })?;
         prepare(&mut placed)?;
         let rules = Rules::load(&placed, &Places::new(&placed));
-        let routed = route_soon(&placed, &rules, &only_ways(&placed), compute, &watch.part());
+        let own = race.as_ref().map_or_else(|| watch.part(), |r| r.part(watch));
+        let routed = route_soon(&placed, &rules, &only_ways(&placed), compute, &own);
         let uneven = with_lengths(&placed, &routed)?.1;
-        Ok(Trial { proposal, routed, placed, uneven })
+        let trial = Trial { proposal, routed, placed, uneven, steps: own.steps() };
+        if let Some(race) = race.as_ref().filter(|_| trial.is_good()) {
+            race.others_may(SLOWER.saturating_mul(trial.steps));
+        }
+        Ok(trial)
     };
     let all: Result<Vec<Trial>, EditError> = compute.pool.install(|| layouts.into_par_iter().map(one).collect());
     let mut all = all?;
+    // They may have come to an end or not, by chance.
+    if let Some(race) = race && all.iter().any(|t| t.is_good() && !race.is_too_slow(t.steps)) {
+        all.retain(|t| !race.is_too_slow(t.steps));
+    }
     best_first(&mut all);
     Ok(all)
 }

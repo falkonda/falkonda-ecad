@@ -104,6 +104,8 @@ fn two_parts_of_one_name_and_missing_values_are_told() {
     let tips = &p.step(Stage::Schematic).tips;
     let has = |key| tips.iter().any(|t| t.key == key);
     assert!(has("same-reference") && has("no-value"), "{tips:?}");
+    // Nobody can buy a part without a value, so the page is not done.
+    assert_eq!(p.step(Stage::Schematic).state, State::Open);
 }
 
 #[test]

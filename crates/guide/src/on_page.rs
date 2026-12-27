@@ -228,7 +228,7 @@ fn unnamed(design: &Design) -> Vec<Tip> {
     tips
 }
 
-/// Resistors and the like that nobody has given a value.
+/// Resistors and the like that nobody has given a value. Nobody can buy them, so the page is not done.
 fn without_value(design: &Design) -> Vec<Tip> {
     let lacks = |part: &&ecad_schematic::Part| {
         let known = [("R", "resistor"), ("C", "capacitor"), ("L", "inductor")];
@@ -237,7 +237,7 @@ fn without_value(design: &Design) -> Vec<Tip> {
         let is_kind = known.iter().any(|(stem, _)| is_stem(&part.reference, stem));
         let value = part.value.trim();
         let is_power = design.page(part.sheet).lib(symbol).is_some_and(|l| l.power != Power::No);
-        is_kind && !is_power && (value.is_empty() || value == "~" || value == name)
+        is_kind && !is_power && !symbol.dnp && (value.is_empty() || value == "~" || value == name)
     };
     let tip = |part: &ecad_schematic::Part| {
         let example = match part.reference.as_bytes().first() {
@@ -246,7 +246,7 @@ fn without_value(design: &Design) -> Vec<Tip> {
             _ => "10k",
         };
         let says = format!("Select it and press V to type one, such as {example}.");
-        Tip::new("no-value", Level::Advice, format!("{} has no value yet", part.reference))
+        Tip::new("no-value", Level::Problem, format!("{} has no value yet", part.reference))
             .says(says)
             .lesson("value")
             .about([design.symbol(part).node])
