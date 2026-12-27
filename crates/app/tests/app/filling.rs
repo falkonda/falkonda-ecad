@@ -137,11 +137,7 @@ fn an_answer_stays_when_copper_follows() {
     p.clicks(10.0, 10.0);
     p.presses(Key::Letter('m'));
     p.clicks(25.0, 10.0);
-    // It lands once it is known what it is too close to.
-    while p.doc().board.vias[0].position.x != 25_000_000 {
-        std::thread::sleep(Duration::from_millis(1));
-        p.wait(0.01);
-    }
+    p.waits_until("the via is down", |p| p.doc().board.vias[0].position.x == 25_000_000);
     // It asks before the copper has followed.
     p.presses(Key::Letter('?'));
     assert!(p.app.asked().is_some());

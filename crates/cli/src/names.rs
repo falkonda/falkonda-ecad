@@ -24,7 +24,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
             board.edit("Correct printed names", |e| change(e))?;
             println!("{}: {}", tip.title, tip.fix.as_ref().map_or("", |f| &f.label));
         }
-        std::fs::write(out, board.doc.write(Default::default()))?;
+        crate::files::save(&board, out)?;
         println!("wrote {out}");
         tips = find(&board);
     }

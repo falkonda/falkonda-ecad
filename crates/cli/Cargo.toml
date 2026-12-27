@@ -20,6 +20,7 @@ ecad-arrange.workspace = true
 ecad-autoroute.workspace = true
 ecad-bench.workspace = true
 ecad-board.workspace = true
+ecad-earlier.workspace = true
 ecad-casing.workspace = true
 ecad-channel.workspace = true
 ecad-antenna.workspace = true

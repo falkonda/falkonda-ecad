@@ -11,11 +11,13 @@ Falkonda sees when a step is done and shows the next one.
 The row at the top shows the way of every board: **Schematic, Place, Route, Check, Simulate, Make**. A tick
 means that this step is done. Click a step to see all it can do, in plain words.
 
-Three things to remember:
+Four things to remember:
 
 - `Ctrl K` searches for any part, net or command.
 - `?` tells you what is under the pointer, and why it is there.
 - `Ctrl Z` takes back anything, also a whole new layout.
+- Saved, and it was better before? *More → Go back to an earlier version* shows what each save replaced, with
+  pictures. Click one to have it back. What you have now is not lost either.
 
 ## The same with commands
 

@@ -12,6 +12,9 @@ pub fn run(top: &str, options: &[&str]) -> Outcome {
         [other, ..] => return Err(format!("unknown option '{other}'").into()),
     };
     let mut design = crate::convert::load_to_change(Path::new(top)).map_err(|e| format!("{top}: {e}"))?;
+    if !only_try {
+        crate::files::keep_pages(&design);
+    }
     let mut seen = BTreeSet::new();
     for sheet in 0..design.sheets.len() {
         let page = design.sheets[sheet].page;

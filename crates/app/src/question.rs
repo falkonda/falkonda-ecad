@@ -5,7 +5,7 @@ use crate::document::Document;
 use crate::input::Key;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, text};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What was asked for, and waits for the answer.
 #[derive(Clone, PartialEq, Debug)]
@@ -83,13 +83,20 @@ impl App {
 
     /// Saves what is shown, and the other half of the project if it was changed.
     fn write(&mut self, next: Option<Next>) {
+        let kept = self.keep_earlier();
         let Some(doc) = &mut self.doc else { return };
         let other = self.other.as_mut().map(|o| &mut o.doc).filter(|d| d.is_unsaved());
         match doc.save().and_then(|()| other.map_or(Ok(()), Document::save)) {
             Ok(()) => {
                 self.save_wishes();
                 self.retitle();
-                self.tell("Saved".to_owned(), false);
+                match kept {
+                    Ok(words) => self.tell(words, false),
+                    Err(e) => {
+                        let words = "Saved, but the version from before could not be kept";
+                        self.tell(format!("{words}: {e}"), true);
+                    }
+                }
                 self.keep_parts(next);
             }
             Err(e) => self.tell(format!("Could not save: {e}"), true),
@@ -114,7 +121,7 @@ impl App {
             ),
             Question::ChangedElsewhere(_) => (
                 format!("{name} was changed by another program"),
-                "Saving replaces what that program wrote.",
+                "Saving replaces what that program wrote. It stays under Earlier versions.",
                 &[("Save anyway", Answer::Save), ("Cancel", Answer::Cancel)],
             ),
             Question::Lost => {
@@ -122,7 +129,11 @@ impl App {
                     self.question = None;
                     return;
                 };
-                note = format!("The program stopped {}, before you saved.", lost.age());
+                note = format!(
+                    "The program stopped {}, before you saved. The design is in {}",
+                    lost.age(),
+                    short(&lost.folder())
+                );
                 (
                     format!("Bring back your changes to {}?", lost.name()),
                     &note,
@@ -181,5 +192,16 @@ impl App {
             (Answer::Save, Question::Unsaved(next)) => self.save(Some(next)),
             (Answer::Save, Question::ChangedElsewhere(next)) => self.write(next),
         }
+    }
+}
+
+/// A folder in as few words as tell it from others.
+fn short(folder: &Path) -> String {
+    let home = std::env::home_dir().filter(|h| h.parent().is_some());
+    let near = home.and_then(|h| Some(Path::new("~").join(folder.strip_prefix(h).ok()?)));
+    let words = near.as_deref().unwrap_or(folder).display().to_string();
+    match words.chars().count() {
+        0..60 => words,
+        n => format!("…{}", words.chars().skip(n - 58).collect::<String>()),
     }
 }
