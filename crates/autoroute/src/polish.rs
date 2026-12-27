@@ -2,6 +2,7 @@
 //! middle of their pads. For that, vias and places where tracks meet move a bit.
 
 use crate::route::straightened;
+use crate::quiet;
 use crate::tidy::{Strand, Tidy, corner, elbows, is_octilinear, via_piece};
 use ecad_geom::{Rect, Vec2};
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,7 +173,7 @@ impl Tidy<'_> {
         let off = |p: Vec2| middles.iter().map(|m| (m.closest(p) - p).length()).fold(0.0, f64::max);
         let is_pair = paths.len() == 2 && layers.len() == 1;
         let bend = |p: Vec2, a: &[Vec2], b: &[Vec2]| if is_pair { corner(a[1], p, b[1], halves[0].min(halves[1])) } else { 0.0 };
-        let old: f64 = paths.iter().zip(&halves).map(|(p, h)| looks(p, *h)).sum::<f64>()
+        let old: f64 = paths.iter().zip(&joint.ends).map(|(p, e)| self.looks(&self.strands[e.0], p)).sum::<f64>()
             + 2.0 * off(joint.at)
             + if is_pair { bend(joint.at, &paths[0], &paths[1]) } else { 0.0 };
 
@@ -257,6 +258,11 @@ impl Tidy<'_> {
         found
     }
 
+    /// The same, with what it pays for being where only others belong.
+    fn looks(&self, s: &Strand, points: &[Vec2]) -> f64 {
+        looks(points, s.half) + quiet::price(self.task, s.net, s.layer, points)
+    }
+
     /// The best way for a track whose first point moves, if it looks better than `limit`.
     fn best_path(&self, s: &Strand, path: &[Vec2], to: Vec2, limit: f64) -> Option<(f64, Vec<Vec2>)> {
         let mut ways: Vec<(f64, Vec<Vec2>, usize)> = Vec::new();
@@ -268,7 +274,7 @@ impl Tidy<'_> {
                 points.extend_from_slice(&path[next..]);
                 let points = straightened(points);
                 if points.len() > 1 {
-                    let cost = looks(&points, s.half);
+                    let cost = self.looks(s, &points);
                     if cost < limit {
                         ways.push((cost, points, path.len() - next));
                     }
@@ -301,7 +307,7 @@ impl Tidy<'_> {
     }
 
     fn smoother(&self, s: &Strand, p: &[Vec2]) -> Option<Vec<Vec2>> {
-        let old = looks(p, s.half);
+        let old = self.looks(s, p);
         let mut ways: Vec<(f64, Vec<Vec2>, Vec<Vec2>)> = Vec::new();
         let last = p.len() - 1;
         let mut look = |from: usize, middle: &[Vec2], to: usize| {
@@ -312,7 +318,7 @@ impl Tidy<'_> {
             all.extend_from_slice(&part);
             all.extend_from_slice(&p[to + 1..]);
             let all = straightened(all);
-            let cost = looks(&all, s.half);
+            let cost = self.looks(s, &all);
             if cost < old - WORTH && all.len() > 1 {
                 ways.push((cost, all, part));
             }

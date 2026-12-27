@@ -1,6 +1,6 @@
 //! Vias between ground areas, tracks as wide as before, and crystals that others stay away from.
 
-use ecad_autoroute::quiet::length_inside;
+use ecad_autoroute::quiet::{Reason, length_inside};
 use ecad_autoroute::solid::side_to_side;
 use ecad_autoroute::task::Task;
 use ecad_autoroute::wishes::Wishes;
@@ -156,12 +156,12 @@ fn others_stay_away_from_crystals() {
     let places = Places::new(&b);
     let task = Task::new(&b, &Rules::load(&b, &places), &places);
     assert_eq!(task.quiet.len(), 1);
-    let near: f64 = b.tracks.iter().map(|t| length_inside(&task, t.net.0, t.start.vec(), t.end.vec())).sum();
+    let near: f64 = b.tracks.iter().map(|t| length_inside(&task, Reason::Crystal, t.net.0, task.layers.iter().position(|&l| l == t.layer).unwrap(), t.start.vec(), t.end.vec())).sum();
     assert_eq!(near, 0.0);
     // The straight way is one of those that are watched.
     let s = b.nets.iter().position(|n| n == "S").unwrap() as u32;
     let at = |x: f64, y: f64| Pt { x: (x * 1e6) as i32, y: (y * 1e6) as i32 }.vec();
-    assert!(length_inside(&task, s, at(10.5, 4.0), at(10.5, 26.0)) > 2e6);
+    assert!(length_inside(&task, Reason::Crystal, s, 0, at(10.5, 4.0), at(10.5, 26.0)) > 2e6);
 }
 
 #[test]
@@ -228,4 +228,50 @@ fn covered_pads_may_have_holes() {
         let task = Task::new(&b, &Rules::load(&b, &Places::new(&b)), &Places::new(&b));
         assert!(task.pins.iter().filter(|p| p.is_pad).all(|p| p.keeps_solder == keeps_solder));
     }
+}
+
+/// A chip with eight small pads, of which only the last has a net, and a large one on ground under it.
+fn hot_chip(x: f64, y: f64) -> String {
+    let small = |i: usize| (if i < 4 { -2.7 } else { 2.7 }, (i % 4) as f64 * 1.27 - 1.9);
+    let pads: String = (0..8)
+        .map(|i| {
+            let (px, py) = small(i);
+            format!(r#"(pad "{}" smd rect (at {px} {py}) (size 1.5 0.6) (layers "F.Cu" "F.Mask") (net "{}") (uuid "U{i}"))"#, i + 1, if i == 7 { "V" } else { "" })
+        })
+        .collect();
+    let large = r#"(pad "9" smd rect (at 0 0) (size 2.4 3.3) (layers "F.Cu" "F.Mask") (net "GND") (uuid "U9"))"#;
+    format!(r#"(footprint "Package_SO:SOIC-8-1EP" (layer "F.Cu") (uuid "U") (at {x} {y}) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) {pads}{large})"#)
+}
+
+#[test]
+fn others_stay_away_under_hot_pads() {
+    // The short way from one pin to the other, both through the board, is right under the chip.
+    let pin = |name: &str, y: f64| {
+        format!(r#"(footprint "R" (layer "F.Cu") (uuid "{name}") (at 20 {y}) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS"))
+        (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask") (net "S") (uuid "{name}1")))"#)
+    };
+    let mut b = board(r#""F.Cu" "B.Cu""#, &(hot_chip(20.0, 15.0) + &pin("J1", 6.0) + &pin("J2", 24.0) + &part("R9", "R", 30.0, 16.9, &[(0.0, 0.0, "V"), (2.0, 0.0, "GND")])));
+    let found = routed(&b, &Wishes::default());
+    let middle = Pt { x: 20_000_000, y: 15_000_000 };
+    let inside = on_ground(&b, &found.copper.vias).filter(|v| (v.at.x - middle.x).abs() < 1_200_000 && (v.at.y - middle.y).abs() < 1_650_000).count();
+    assert!(inside >= 6, "{inside}");
+    found.copper.add_to(&mut b).unwrap();
+    let places = Places::new(&b);
+    let task = Task::new(&b, &Rules::load(&b, &places), &places);
+    let s = b.nets.iter().position(|n| n == "S").unwrap() as u32;
+    let long = |t: &ecad_board::Track| length_inside(&task, Reason::Heat, s, task.layers.iter().position(|&l| l == t.layer).unwrap(), t.start.vec(), t.end.vec());
+    assert_eq!(b.tracks.iter().filter(|t| t.net.0 == s).map(long).sum::<f64>(), 0.0);
+    // There is such a place, on the back only.
+    let at = |y: f64| Pt { x: 20_000_000, y: (y * 1e6) as i32 }.vec();
+    assert!(length_inside(&task, Reason::Heat, s, 1, at(6.0), at(24.0)) > 3e6);
+    assert_eq!(length_inside(&task, Reason::Heat, s, 0, at(6.0), at(24.0)), 0.0);
+}
+
+#[test]
+fn surges_have_several_ways_to_ground() {
+    let tvs = part("D1", "Diode_SMD:D_SMA_TVS", 10.0, 10.0, &[(0.0, 0.0, "A"), (4.0, 0.0, "GND")]).replace(r#"(pad "1""#, r#"(property "Value" "SMAJ5.0A" (at 0 0) (layer "F.Fab")) (pad "1""#);
+    let b = board(r#""F.Cu" "B.Cu""#, &(tvs + &signal()));
+    let found = routed(&b, &Wishes::default());
+    let pad = b.footprints[0].pads[1].position;
+    assert!(on_ground(&b, &found.copper.vias).filter(|v| v.at.distance(pad) < 2_500_000.0).count() >= 3, "{:?}", found.copper.vias);
 }

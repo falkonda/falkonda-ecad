@@ -146,6 +146,8 @@ pub struct Pin {
     /// Whether it only holds a part that has no heat to lead away, or is the contact of a plug. However large it
     /// is, an open hole in it would only draw the solder off, or wear the plug out.
     pub keeps_solder: bool,
+    /// How many vias it should have to the areas of its net on other layers, if there are some.
+    pub ways_down: usize,
     /// Where tracks end best.
     pub middle: Option<Middle>,
     /// Pins of the same group are connected already.
@@ -166,6 +168,14 @@ pub struct Middle {
 }
 
 impl Pin {
+    /// Whether it leads the heat of its part away: a large pad on one side.
+    pub fn is_hot(&self) -> bool {
+        const LARGE: f64 = 1_500_000.0;
+        /// No chip is so large. It is the ground of a frame, a cell or an antenna.
+        const HUGE: f64 = 15_000_000.0;
+        self.is_pad && (LARGE..HUGE).contains(&self.width) && !self.keeps_solder && self.middle.is_some() && self.copper.first().is_some_and(|c| c.0.count_ones() == 1)
+    }
+
     /// How much is missing until a via of the same net may be at a place: small pads would lose their
     /// solder to one next to them, or to an open hole.
     pub fn misses(&self, at: Vec2, via: ViaSize) -> f64 {
@@ -742,7 +752,7 @@ impl Task {
             };
             let node = if let Item::Pad(_, p) = c.item { Some(p.node) } else { None };
             let takes_vias = plan.vias_in_pads && matches!(c.item, Item::Pad(_, p) if p.kind == PadKind::Smd && p.drill.is_none());
-            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
+            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
         }
         merge_classes(&mut r, &mut nets);
         if rules.has_custom(Kind::Disallow) {
@@ -837,6 +847,7 @@ impl Task {
         plan.apply(&mut task);
         task.find_necks();
         task.find_cold_pads(board, &roles);
+        task.find_ways_down(board, &roles);
         task.find_power(board, &roles, &intent);
         task.find_chains(board, &intent);
         task.quiet = Quiet::find(board, &task, &roles, &intent);
@@ -871,6 +882,27 @@ impl Task {
         }
         for pin in &mut self.pins {
             pin.keeps_solder = pin.node.is_some_and(|n| cold.contains(&n));
+        }
+    }
+
+    /// Finds the pads that one via is not enough for: a surge goes to ground within nanoseconds, and the
+    /// current of a switching regulator jumps between its ground and those of its capacitors.
+    fn find_ways_down(&mut self, board: &Board, roles: &Roles) {
+        use ecad_roles::{BondKind::*, Kind};
+        const SURGE: usize = 3;
+        const SWITCHED: usize = 2;
+        let node = |r: &ecad_roles::PadRef| board.footprints[r.part as usize].pads[r.pad as usize].node;
+        let mut wanted: HashMap<NodeId, usize> = HashMap::new();
+        for part in roles.parts.iter().filter(|p| p.kind == Kind::Protection) {
+            wanted.extend(part.pads.iter().map(|p| (p.node, SURGE)));
+        }
+        let is_regulator = |b: &&ecad_roles::Bond| roles.parts[b.to.part as usize].kind == Kind::Regulator;
+        let switching: HashSet<u32> = roles.bonds.iter().filter(|b| b.kind == Switching).map(|b| b.to.part).collect();
+        for b in roles.bonds.iter().filter(is_regulator).filter(|b| switching.contains(&b.to.part) && matches!(b.kind, HotLoop | Bulk | Decoupling)) {
+            wanted.extend(b.back.iter().flat_map(|(x, y)| [(node(x), SWITCHED), (node(y), SWITCHED)]));
+        }
+        for pin in &mut self.pins {
+            pin.ways_down = pin.node.and_then(|n| wanted.get(&n).copied()).unwrap_or(1);
         }
     }
 

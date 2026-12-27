@@ -1430,9 +1430,13 @@ impl<'a> Router<'a> {
         // Before it looks at more of the board, it makes sure that neither side is shut in. Other
         // nets that must not be crossed can do that, too, and then the room may be larger.
         let more = if self.costs.conflict.is_finite() { 0 } else { 500_000 };
-        for (wider, few) in [(1.0, 20_000), (4.0, more), (1e9, 0)] {
+        // The next piece of a plane is mostly right there, however far away its first pin is.
+        const RIGHT_THERE: f64 = 5.0 * MM;
+        let at_start = ecad_geom::Rect::of([at[0].round()]);
+        let first = query.planes.is_some_and(|p| p.ends.contains(&true)).then_some((0.0, 0));
+        for (wider, few) in first.into_iter().chain([(1.0, 20_000), (4.0, more), (1e9, 0)]) {
             let margin = ((3.0 * MM + 0.3 * far) + self.margin as f64 * grid.step) * wider;
-            let [x0, y0, x1, y1] = grid.around(&near, margin);
+            let [x0, y0, x1, y1] = if wider == 0.0 { grid.around(&at_start, RIGHT_THERE + self.margin as f64 * grid.step) } else { grid.around(&near, margin) };
             let window = Window { x0: x0 / SQUARE * SQUARE, y0: y0 / SQUARE * SQUARE, x1, y1 };
             // Of nets with a thousand pins, only a few are near.
             const MANY: usize = 1_000;
