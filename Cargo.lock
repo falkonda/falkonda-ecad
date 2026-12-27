@@ -946,6 +946,7 @@ dependencies = [
  "ecad-project",
  "ecad-roles",
  "ecad-rules",
+ "ecad-schematic",
  "ecad-sexpr",
  "ecad-shape",
  "ecad-space",
