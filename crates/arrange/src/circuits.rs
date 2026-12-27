@@ -148,7 +148,7 @@ pub(crate) fn repeated(board: &Board, roles: &Roles, parts: &[Part], mut is_take
                 continue;
             }
             channels.iter().flatten().for_each(|&p| is_taken[p as usize] = true);
-            teams.push(Team { channels });
+            teams.push(Team { channels, is_panel: false });
         }
     }
     teams

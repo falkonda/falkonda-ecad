@@ -1139,3 +1139,55 @@ fn parts_stay_on_the_front_while_they_fit() {
     assert_eq!(on_back("(end 40 30)"), (0, 0));
     assert_eq!(on_back("(end 14 13)"), (0, 0));
 }
+
+#[test]
+fn only_sockets_come_near_the_edge() {
+    // As many parts as fit well, on a board that somebody drew.
+    let (board, _) = placed(heap((20.0, 15.0), true, 20, ""));
+    let inside = Rect { min: pt(0, 0), max: pt(20 * MM, 15 * MM) }.grown(-9 * MM / 10);
+    for f in &board.footprints {
+        let body = labels::body(f)[0];
+        assert!(inside.contains(body.min) && inside.contains(body.max), "{}: {body:?}", f.reference());
+    }
+    // Where they do not fit otherwise, they go there all the same.
+    let (_, found) = placed(heap((12.0, 9.5), true, 20, ""));
+    assert!(found.no_room.is_empty());
+}
+
+#[test]
+fn channels_with_knobs_all_look_the_same_way() {
+    let board = channels();
+    let problem = Problem::new(&board, Roles::of(&board), &Options::default());
+    assert!(problem.alike.teams.iter().any(|t| t.is_panel));
+    for seed in 1..=4 {
+        let options = Options { count: 1, effort: 0.2, seed, ..Options::default() };
+        let best = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+        let angle = |name: &str| best.moves.iter().find(|m| m.reference == name).unwrap().angle.0;
+        assert_eq!((angle("RV2"), angle("RV2")), (angle("RV4"), angle("RV6")), "seed {seed}");
+    }
+}
+
+#[test]
+fn a_review_tells_good_places_from_bad_ones() {
+    use review::{Habit, review};
+    let mut board = board();
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    let good = review(&board, Roles::of(&board));
+    assert!(good.points() > 9.0, "{good:#?}");
+    // A capacitor far away from its pin, at the edge.
+    let c1 = node(&board, "C1");
+    let from = place(&board, "C1").0;
+    let far = pt(if place(&board, "U1").0.x > 20 * MM { 1 } else { 39 } * MM, 29 * MM + MM / 2);
+    board.edit("Move", |e| e.translate(&[c1], far - from)).unwrap();
+    let c2 = node(&board, "C2");
+    let at_c1 = far + pt(MM / 2, 0) - place(&board, "C2").0;
+    board.edit("Move", |e| e.translate(&[c2], at_c1)).unwrap();
+    let bad = review(&board, Roles::of(&board));
+    assert!(bad.points() < good.points() - 1.0, "{} {}", bad.points(), good.points());
+    for habit in [Habit::Fits, Habit::Helpers, Habit::EdgeRoom] {
+        let c = bad.of(habit).unwrap();
+        assert!(c.remarks.iter().any(|r| r.parts.contains(&c1) || r.parts.contains(&c2)), "{habit:?} {c:?}");
+        assert!(c.good < good.of(habit).unwrap().good, "{habit:?}");
+    }
+}

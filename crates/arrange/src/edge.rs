@@ -130,8 +130,14 @@ impl EdgeWish {
 
     /// What it costs a part to be at a place.
     pub fn cost(&self, region: &Region, place: Place) -> f64 {
+        let far = self.away(region, place);
+        self.weight * far + if self.is_facing { SHUT * (far / SHUT_FROM).min(1.0) } else { 0.0 }
+    }
+
+    /// How far a part is from standing at the edge as it should, in millimetres.
+    pub fn away(&self, region: &Region, place: Place) -> f64 {
         let far = |f: &Front| f.to_edge(region, place).abs() + f.extra;
-        self.weight * self.fronts[usize::from(place.pose)].iter().map(far).fold(f64::INFINITY, f64::min)
+        self.fronts[usize::from(place.pose)].iter().map(far).fold(f64::INFINITY, f64::min)
     }
 
     /// The place on the edge that is ahead of a part.
@@ -146,6 +152,10 @@ impl EdgeWish {
 /// What a millimetre costs, before the pins are counted: they pull a connector to its chip.
 const FACING: f64 = 4.0;
 const REACHABLE: f64 = 0.7;
+/// What it costs that nothing can be plugged into a socket, as it looks at other parts, and from how many
+/// millimetres on. That is no question of a few millimetres of track.
+const SHUT: f64 = 30.0;
+const SHUT_FROM: f64 = 3.0;
 /// So many millimetres away from its edge is a part that stands at another one than a person wants.
 const WRONG: f64 = 60.0;
 
@@ -289,12 +299,15 @@ pub fn facing(f: &Footprint, kind: Kind) -> Option<Facing> {
     Some(Facing { quarter, at, is_drawn: false })
 }
 
+/// No socket is deeper than this. What is drawn farther out is the board that goes on top.
+const DEEPEST: Nm = 35 * MM;
+
 /// The side on which a part reaches much farther beyond its pads than on all others.
 fn beyond(body: &Rect, pads: &Rect) -> Option<u8> {
     let mut far = [0, 1, 2, 3].map(|q| (far_side(body, q) - far_side(pads, q), q));
     far.sort_unstable();
     let [.., (next, _), (most, quarter)] = far;
-    (most > MM + MM / 4 && most > 2 * next.max(0) + MM / 2).then_some(quarter)
+    (most > MM + MM / 4 && most < DEEPEST && most > 2 * next.max(0) + MM / 2).then_some(quarter)
 }
 
 fn center(points: &[Pt]) -> Pt {

@@ -13,7 +13,7 @@
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// What the person has chosen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -70,6 +70,40 @@ struct Counts {
     done: AtomicU32,
     total: AtomicU32,
     stage: Mutex<&'static str>,
+    /// Steps of any kind, always the same for the same work, and with how many it has to end.
+    steps: AtomicU64,
+    limit: Option<Arc<AtomicU64>>,
+}
+
+/// Several works that do the same in different ways, at once. When one succeeds, the others get some more
+/// steps than it needed, and then they stop. It counts steps and not time, so what comes out does not depend
+/// on the computer, as long as works that took [too many](Race::is_too_slow) steps do not count, also if
+/// they came to an end.
+#[derive(Clone, Debug)]
+pub struct Race {
+    limit: Arc<AtomicU64>,
+}
+
+impl Race {
+    /// No work may take more than so many steps.
+    pub fn new(most: u64) -> Race {
+        Race { limit: Arc::new(AtomicU64::new(most)) }
+    }
+
+    /// For one of the works. It is a [part](Watch::part) of the whole.
+    pub fn part(&self, whole: &Watch) -> Watch {
+        let own = Counts { limit: Some(self.limit.clone()), ..Counts::default() };
+        Watch { own: Arc::new(own), ..whole.part() }
+    }
+
+    /// One succeeded, and the others may take so many steps in all.
+    pub fn others_may(&self, steps: u64) {
+        self.limit.fetch_min(steps, Relaxed);
+    }
+
+    pub fn is_too_slow(&self, steps: u64) -> bool {
+        steps > self.limit.load(Relaxed)
+    }
 }
 
 impl Watch {
@@ -91,8 +125,19 @@ impl Watch {
     }
 
     pub fn is_stopped(&self) -> bool {
-        let is_stopped = |c: &Arc<Counts>| c.stopped.load(Relaxed);
+        let is_late = |c: &Arc<Counts>| c.limit.as_ref().is_some_and(|l| c.steps.load(Relaxed) > l.load(Relaxed));
+        let is_stopped = |c: &Arc<Counts>| c.stopped.load(Relaxed) || is_late(c);
         is_stopped(&self.own) || self.whole.as_ref().is_some_and(is_stopped)
+    }
+
+    /// Counts steps of the work, for a [`Race`].
+    pub fn took(&self, steps: u64) {
+        self.own.steps.fetch_add(steps, Relaxed);
+    }
+
+    /// How many steps the work took so far.
+    pub fn steps(&self) -> u64 {
+        self.own.steps.load(Relaxed)
     }
 
     /// Says what the work does now, such as "placing the parts".
@@ -156,6 +201,21 @@ mod tests {
         watch.stop();
         let done = ended.recv().unwrap();
         assert_eq!(watch.progress(), (done, u32::MAX));
+    }
+
+    #[test]
+    fn the_slow_ones_of_a_race_stop() {
+        let (whole, race) = (Watch::default(), Race::new(1000));
+        let (quick, slow) = (race.part(&whole), race.part(&whole));
+        quick.took(30);
+        slow.took(50);
+        race.others_may(2 * quick.steps());
+        assert_eq!([&quick, &slow].map(Watch::is_stopped), [false, false]);
+        slow.took(11);
+        assert_eq!([&quick, &slow, &whole].map(Watch::is_stopped), [false, true, false]);
+        assert!(race.is_too_slow(slow.steps()) && !race.is_too_slow(quick.steps()));
+        whole.stop();
+        assert!(quick.is_stopped());
     }
 
     #[test]

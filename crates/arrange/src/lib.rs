@@ -40,6 +40,7 @@ pub mod moves;
 pub mod problem;
 pub mod proposal;
 pub mod random;
+pub mod review;
 pub mod region;
 pub mod shield;
 pub mod spot;

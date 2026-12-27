@@ -186,7 +186,7 @@ fn reason(problem: &Problem, state: &State, i: usize) -> String {
     let sides = ["front", "back"];
     let side = own.side ^ usize::from(state.places[i].pose >> 2);
     if let Some(wish) = own.wish {
-        let far = |e: &crate::edge::EdgeWish| e.cost(&problem.region, state.places[i]) / e.weight;
+        let far = |e: &crate::edge::EdgeWish| e.away(&problem.region, state.places[i]);
         let edge = own.edge.as_ref().filter(|_| matches!(wish.spot, Some(crate::wish::Spot::Edge(..))));
         if edge.is_some_and(|e| far(e) > crate::wish::AT_EDGE) {
             return format!("no room where it is wanted: {wish}");
@@ -218,7 +218,7 @@ fn usual_reason(problem: &Problem, state: &State, i: usize) -> String {
             _ => "where the part is that it belongs to",
         }.into();
     }
-    if let Some(edge) = own.edge.as_ref().filter(|e| e.cost(&problem.region, state.places[i]) < 2.0 * e.weight) {
+    if let Some(edge) = own.edge.as_ref().filter(|e| e.away(&problem.region, state.places[i]) < 2.0) {
         return match (edge.is_facing, own.kind) {
             (true, Kind::Connector) => "to the edge, with its opening outwards",
             (true, Kind::Chip | Kind::Regulator) => "to the edge, with its antenna away from the copper",

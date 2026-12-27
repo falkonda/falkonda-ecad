@@ -106,6 +106,8 @@ pub struct State<'a> {
 }
 
 const MM: f64 = 1e6;
+/// What it costs to be near the edge at all, and right at it, in millimetres of track.
+const NEAR_EDGE: (f64, f64) = (1.0, 5.0);
 
 /// Parts may overlap by this much, as numbers in files are rounded.
 pub const SLACK: Nm = 1_000;
@@ -350,7 +352,7 @@ impl<'a> State<'a> {
             let at = c.parts.map(|p| if p as usize == i { place } else { self.places[p as usize] });
             c.cost(&problem.parts[c.parts[1] as usize], at[0], at[1])
         }).sum::<f64>();
-        sum + self.warm_at(i, place) + problem.parts[i].edge.as_ref().map_or(0.0, |e| e.cost(&problem.region, place))
+        sum + self.warm_at(i, place) + self.near_edge(i, place) + problem.parts[i].edge.as_ref().map_or(0.0, |e| e.cost(&problem.region, place))
     }
 
     /// What a place costs a part by itself, wherever the others are.
@@ -358,7 +360,24 @@ impl<'a> State<'a> {
         let edge = self.problem.parts[i].edge.as_ref().map_or(0.0, |e| e.cost(&self.problem.region, place));
         let is_flipped = (place.pose ^ self.problem.parts[i].start.pose) & 4 != 0;
         let flipped = self.problem.parts[i].flip.filter(|_| is_flipped).unwrap_or(0.0);
-        edge + flipped + if self.problem.staying > 0.0 { self.away(i, place) } else { 0.0 }
+        edge + flipped + self.near_edge(i, place) + if self.problem.staying > 0.0 { self.away(i, place) } else { 0.0 }
+    }
+
+    /// What it costs a part that it is nearer to the edge of the board than it should be.
+    fn near_edge(&self, i: usize, place: Place) -> f64 {
+        let (problem, part) = (self.problem, &self.problem.parts[i]);
+        if problem.off_edge == 0 || part.is_fixed || crate::problem::may_touch_edge(part) {
+            return 0.0;
+        }
+        let r = &problem.shape(i, place).extent;
+        let (w, h) = r.size();
+        match problem.rim.outside(0, &shifted(&r.grown(problem.off_edge), place.at)) {
+            0 => 0.0,
+            cells => {
+                let strip = w.max(h).max(1) as f64 * f64::from(problem.off_edge) / (MM * MM);
+                NEAR_EDGE.0 + NEAR_EDGE.1 * (cells as f64 * problem.rim.cell_area / strip).min(3.0)
+            }
+        }
     }
 
     /// What it costs a part to leave its first place.
@@ -419,7 +438,7 @@ impl<'a> State<'a> {
         for k in self.old_places.len() - new.len()..self.old_places.len() {
             let (part, old) = self.old_places[k];
             let new = self.places[part as usize];
-            if self.problem.staying > 0.0 || (new.pose ^ old.pose) & 4 != 0 || self.problem.parts[part as usize].edge.is_some() {
+            if self.problem.off_edge > 0 || self.problem.staying > 0.0 || (new.pose ^ old.pose) & 4 != 0 || self.problem.parts[part as usize].edge.is_some() {
                 self.cost.pulls += self.alone(part as usize, self.places[part as usize]) - self.alone(part as usize, old);
             }
         }

@@ -9,11 +9,11 @@ use crate::state::{Bounds, State};
 use ecad_geom::{Nm, Rect};
 
 /// Neighbours are at most this far apart, compared with the size of a typical part.
-const NEAR: f64 = 1.0;
+const NEAR: f64 = 1.5;
 /// Closer than this is in line.
 const SAME: Nm = 1_000;
 /// What a pair in line is worth in track, compared with the size of a typical part.
-const WORTH: f64 = 0.35;
+const WORTH: f64 = 0.6;
 const OVERLAP: f64 = 1e5;
 
 struct Lines {
@@ -164,7 +164,7 @@ fn to_the_edge(state: &mut State, moves: &Moves) {
     for &i in &moves.movable {
         let place = state.places[i as usize];
         let Some(edge) = problem.parts[i as usize].edge.as_ref().filter(|e| e.is_facing) else { continue };
-        if edge.cost(&problem.region, place) > edge.weight * 1.5 {
+        if edge.away(&problem.region, place) > 1.5 {
             continue;
         }
         let before = state.cost;
