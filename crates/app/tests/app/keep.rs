@@ -11,7 +11,7 @@ use std::path::PathBuf;
 const FIELD: &str = "Placement";
 
 /// The test's schematic with its board, all made by the app.
-fn finished(name: &str) -> (Person, PathBuf) {
+pub(crate) fn finished(name: &str) -> (Person, PathBuf) {
     let (mut p, dir) = Person::with_schematic(name);
     library(&dir);
     gives_footprints(&mut p);
@@ -27,13 +27,13 @@ fn picks(p: &mut Person, name: &str) {
 }
 
 /// What the board says about the place of a part.
-fn said(p: &Person, name: &str) -> Option<String> {
+pub(crate) fn said(p: &Person, name: &str) -> Option<String> {
     let all = &p.doc().board.footprints;
     all.iter().find(|f| f.reference() == name)?.field(FIELD).map(str::to_owned)
 }
 
 /// The same for the schematic.
-fn noted(p: &mut Person, name: &str) -> Option<String> {
+pub(crate) fn noted(p: &mut Person, name: &str) -> Option<String> {
     p.app.run(Command::Switch);
     let pages = p.doc().pages.as_ref().unwrap();
     let part = pages.design.parts.iter().find(|p| p.reference == name).unwrap();
@@ -42,7 +42,7 @@ fn noted(p: &mut Person, name: &str) -> Option<String> {
     text
 }
 
-fn place(p: &Person, name: &str) -> (Pt, f64) {
+pub(crate) fn place(p: &Person, name: &str) -> (Pt, f64) {
     let all = &p.doc().board.footprints;
     let t = all.iter().find(|f| f.reference() == name).unwrap().transform;
     (t.translate, t.rotate.normalized().0)

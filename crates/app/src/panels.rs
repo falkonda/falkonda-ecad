@@ -248,9 +248,11 @@ impl App {
             // Left of the tools, which stay under the pointer when it comes, goes or has other words.
             self.next_button(&mut row, 320.0 - place.w);
             // The jobs first: what is left is for the search.
-            let wide = (row.w - self.jobs_width(row.w - 40.0) - 20.0).clamp(30.0, 230.0);
-            let field = row.cut_right(wide + 8.0).inset(0.0, 7.0);
-            self.search_field(Area { w: wide, ..field });
+            if !self.inside {
+                let wide = (row.w - self.jobs_width(row.w - 40.0) - 20.0).clamp(30.0, 230.0);
+                let field = row.cut_right(wide + 8.0).inset(0.0, 7.0);
+                self.search_field(Area { w: wide, ..field });
+            }
             return self.jobs_row(row);
         }
         // In a narrow window the search shrinks to its icon first, then the name.
@@ -260,8 +262,11 @@ impl App {
             left if left < 130.0 => 34.0,
             left => (left - 24.0).min(300.0),
         };
-        let field = row.cut_right(search + 8.0).inset(0.0, 6.0);
-        self.search_field(Area { w: search, ..field });
+        // The program around it has a search of its own, which leads to the one here.
+        if !self.inside {
+            let field = row.cut_right(search + 8.0).inset(0.0, 6.0);
+            self.search_field(Area { w: search, ..field });
+        }
         // The first sheet has the name of the design.
         let sheet = if sheet == name { String::new() } else { sheet };
         let mut names = Area { w: row.w - 8.0, ..row };

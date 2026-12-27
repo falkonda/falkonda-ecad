@@ -47,6 +47,7 @@ pub mod facts;
 mod fanout;
 mod filling;
 pub mod film;
+pub mod fit_case;
 mod follow;
 pub mod gpu;
 pub mod guide;
