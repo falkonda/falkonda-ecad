@@ -84,6 +84,11 @@ impl Step {
         self.tips.iter().filter(|t| t.level == Level::Problem).count()
     }
 
+    /// The first thing that is wrong.
+    pub fn first_problem(&self) -> Option<&Tip> {
+        self.tips.iter().find(|t| t.level == Level::Problem)
+    }
+
     fn lacks_only_values(&self) -> bool {
         let mut all = self.tips.iter().filter(|t| t.level == Level::Problem).peekable();
         all.peek().is_some() && all.all(|t| t.key == "no-value")
