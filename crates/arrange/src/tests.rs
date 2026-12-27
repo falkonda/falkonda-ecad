@@ -1437,3 +1437,29 @@ fn every_lamp_of_a_new_board_says_what_it_shows() {
     words.sort_unstable();
     assert_eq!(words, ["CHRG", "STATUS", "STDBY"]);
 }
+
+#[test]
+fn a_crystal_keeps_away_from_the_coil_of_a_converter() {
+    let part = |lib: &str, name: &str, value: &str, half: f64, pads: &[(&str, f64, f64, &str, &str)]| {
+        let pads: String = pads.iter().map(|(n, x, y, net, pin)| format!(r#"(pad "{n}" smd rect (at {x} {y}) (size 0.8 0.6) (layers "F.Cu") (net "{net}") (pinfunction "{pin}"))"#)).collect();
+        format!(r#"(footprint "{lib}" (layer "F.Cu") (at -20 5) (property "Reference" "{name}" (at 0 0) (layer "F.Fab")) (property "Value" "{value}" (at 0 0) (layer "F.Fab"))
+            (fp_rect (start -{half} -{half}) (end {half} {half}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")) {pads})"#)
+    };
+    let converter = part("Package_TO_SOT_SMD:SOT-23-6", "U2", "TPS54331", 1.8, &[
+        ("1", -1.1, -1.0, "GND", "GND"), ("2", -1.1, 0.0, "SW", "SW"), ("3", -1.1, 1.0, "+5V", "VIN"), ("4", 1.1, 1.0, "+3V3", "FB"),
+    ]) + &part("Inductor_SMD:L_4x4", "L1", "4.7uH", 2.2, &[("1", -1.6, 0.0, "SW", "1"), ("2", 1.6, 0.0, "+3V3", "2")]);
+    let text = board().doc.write(Default::default());
+    // Hardly more room than the parts need.
+    let text = text.replace("(end 40 30)", "(end 21 16)").replace("(at 35 15 90)", "(at 17 8 90)").replace("(at 20 15)", "(at 10 1)");
+    let end = text.rfind(')').unwrap();
+    let (board, _) = placed(Board::parse(format!("{}{converter})", &text[..end])).unwrap());
+    let problem = Problem::new(&board, Roles::of(&board), &Options::default());
+    let names = |t: &through::Through| t.parts.map(|p| problem.parts[p as usize].reference.clone());
+    let pair = problem.throughs.iter().find(|t| matches!(t.kind, through::Way::Quiet) && names(t) == ["Y1", "L1"]).unwrap();
+    let at = |x: i32| Place { at: pt(x * MM, 0), pose: 0 };
+    let cost = |x: i32| pair.cost(&problem, [at(0), at(x)]);
+    assert!(cost(3) > 5.0 && cost(5) < cost(3) && cost(9) == 0.0, "{} {} {}", cost(3), cost(5), cost(9));
+    // And in the places that were found.
+    let now = pair.parts.map(|p| problem.parts[p as usize].start);
+    assert!(pair.cost(&problem, now) < 2.0);
+}

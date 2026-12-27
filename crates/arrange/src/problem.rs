@@ -8,7 +8,7 @@ use crate::cover::cover;
 use crate::edge::{EdgeWish, Facing, facing, notch};
 use crate::heat::{Warming, warmings};
 use crate::held;
-use crate::through::{Through, has_field, throughs};
+use crate::through::{Through, has_field, quiet, throughs};
 use crate::shield::{Cover, covers};
 use crate::frame::{Outline, frame, holes_to_corners, heaped};
 use crate::labels::names_of;
@@ -868,6 +868,10 @@ impl Problem {
             margin: (options.warmth <= 1.0).then_some(if options.tight { 0 } else { crate::frame::MARGIN }),
         };
         problem.add_pulls();
+        for t in quiet(&problem.parts, &problem.pulls) {
+            t.parts.iter().for_each(|&p| problem.throughs_of[p as usize].push(problem.throughs.len() as u32));
+            problem.throughs.push(t);
+        }
         // One part alone goes where it was asked to.
         if options.only.as_ref().is_none_or(|o| o.len() > 1) {
             let bonds: HashSet<[u32; 2]> = problem.pulls.iter().map(|p| p.parts).collect();
