@@ -363,7 +363,8 @@ impl App {
             let times = if n.len() > 1 { format!("{} × ", n.len()) } else { String::new() };
             (n[0].role, format!("{times}{}. {}", n[0].value, first_large(&n[0].why)))
         });
-        for (name, words) in parts.chain(ready.check.iter().map(|c| ("Check", c.clone()))) {
+        let checks = ready.check.iter().enumerate().map(|(i, c)| (if i == 0 { "Check" } else { "" }, c.clone()));
+        for (name, words) in parts.chain(checks) {
             for (i, line) in self.ui.wrapped(&words, w - NAMES, 3, style).into_iter().enumerate() {
                 out.push((if i == 0 { name.to_owned() } else { String::new() }, line));
             }

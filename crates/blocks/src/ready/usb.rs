@@ -52,7 +52,7 @@ pub fn usb_c(ask: UsbC) -> Ready {
     let why = "takes the jump away that comes when a live cable is plugged in: without it 5 V jumps to more \
                than 7 V for some microseconds, and most 5 V chips bear 6 V. It loses 0.24 V at 0.5 A";
     let at = (60, top);
-    let role = "Resistor against the jump";
+    let role = "Inrush resistor";
     d.part("Device:R", at, "0.47 1%".into(), "Resistor_SMD:R_1206_3216Metric", role, why.into())
         .lies = true;
     d.wire(&[(63, top), (102, top)]);

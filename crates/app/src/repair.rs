@@ -198,7 +198,7 @@ impl App {
         self.repairs.all = None;
         let settled: usize = done.iter().map(|d| d.settled).sum();
         if settled == 0 {
-            let is_clean = self.checks.found().is_some_and(<[_]>::is_empty);
+            let is_clean = mender.findings().next().is_none();
             let words = if is_clean { "There are no mistakes to repair" } else { "No repair was found. Each mistake says why" };
             return self.tell(words.to_owned(), false);
         }
