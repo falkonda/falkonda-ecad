@@ -26,6 +26,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Get Inno Setup
         run: if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - run: cargo run -p xtask -- windows-download
@@ -108,4 +111,7 @@ jobs:
     name: test (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: cargo test --no-fail-fast ${{ matrix.what }}
