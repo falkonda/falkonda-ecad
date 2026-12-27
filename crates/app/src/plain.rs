@@ -11,7 +11,7 @@ pub(crate) fn on_page(kind: OnPage) -> &'static str {
     match kind {
         DuplicateSheetNames => "Two sheets have the same name",
         EndpointOffGrid => "Pin or wire beside the grid",
-        PinNotConnected => "Pin is not connected",
+        PinNotConnected => "Pin or label is not connected",
         PinNotDriven => "Input gets no signal",
         PowerPinNotDriven => "Nothing says where this supply comes from",
         DuplicatePins => "Two pins with one number are on different nets",

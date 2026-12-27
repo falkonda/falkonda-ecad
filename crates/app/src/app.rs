@@ -44,7 +44,7 @@ use crate::parts::{Chooser, Shelves};
 use crate::power::Power;
 use crate::prefs::{Card, Prefs};
 use crate::print::{Printing, Wishes};
-use crate::project::{Half, LoadingHalf, file_of};
+use crate::project::{Half, LoadingHalf, file_of, whole_of};
 use crate::properties::{Menu, Typing};
 use crate::question::{Next, Question};
 use crate::repair::Repairs;
@@ -70,7 +70,7 @@ use ecad_render::look::Look;
 use ecad_render::{Paint, View};
 use ecad_scene::Surface;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
@@ -417,6 +417,8 @@ pub(crate) enum Drag {
 
 struct Loading {
     path: PathBuf,
+    /// The sheet that was asked for, of this design.
+    sheet: Option<PathBuf>,
     result: Receiver<Result<(Document, Option<Imported>), String>>,
     since: f64,
     /// Keep the view, layers and selection of the open board.
@@ -730,7 +732,12 @@ impl App {
 
     /// Opens a project or a file of one. A design of another program becomes a project first.
     pub fn open(&mut self, path: PathBuf) {
-        let path = file_of(path);
+        let mut path = file_of(path);
+        // Alone, a sheet lacks all that it is connected with.
+        let mut sheet = None;
+        if let Some(whole) = whole_of(&path).filter(|_| !self.recovering.iter().any(|d| d.path == path)) {
+            sheet = Some(std::mem::replace(&mut path, whole));
+        }
         let again = self.doc.as_ref().is_some_and(|d| d.path == path);
         let (send, result) = channel();
         let (wake, file, home) = (self.wake.clone(), path.clone(), self.home.clone());
@@ -744,7 +751,7 @@ impl App {
                 wake();
             }
         });
-        self.loading = Some(Loading { path, result, since: self.now, again });
+        self.loading = Some(Loading { path, sheet, result, since: self.now, again });
     }
 
     pub fn is_loading(&self) -> bool {
@@ -771,6 +778,9 @@ impl App {
                 let is_back = doc.is_unsaved();
                 let is_old = doc.pages.as_ref().is_some_and(|p| p.design.is_converted);
                 self.show(doc, loading.again);
+                if let Some(file) = &loading.sheet {
+                    self.begin_at_sheet(file);
+                }
                 if is_back {
                     self.tell("Your changes are back. Ctrl S saves them".to_owned(), false);
                 } else if is_old {
@@ -789,6 +799,19 @@ impl App {
                 self.tell(format!("Could not open {name}: {e}"), true);
             }
         }
+    }
+
+    /// Goes to the sheet of a design that was asked for by its file.
+    fn begin_at_sheet(&mut self, file: &Path) {
+        let Some(doc) = &self.doc else { return };
+        let Some(pages) = &doc.pages else { return };
+        let same = |p: &Path| p.canonicalize().ok().is_some_and(|p| Some(p) == file.canonicalize().ok());
+        let Some(page) = pages.design.pages.iter().position(|(p, _)| same(p)) else { return };
+        let Some(sheet) = pages.design.sheets.iter().position(|s| s.page == page) else { return };
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        let words = format!("{name} is a sheet of {}, so all of it is open", doc.name());
+        self.show_sheet(sheet);
+        self.tell(words, false);
     }
 
     pub fn show(&mut self, mut doc: Document, again: bool) {

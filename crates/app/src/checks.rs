@@ -87,6 +87,8 @@ const STEP: f32 = 19.0;
 const GAP: f32 = 7.0;
 /// Of a kind, as long as nobody asks for more.
 const FEW: usize = 8;
+/// Of all in a schematic, for the guide.
+const MOST_TIPS: usize = 50;
 /// What is shown around a place on a board that has nothing to select, in nanometres.
 const NEAR: i32 = 3_000_000;
 
@@ -257,6 +259,20 @@ fn name_of(f: &Finding) -> String {
         // Names have commas of their own.
         _ => names.join("  ·  "),
     }
+}
+
+/// What the guide says about a mistake: where it is, by how much, and what helps.
+fn says_of(f: &Finding) -> String {
+    let name = name_of(f).replace("  ·  ", " and ");
+    let mm = |v: i32| crate::facts::Unit::Millimetre.length((f64::from(v) / 1e3).round() * 1e3);
+    let off = match (f.actual, f.wanted) {
+        (Some(is), Some(wants)) if off_words(f).is_none() => {
+            format!(": {} instead of {}", mm(is), mm(wants))
+        }
+        _ => String::new(),
+    };
+    let help = remedy_of(f).unwrap_or_default();
+    format!("{name}{off}. {help}").trim_end().to_owned()
 }
 
 impl Looked {
@@ -628,7 +644,7 @@ impl App {
                 (list.running, list.found, list.shown) = (None, Some(new.found), None);
                 (list.fine, list.hidden, list.trouble) = (new.fine, new.hidden, new.trouble);
                 checks.wanted = new.wanted.or(checks.wanted.take());
-                self.guide.is_checked |= !doc.is_schematic();
+                self.guide.is_checked = true;
             }
             None => {}
         }
@@ -676,7 +692,37 @@ impl App {
     }
 
     /// What the way to a finished board says about mistakes on it: one tip for each kind.
-    pub(crate) fn mistakes(&self) -> Option<Checked> {
+    pub(crate) fn mistakes(&self) -> Checked {
+        Checked { page: self.mistakes_on_page(), board: self.mistakes_on_board() }
+    }
+
+    fn mistakes_on_page(&self) -> Vec<Tip> {
+        use OnPage::*;
+        let found = self.checks.page.found.as_deref().unwrap_or_default();
+        let is_pin = |f: &&Finding| f.kind == Kind::Page(PinNotConnected);
+        let open_at: HashSet<_> = found.iter().filter(is_pin).map(|f| (f.sheet, f.at)).collect();
+        let is_new = |f: &&Finding| {
+            let is_told = matches!(
+                f.kind,
+                Kind::Page(PinNotConnected | PowerPinNotDriven | PinToPin | Unannotated | DuplicateReference)
+            );
+            f.severity == Severity::Error && !is_told && !open_at.contains(&(f.sheet, f.at))
+        };
+        let tip = |f: &Finding| {
+            let key = match f.kind {
+                Kind::Page(k) => k.key(),
+                _ => "join",
+            };
+            let mut tip = Tip::new(key, Level::Problem, f.kind.title()).lesson("checks");
+            tip.says = says_of(f);
+            tip.nodes = f.items.iter().map(|i| i.node).collect();
+            (tip.sheet, tip.at) = (f.sheet, Some(f.at));
+            tip
+        };
+        found.iter().filter(is_new).take(MOST_TIPS).map(tip).collect()
+    }
+
+    fn mistakes_on_board(&self) -> Option<(Vec<Tip>, usize)> {
         let found = self.checks.board.found.as_ref()?;
         // The step for placing the parts tells already where the board is behind the schematic.
         let is_told = |f: &Finding| {
@@ -689,12 +735,11 @@ impl App {
             let is_error = first.severity == Severity::Error;
             let level = if is_error { Level::Problem } else { Level::Advice };
             let title = match group.len() {
-                1 => kind.title().to_owned(),
-                n => format!("{}, {n} times", kind.title()),
+                1 => first.kind.title().to_owned(),
+                n => format!("{}, {n} times", first.kind.title()),
             };
-            let help = remedy_of(first).unwrap_or_default();
             let mut tip = Tip::new(kind.key(), level, title).lesson("checks");
-            tip.says = format!("{}. {help}", first.message);
+            tip.says = says_of(first);
             tip.nodes = first.items.iter().map(|i| i.node).collect();
             tip.at = Some(first.at);
             Some(tip)
