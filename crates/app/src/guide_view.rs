@@ -355,6 +355,8 @@ impl App {
         let act = run.act();
         let label = match act {
             Do::Place(name) | Do::Power(name) => &match crate::usual::by_name(name) {
+                // The task says how many pins.
+                Some((plain, _)) if plain.starts_with("Connector") => "Place connector".to_owned(),
                 Some((plain, _)) => format!("Place {}", within(plain)),
                 None => format!("Find {name}"),
             },

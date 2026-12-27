@@ -296,6 +296,7 @@ impl App {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        self.begin_course_at_once();
         let is_time = self.guide.due.is_some_and(|due| due <= self.now);
         // The advice still holds after a check, so only the rest is worked out again.
         let is_idle = self.guide.due.is_none() && self.guide.asked.is_none();
@@ -334,6 +335,18 @@ impl App {
             }
         });
         self.guide.asked = Some(asked);
+    }
+
+    /// The first task of a course on an empty page shows without waiting for the board to load.
+    fn begin_course_at_once(&mut self) {
+        let Some(run) = self.guide.run.as_ref().filter(|_| self.guide.path.is_none()) else { return };
+        let Some(pages) = self.doc.as_ref().and_then(|d| d.pages.as_ref()) else { return };
+        if pages.design.parts.is_empty() {
+            let page = Some((&pages.design, &*pages.nets));
+            let none = From::Kept(Advice::default());
+            let found = look(page, Some(&Board::blank()), Some(run.course), false, None, none);
+            self.guide.take(found);
+        }
     }
 
     /// Seconds until the design is looked at again.
