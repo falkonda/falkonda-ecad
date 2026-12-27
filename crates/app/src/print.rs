@@ -157,7 +157,7 @@ impl App {
         let (send, writing) = channel();
         let (wake, file) = (self.wake.clone(), file.to_owned());
         self.compute.pool.spawn(move || {
-            let done = subject.write(&file, w).map_err(|e| e.to_string());
+            let done = subject.write(&file, w).map_err(|e| crate::unread::unwritten(&e));
             drop(subject);
             if send.send(done).is_ok() {
                 wake();

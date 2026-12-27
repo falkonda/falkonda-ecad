@@ -85,6 +85,31 @@ fn a_second_one_does_not_touch_the_first() {
 }
 
 #[test]
+fn a_damaged_file_is_told_in_plain_words() {
+    let folder = std::env::temp_dir().join(format!("ecad-damaged-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, text, says) in [
+        ("cut.kicad_pcb", "(kicad_pcb (version 20240108) (net 0", "its end is missing"),
+        ("words.kicad_pcb", "Dear reader", "not a board or schematic"),
+        ("empty.kicad_sch", "", "the file is empty"),
+        ("other.kicad_sch", "(kicad_pcb (version 20240108))", "no schematic in it"),
+    ] {
+        let file = folder.join(name);
+        std::fs::write(&file, text).unwrap();
+        let mut p = Person { app: App::new([1200, 800], 1.0, Arc::new(|| {})), now: 0.0 };
+        p.does(Event::File(file));
+        while p.app.is_loading() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            p.wait(0.01);
+        }
+        let said = p.app.notice.as_ref().unwrap();
+        assert!(said.error && said.text.contains(says), "{}", said.text);
+        assert!(said.text.starts_with(&format!("Could not open {name}: ")), "{}", said.text);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_file_that_is_no_design_is_refused() {
     let folder = std::env::temp_dir().join(format!("ecad-arrival-no-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

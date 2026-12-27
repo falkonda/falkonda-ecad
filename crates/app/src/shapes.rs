@@ -13,6 +13,7 @@ use crate::plans::Planned;
 use crate::sketch::Sketch;
 use crate::theme;
 use crate::ui::{Area, Side, TextStyle, id, text};
+use crate::unread::unwritten;
 use ecad_board::{Board, Edit, EditError, Layer};
 use ecad_geom::{MM, Nm, Pt, Rect, pt};
 use ecad_outline::{Form, Found, Kind, Path, Plan, find, put, room};
@@ -490,7 +491,7 @@ impl App {
         }
         let Some(doc) = &self.doc else { return true };
         if let Err(e) = ecad_arrange::tall::limit(&doc.board.path, side, new) {
-            self.tell(format!("The project file could not be written: {e}"), true);
+            self.tell(format!("The project file could not be written: {}", unwritten(&e)), true);
             return true;
         }
         let count = ecad_arrange::tall::too_tall(&doc.board).len();

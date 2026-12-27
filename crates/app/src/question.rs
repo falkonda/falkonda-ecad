@@ -106,7 +106,11 @@ impl App {
                 }
                 self.keep_parts(next);
             }
-            Err(e) => self.tell(format!("Could not save: {e}"), true),
+            Err(e) => {
+                let why = crate::unread::unwritten(&e);
+                let next = "Your changes are still here, so save again once that is solved";
+                self.tell(format!("Could not save: {why}. {next}"), true);
+            }
         }
     }
 

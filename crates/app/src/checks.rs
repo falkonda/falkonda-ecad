@@ -11,6 +11,7 @@ use crate::plain;
 use crate::repair::{self, State};
 use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
+use crate::unread::unwritten;
 use ecad_arrange::tall::too_tall;
 use ecad_arrange::wish::misplaced;
 use ecad_board::Board;
@@ -756,7 +757,7 @@ impl App {
         (list.seen, list.shown) = (Seen::Nothing, None);
         match saved {
             Ok(()) => self.tell(words, false),
-            Err(e) => self.tell(format!("The project file could not be written: {e}"), true),
+            Err(e) => self.tell(format!("The project file could not be written: {}", unwritten(&e)), true),
         }
     }
 
