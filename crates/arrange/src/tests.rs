@@ -1463,3 +1463,42 @@ fn a_crystal_keeps_away_from_the_coil_of_a_converter() {
     let now = pair.parts.map(|p| problem.parts[p as usize].start);
     assert!(pair.cost(&problem, now) < 2.0);
 }
+
+#[test]
+fn counts_the_names_that_are_lost_or_far_away() {
+    let mut board = board();
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    let good = labels::astray(&board, &board);
+    assert!(good < 1.0, "{good}");
+    let before = board.clone();
+    let name = |board: &Board, part: &str| board.footprints.iter().find(|f| f.reference() == part).unwrap().texts.iter().find(|t| t.text == part).unwrap().node;
+    let (u1, y1) = (name(&board, "U1"), name(&board, "Y1"));
+    board.edit("Hide", |e| e.hide_text(y1)).unwrap();
+    assert_eq!(labels::astray(&before, &board), good + 1.0);
+    board.edit("Move", |e| e.translate(&[u1], pt(0, 40 * MM))).unwrap();
+    assert_eq!(labels::astray(&before, &board), good + 2.0);
+}
+
+#[test]
+fn a_name_does_not_hide_under_another_part() {
+    // Resistors all around the way of the name leave only the free room inside the button, or places beyond.
+    let part = |name: &str, x: f64, y: f64, half: f64, pad: f64| format!(
+        r#"(footprint "Own:Part" (layer "F.Cu") (at {x} {y}) (property "Reference" "{name}" (at 0 0 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)))) (property "Value" "" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -{half} -{half}) (end {half} {half}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+        (pad "1" smd rect (at -{pad} 0) (size 1 1) (layers "F.Cu") (net "A")) (pad "2" smd rect (at {pad} 0) (size 1 1) (layers "F.Cu") (net "B")))"#);
+    let mut board = Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 30 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {}{})"#, part("SW1", 10.0, 10.0, 4.0, 4.5), part("R1", 16.0, 10.0, 0.8, 0.8)
+    )).unwrap();
+    let all = board.footprints.iter().map(|f| f.node).collect();
+    let found = labels::labels(&board, &all);
+    let before = board.clone();
+    board.edit("Names", |e| labels::apply(&found, e)).unwrap();
+    assert_eq!(labels::astray(&before, &board), 0.0);
+    // Put there by hand, it counts as lost.
+    let r1 = board.footprints[1].texts.iter().find(|t| t.text == "R1").unwrap();
+    let (node, by) = (r1.node, pt(10 * MM, 10 * MM) - r1.position);
+    board.edit("Move", |e| e.translate(&[node], by)).unwrap();
+    assert_eq!(labels::astray(&before, &board), 1.0);
+}

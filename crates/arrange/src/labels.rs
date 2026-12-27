@@ -31,7 +31,7 @@ const ON_PAD: f64 = 30.0;
 const ON_NAME: f64 = 30.0;
 const ON_LINE: f64 = 20.0;
 /// Under another part it cannot be read, and beside it, it seems to be that part's name.
-const ON_PART: f64 = 6.0;
+const ON_PART: f64 = 10.0;
 /// The same under its own part, and the most of that. In the middle of a large part is better than far away.
 const ON_OWN: f64 = 1.5;
 const ON_LARGE: f64 = 6.0;
@@ -43,6 +43,10 @@ const NEARER: f64 = 2.5;
 /// What a millimetre more costs from here on: nobody looks for a name further away.
 const FAR: f64 = 2.0;
 const FAR_FROM: f64 = 1.2;
+/// A name with so much of it under another part cannot be read once the board is built.
+const UNDER: f64 = 0.3;
+/// So many millimetres later it is as good as gone.
+const FAR_AWAY: f64 = 2.5;
 /// A name that has to be hidden, as something else is there.
 const LOST: f64 = 12.0;
 /// How many places are looked at for each name, and how many changes are tried.
@@ -139,6 +143,11 @@ struct Name {
     near: Vec<(Rect, f64)>,
 }
 
+/// Whether the middle of a part is within another one.
+pub fn lies_in(own: &Rect, other: &Rect) -> bool {
+    !own.is_empty() && other.contains(crate::state::middle(own))
+}
+
 fn corners(r: &Rect) -> [Pt; 4] {
     [r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)]
 }
@@ -185,6 +194,30 @@ pub fn covered(board: &Board, moved: &HashSet<NodeId>) -> HashSet<NodeId> {
     };
     let others = board.footprints.iter().filter(|f| !moved.contains(&f.node) && !f.locked);
     others.filter(|f| names_of(f).any(is_covered)).map(|f| f.node).collect()
+}
+
+/// How many names people do not find at their parts any more: those that are gone since `before`, those that are
+/// under another part, those that are far away, by how far they are, and half of those that are nearer to another part with the same letters.
+pub(crate) fn astray(before: &Board, board: &Board) -> f64 {
+    let bodies: Vec<(Option<&str>, [Rect; 2])> = board.footprints.iter().map(|f| (letters(f.reference()), body(f))).collect();
+    let names = |b: &Board| b.footprints.iter().map(|f| names_of(f).filter(|t| t.text == f.reference()).count()).sum::<usize>();
+    let one = |(f, (like, own)): (&Footprint, &(Option<&str>, [Rect; 2]))| {
+        let of = |t: &Text| {
+            let is_under = |side: usize, room: &Rect| bodies.iter().zip(&board.footprints)
+                .any(|(b, o)| o.node != f.node && !b.1[side].is_empty() && !lies_in(&own[side], &b.1[side]) && common(room, &b.1[side]) > UNDER * square(*room));
+            let side = usize::from(t.layer == Layer::B_SILK);
+            let room = item::text(t, &t.text, MAX_ERROR).bounds();
+            let far = if own[side].is_empty() { 0.0 } else { gap(&room, &own[side]) };
+            let is_other = |b: &(Option<&str>, [Rect; 2])| like.is_some() && b.0 == *like && !b.1[side].is_empty() && gap(&room, &b.1[side]) < far;
+            if is_under(side, &room) {
+                return 1.0;
+            }
+            ((far - FAR_FROM) / FAR_AWAY).clamp(0.0, 1.0) + if bodies.iter().any(is_other) { 0.5 } else { 0.0 }
+        };
+        names_of(f).filter(|t| t.text == f.reference()).map(of).sum::<f64>()
+    };
+    let gone = names(before).saturating_sub(names(board)) as f64;
+    gone + board.footprints.iter().zip(&bodies).map(one).sum::<f64>()
 }
 
 /// Finds places for the names of some parts. The others are left alone.
@@ -274,7 +307,9 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
         }
         let far = ROWS * ROW + (boxes[0].size().0 as Nm) + GAP;
         let reach = own.grown(far);
-        let near = things[usize::from(is_back)].iter().filter(|t| t.1.touches(&reach));
+        // A part that lies under another one, such as a module on pins, has its name there too.
+        let is_above = |t: &(NodeId, Rect, f64)| t.0 != f.node && t.2 == ON_PART && lies_in(&bodies[i].1[usize::from(is_back)], &t.1);
+        let near = things[usize::from(is_back)].iter().filter(|t| t.1.touches(&reach) && !is_above(t));
         // Over the body of its own part is not nice, but better than nowhere.
         let near = near.map(|&(node, r, cost)| (r, if node == f.node && cost == ON_PART { ON_OWN } else { cost })).collect();
         let (like, side) = (bodies[i].0, usize::from(is_back));
