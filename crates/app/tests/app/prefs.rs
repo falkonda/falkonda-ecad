@@ -15,7 +15,7 @@ fn person() -> Person {
 }
 
 impl Person {
-    fn clicks_at(&mut self, x: f64, y: f64) {
+    pub fn clicks_at(&mut self, x: f64, y: f64) {
         use ecad_app::input::Button;
         self.does(Event::Pointer([x, y]));
         self.does(Event::Press(Button::Left));

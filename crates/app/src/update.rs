@@ -291,7 +291,11 @@ impl App {
             }
             Ok(()) if review.report.is_empty() && review.rows.is_empty() => {
                 self.behind = false;
-                self.tell("The board matches the schematic".to_owned(), false);
+                let words = match review.components.is_empty() {
+                    true => "Place parts in the schematic first",
+                    false => "The board matches the schematic",
+                };
+                self.tell(words.to_owned(), false);
             }
             // Where nothing gets lost there is nothing to ask. One undo takes it back.
             Ok(()) if !self.whole.wanted && review.is_plain() && review.keeps_all() => {

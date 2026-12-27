@@ -454,14 +454,15 @@ impl Document {
 }
 
 /// A net as people read it. Files give nets that nobody named a name made of one of their pins, such
-/// as `Net-(D1-A)`, which reads as "D1 pin A" here, and pins without a wire a long one of their own.
+/// as `Net-(D1-A)`, which reads as "D1 pin A" here, and pins without a wire a long one of their own. The
+/// "/" that stands before a name of the first sheet is on no label, so it is left out.
 pub(crate) fn connected(net: &str) -> Cow<'_, str> {
     if net.starts_with("unconnected-(") {
         return "not connected".into();
     }
     let own = net.rsplit_once("Net-(").and_then(|(_, n)| n.strip_suffix(')'));
     let Some((part, pin)) = own.and_then(|n| n.split_once('-')) else {
-        return net.into();
+        return net.strip_prefix('/').unwrap_or(net).into();
     };
     let pin = ecad_schematic::unescape(pin);
     let (name, pad) = match pin.rsplit_once("-Pad") {
@@ -509,7 +510,8 @@ mod tests {
             ("Net-(U1-VDD-Pad3)", "U1 pin VDD (3)"),
             ("Net-(U2-RX{slash}TX)", "U2 pin RX/TX"),
             ("unconnected-(U1-NC-Pad4)", "not connected"),
-            ("/USB_D+", "/USB_D+"),
+            ("/USB_D+", "USB_D+"),
+            ("/power/VREF", "power/VREF"),
             ("", ""),
         ];
         for (name, words) in shown {

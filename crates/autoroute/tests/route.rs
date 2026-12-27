@@ -233,6 +233,28 @@ fn grounds_get_wider_tracks_where_there_is_room() {
     assert_eq!((found.open.len(), too_close(&b)), (0, 0));
 }
 
+/// Between the pads is only room for a thin track, and around them for a wide one.
+#[test]
+fn supplies_go_around_pads_rather_than_get_thin() {
+    for (supply, widest) in [("+5V", 400_000), ("/SIGNAL", 200_000)] {
+        let mut pads: Vec<(f64, f64, String)> = vec![(2.0, 10.0, supply.to_owned())];
+        for i in 0..9 {
+            pads.extend([9.15, 10.85].map(|y| (5.0 + 1.25 * i as f64, y, format!("{i} at {y}"))));
+        }
+        let pads: Vec<(f64, f64, &str)> = pads.iter().map(|(x, y, net)| (*x, *y, net.as_str())).collect();
+        let chip = format!(
+            r#"(footprint "P" (layer "F.Cu") (uuid "u") (at 18 10)
+            (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "{supply}") (pintype "power_in") (uuid "v")))"#
+        );
+        let mut b = board(&pads, &(chip + &one_layer()));
+        let found = routed(&mut b, 1);
+        assert_eq!((found.open.len(), too_close(&b)), (0, 0));
+        assert!(found.copper.tracks.iter().all(|t| t.width == widest), "{supply}");
+        let is_straight = found.copper.length() < 16.5;
+        assert_eq!(is_straight, supply == "/SIGNAL", "{} mm", found.copper.length());
+    }
+}
+
 #[test]
 fn pads_with_one_spoke_get_another_bridge() {
     let zone = r#"(zone (net "G") (layer "F.Cu") (uuid "z") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.25)

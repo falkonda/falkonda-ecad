@@ -1,4 +1,4 @@
-//! Scripts for boards and schematics, in [PartScript](https://github.com/roskuttan/PartScript).
+//! Scripts for boards and schematics, in [PartScript](https://github.com/falkonda/PartScript).
 //!
 //! [`run`] runs a script on a board and [`run_on_sheets`] on a schematic. Everything goes through
 //! [`Board::edit`] and [`Design::edit_all`], as in the window: a script is one step to undo, and one

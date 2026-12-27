@@ -788,7 +788,7 @@ impl App {
         let open_errors = found.iter().filter(is_open);
         let open_errors = open_errors.filter(|f| f.severity == Severity::Error).count();
         let (words, color) = match (errors - open_errors, found.len() - open) {
-            (_, 0) if self.on_schematic() => ("No other mistakes".to_owned(), theme::QUIET),
+            (_, 0) if self.on_schematic() && open > 0 => ("No other mistakes".to_owned(), theme::QUIET),
             (_, 0) => ("No mistakes".to_owned(), theme::QUIET),
             (0, _) => {
                 let n = to_look_at(found.iter().filter(|f| !is_open(f)));

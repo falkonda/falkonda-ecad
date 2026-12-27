@@ -5,8 +5,10 @@ use crate::app::App;
 use crate::document::Target;
 use crate::layers::Made;
 use crate::shapes::{New, Shaping, draw, outside_of};
+use ecad_arrange::FIELD;
+pub use ecad_arrange::Wish as Place;
+pub use ecad_arrange::wish::Spot;
 use ecad_arrange::wish::wish;
-use ecad_arrange::{FIELD, Wish};
 use ecad_board::{Board, EditError, Footprint};
 use ecad_geom::{MM, Nm};
 use ecad_sexpr::NodeId;
@@ -23,13 +25,13 @@ pub struct Order {
     /// How tall parts may be on the front and on the back.
     pub tall: [Option<f64>; 2],
     /// Parts by their reference, and where each has to be.
-    pub places: Vec<(String, Wish)>,
+    pub places: Vec<(String, Place)>,
 }
 
 /// The parts of a board that are to go elsewhere, with their new place.
 fn wanted(board: &Board, order: &Order) -> Vec<(NodeId, String)> {
     let of = |f: &Footprint| order.places.iter().find(|p| p.0 == f.reference()).map(|p| p.1);
-    let has = |f: &Footprint, new: &Wish| wish(f).is_some_and(|w| w.as_ref() == Ok(new));
+    let has = |f: &Footprint, new: &Place| wish(f).is_some_and(|w| w.as_ref() == Ok(new));
     let all = board.footprints.iter().filter_map(|f| Some((f, of(f)?)));
     all.filter(|(f, new)| !has(f, new)).map(|(f, new)| (f.node, new.to_string())).collect()
 }

@@ -63,7 +63,8 @@ impl App {
         let more = format!("{} for all", self.keys_for(Command::Part));
         self.ui.head(head, "Usual parts", &more);
         let held = self.drawing.as_ref().and_then(|d| d.part.as_ref());
-        let held = held.map(|h| h.id().to_owned());
+        // One that is still being read from the libraries counts as well: the click was heard.
+        let held = held.map(|h| h.id().to_owned()).or(self.awaited_part().map(str::to_owned));
         let w = rest.w / COLUMNS as f32;
         for row in FIRST.chunks(COLUMNS) {
             let mut line = rest.cut_top(theme::ROW);

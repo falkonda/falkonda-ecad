@@ -14,4 +14,5 @@
 - Pages that all repositories share (security, help, conduct, the page of the organization) are in the repository
   `.github` of the organization.
 - The repository moved from `roskuttan/falkonda` to `falkonda/falkonda-ecad` on 2026-12-27. The old address forwards only
-  as long as nobody makes a new repository under it.
+  as long as nobody makes a new repository under it. The same goes for `roskuttan/PartScript`, which is
+  `falkonda/PartScript` since the same day.

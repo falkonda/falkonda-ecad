@@ -7,7 +7,7 @@ Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT 
 - Paused until the first usable version is there.
 - Merging: take main with `git merge`, never `git reset --soft` onto a newer main; PR 53 took PR 51 out that way (put back in PR 56). Look at `git diff origin/main --stat` before each pull request.
 - Idea, not started: a word `tidy` once `ecad-neat` is on main.
-- PartScript PR 1 (https://github.com/roskuttan/PartScript/pull/1) lets a host add words. It is not merged. Nothing waits for it; `kern-script` is pinned to its commit 313e160.
+- PartScript PR 1 (https://github.com/falkonda/PartScript/pull/1) lets a host add words. It is not merged. Nothing waits for it; `kern-script` is pinned to its commit 313e160.
 - Not done: buses, new sheets, drawings other than texts on schematics.
 
 - 2026-12-26: a skill for language models, `.claude/skills/ecad/SKILL.md`: a board from an empty project to factory files with commands alone, placing and routing apart. `crates/cli/tests/skill.rs` runs its example and looks for each of its commands in `ecad help`, so a renamed command fails there: change the skill too. New for it: `ecad new`, layers and ground from `ecad arrange` on a new board, and `.name` of a pin gives its name (before: `U1.3`). Tried by its own author on two boards (555 with an LED; USB-C, 3.3 V supply, sensor and button): KiCad 11 finds no errors and nothing open.
