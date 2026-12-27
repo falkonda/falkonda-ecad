@@ -10,7 +10,7 @@ pub const NOTICES: &str = include_str!("../../../NOTICES.txt");
 
 const STEP: f32 = 17.0;
 /// Small letters in a line. Lines are only counted, because measuring them all takes too long.
-const LETTERS: f32 = 112.0;
+const LETTERS: f32 = 138.0;
 
 struct Row {
     text: String,

@@ -45,7 +45,7 @@ impl App {
         let mut close = std::mem::take(&mut self.ui.input.keys)
             .into_iter()
             .any(|k| matches!(k, Key::Escape | Key::Enter));
-        let (w, h) = (460.0f32.min(window.w - 24.0), 390.0f32.min(window.h - 16.0));
+        let (w, h) = (460.0f32.min(window.w - 24.0), 370.0f32.min(window.h - 16.0));
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         // A click next to the page closes it too.
         let around = self.ui.sense(id("around the about page"), window);
