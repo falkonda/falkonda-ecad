@@ -137,8 +137,8 @@ pub struct Pin {
     pub is_pad: bool,
     /// Whether vias may stand in it although it is small, with the whole hole inside.
     pub takes_vias: bool,
-    /// Whether a part is soldered to it that has no heat to lead away. However large it is, an open hole in it
-    /// would only draw the solder off.
+    /// Whether it only holds a part that has no heat to lead away, or is the contact of a plug. However large it
+    /// is, an open hole in it would only draw the solder off, or wear the plug out.
     pub keeps_solder: bool,
     /// Where tracks end best.
     pub middle: Option<Middle>,
@@ -831,7 +831,7 @@ impl Task {
         task
     }
 
-    /// Finds the pads that only hold a part. Those that lead its heat away are the pad under a chip and the tab
+    /// Finds the pads that only hold a part, or touch a plug or socket. Those that lead its heat away are the pad under a chip and the tab
     /// of a transistor or diode, which is much larger than the other pads.
     fn find_cold_pads(&mut self, board: &Board, roles: &Roles) {
         use ecad_roles::Kind::*;
@@ -843,6 +843,8 @@ impl Task {
             if matches!(part.kind, TestPoint | MountingHole | Shield | Fiducial | Graphic | NetTie) {
                 continue;
             }
+            // Contacts at the edge of a board slide into a socket and have to stay smooth, whatever they are part of.
+            cold.extend(footprint.pads.iter().filter(|p| p.kind == PadKind::Connector).map(|p| p.node));
             let pads: Vec<&Pad> = footprint.pads.iter().filter(|p| p.kind == PadKind::Smd).collect();
             let mut areas: Vec<f64> = pads.iter().map(|p| area(p)).collect();
             areas.sort_by(f64::total_cmp);
