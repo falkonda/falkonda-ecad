@@ -19,7 +19,7 @@ use ecad_geom::Vec2;
 use rayon::prelude::*;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// A way between two pins or wires of a net.
@@ -141,6 +141,8 @@ pub struct Effort {
     /// The most that a router needed without rescues.
     usual: AtomicU64,
     in_rescues: AtomicU64,
+    /// Whether all begins anew with another order if something stays open.
+    pub is_repeated: AtomicBool,
     /// Whether to stop soon where something finds no way.
     pub is_short: bool,
 }
@@ -148,6 +150,12 @@ pub struct Effort {
 impl Effort {
     pub fn new(is_short: bool) -> Effort {
         Effort { is_short, ..Effort::default() }
+    }
+
+    /// For a router that runs beside others.
+    pub fn copy(&self) -> Effort {
+        let of = |v: &AtomicU64| AtomicU64::new(v.load(Relaxed));
+        Effort { usual: of(&self.usual), in_rescues: of(&self.in_rescues), is_repeated: AtomicBool::default(), is_short: self.is_short }
     }
 
     /// Whether what is still open is not worth more time.
@@ -289,6 +297,11 @@ impl<'a> Router<'a> {
     }
 
     fn improve_all(&mut self, nets: &[u32]) {
+        // What all tries did not find is not found after this either, but with another order it often is.
+        if self.effort.is_repeated.load(Relaxed) && self.missing() > self.hopeless() {
+            self.say(|| format!("{} are still missing, so it begins anew", self.missing() - self.hopeless()));
+            return;
+        }
         self.price_again();
         for _ in 0..3 {
             if self.watch.is_stopped() {
@@ -629,6 +642,7 @@ impl<'a> Router<'a> {
         /// them, whatever the others do.
         const CORE: (usize, usize) = (6, 30);
         let lacking = |r: &Self| r.missing() + 3 * links.iter().map(|&n| r.missing_of(n)).sum::<u32>();
+        let is_repeated = self.effort.is_repeated.load(Relaxed);
         self.is_stuck = false;
         self.round = 1;
         self.effort.usual.fetch_max(self.looked - self.in_rescues, Relaxed);
@@ -646,7 +660,7 @@ impl<'a> Router<'a> {
             let mut in_vain = 0;
             let mut last: VecDeque<u32> = VecDeque::new();
             while let Some(net) = queue.pop_front() {
-                let enough = if self.effort.is_short { SOON } else if self.has_tried_enough() { IN_VAIN.0 } else { IN_VAIN.0.max(IN_VAIN.1 / best.0.max(1) as usize) };
+                let enough = if self.effort.is_short { SOON } else if self.has_tried_enough() || (i > 0 && is_repeated) { IN_VAIN.0 } else { IN_VAIN.0.max(IN_VAIN.1 / best.0.max(1) as usize) };
                 if in_vain > enough || self.watch.is_stopped() {
                     break;
                 }
@@ -1455,6 +1469,10 @@ impl<'a> Router<'a> {
                 Query { window, starts: &starts, ends: &ends, vias: &vias, ..query }.run(scratch)
             };
             saw_all = (x0, y0, x1, y1) == (0, 0, grid.columns, grid.rows);
+            // Anything dearer than going out of there may be cheaper from outside, above all if it crosses others.
+            if wider == 0.0 && way.as_ref().is_none_or(|w| w.cost as f64 * grid.step > RIGHT_THERE) {
+                continue;
+            }
             if way.is_some() || saw_all {
                 break;
             }

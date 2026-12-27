@@ -275,3 +275,16 @@ fn surges_have_several_ways_to_ground() {
     let pad = b.footprints[0].pads[1].position;
     assert!(on_ground(&b, &found.copper.vias).filter(|v| v.at.distance(pad) < 2_500_000.0).count() >= 3, "{:?}", found.copper.vias);
 }
+
+/// Copper spreads the heat by itself, so more holes than these carry no more of it.
+#[test]
+fn very_large_pads_have_few_holes() {
+    let b = board(r#""F.Cu" "B.Cu""#, &(signal() + &hot_chip(20.0, 15.0).replace("(size 2.4 3.3)", "(size 12 11)").replace("(at -2.7 ", "(at -8 ").replace("(at 2.7 ", "(at 8 ")));
+    let middle = Pt { x: 20_000_000, y: 15_000_000 };
+    let vias = routed(&b, &Wishes::default()).copper.vias;
+    let inside: Vec<Pt> = on_ground(&b, &vias).map(|v| v.at).filter(|v| (v.x - middle.x).abs() < 6_000_000 && (v.y - middle.y).abs() < 5_500_000).collect();
+    assert!((16..=30).contains(&inside.len()), "{}", inside.len());
+    // They reach into all corners.
+    let far = inside.iter().map(|v| (v.x - middle.x).min(v.y - middle.y)).max().unwrap();
+    assert!(far > 4_000_000, "{inside:?}");
+}

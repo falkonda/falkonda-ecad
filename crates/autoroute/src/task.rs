@@ -1035,6 +1035,13 @@ impl Task {
         step.clamp(50_000.0, USUAL).max(least)
     }
 
+    /// Whether several routers at once would take too much memory.
+    pub fn is_huge(&self) -> bool {
+        const MOST_POINTS: f64 = 25e6;
+        let (size, step) = (self.bounds.size(), self.grid_step());
+        size.0 as f64 * size.1 as f64 * self.layers.len() as f64 / step / step > MOST_POINTS
+    }
+
     /// Whether two classes have to stay away from the same things.
     pub fn is_alike(&self, a: usize, b: usize) -> bool {
         self.between[a] == self.between[b] && self.classes[a].kept_out == self.classes[b].kept_out && self.classes[a].kept_in == self.classes[b].kept_in && self.classes[a].small_in == self.classes[b].small_in

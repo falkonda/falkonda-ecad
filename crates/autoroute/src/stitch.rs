@@ -34,8 +34,10 @@ fn apart(edge: f64) -> f64 {
 
 /// A fast signal that changes the layer has a ground via this close.
 const BESIDE: f64 = 1_500_000.0;
-/// From one via to the next in them.
+/// From one via to the next in them, at least.
 const PITCH: f64 = 1_200_000.0;
+/// So many side by side are enough in the largest pads, as their own copper spreads the heat to all of them.
+const ACROSS: i32 = 5;
 
 /// The filled areas of a net, by layer.
 struct Areas {
@@ -238,10 +240,12 @@ impl Search<'_> {
             let Some((layers, solid)) = pin.copper.first().filter(|c| pin.is_pad && c.0.count_ones() == 1) else { continue };
             let Some(middle) = pin.middle.filter(|_| pin.is_hot()) else { continue };
             let (width, height) = middle.size();
-            let count = |long: f64| ((long - size.width) / PITCH).floor().max(0.0) as i32;
+            let count = |long: f64| ((long - size.width) / PITCH).floor().clamp(0.0, ACROSS as f64 - 1.0) as i32;
+            let pitch = |long: f64, count: i32| if count + 1 < ACROSS { PITCH } else { (long - size.width) / count as f64 };
             let (columns, rows) = (count(width), count(height));
+            let (across, down) = (pitch(width, columns), pitch(height, rows));
             let grid = (0..=rows).flat_map(|y| (0..=columns).map(move |x| (x, y)));
-            let grid = grid.map(|(x, y)| Vec2::new(x as f64 - columns as f64 / 2.0, y as f64 - rows as f64 / 2.0).scaled(PITCH));
+            let grid = grid.map(|(x, y)| Vec2::new((x as f64 - columns as f64 / 2.0) * across, (y as f64 - rows as f64 / 2.0) * down));
             // Where something on another layer is in the way, there may be room beside it.
             const FINE: f64 = 100_000.0;
             let half = |long: f64| ((long - size.width) / 2.0 / FINE).max(0.0) as i32;
