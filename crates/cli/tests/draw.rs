@@ -36,18 +36,11 @@ fn a_picture_has_the_colours_that_were_asked_for() {
     };
     for (name, look) in ["dark", "light", "contrast", "kicad"].map(|n| (n, Look::named(n).unwrap())) {
         let (done, why) = draw(name);
-        if !done && why.contains("graphics") {
-            eprintln!("no graphics card here: {why}");
-            break;
-        }
         assert!(done, "{name}: {why}");
         assert_eq!(middle(), [0, 1, 2].map(|i| (look.board[i] * 255.0).round() as u8), "{name}");
     }
     let (done, why) = draw(file.to_str().unwrap());
-    if done {
-        assert_eq!(middle(), [0x40, 0, 0]);
-    } else {
-        assert!(why.contains("graphics"), "{why}");
-    }
+    assert!(done, "{why}");
+    assert_eq!(middle(), [0x40, 0, 0]);
     let _ = std::fs::remove_dir_all(&at);
 }

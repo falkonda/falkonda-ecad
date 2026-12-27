@@ -1,100 +1,16 @@
-//! Puts pictures on the graphics card.
+//! Pictures that are part of a design, at the size they are seen.
 
-use crate::extent;
 use ecad_project::Picture;
-use std::sync::{Arc, Mutex, Weak};
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct GpuTile {
-    pub center: [i32; 2],
-    pub across: [f32; 2],
-    pub down: [f32; 2],
-    pub opacity: f32,
-}
-
-/// The pictures that are on the graphics card and still in use somewhere.
-#[derive(Default)]
-pub(crate) struct Textures(Mutex<Vec<(Weak<Picture>, wgpu::BindGroup)>>);
-
-impl Textures {
-    /// `None` if the picture cannot be shown.
-    pub fn get(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        layout: &wgpu::BindGroupLayout,
-        sampler: &wgpu::Sampler,
-        picture: &Arc<Picture>,
-    ) -> Option<wgpu::BindGroup> {
-        let mut known = self.0.lock().ok()?;
-        known.retain(|(p, _)| p.strong_count() > 0);
-        let same = |p: &Weak<Picture>| std::ptr::eq(p.as_ptr(), Arc::as_ptr(picture));
-        if let Some((_, bind)) = known.iter().find(|(p, _)| same(p)) {
-            return Some(bind.clone());
-        }
-        let mut level = Level::new(picture)?;
-        let most = device.limits().max_texture_dimension_2d;
-        while level.width.max(level.height) > most {
-            level = level.half();
-        }
-        let count = level.width.max(level.height).ilog2() + 1;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("picture"),
-            size: extent((level.width, level.height)),
-            mip_level_count: count,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        for mip_level in 0..count {
-            if mip_level > 0 {
-                level = level.half();
-            }
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { mip_level, ..texture.as_image_copy() },
-                &level.pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(level.width * 4),
-                    rows_per_image: None,
-                },
-                extent((level.width, level.height)),
-            );
-        }
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("picture"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &texture.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-            ],
-        });
-        known.push((Arc::downgrade(picture), bind.clone()));
-        Some(bind)
-    }
-}
 
 /// A picture at some size, its colours multiplied with their opacity.
-struct Level {
-    width: u32,
-    height: u32,
-    pixels: Vec<u8>,
+pub(crate) struct Level {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
 }
 
 impl Level {
-    fn new(p: &Picture) -> Option<Level> {
+    pub fn new(p: &Picture) -> Option<Level> {
         let mut pixels = p.pixels().to_vec();
         for c in pixels.chunks_exact_mut(4) {
             let a = c[3] as u32;
@@ -105,7 +21,7 @@ impl Level {
         (!pixels.is_empty()).then_some(Level { width: p.width, height: p.height, pixels })
     }
 
-    fn half(&self) -> Level {
+    pub fn half(&self) -> Level {
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
         let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
         for y in 0..height {
@@ -122,5 +38,17 @@ impl Level {
             }
         }
         Level { width, height, pixels }
+    }
+
+    /// The colour at a place from 0 to 1, mixed from the four pixels around it.
+    pub fn at(&self, at: [f64; 2]) -> [f32; 4] {
+        let place = |v: f64, count: u32| {
+            let v = (v * f64::from(count) - 0.5).clamp(0.0, f64::from(count - 1));
+            (v as usize, (v as usize + 1).min(count as usize - 1), v.fract() as f32)
+        };
+        let ((left, right, x), (top, bottom, y)) = (place(at[0], self.width), place(at[1], self.height));
+        let pixel = |x: usize, y: usize, i: usize| f32::from(self.pixels[(y * self.width as usize + x) * 4 + i]);
+        let row = |y: usize, i: usize| pixel(left, y, i) * (1.0 - x) + pixel(right, y, i) * x;
+        [0, 1, 2, 3].map(|i| (row(top, i) * (1.0 - y) + row(bottom, i) * y) / 255.0)
     }
 }

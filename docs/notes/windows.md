@@ -2,7 +2,7 @@
 
 - State 2026-12-27: built, installed, opened and tested on GitHub's Windows Server 2025 only (`windows.yml`). Not tried on
   a PC of a person: real graphics cards, sound, several screens, Windows on ARM.
-- `cargo run -p xtask -- windows-download` makes `Falkonda-Setup.exe` on Windows with Inno Setup 6
+- `cargo run -p xtask -- windows-download` makes `Falkonda-Setup.exe`, and `ecad-headless-windows.zip` with the command alone, on Windows with Inno Setup 6
   (`crates/app/windows/setup.iss`). For one user, no password: `%LOCALAPPDATA%\Programs\Falkonda`, start menu, "Open with"
   for KiCad files, `bin\ecad.exe` in the PATH. Silent: `/VERYSILENT`. Never change its `AppId`.
 - Two programs, because Windows fixes in the file whether a program has a black window for text: `Falkonda.exe` (window)

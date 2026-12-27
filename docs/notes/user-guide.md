@@ -33,6 +33,11 @@ name (`ecad-linux.tar.xz`), as the README and the guide link to the newest one.
 The first one, v0.1.0, is online since 2026-12-27. Try it before: install it into an empty home folder and
 open a board in a real window (`xvfb-run`, needs `libxkbcommon-x11-0`).
 
+Each release has the command alone too, for computers without a screen: `ecad-headless-linux.tar.xz` and
+`ecad-headless-windows.zip`. `ecad-cli` holds no code for windows, graphics cards or sound, its test `headless` sees to
+that. It draws pictures on the processor (`ecad_render::image`); a test compares them with those of the card. The window
+and the command are built one after the other, as Cargo gives both the features of either if they are built together.
+
 ## Notices of others
 
 `NOTICES.txt` names everybody whose work is in the program. The downloads carry it, the window shows it (About,
