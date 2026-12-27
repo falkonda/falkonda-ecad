@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use crate::{Pt, Rect, Vec2};
 use std::f64::consts::TAU;
 

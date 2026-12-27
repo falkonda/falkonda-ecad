@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Cuts lines into dashes and dots. Follows KiCad's `STROKE_PARAMS::Stroke`.
 
 use ecad_board::LineStyle;

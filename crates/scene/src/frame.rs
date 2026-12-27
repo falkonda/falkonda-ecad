@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Draws the frame and title block around a page.
 
 use crate::page::{Drawer, Line, THINNEST, put_text};

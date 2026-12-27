@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What a wire or a bus carries, with its name in all its parts. Port of `SCH_CONNECTION`.
 //!
 //! A bus has members, which are connections too, and which get their names replaced one by one as

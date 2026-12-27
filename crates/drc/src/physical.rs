@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Rules about physical distance. They count for all that takes up room, whether it conducts or
 //! not, even for things of the same net, and also within one piece of copper.
 

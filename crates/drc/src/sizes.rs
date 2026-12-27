@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Widths of tracks, sizes of vias and holes, and the rings of copper around holes.
 
 use crate::Kind;

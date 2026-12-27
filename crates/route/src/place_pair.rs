@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Lays both lines of a differential pair at once, from two pads, vias or tracks to the mouse.
 //!
 //! Other than a single track, a pair is laid anew from its start for each move.

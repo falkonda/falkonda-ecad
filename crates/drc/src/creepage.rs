@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! How far the copper of two nets is apart along the board's surface, around slots and holes.
 
 use crate::Kind;

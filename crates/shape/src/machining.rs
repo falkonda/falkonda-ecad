@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Holes that are drilled again or widened from one side. That takes away the copper around them.
 
 use crate::stack::Stack;

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Design rules: net classes, board setup and custom rules, evaluated as KiCad does.
 //!
 //! [`Rules::load`] reads what applies to a board, and a [`Checker`] tells what it means for actual

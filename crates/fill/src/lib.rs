@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Pours the copper of zones. The result has the same points as KiCad's, because it is part of
 //! what a design rule check compares, and of what is made.
 

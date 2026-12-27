@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The circuit of a schematic. Port of KiCad's `NETLIST_EXPORTER_SPICE`.
 
 use crate::fields::{

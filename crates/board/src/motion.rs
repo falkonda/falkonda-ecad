@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Moves, turns and mirrors items by changing the coordinates in the file's tree. The rules are
 //! those of the `Move`, `Rotate` and `Flip` functions of KiCad's items.
 

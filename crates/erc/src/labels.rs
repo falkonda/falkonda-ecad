@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Labels that lead nowhere, and names that are easy to mix up.
 
 use crate::connections::count_pins;

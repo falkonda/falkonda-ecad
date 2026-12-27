@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use crate::sink::Sink;
 use crate::stroke::{Dashes, Look, path, rounded};
 use crate::{Source, Surface};

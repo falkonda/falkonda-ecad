@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! `~{bar}`, `_{sub}` and `^{super}`, which may be nested.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

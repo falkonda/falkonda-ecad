@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! How large pads have to be, so that the solder holds and can be seen. The formulas and most of the
 //! numbers are those of IPC-7351B, as KiCad's own footprints are made with them.
 

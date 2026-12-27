@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Cutting holes open: a polygon with holes becomes one ring that visits each hole along a
 //! bridge, walked there and back. Gerber regions and many old tools know no holes.
 

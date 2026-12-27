@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Groups of things that a track can't pass between, so that it goes around all of them at once.
 
 use crate::hash::{FastMap, FastSet};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use ecad_geom::{Pt, pt};
 
 /// A straight line between two points. Distances and crossings are rounded as in KiCad.

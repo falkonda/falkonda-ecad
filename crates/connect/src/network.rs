@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use crate::{Contacts, Groups, Joins, Piece, pieces, pieces_touch};
 use ecad_board::{Fill, Layer, NetId, PadStack};
 use ecad_geom::{Geometry, Pt, Rect, Vec2, pt};

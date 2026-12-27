@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use crate::{Nm, round};
 
 /// Reads a length in millimetres. Up to six decimals is done in integers and is exact. Anything

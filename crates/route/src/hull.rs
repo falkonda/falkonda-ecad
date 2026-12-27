@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Eight-sided outlines around obstacles. A track that keeps to the outline keeps its distance.
 
 use crate::chain::{Chain, Crossing};

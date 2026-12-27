@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Names that stand for several nets: `D[0..7]` and `USB{DP DM}`.
 
 use ecad_sexpr::markup::escape_net_name;

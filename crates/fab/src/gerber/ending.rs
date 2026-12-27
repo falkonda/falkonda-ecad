@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Arrowheads and other figures at the ends of lines.
 
 use ecad_board::{EndShape, LineEnd};

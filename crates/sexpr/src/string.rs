@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use std::borrow::Cow;
 
 pub(crate) fn is_space(b: u8) -> bool {

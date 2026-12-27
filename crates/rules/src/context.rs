@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Works out conditions for actual items.
 
 use crate::expr::{Expr, Field, Op, Place, Subject};

@@ -450,6 +450,7 @@ pub struct App {
     /// The page to change them is open.
     pub(crate) prefs_open: bool,
     pub(crate) about_open: bool,
+    pub(crate) notices: Option<crate::notices::Notices>,
     /// The colours of designs, which the preferences name.
     pub(crate) look: Arc<Look>,
     pub(crate) colors: Option<Colors>,
@@ -592,6 +593,7 @@ impl App {
             prefs: Prefs::default(),
             prefs_open: false,
             about_open: false,
+            notices: None,
             look: Arc::new(Look::dark()),
             colors: None,
             packs: None,

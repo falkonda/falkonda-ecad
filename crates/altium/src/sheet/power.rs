@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Power ports: small symbols that name a net on all sheets.
 
 use super::look::{Frame, way};

@@ -29,3 +29,18 @@
 name (`ecad-linux.tar.xz`), as the README and the guide link to the newest one.
 The first one, v0.1.0, is online since 2026-12-27. Try it before: install it into an empty home folder and
 open a board in a real window (`xvfb-run`, needs `libxkbcommon-x11-0`).
+
+## Notices of others
+
+`NOTICES.txt` names everybody whose work is in the program. The downloads carry it, the window shows it (About,
+"Notices of others", `notices.rs`), and `ecad notices` prints it.
+
+- After a change of packages, or of data or fonts of others: `cargo run -p xtask -- notices`. A test of `xtask` fails
+  while it is out of date, when a package has no licence text, or when nobody said whose a file is
+  (`crates/xtask/src/notices.rs`).
+- Files made from KiCad's source say so in their first line. The same test fails if one that says "Port of" a thing
+  of KiCad lacks it. `crates/xtask/notices/kicad.txt` holds the copyright lines of the parts of KiCad that were ported,
+  taken from its source of 2026-12-26. Whoever ports from another part adds its lines.
+- Curves, triangles and the search in areas came to KiCad from others, see `kicad-shapes.txt`.
+- Texts missing in eight packages were taken from the current state of their repositories, not from the exact version.
+- The website's fonts have their licences beside them, in `site/static/fonts`.

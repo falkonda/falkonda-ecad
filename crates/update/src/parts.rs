@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Reads and writes what a footprint says about its component, directly in the file's tree.
 
 use ecad_board::{Edit, EditError};

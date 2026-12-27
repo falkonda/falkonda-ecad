@@ -840,6 +840,12 @@ impl Ui {
         }
     }
 
+    /// Moves a list. Too far is as far as it goes.
+    pub fn scroll_by(&mut self, name: &str, by: f32) {
+        let at = self.scrolls.entry(id(("scroll", name))).or_insert(0.0);
+        *at = (*at + by).clamp(0.0, 1e9);
+    }
+
     /// Scrolls a list so that the part from `top` to `bottom` is seen.
     pub fn reveal(&mut self, name: &str, room: f32, top: f32, bottom: f32) {
         let at = self.scrolls.entry(id(("scroll", name))).or_insert(0.0);

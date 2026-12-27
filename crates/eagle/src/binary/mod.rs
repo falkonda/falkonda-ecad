@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Files from before version 6, which are not XML. They become what they would be there, so all
 //! else is the same for both.
 

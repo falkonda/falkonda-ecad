@@ -174,6 +174,7 @@ If it helps you, you can support its development on [GitHub Sponsors](https://gi
 Falkonda is free software under the [GNU GPL](LICENSE), version 3 or later, like KiCad. The parts of KiCad's
 library, and their [3D models](crates/models/data/README.md), are by the KiCad library team, under
 [CC-BY-SA 4.0 with an exception for designs](crates/library/data/README.md): what you design is yours.
+[NOTICES.txt](NOTICES.txt) names everybody whose work is in it.
 
 Falkonda began as a port of KiCad to Rust. It is a project of its own, not connected with the KiCad project
 nor endorsed by it. KiCad and the other names here belong to their owners, and only say what Falkonda works with.

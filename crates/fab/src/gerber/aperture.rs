@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The shapes a Gerber file draws and flashes with, numbered in the order of first use.
 
 use super::attribute::Function;

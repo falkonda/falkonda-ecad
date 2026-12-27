@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Drill files for the board house's drilling machine.
 
 use crate::drill::{Hole, Machining, Run, Span, SpanKind, Tool, Use, spans};

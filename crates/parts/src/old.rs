@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Symbol libraries of KiCad 4 and 5, which many part sites still give: `.lib`, with descriptions
 //! in a `.dcm`. Lengths in them are in thousandths of an inch and angles in tenths of a degree.
 

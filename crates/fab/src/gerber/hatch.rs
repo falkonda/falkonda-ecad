@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Areas filled with lines. Follows KiCad's `EDA_SHAPE::UpdateHatching`.
 
 use super::Shared;

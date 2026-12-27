@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Solder masks of boards that ask for a smallest width. Where less than that would be left
 //! between two openings they are joined, so the whole layer is one set of polygons.
 

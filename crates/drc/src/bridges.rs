@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Openings in the solder mask that lay bare copper of two nets, so that solder can join them.
 
 use crate::Kind;
