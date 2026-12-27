@@ -11,6 +11,8 @@
   switched on for the repository (Settings, Pages, Source: GitHub Actions).
 - The start page shows one board in four states, wiped over each other while scrolling (`site/static/board/`, all of
   the same size and cut). On phones, without scripts and with reduced motion each step has its own picture.
+- The address of the website and of the repository stand in `site/config.toml` only. The website of an old address is
+  not forwarded by GitHub, so it goes online only after a planned move.
 - The numbers on the start page are those of the README: change both.
 - When a key, a name in the job lists (`jobs.rs`) or a command changes, change the guide in the same pull request.
 

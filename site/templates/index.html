@@ -15,32 +15,32 @@
     <div class="step step--hero">
       <h1>Draw the schematic.<br>Falkonda makes the board.</h1>
       <p class="lede">It places the parts, lays the tracks, checks the result and runs the board on your screen before you order it. Free, open source, and written in Rust.</p>
-      <p class="acts"><a class="btn btn--main" href="{{ config.extra.download }}">Download for Linux</a><a class="btn" href="{{ get_url(path='docs/first-board/') }}">Make your first board</a></p>
+      <p class="acts"><a class="btn btn--main" href="{{ config.extra.repository }}/releases/latest/download/ecad-linux.tar.xz">Download for Linux</a><a class="btn" href="{{ config.base_url }}/docs/first-board/">Make your first board</a></p>
       <p class="fine">This weather station has 35 parts on 42 × 30 mm. Falkonda placed and routed it by itself in 100 seconds.</p>
       <img class="inline" src="{{ get_url(path='board/in-3d.webp') }}" alt="The finished board from the front" width="1500" height="1071">
     </div>
     <div class="step">
       <h2>It finds a place for every part.</h2>
       <p>Pick from several finished boards: smallest, cheapest or coolest. Any shape works, also one from a drawing of your case.</p>
-      <p><a href="{{ get_url(path='docs/place-and-route/') }}">Placing and routing</a></p>
+      <p><a href="{{ config.base_url }}/docs/place-and-route/">Placing and routing</a></p>
       <img class="inline" loading="lazy" src="{{ get_url(path='board/placed.webp') }}" alt="The parts placed, with thin lines for the connections that are still open" width="1500" height="1071">
     </div>
     <div class="step">
       <h2>It lays every track, and tells you why.</h2>
       <p>The whole board at once, or by hand with push and shove. Point at a track and press <kbd>?</kbd> to read why it runs there.</p>
-      <p><a href="{{ get_url(path='docs/check/') }}">Checking and repairing</a></p>
+      <p><a href="{{ config.base_url }}/docs/check/">Checking and repairing</a></p>
       <img class="inline" loading="lazy" src="{{ get_url(path='board/routed.webp') }}" alt="The same board with its tracks and ground copper" width="1500" height="1071">
     </div>
     <div class="step">
       <h2>You see what you will hold.</h2>
       <p>Real part shapes, in any colour of solder mask. Then one click writes the files for the factory.</p>
-      <p><a href="{{ get_url(path='docs/make/') }}">Files for the factory</a></p>
+      <p><a href="{{ config.base_url }}/docs/make/">Files for the factory</a></p>
       <img class="inline" loading="lazy" src="{{ get_url(path='board/in-3d.webp') }}" alt="The same board with its parts in 3D" width="1500" height="1071">
     </div>
     <div class="step">
       <h2>Switch it on before it exists.</h2>
       <p>The board runs its real program, the display shows the weather, and you see where it gets warm. Here the warmest spot is worked out at 52 °C.</p>
-      <p><a href="{{ get_url(path='docs/run/') }}">Running a board</a></p>
+      <p><a href="{{ config.base_url }}/docs/run/">Running a board</a></p>
       <img class="inline" loading="lazy" src="{{ get_url(path='board/switched-on.webp') }}" alt="The same board in the colours of its warmth, 52 degrees at the voltage regulator" width="1500" height="1071">
     </div>
   </div>
@@ -81,7 +81,7 @@
   <div class="band__text">
     <h2 id="end-title">Start with a lamp that blinks.</h2>
     <p>The first board takes about 45 minutes and no experience.</p>
-    <p class="acts"><a class="btn btn--main" href="{{ config.extra.download }}">Download for Linux</a><a class="btn" href="{{ get_url(path='docs/') }}">Read the guide</a></p>
+    <p class="acts"><a class="btn btn--main" href="{{ config.extra.repository }}/releases/latest/download/ecad-linux.tar.xz">Download for Linux</a><a class="btn" href="{{ config.base_url }}/docs/">Read the guide</a></p>
   </div>
   <p class="warn"><b>A clean check is not a tested board.</b> Look through every design before you order it. A board with mains voltage must be checked by someone qualified, whatever Falkonda says.</p>
 </section>
