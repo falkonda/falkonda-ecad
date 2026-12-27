@@ -219,8 +219,14 @@ enum From {
     Kept(Advice),
 }
 
-/// What a check of the board has found: a tip for each kind, and in how many places.
-pub(crate) type Checked = (Vec<Tip>, usize);
+/// What the checks have found.
+#[derive(Clone, Default)]
+pub(crate) struct Checked {
+    /// One tip for each mistake in the schematic that the guide does not find itself.
+    pub page: Vec<Tip>,
+    /// On the board: a tip for each kind, and in how many places. `None` before the first check.
+    pub board: Option<(Vec<Tip>, usize)>,
+}
 
 /// A project as it was at one moment.
 struct Snapshot {
@@ -232,7 +238,7 @@ struct Snapshot {
     known: Known,
     /// The advice of the last time.
     advice: Advice,
-    checked: Option<Checked>,
+    checked: Checked,
 }
 
 impl Snapshot {
@@ -247,7 +253,7 @@ fn look(
     board: Option<&Board>,
     course: Option<&Course>,
     made: bool,
-    checked: Option<Checked>,
+    checked: Checked,
     advice: From,
 ) -> Found {
     let is_early = matches!(advice, From::Kept(_));
@@ -256,7 +262,8 @@ fn look(
         From::Anew(known) => board.map_or(Advice::default(), |b| Advice::of(b, &known)),
     };
     let path = Path::of(schematic, board);
-    let path = match checked {
+    let path = path.checked_on_page(checked.page);
+    let path = match checked.board {
         Some((tips, places)) => path.checked(tips, places),
         // That comes as soon as the board is seen.
         None => path,
@@ -350,7 +357,7 @@ impl App {
         if pages.design.parts.is_empty() {
             let page = Some((&pages.design, &*pages.nets));
             let none = From::Kept(Advice::default());
-            let found = look(page, Some(&Board::blank()), Some(run.course), false, None, none);
+            let found = look(page, Some(&Board::blank()), Some(run.course), false, Checked::default(), none);
             self.guide.take(found);
         }
     }

@@ -132,6 +132,9 @@ impl Step {
                 format!("{left} to go")
             }
             (State::Open, Stage::Check) if left > 0 => of(left, "mistake", "mistakes"),
+            (State::Open, Stage::Schematic) if self.problems() > 0 => {
+                of(self.problems(), "mistake", "mistakes")
+            }
             (State::Open, _) if self.problems() > 0 => of(self.problems(), "problem", "problems"),
             (State::Open, Stage::Check) => "not run yet".to_owned(),
             (State::Open, _) => String::new(),
@@ -214,6 +217,16 @@ impl Path {
         };
         let make = if check.state == State::Done { State::Open } else { State::Ahead };
         self.steps[Stage::Make as usize].state = make;
+        self
+    }
+
+    /// Takes in what the electrical check has found in the schematic beyond what this crate looks at.
+    pub fn checked_on_page(mut self, found: Vec<Tip>) -> Path {
+        let step = &mut self.steps[Stage::Schematic as usize];
+        step.tips.extend(found);
+        if step.state == State::Done && step.problems() > 0 {
+            step.state = State::Open;
+        }
         self
     }
 

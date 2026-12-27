@@ -436,3 +436,21 @@ fn everything_on_the_start_screen_can_be_reached_with_keys() {
     drop(p);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn a_mistake_in_the_schematic_is_not_ticked_off() {
+    let (_, dir) = Person::with_schematic("page-mistake");
+    let file = dir.join("lonely.kicad_sch");
+    let text = r#"(kicad_sch (version 20231120) (generator "test") (uuid "top") (paper "A4")
+  (label "CLK" (at 50.8 50.8 0) (effects (font (size 1.27 1.27))) (uuid "l")))"#;
+    std::fs::write(&file, text).unwrap();
+    let mut p = Person::at(Document::open(&file).unwrap());
+    p.hears_of_mistakes();
+    p.waits_for_the_path();
+    let step = p.app.guide.path().unwrap().step(Stage::Schematic);
+    assert_ne!(step.state, State::Done);
+    let tip = step.first_problem().expect("the label is on no wire");
+    assert_eq!(tip.title, "Label is not on a wire");
+    assert!(tip.says.starts_with("Label CLK. "), "{}", tip.says);
+    std::fs::remove_dir_all(dir).unwrap();
+}

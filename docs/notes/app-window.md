@@ -65,6 +65,7 @@
 - "None found" is only said of the board as it is now: until the new check is done the list says that it looks again (`App::is_behind`).
 - What a part keeps free (around an antenna) is drawn up to the board's edge only, as a line out there looks like stray copper (`edges.rs`). Names on tracks keep off printed words (`labels.rs`).
 - The panel for the layers does not count connections: the layouts count those of the ground area too, and two numbers look like a mistake.
+- Errors that the electrical check finds in the schematic are tips of its step, so it has no tick while there are some (`mistakes_on_page` in `checks.rs`, `Path::checked_on_page`). Those that the guide finds itself, such as open pins, are left to it. The words of a tip come from `says_of`, not from KiCad.
 - The file of a sheet opens the whole design at that sheet (`whole_of` in `project.rs`): a project in its folder or up to two above has to lead to it. A sheet with a `.kicad_pro` of its own name stays alone.
 - A card of a layout is called by what it is best at (`strengths` in `lay.rs`: Best, Smallest, Shortest tracks, Fewest vias), and only then by its size, as several often have the same. One that looks like another (every pad within 0.3 mm) is not offered (`looks_like`).
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.
