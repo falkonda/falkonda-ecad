@@ -24,6 +24,8 @@ pub struct Trial {
     uneven: usize,
     /// How many names of parts have no good place, see [`crate::labels::astray`].
     astray: f64,
+    /// Points out of 10 for the places, see [`crate::review`].
+    points: f64,
     /// How much the router had to look at.
     steps: u64,
 }
@@ -50,9 +52,10 @@ impl Trial {
     /// The same together with the area of a new board: people pay for that and not for tracks, so these may
     /// grow twice as much as the area shrinks.
     fn worth(&self) -> f64 {
+        let habits = 1.0 + POINT * (10.0 - self.points);
         match area(&self.proposal) {
-            0.0 => self.cost(),
-            area => self.cost().sqrt() * area * (1.0 + NAMES * self.astray),
+            0.0 => self.cost() * habits,
+            area => self.cost().sqrt() * area * habits * (1.0 + NAMES * self.astray),
         }
     }
 
@@ -70,6 +73,8 @@ impl Trial {
 
 /// How much larger a new board may be for a name that people find at its part.
 const NAMES: f64 = 0.02;
+/// How much longer all tracks may be, or how much larger a new board, for a point out of 10.
+const POINT: f64 = 0.1;
 
 /// A board with its tracks, and how many of them are not as long as they should be. If the router laid all
 /// of them, those get the lengths that the rules ask for.
@@ -313,7 +318,8 @@ fn try_soon(
         let routed = route_soon(&placed, &rules, &only_ways(&placed), compute, &own);
         let uneven = with_lengths(&placed, &routed)?.1;
         let astray = crate::labels::astray(board, &placed);
-        let trial = Trial { proposal, routed, placed, uneven, astray, steps: own.steps() };
+        let points = crate::review::review(&placed, Roles::of(&placed)).points();
+        let trial = Trial { proposal, routed, placed, uneven, astray, points, steps: own.steps() };
         if let Some(race) = race.as_ref().filter(|_| trial.is_good()) {
             race.others_may(SLOWER.saturating_mul(trial.steps));
         }

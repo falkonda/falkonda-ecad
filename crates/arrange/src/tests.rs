@@ -1463,3 +1463,19 @@ fn a_crystal_keeps_away_from_the_coil_of_a_converter() {
     let now = pair.parts.map(|p| problem.parts[p as usize].start);
     assert!(pair.cost(&problem, now) < 2.0);
 }
+
+#[test]
+fn counts_the_names_that_are_lost_or_far_away() {
+    let mut board = board();
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    let good = labels::astray(&board, &board);
+    assert!(good < 1.0, "{good}");
+    let before = board.clone();
+    let name = |board: &Board, part: &str| board.footprints.iter().find(|f| f.reference() == part).unwrap().texts.iter().find(|t| t.text == part).unwrap().node;
+    let (u1, y1) = (name(&board, "U1"), name(&board, "Y1"));
+    board.edit("Hide", |e| e.hide_text(y1)).unwrap();
+    assert_eq!(labels::astray(&before, &board), good + 1.0);
+    board.edit("Move", |e| e.translate(&[u1], pt(0, 40 * MM))).unwrap();
+    assert_eq!(labels::astray(&before, &board), good + 2.0);
+}

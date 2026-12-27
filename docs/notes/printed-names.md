@@ -34,7 +34,7 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 
 ## Names of parts (`crates/arrange/src/labels.rs`)
 - All names are placed together: each has up to 160 places (`choices`), and a search (`choose`) finds the best set, first with chance and then without. One after the other, the last ones ended up far away. 920 names on 15 boards of professionals, placed again: farther than 2 mm 29 before and 15 now, than 4 mm 17 and 6, nearer to another part with the same letters 44 and 12. The people who made them: 16, 0 and 30. It takes 0.1 s for a board.
-- Not solved: on boards made very small, a few names are still 4 to 5 mm away. Nothing keeps room for names.
+- When a new board is made smaller, each name that is hidden or far from its part counts like 2 % more area (`astray`, and `NAMES` in `trial.rs`). Five new boards from their schematics, 275 names: farther than 4 mm 9 before and 2 now, nearer to another part with the same letters 20 and 7. Words at pins and lamps come later and are not counted.
 
 ## How to check
 - `cargo run --release -p ecad-arrange --example names -- BOARDS` measures how far names are from their parts (`KEEP=1` as they are, `TELL=1` lists the bad ones).
