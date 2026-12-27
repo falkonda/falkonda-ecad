@@ -1201,8 +1201,10 @@ impl App {
             let remarks = review.into_iter().flat_map(|r| r.worst()).take(REMARKS);
             for (i, r) in remarks.enumerate() {
                 if i == 0 {
+                    let points = review.map_or(10.0, |r| r.points());
+                    let head_words = format!("Why {points:.1} and not 10");
                     let head = Area::new(at.x, y + 8.0, at.w, 24.0).inset(theme::PADDING, 0.0);
-                    ui.text(head, Side::Left, "What could still be better", quiet);
+                    ui.text(head, Side::Left, &head_words, quiet);
                     y += 34.0;
                 }
                 let lines = ui.wrapped(&r.says, at.w - 2.0 * theme::PADDING, 3, quiet);
