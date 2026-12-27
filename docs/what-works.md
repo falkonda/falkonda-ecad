@@ -13,5 +13,5 @@
 | **Import** | Altium, Eagle, EasyEDA (Standard and Pro), Allegro, OrCAD, PADS boards, and KiCad back to version 4 |
 | **Factory** | Gerbers, drill files, part positions, parts list, electrical test, PDF |
 | **Earlier versions** | What each save replaces is kept, and comes back with one click or `ecad earlier` |
-| **Automation** | Scripts in [PartScript](https://github.com/roskuttan/PartScript), and a server (MCP) and a [skill](https://github.com/falkonda/falkonda-ecad/blob/main/.claude/skills/ecad/SKILL.md) for language models |
+| **Automation** | Scripts in [PartScript](https://github.com/falkonda/PartScript), and a server (MCP) and a [skill](https://github.com/falkonda/falkonda-ecad/blob/main/.claude/skills/ecad/SKILL.md) for language models |
 
