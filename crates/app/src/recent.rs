@@ -32,17 +32,24 @@ pub fn load() -> Vec<PathBuf> {
 /// Saves the list, with those that another window has opened meanwhile. Not being able to is no reason to bother anyone.
 pub fn save(paths: &[PathBuf]) {
     let Some(file) = file() else { return };
-    let others = load().into_iter().filter(|p| !paths.contains(p));
-    let mut all: Vec<PathBuf> = paths.iter().cloned().chain(others).collect();
-    all.truncate(MOST);
-    let lines: Vec<String> = all
-        .iter()
-        .filter_map(|p| std::path::absolute(p).ok()?.to_str().map(str::to_owned))
-        .collect();
+    let lines = listed(paths, load());
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     let _ = std::fs::write(file, lines.join("\n"));
+}
+
+/// Each file once. One named from the folder one is in is the same file.
+fn listed(paths: &[PathBuf], others: Vec<PathBuf>) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let whole = paths.iter().filter_map(|p| std::path::absolute(p).ok());
+    for path in whole.chain(others).filter_map(|p| p.to_str().map(str::to_owned)) {
+        if !lines.contains(&path) {
+            lines.push(path);
+        }
+    }
+    lines.truncate(MOST);
+    lines
 }
 
 /// Takes one off the list. The file stays.
@@ -51,5 +58,19 @@ pub fn forget(path: &std::path::Path) {
         load().iter().filter(|p| *p != path).filter_map(|p| p.to_str().map(str::to_owned)).collect();
     if let Some(file) = file() {
         let _ = std::fs::write(file, rest.join("\n"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_listed_once_however_it_is_named() {
+        let whole = std::path::absolute("lamp.kicad_pcb").unwrap();
+        let other = std::path::absolute("radio.kicad_pcb").unwrap();
+        let old = vec![whole.clone(), other.clone(), other.clone()];
+        let lines = listed(&["lamp.kicad_pcb".into(), whole.clone()], old);
+        assert_eq!(lines, [whole, other].map(|p| p.to_str().unwrap().to_owned()));
     }
 }
