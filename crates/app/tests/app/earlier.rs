@@ -99,6 +99,14 @@ fn small_changes_are_kept_without_words() {
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].then().split(' ').next(), Some("Before:"));
     assert_eq!(all[0].read().unwrap()[0].1, PAIR);
+    // Saved again without a change, what one has is not offered as an earlier version.
+    p.command('s');
+    assert_eq!(p.app.store.as_ref().unwrap().versions(&path).len(), 2);
+    assert_eq!(p.opens_the_versions(), 1);
+    p.app.go_back_to(0);
+    assert_eq!(p.doc().board.footprints.len(), 2);
+    // With changes that are not saved, it is.
+    assert_eq!(p.opens_the_versions(), 2);
     let _ = std::fs::remove_dir_all(folder);
 }
 

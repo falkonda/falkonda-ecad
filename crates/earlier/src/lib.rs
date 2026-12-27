@@ -172,6 +172,12 @@ impl Version {
         self.files.iter().map(read).collect()
     }
 
+    /// Whether the files still say the same, so that going back would change nothing.
+    pub fn is_now(&self) -> bool {
+        let same = |(path, text): &(PathBuf, String)| fs::read(path).is_ok_and(|now| now == text.as_bytes());
+        self.read().is_ok_and(|files| files.iter().all(same))
+    }
+
     /// How long ago it was saved, in words.
     pub fn age(&self) -> String {
         let minutes = age(self.when) / 60;

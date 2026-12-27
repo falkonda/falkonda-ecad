@@ -131,7 +131,11 @@ impl App {
     pub(crate) fn open_earlier(&mut self) {
         let Some(doc) = &self.doc else { return };
         self.palette = None;
-        let all = self.store.as_ref().map_or(Vec::new(), |s| s.versions(&doc.path));
+        let mut all = self.store.as_ref().map_or(Vec::new(), |s| s.versions(&doc.path));
+        // Saved again without a change: that is what one has already.
+        if !doc.is_unsaved() && all.first().is_some_and(Version::is_now) {
+            all.remove(0);
+        }
         let (send, read) = channel();
         let (path, wake, versions) = (doc.path.clone(), self.wake.clone(), all.clone());
         std::thread::spawn(move || {
