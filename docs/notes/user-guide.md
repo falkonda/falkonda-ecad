@@ -19,5 +19,6 @@
 ## Downloads
 
 `cargo run -p xtask -- linux-download` makes the file; for a GitHub release, always under the same
-name (`ecad-linux.tar.xz`), so that links to the newest one keep working. None is online yet. Try it before: install it into an empty
-home folder and open a board in a real window (`xvfb-run`, needs `libxkbcommon-x11-0`).
+name (`ecad-linux.tar.xz`), as the README and the guide link to the newest one.
+The first one, v0.1.0, is online since 2026-12-27. Try it before: install it into an empty home folder and
+open a board in a real window (`xvfb-run`, needs `libxkbcommon-x11-0`).
