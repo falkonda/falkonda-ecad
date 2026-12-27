@@ -33,6 +33,7 @@ Order: `rules`, `shape`, `connect`, `fill`, `drc`.
 - Whether some pairs of arcs touch depends in KiCad on where they lie in its memory (the 9 above).
 
 ## Good to know
+- `Checker::looks` says how the conditions of all rules answer for one item. Items that look alike get the same answers, whatever is asked, so the router asks once for all nets that look alike. It gives nothing if a rule compares two items.
 - Boards from other programs come with more than a thousand rules. With 24 rules of a kind or more, `crates/rules/src/sort.rs` remembers which of them can hold for two sorts of items at all (pad, via, track, net classes, layer). A new function or property in conditions that only depends on that belongs into `Expr::is_about_sorts`; leaving it out costs time only. The VCU118 board from Allegro (1,300 rules, 117,000 tracks) takes 17 s, 131 s without.
 - Centres of nearly straight arcs end at 2.1 m, as in KiCad. Two of them can be too far apart for `i64` once squared: use `distance_sq`, which stops at the largest number. `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true` with a target directory of its own finds such places on all boards in a minute.
 - `clipper2-rust` must stay at 2.0.0: KiCad comes with Clipper2 3.0.0, which is that version. Later ones give other points.

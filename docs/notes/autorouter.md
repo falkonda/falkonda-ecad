@@ -40,11 +40,17 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 ## Ground vias (`stitch`)
 - After routing, with the zones filled for real, in this order: those that were there before; a grid in large pads of chips that have copper of their net on another layer (heat, `cool`); one for each surface-mounted pad (`serve`); one within 1.5 mm of each via of a fast signal; some all over. They are a twentieth of the wavelength of the fastest edge apart, but at least 5 and at most 10 mm.
 - `serve`: each pad of a net with an area on another layer gets a via at most 3 mm from its edge, unless one is within 1.5 mm. It gets a short track to it if no area on its own layer joins the two. Before that, planes were of little use: pads of finished boards are up to 17.6 mm from the next way down, and ours were, too. Example `clear` tells the distances.
+- `ways_down` of a pin: three for the ground pads of surge protectors, two for the ground of a switching regulator and of its capacitors. Each pad gets its first via before any gets a second one.
 - They are laid last and only into free places, so they never take a connection: if the filled board has more open ones with them, those near the new gaps go again, for up to 5 rounds.
 - `ROUTE_GROUND_VIAS` = `no` switches them off. Boards that are complete, trials of the placement (`trial`) and routing of only a part get none. `ground_vias` adds them to a finished board; `ecad make` and `ecad arrange --route` call it at the end.
 - Trap: a plane that no pad goes through (inner planes, with surface-mounted parts only) was no target of the search, since it only looked for pieces with pads. So nets ran along the outside and 4 or 6 layers were no better than 2. The largest piece of a plane counts now even if it has no pads (`connect` in `route`).
 
-## Crystals (`quiet`)
+## Places that others stay out of (`quiet`)
+- Under large pads that lead heat away, on all layers with an area of their net but the pad's own: 11 times as dear. A track there took the room of the heat vias and cut the copper that spreads the heat. If something is in the way of the even grid of vias all the same, `cool` looks for free places between.
+- Between the pads of modules (chips of at least 10 mm whose pads are 1 mm apart or more, and radio modules by their name), on their own side and on layers with a ground area that also takes tracks: 3 times as dear. On One-Air-Max foreign tracks under the module and the hot pads went from about 180 mm to 35 mm.
+- `Reason` says why, example `clear` lists what is left for each. Trap: `polish` did not know these prices and pulled tracks straight through again, also under crystals.
+
+### Crystals
 - The smallest area around a crystal and its capacitors costs others 11 times as much on all layers, so tracks only go through if there is no other way. The search has one price for all nets, so the straight ways that the crystal itself needs stay cheap; `tidy` counts the price for each net. Example `clear` tells what is left.
 - With 5 times as much, one track of a full two-layer board still went through. 11 times needs more rounds on boards that are full around the crystal.
 
@@ -80,6 +86,9 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 - Most of the time goes into rounds, and after that into `rescue`. How long a full board takes depends much on luck: the same change makes one board twice as fast and another twice as slow, so only compare sums over many boards.
 - Conflicts cost at most `DEAREST` until few wires are left in conflict (`FEW`). Without that limit nets search half the board in late rounds; with it to the end, the last few never give in.
 - Tried and not worth it: weighting the guess (1 to 2 % longer tracks, hardly faster), telling the processor what to load next, counting straight lines through squares, conflicts that get dearer faster (more vias).
+- A search that has looked at a million points goes on differently (`SLOW` in `search`): what the way costs so far counts only 0.6 times, and the first way found is taken. The same for `guide` gained nothing.
+- Nets with a plane first look only 5 mm around the pin (`RIGHT_THERE`), since the plane is mostly right below. Before, the window went to the first pin of the plane, across the whole board: on vme-wren (12 layers, 5,028 connections) the ground net with 1,498 pins alone took 5 to 19 s of each round, while all others waited.
+- Nets that look alike to the rules (`.kicad_dru`) are asked about once (`Checker::looks`): vme-wren needed over 5 minutes to set up, now seconds.
 
 ## Pairs (USB, Ethernet, HDMI, CAN, sense lines)
 - `pairs`: pads of P and N that lie next to each other are a *station*; places around it where both lines can start side by side are its *gates*. The links between stations are nets of their own (`Net.of_pair`), as wide as both lines.
