@@ -7,12 +7,13 @@ use crate::clashes::Stand;
 use crate::document::{Document, Target};
 use crate::lane::{blank_like, draw};
 use crate::moving::{Moving, Step};
-use ecad_board::{Board, NetId};
+use ecad_board::{Board, Footprint, Layer, NetId, PadKind};
 use ecad_geom::{Angle, Pt};
 use ecad_route::{Changes, Place, Pose, Router, Settings};
 use ecad_rules::Rules;
 use ecad_scene::{Scene, Source};
 use ecad_shape::{Places, closed::board_area};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -190,11 +191,27 @@ fn load(doc: &Document, targets: &[Target], about: Pt) -> Option<Load> {
     (1..=MOST_PADS).contains(&pads).then_some(load)
 }
 
+/// Whether the board moves as a whole. Then nothing has to make way, and the edge that the router
+/// knows would be the old one.
+fn is_whole(doc: &Document, targets: &[Target]) -> bool {
+    let moves: HashSet<Target> = targets.iter().copied().collect();
+    let all = || 0..doc.scene.items.len() as u32;
+    let is_edge = |i: &u32| {
+        matches!(doc.item(*i).source, Source::Shape(n)
+            if doc.board.shapes[n as usize].layers.contains(Layer::EDGE))
+    };
+    let mut edge = all().filter(is_edge).peekable();
+    edge.peek().is_some() && edge.all(|i| moves.contains(&Target::Item(i)))
+}
+
 impl App {
     /// Starts the router for what moves, if there is something for it to do.
     pub(crate) fn make_way(&self, doc: &Document, m: &mut Moving) {
         m.aside = None;
         if m.copy || !self.take_tracks || doc.is_schematic() {
+            return;
+        }
+        if is_whole(doc, m.asked_for()) {
             return;
         }
         let Some(load) = load(doc, m.asked_for(), m.anchor()) else { return };
@@ -306,11 +323,13 @@ impl App {
         if edge.is_empty() {
             return None;
         }
+        // Logos and holes need no track.
+        let has_pads = |f: &Footprint| f.pads.iter().any(|p| p.kind != PadKind::Mechanical);
         let parts = doc.selection.iter().filter_map(|t| match *t {
             Target::Part(i) => doc.board.footprints.get(i as usize),
             _ => None,
         });
-        let beside: Vec<_> = parts.filter(|f| ecad_guide::is_outside(f, &edge)).collect();
+        let beside: Vec<_> = parts.filter(|f| has_pads(f) && ecad_guide::is_outside(f, &edge)).collect();
         match beside.as_slice() {
             [] => None,
             [one] => {

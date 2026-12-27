@@ -144,6 +144,14 @@ pub(crate) fn on_board(kind: OnBoard) -> &'static str {
     }
 }
 
+/// The net that a report names with an item, as in "Track [GND] on F.Cu, length 3.2 mm".
+pub(crate) fn net_in(name: &str) -> Option<String> {
+    let (_, after) = name.split_once(" [")?;
+    let ends = ["] on ", "] of ", "]"];
+    let (net, _) = ends.iter().find_map(|end| after.split_once(end))?;
+    (net != "<no net>").then(|| connected(net).into_owned())
+}
+
 /// What a report calls an item, as one would say it: "Symbol U2 Pin 5 [VIN, Power input, Line]" is
 /// "U2, pin 5 VIN".
 pub(crate) fn item(name: &str) -> String {
@@ -274,6 +282,15 @@ mod tests {
         ] {
             assert_eq!(item(theirs), ours);
         }
+    }
+
+    #[test]
+    fn the_net_of_an_item_is_found() {
+        let net = |name| net_in(name);
+        assert_eq!(net("Track [/D[0]] on F.Cu, length 3.2 mm").as_deref(), Some("D[0]"));
+        assert_eq!(net("Pad 2 [GND] of U1 on F.Cu").as_deref(), Some("GND"));
+        assert_eq!(net("Pad 2 [<no net>] of U1 on F.Cu"), None);
+        assert_eq!(net("Footprint R1"), None);
     }
 
     #[test]

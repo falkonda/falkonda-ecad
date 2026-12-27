@@ -832,10 +832,7 @@ impl Matching {
         let all = self.all.as_deref().unwrap_or_default();
         let mut wrong: Vec<usize> = (0..all.len()).collect();
         wrong.retain(|&i| !all[i].is_open && !all[i].is_good());
-        wrong.sort_by_key(|&i| {
-            let share = off(&all[i], all[i].length).abs() as f64 / all[i].best.max(1) as f64;
-            std::cmp::Reverse((share * 1e9) as i64)
-        });
+        wrong.sort_by_key(|&i| (all[i].is_time, std::cmp::Reverse(off(&all[i], all[i].length).abs())));
         wrong
     }
 

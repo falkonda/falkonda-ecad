@@ -221,11 +221,32 @@ pub(crate) fn renamed<A, B>(f: ecad_finding::Finding<A>, kind: B) -> ecad_findin
     }
 }
 
+/// Such as "CLK, 1.5 mm too short". All the pieces of the track would say nothing about it.
+fn off_words(f: &Finding) -> Option<String> {
+    let Kind::Board(kind) = f.kind else { return None };
+    let net = plain::net_in(&f.items.first()?.name)?;
+    let mm = |v: i64| crate::facts::Unit::Millimetre.length((v as f64 / 1e3).round() * 1e3);
+    let off = f.actual.zip(f.wanted).map(|(a, w)| i64::from(a) - i64::from(w));
+    Some(match (kind, off) {
+        (OnBoard::LengthOutOfRange, Some(off)) if off < 0 => format!("{net}, {} too short", mm(-off)),
+        (OnBoard::LengthOutOfRange, Some(off)) => format!("{net}, {} too long", mm(off)),
+        (OnBoard::SkewOutOfRange, Some(_)) if f.actual < Some(0) => {
+            format!("{net}, {} shorter than the longest", mm(-i64::from(f.actual?)))
+        }
+        // Times have no sizes with them.
+        (OnBoard::LengthOutOfRange | OnBoard::SkewOutOfRange | OnBoard::TooManyVias, _) => net,
+        _ => return None,
+    })
+}
+
 /// The line that a finding has in the list: what it is about.
 fn name_of(f: &Finding) -> String {
     let names: Vec<String> = f.items.iter().map(|n| plain::item(&n.name)).collect();
     // Its item is the part alone, which may lack many pads.
     let pin = f.message.strip_prefix("No pad found for pin ").and_then(|m| m.strip_suffix(" in schematic"));
+    if let Some(words) = off_words(f) {
+        return words;
+    }
     match (pin, &names[..]) {
         (Some(pin), [part]) => format!("{part}, no pad {}", pin.split(" (").next().unwrap_or(pin)),
         (_, []) => f.message.clone(),

@@ -219,6 +219,7 @@ commands! {
     Value "Change the value" "V",
     Footprint "Choose a footprint" "Shift P",
     Flip "Flip the board over" "Shift F",
+    SelectAll "Select everything" "Ctrl A",
     SelectNet "Select the whole net" "N",
     Signal "Follow a signal through all sheets" "S",
     OpenSheet "Open the selected sheet" "Enter",
@@ -343,7 +344,7 @@ impl Command {
         use Command::*;
         let views = matches!(self, Fit | Flip | Front | Back | Copper | Default | Space | Switch)
             || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack | Panels)
-            || matches!(self, OpenSheet | SheetAbove | NextSheet | PreviousSheet | SelectNet)
+            || matches!(self, OpenSheet | SheetAbove | NextSheet | PreviousSheet | SelectNet | SelectAll)
             || matches!(self, Loose | NextLoose | Check | Guide | Units | Pointer | Simulate)
             || matches!(self, Live | Analyzer | Signals);
         views
@@ -367,7 +368,7 @@ impl Command {
     fn is_flat(self) -> bool {
         use Command::*;
         self.tool().is_some()
-            || matches!(self, Move | Duplicate | Paste | SelectNet | NextLoose | Loose | Pair)
+            || matches!(self, Move | Duplicate | Paste | SelectNet | SelectAll | NextLoose | Loose | Pair)
     }
 
     pub(crate) fn tool(self) -> Option<Tool> {
@@ -1105,6 +1106,7 @@ impl App {
             Command::Flip if self.in_space() => self.flip_space(),
             Command::Flip => self.flip(),
             Command::SelectNet => self.select_net(),
+            Command::SelectAll => self.select_all(),
             Command::Signal => self.follow_signal(),
             Command::OpenSheet => self.open_selected_sheet(),
             Command::SheetAbove => self.show_sheet_above(),
@@ -1214,6 +1216,22 @@ impl App {
         } else {
             self.select(nets.into_iter().map(Target::Net).collect());
         }
+    }
+
+    fn select_all(&mut self) {
+        let flipped = self.camera.flipped();
+        let Some(doc) = &self.doc else { return };
+        let (all, hidden) = doc.pick_all(flipped);
+        let words = match hidden {
+            _ if all.is_empty() => "There is nothing to select yet".to_owned(),
+            0 => String::new(),
+            1 => "One of them is on a hidden layer".to_owned(),
+            n => format!("{n} of them are on hidden layers"),
+        };
+        if !words.is_empty() {
+            self.tell(words, false);
+        }
+        self.select(all);
     }
 
     fn show_layers(&mut self, preset: Preset) {
@@ -1669,6 +1687,7 @@ impl App {
             (true, Key::Letter('z')) if mods.shift => Command::Redo,
             (true, Key::Letter('z')) => Command::Undo,
             (true, Key::Letter('y')) => Command::Redo,
+            (true, Key::Letter('a')) => Command::SelectAll,
             (true, Key::Letter('d')) => Command::Duplicate,
             (true, Key::Letter('c')) => Command::Copy,
             (true, Key::Letter('x')) => Command::Cut,

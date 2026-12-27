@@ -403,7 +403,7 @@ fn both_lines_of_a_pair_go_together() {
     p.clicks(10.0, 10.0);
     p.points(30.0, 14.0);
     p.waits_for_advice();
-    assert!(p.app.track_note().unwrap().starts_with("/USB_D+ / -"), "{:?}", p.app.track_note());
+    assert!(p.app.track_note().unwrap().starts_with("USB_D+ / -"), "{:?}", p.app.track_note());
     p.clicks(50.0, 10.0);
     p.waits_for_advice();
     assert!(p.app.laid().is_none());
@@ -422,10 +422,10 @@ fn a_pair_can_be_split_and_joined_on_the_way() {
     p.points(30.0, 10.0);
     p.presses(Key::Letter('b'));
     p.waits_for_advice();
-    assert!(p.app.track_note().unwrap().starts_with("/USB_D+   "), "{:?}", p.app.track_note());
+    assert!(p.app.track_note().unwrap().starts_with("USB_D+   "), "{:?}", p.app.track_note());
     p.presses(Key::Letter('b'));
     p.waits_for_advice();
-    assert!(p.app.track_note().unwrap().starts_with("/USB_D+ / -"), "{:?}", p.app.track_note());
+    assert!(p.app.track_note().unwrap().starts_with("USB_D+ / -"), "{:?}", p.app.track_note());
     p.presses(Key::Letter('b'));
     p.clicks(50.0, 10.0);
     p.waits_for_advice();
@@ -536,12 +536,12 @@ fn both_lines_of_a_pair_are_dragged() {
     p.points(30.0, first + 3.0);
     p.waits_for_the_router();
     let note = p.app.track_note().unwrap();
-    assert!(note.starts_with("/USB_D+ / -") && note.contains("B one line"), "{note}");
+    assert!(note.starts_with("USB_D+ / -") && note.contains("B one line"), "{note}");
     // Only one, and both again.
     p.presses(Key::Letter('b'));
     p.waits_for_the_router();
     let note = p.app.track_note().unwrap();
-    assert!(note.starts_with("/USB_D+   ") && note.contains("B both lines"), "{note}");
+    assert!(note.starts_with("USB_D+   ") && note.contains("B both lines"), "{note}");
     p.presses(Key::Letter('b'));
     p.clicks(30.0, first + 3.0);
     p.waits_for_the_router();
@@ -760,4 +760,43 @@ fn a_part_beside_the_board_is_told_as_that() {
     assert!(p.doc().board.footprints[1].transform.translate.y > mm(0.0, 40.0).y);
     let said = p.app.notice.as_ref().expect("it says why").text.clone();
     assert!(said.contains("beside the board"), "{said}");
+}
+
+#[test]
+fn ctrl_a_selects_all_that_is_shown() {
+    let mut p = person();
+    p.command('a');
+    let (parts, all) = (p.doc().board.footprints.len(), p.doc().selection.clone());
+    let taken = all.iter().filter(|t| matches!(t, Target::Part(_))).count();
+    assert!(parts > 0 && taken == parts, "{taken} of {parts}");
+    assert!(all.iter().any(|t| matches!(t, Target::Item(_))), "tracks too");
+    p.presses(Key::Escape);
+    assert!(p.doc().selection.is_empty());
+}
+
+#[test]
+fn a_whole_board_moves_as_it_is() {
+    let text = include_str!("../../courses/blinker.kicad_pcb");
+    let mut p = Person::at(Document::new("board.kicad_pcb".into(), Board::parse(text).unwrap()));
+    let first = p.doc().board.footprints[0].pads[0].position;
+    let [x, y] = [first.x, first.y].map(|v| f64::from(v) / 1e6);
+    let places = |p: &Person| {
+        let b = &p.doc().board;
+        let tracks = b.tracks.iter().flat_map(|t| [t.start, t.end]);
+        let vias = b.vias.iter().map(|v| v.position);
+        let pads = b.footprints.iter().flat_map(|f| f.pads.iter().map(|p| p.position));
+        tracks.chain(vias).chain(pads).collect::<Vec<_>>()
+    };
+    let before = places(&p);
+    p.command('a');
+    p.points(x, y);
+    p.presses(Key::Letter('m'));
+    p.points(x + 6.0, y + 4.0);
+    p.waits_for_the_router();
+    p.clicks(x + 6.0, y + 4.0);
+    p.waits_for_the_router();
+    let after = places(&p);
+    let by = after[0] - before[0];
+    assert!(by.x > 4_000_000 && by.y > 2_000_000, "{by:?}");
+    assert_eq!(after, before.iter().map(|b| *b + by).collect::<Vec<_>>());
 }
