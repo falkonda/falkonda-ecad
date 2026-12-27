@@ -1,7 +1,8 @@
 # Parts
 
 KiCad's whole library is built in: 22,946 symbols, 15,476 footprints and 7,255 3D models, and 2,986 parts of our
-own. Press `A` and search for a name, a value or what it does. The same as a command:
+own. Press `A` and search for a name, a value or what it does. A plain word is
+enough: "button", "usb c" or "terminal block" shows the part that most people take first. The same as a command:
 
 ```text
 $ ecad parts find BME280

@@ -50,6 +50,7 @@
 - The chooser shows the picture first and compares pins with pads afterwards (`Chooser::check`), as reading the footprints takes seconds the first time.
 - Words on a page that are too small to read fade (`Ink::is_words`, `fades` in `shapes.wgsl` and `soft.rs`). Lines keep their least width.
 - The chooser calls the usual parts by plain names (`usual::plain_name`), with the name in the library beside them. Who chose KiCad's keys and names sees only those.
+- A plain word brings the usual part first (`ecad_library::usual::USUAL`: "button", "usb c", "esp32", "terminal block"), only what the design has already comes before it. A test looks that each of them exists. Order numbers among the keywords count for our own parts only, as KiCad uses keywords for the chip inside a module.
 - The empty search begins with `search::FIRST`: the way from the first part to the files. While the libraries are read, the chosen usual part is lit already, Escape drops it and another click replaces it (`App::awaited_part`).
 - New wires keep off the edges of symbols (`ecad_schematic::kept_free`), except those where pins end.
 - A net that nobody named reads as its pin wherever a person sees it: "D1 pin A", not `Net-(D1-A)`, and "IN", not "/IN" (`facts::connected`, `Document::net_shown`). `net_name` stays the name in the file, for looking up and for fields.
