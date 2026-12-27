@@ -1,0 +1,79 @@
+# Checks every pull request on Linux: mistakes that clippy is sure of, and all tests.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  # Texts and pictures alone need no build.
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: |
+          # The first parent is main as it was before.
+          if git diff --name-only HEAD^1 | grep -qvE '^(docs|site)/|\.md$'; then echo code=true; else echo code=false; fi | tee -a "$GITHUB_OUTPUT"
+
+  clippy:
+    needs: look
+    if: needs.look.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev
+      - run: rustup component add clippy
+      # Numbers from data sheets may look like 1/√2.
+      - run: cargo clippy --workspace --all-targets --locked -- -A clippy::approx_constant
+
+  test:
+    needs: look
+    if: needs.look.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: window
+            what: -p ecad-app
+          - name: the rest
+            what: --workspace --exclude ecad-app
+    name: test (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev
+      - run: cargo test --locked --no-fail-fast ${{ matrix.what }}
+
+  # The one name that the protection of main asks for.
+  passed:
+    name: Checks passed
+    if: always()
+    needs: [look, clippy, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "look: ${{ needs.look.result }}, clippy: ${{ needs.clippy.result }}, test: ${{ needs.test.result }}"
+          test "${{ needs.look.result }}" = success
+          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false

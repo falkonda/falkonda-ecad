@@ -1,0 +1,11 @@
+# How the notes of a release are sorted.
+changelog:
+  exclude:
+    labels: [dependencies, workflows]
+  categories:
+    - title: New
+      labels: [enhancement]
+    - title: Repaired
+      labels: [bug, crash]
+    - title: Everything else
+      labels: ["*"]
