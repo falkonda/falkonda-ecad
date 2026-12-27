@@ -923,6 +923,8 @@ impl App {
     pub(crate) fn track_panel(&mut self, area: Area) {
         let (Some(t), Some(doc)) = (self.laying(), &self.doc) else { return };
         let (kind, count) = (t.kind(), t.count());
+        // The tool for pairs says so before it is over a pad.
+        let kind = if t.laid.is_none() && t.only_pairs { Kind::Pair } else { kind };
         let alike = t.alike.max(if kind == Kind::Several { count } else { 0 });
         let lengths = t.laid.iter().flat_map(|l| &l.lines).map(|l| l.length);
         let (length, shorter) = (lengths.clone().reduce(f64::max), lengths.reduce(f64::min));

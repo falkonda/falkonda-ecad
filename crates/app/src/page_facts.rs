@@ -1,7 +1,7 @@
 //! What the side panel says about something on a schematic.
 
 use crate::document::{Document, Goal, Target};
-use crate::facts::{Facts, Link, Unit, connected, degrees};
+use crate::facts::{Facts, Link, Unit, degrees, seen_from};
 use crate::keep;
 use crate::pages::{Owner, Pages, What};
 use crate::settings::shape_name;
@@ -123,9 +123,12 @@ impl Document {
                 // Hidden pins are not drawn, but they still have a net.
                 let item = self.scene.items.iter().find(|i| i.source == source);
                 let net = item.map_or("", |i| self.net_name(i.net));
+                let on = pages.nets.all.iter().filter(|n| n.name == net).take(1);
+                let on = on.flat_map(|n| &n.nodes);
+                let on = on.map(|n| (n.reference.clone(), n.pin.clone()));
                 Link {
                     label: format!("{}  {}", p.pin.number, plain(p.name)).trim().to_owned(),
-                    note: connected(net).into_owned(),
+                    note: seen_from(&part.reference, net, on),
                     target: Goal::There(pages.sheet, source),
                 }
             })

@@ -305,7 +305,8 @@ impl App {
             doc.list_all_layers(false);
             let edge = Surface::Layer(Layer::EDGE);
             let has_edge = doc.layers.iter().any(|r| r.surface == edge);
-            doc.list_all_layers(tool != Tool::Outline || !has_edge);
+            // An area is of copper, and those layers are always listed.
+            doc.list_all_layers(tool != Tool::Zone && (tool != Tool::Outline || !has_edge));
         }
         self.keep_sketch_layer(false);
         if let Some(p) = self.pointer.filter(|_| !self.over_ui()) {
@@ -588,10 +589,27 @@ impl App {
         let Some(at) = s.at else { return };
         let k = self.ui.scale as f64;
         let [x, y] = self.camera.to_screen([at.x as f64, at.y as f64]);
+        // On copper the thin edge of an area could not be seen, so its outline is drawn on top.
+        let tool = self.drawing.as_ref().map(|d| (d.tool, d.held));
+        let around = match tool {
+            Some((tool @ (Tool::Zone | Tool::Polygon), is_held)) if s.is_busy() => {
+                s.pulled(tool).filter(|_| is_held).unwrap_or_else(|| s.all())
+            }
+            _ => Vec::new(),
+        };
+        let on = |p: &Pt| self.camera.to_screen([p.x as f64, p.y as f64]).map(|v| (v / k) as f32);
+        let around: Vec<[f32; 2]> = around.iter().map(on).collect();
         let r = if s.caught { 6.0 } else { 2.5 };
         let fill = if s.caught { self.ui.light.fade(0.18) } else { self.ui.light };
         let place = Area::new((x / k) as f32 - r, (y / k) as f32 - r, 2.0 * r, 2.0 * r);
         self.ui.frame(place, r, fill, self.ui.light);
+        let light = self.ui.light;
+        for (i, a) in around.iter().enumerate() {
+            let is_last = i + 1 == around.len();
+            // The side that closes it is only where it would go now.
+            let color = if is_last { light.fade(0.45) } else { light };
+            self.ui.line(*a, around[(i + 1) % around.len()], 2.0, color);
+        }
     }
 
     pub(crate) fn sketch_note(&self) -> Option<String> {
@@ -628,7 +646,7 @@ impl App {
         };
         let net = match d.tool {
             Tool::Zone if s.net.is_empty() => " for no net".to_owned(),
-            Tool::Zone => format!(" for {}", ecad_schematic::unescape(&s.net)),
+            Tool::Zone => format!(" for {}", crate::facts::connected(&ecad_schematic::unescape(&s.net))),
             _ => String::new(),
         };
         Some(format!("{size}{what}   On {layer}{net}"))
