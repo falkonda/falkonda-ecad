@@ -15,7 +15,7 @@ ecad-legacy.workspace = true
 ecad-project.workspace = true
 ecad-sexpr.workspace = true
 rayon.workspace = true
-ruzstd = "0.8"
+ruzstd = "0.9.1"
 serde_json = "1"
 sha2 = "0.10"
 ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"], optional = true }

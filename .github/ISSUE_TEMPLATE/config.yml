@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: A question
-    url: https://github.com/roskuttan/falkonda/discussions
+    url: https://github.com/falkonda/falkonda-ecad/discussions
     about: How do I do this? Ask here, or show what you made.
   - name: A security hole
-    url: https://github.com/roskuttan/falkonda/security/advisories/new
+    url: https://github.com/falkonda/falkonda-ecad/security/advisories/new
     about: Only the maintainers can read it.

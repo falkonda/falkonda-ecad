@@ -19,7 +19,10 @@
 ## Pictures
 
 - Example `shot` of `ecad-app` at 2880 x 1800 and scale 2, cropped to what matters: whole windows are not readable in
-  half a column. 1400 x 875, round corners, WebP.
+  half a column. 1400 x 875, round corners, WebP. Or key `h`, which hides the side panels, and scale 2.7: then a whole window is readable.
+- The banner exists for light and dark pages: the board placed, routed, from above in 3D (`shot3d` with `flat`) and in the
+  colours of its warmth, each cut at the same place. The page of the organization has the same without the logo, since
+  GitHub shows the logo beside it.
 - A changed picture gets a new name. GitHub shows the old one from its cache otherwise.
 - No boards of private people, and nothing that a reader could take for a measured or certified product.
 

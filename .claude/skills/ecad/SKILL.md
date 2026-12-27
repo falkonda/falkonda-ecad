@@ -13,7 +13,7 @@ from this page, it is right.
 
 ```sh
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-cargo install --git https://github.com/roskuttan/falkonda ecad-cli
+cargo install --git https://github.com/falkonda/falkonda-ecad ecad-cli
 ```
 
 In a clone of that repository: `cargo build --release -p ecad-cli`, then `target/release/ecad`.

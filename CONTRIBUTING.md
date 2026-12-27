@@ -2,7 +2,7 @@
 
 Thank you for helping. From the quickest to the longest:
 
-- **Report what is wrong.** [Open an issue](https://github.com/roskuttan/falkonda/issues/new/choose) with what
+- **Report what is wrong.** [Open an issue](https://github.com/falkonda/falkonda-ecad/issues/new/choose) with what
   you did, what you expected and what happened. A small board that shows it is worth more than a long text.
   Issues are public, so only attach designs that may be seen.
 - **Say what was hard to find or to understand.** That counts as a bug here.
@@ -10,7 +10,7 @@ Thank you for helping. From the quickest to the longest:
 
 ## Build
 
-You need [Rust](https://rustup.rs) 1.92 or newer. For the window on Ubuntu or Debian also:
+You need [Rust](https://rustup.rs) 1.95 or newer. For the window on Ubuntu or Debian also:
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev

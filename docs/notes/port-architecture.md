@@ -1,6 +1,6 @@
 # Port architecture
 
-- Repo: https://github.com/roskuttan/falkonda (public, branch main). It had another name until 2026-12-27; old links forward.
+- Repo: https://github.com/falkonda/falkonda-ecad (public, branch main). It had another name until 2026-12-27; old links forward.
 - Public repo: keep personal details out of commits and pull requests.
 - Crates `ecad-*` (placeholder name): sexpr, geom, project, barcode, board, schematic, text, scene, render (wgpu), cli, compare, edit, xtask, library, update. GPL-3.0-or-later.
 - The parsed file stays the source of truth, typed models are views, so unknown things survive saving.

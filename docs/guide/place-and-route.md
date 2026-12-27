@@ -14,7 +14,7 @@ ecad make my-board.kicad_sch
 
 ## Choose from several boards
 
-![Three finished boards at the same scale: the coolest, the cheapest and the smallest](../pictures/choose-a-layout.webp)
+![Four finished boards at the same scale, from the coolest to the smallest, and what the smallest one costs more](../pictures/four-boards.webp)
 
 **Smaller, cheaper or cooler boards** (`Alt F8`) makes several and shows them at the same scale. Beside each stands
 what it gains and what it costs. You say what may be given up for a smaller one, such as parts that are easy to
@@ -43,7 +43,7 @@ If something cannot be kept, the check says so and why.
 
 ## Why is it like this?
 
-![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-here.webp)
+![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-this-chip.webp)
 
 Point at a part, a track or a via and press `?`. Or ask with a command:
 

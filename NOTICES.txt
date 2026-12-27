@@ -11,7 +11,7 @@ checks, copper areas, teardrops, shapes and curves, nets, the checks of schemati
 programs and of older files, the page frame, tables for simulation and more. The files say so in their first line.
 
 KiCad is free software under the GNU General Public License, version 3 or later, and so is Falkonda. The source of
-Falkonda is at https://github.com/roskuttan/falkonda.
+Falkonda is at https://github.com/falkonda/falkonda-ecad.
 
 KiCad is a project of its own. It is not connected with Falkonda and does not endorse it.
 
@@ -2000,7 +2000,7 @@ rustls-native-certs 0.8.5  Apache-2.0 OR ISC OR MIT  https://github.com/rustls/r
 rustls-pki-types 1.16.0  MIT OR Apache-2.0  https://github.com/rustls/pki-types
 rustls-platform-verifier 0.7.1  MIT OR Apache-2.0  https://github.com/rustls/rustls-platform-verifier
 rustls-webpki 0.103.17  ISC  https://github.com/rustls/webpki
-ruzstd 0.8.3  MIT  https://github.com/KillingSpark/zstd-rs
+ruzstd 0.9.1  MIT  https://github.com/KillingSpark/zstd-rs
 scoped-tls 1.0.1  MIT/Apache-2.0  https://github.com/alexcrichton/scoped-tls
 scopeguard 1.2.0  MIT OR Apache-2.0  https://github.com/bluss/scopeguard
 sctk-adwaita 0.10.1  MIT  https://github.com/PolyMeilex/sctk-adwaita
@@ -11613,7 +11613,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 
 ----------------------------------------------------------------------------------------------------
-For ruzstd 0.8.3:
+For ruzstd 0.9.1:
 
 MIT License
 

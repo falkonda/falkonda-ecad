@@ -65,15 +65,47 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev
       - run: cargo test --locked --no-fail-fast ${{ matrix.what }}
 
+  # The oldest Rust that the README promises.
+  oldest:
+    name: oldest Rust
+    needs: look
+    if: needs.look.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev
+      - run: |
+          oldest=$(grep -m1 -oP '^rust-version = "\K[^"]+' Cargo.toml)
+          rustup toolchain install "$oldest" --profile minimal
+          cargo "+$oldest" check --workspace --locked
+
+  # Known holes, licences and sources of the libraries we use, as deny.toml wants them.
+  libraries:
+    needs: look
+    if: needs.look.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - id: kept
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-0.22.3
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo install cargo-deny --locked --version 0.22.3
+      - run: cargo deny check
+
   # The one name that the protection of main asks for.
   passed:
     name: Checks passed
     if: always()
-    needs: [look, clippy, test]
+    needs: [look, clippy, test, oldest, libraries]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          echo "look: ${{ needs.look.result }}, clippy: ${{ needs.clippy.result }}, test: ${{ needs.test.result }}"
+          echo "look: ${{ needs.look.result }}, clippy: ${{ needs.clippy.result }}, test: ${{ needs.test.result }}, oldest Rust: ${{ needs.oldest.result }}, libraries: ${{ needs.libraries.result }}"
           test "${{ needs.look.result }}" = success
           test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false
