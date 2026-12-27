@@ -87,7 +87,7 @@ pub(crate) fn placement(board: &Board) -> Placed {
 }
 
 /// Connectors may stand out over the edge, but not with all of their pads.
-fn is_outside(f: &Footprint, area: &PolySet) -> bool {
+pub fn is_outside(f: &Footprint, area: &PolySet) -> bool {
     let mut pads = f.pads.iter().filter(|p| p.kind != PadKind::Mechanical);
     pads.all(|p| !area.contains(p.position))
 }

@@ -156,6 +156,8 @@ fn it_ends_at_the_last_click_if_it_cannot_go_on() {
     p.points(10.0, 30.0);
     p.waits_for_the_router();
     p.clicks(10.0, 30.0);
+    let said = p.app.notice.as_ref().expect("it says why").text.clone();
+    assert!(said.starts_with("This pad is B, the track is A."), "{said}");
     p.presses(Key::Enter);
     p.waits_for_the_router();
     assert!(p.app.laid().is_none());
@@ -737,4 +739,25 @@ fn it_says_when_nothing_goes_the_same_way() {
     p.waits_for_the_router();
     assert!(p.app.laid().is_some());
     assert_eq!(p.app.track_note().unwrap().split("   ").next(), Some("RUN"));
+}
+
+#[test]
+fn a_part_beside_the_board_is_told_as_that() {
+    let track = r#"(segment (start 10 10) (end 30 10) (width 0.25) (layer "F.Cu") (net 1) (uuid "a"))
+  (via (at 45 20)"#;
+    let board = Board::parse(BOARD.replace("(via (at 45 20)", track)).unwrap();
+    let mut p = Person::at(Document::new("board.kicad_pcb".into(), board));
+    p.app.doc.as_mut().unwrap().selection = vec![Target::Part(1)];
+    p.points(30.0, 20.0);
+    p.does(Event::Wheel(-6.0));
+    p.wait(1.0);
+    p.points(30.0, 20.0);
+    p.presses(Key::Letter('m'));
+    p.points(30.0, 60.0);
+    p.wait(0.3);
+    p.clicks(30.0, 60.0);
+    p.wait(0.1);
+    assert!(p.doc().board.footprints[1].transform.translate.y > mm(0.0, 40.0).y);
+    let said = p.app.notice.as_ref().expect("it says why").text.clone();
+    assert!(said.contains("beside the board"), "{said}");
 }

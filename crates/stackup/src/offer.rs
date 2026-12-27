@@ -200,11 +200,11 @@ fn reason(needs: &Needs, layers: usize) -> String {
     if !all.is_empty() {
         return all.join(", and ");
     }
-    let n = needs.room.signals + needs.room.supplies;
-    if n == 0 {
+    if needs.room.signals + needs.room.supplies == 0 {
         return "there is nothing to connect yet".to_owned();
     }
-    format!("all {n} connections fit, and nothing on this board needs more")
+    // Without how many: others count what the ground joins too, and two numbers look like a mistake.
+    "every connection fits, and nothing on this board needs more".to_owned()
 }
 
 /// What gets worse with fewer layers than the best has.

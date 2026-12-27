@@ -12,7 +12,7 @@ use ecad_geom::{Angle, Pt};
 use ecad_route::{Changes, Place, Pose, Router, Settings};
 use ecad_rules::Rules;
 use ecad_scene::{Scene, Source};
-use ecad_shape::Places;
+use ecad_shape::{Places, closed::board_area};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -29,6 +29,8 @@ const REST: Duration = Duration::from_millis(120);
 const WAIT: Duration = Duration::from_millis(4);
 /// Parts with more pads than this together just move.
 const MOST_PADS: usize = 3000;
+/// How far straight pieces of the board's edge may be off from its arcs. Only asks who is outside.
+const ROUGH: i32 = 50_000;
 
 #[derive(Clone)]
 pub(crate) enum Ask {
@@ -292,7 +294,29 @@ impl App {
             doc.join_again_later(before);
         }
         if let Some(words) = words {
+            let words = self.beside_words().unwrap_or(words);
             self.tell(format!("{words}. Ctrl Z takes it back"), true);
+        }
+    }
+
+    /// Says it if what is selected lies beside the board, where no track can go.
+    fn beside_words(&self) -> Option<String> {
+        let doc = self.doc.as_ref()?;
+        let edge = board_area(&doc.board, ROUGH).area;
+        if edge.is_empty() {
+            return None;
+        }
+        let parts = doc.selection.iter().filter_map(|t| match *t {
+            Target::Part(i) => doc.board.footprints.get(i as usize),
+            _ => None,
+        });
+        let beside: Vec<_> = parts.filter(|f| ecad_guide::is_outside(f, &edge)).collect();
+        match beside.as_slice() {
+            [] => None,
+            [one] => {
+                Some(format!("{} is beside the board, so no track can reach it", one.reference()))
+            }
+            all => Some(format!("{} parts are beside the board, so no track can reach them", all.len())),
         }
     }
 

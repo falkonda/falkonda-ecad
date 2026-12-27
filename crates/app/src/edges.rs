@@ -1,8 +1,8 @@
 //! Edges of areas that have no copper to be seen by: those not filled yet, and those that keep
 //! things out.
 
-use ecad_board::{Board, Zone};
-use ecad_geom::{Pt, Rect};
+use ecad_board::{Board, Layer, Zone};
+use ecad_geom::{Pt, Rect, pt};
 use ecad_scene::{Bar, Scene, Source, Surface};
 
 const WIDTH: f64 = 150_000.0;
@@ -28,6 +28,11 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
             lines.push((i, zone));
         }
     }
+    // What a part keeps free may reach far beyond the board, such as around an antenna. Lines out
+    // there look like stray copper, so they end at the board. A part beside it shows all of its own.
+    let edge = scene.sheets.iter().find(|s| s.surface == Surface::Layer(Layer::EDGE));
+    let edge = edge.map(|s| s.bars.iter().map(Bar::bounds).fold(Rect::EMPTY, Rect::union));
+    let edge = edge.filter(|e| !e.is_empty());
     for sheet in &mut scene.sheets {
         let Surface::Layer(layer) = sheet.surface else { continue };
         let before = sheet.bars.len();
@@ -38,7 +43,13 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
             for ring in &zone.outline {
                 let points = ring.flat(TOLERANCE);
                 let ends = points.iter().copied().skip(1).chain(points.first().copied());
-                let bars = points.iter().zip(ends).filter_map(|(a, b)| bar(*a, b, *item));
+                let of_part = matches!(scene.items[*item as usize].source, Source::FootprintZone { .. });
+                let within = edge.filter(|e| of_part && e.touches(&ring.bounds()));
+                let lines = points.iter().zip(ends).filter_map(|(a, b)| match within {
+                    Some(edge) => cut(*a, b, edge),
+                    None => Some((*a, b)),
+                });
+                let bars = lines.filter_map(|(a, b)| bar(a, b, *item));
                 sheet.bars.extend(bars);
             }
         }
@@ -49,6 +60,15 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
             sheet.bars.sort_by_key(|b| b.item);
         }
     }
+}
+
+/// The part of a line that is in the box.
+fn cut(a: Pt, b: Pt, within: Rect) -> Option<(Pt, Pt)> {
+    let ends = [a, b].map(|p| [(p.x - within.min.x) as f64, (p.y - within.min.y) as f64]);
+    let (w, h) = within.size();
+    let [a, b] = crate::loose::clipped(ends, [w as f64, h as f64])?
+        .map(|[x, y]| pt(within.min.x + x.round() as i32, within.min.y + y.round() as i32));
+    Some((a, b))
 }
 
 fn is_bare(z: &Zone) -> bool {
@@ -70,4 +90,39 @@ fn bar(a: Pt, b: Pt, item: u32) -> Option<Bar> {
         radius: (WIDTH / 2.0) as f32,
         item,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(at: f64) -> Vec<Rect> {
+        let kept = r#"(zone (net 0) (net_name "") (layers "F.Cu") (hatch edge 0.5) (connect_pads (clearance 0))
+          (min_thickness 0.25) (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed)
+          (copperpour not_allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5))
+          (polygon (pts (xy 5 15) (xy 15 15) (xy 15 30) (xy 5 30))))"#;
+        let layers = r#"(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))"#;
+        let edge = r#"(gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))"#;
+        // The file holds the area at its place on the board.
+        let kept = [("15 15", 15.0), ("15 30", 30.0), ("5 15", 15.0), ("5 30", 30.0)]
+            .iter()
+            .fold(kept.to_owned(), |k, (p, y)| {
+                let x = p.split(' ').next().unwrap();
+                k.replace(&format!("(xy {p})"), &format!("(xy {x} {})", y + at))
+            });
+        let part = format!(r#"(footprint "x" (layer "F.Cu") (at 0 0) {kept})"#);
+        let text = format!("(kicad_pcb (version 20260710) {layers} {edge} {part})");
+        let doc = crate::document::Document::new("a.kicad_pcb".into(), Board::parse(text).unwrap());
+        let sheet = doc.scene.sheet(Surface::Layer(Layer::F_CU)).unwrap();
+        sheet.bars.iter().map(Bar::bounds).collect()
+    }
+
+    #[test]
+    fn what_a_part_keeps_free_ends_at_the_board() {
+        let found = lines(0.0);
+        assert_eq!(found.len(), 3, "the line below the board is gone");
+        assert!(found.iter().all(|r| r.max.y < 20_200_000), "{found:?}");
+        // Beside the board it is whole.
+        assert_eq!(lines(30.0).len(), 4);
+    }
 }

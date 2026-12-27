@@ -471,6 +471,36 @@ impl App {
         t.at = Some(at);
         t.is_on |= !double;
         self.route(Ask::Click { at, double });
+        if let Some(words) = self.wrong_pad(p) {
+            self.tell(words, true);
+        }
+    }
+
+    /// Why the track cannot end at the pad under the pointer.
+    fn wrong_pad(&self, p: Point) -> Option<String> {
+        let (t, doc) = (self.laying()?, self.doc.as_ref()?);
+        let laid = t.laid.as_ref().filter(|l| !l.is_drag)?;
+        let pads = self.pick(p).into_iter().filter_map(|target| match target {
+            Target::Item(i) => match doc.item(i).source {
+                Source::Pad { footprint, pad } => {
+                    Some(&doc.board.footprints[footprint as usize].pads[pad as usize])
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+        let pad = pads.filter(|p| p.layers.contains(laid.layer)).next()?;
+        if laid.lines.iter().any(|l| l.net == pad.net) {
+            return None;
+        }
+        let track = self.laid_name()?;
+        Some(match pad.net {
+            NetId::NONE => format!("Nothing goes to this pad in the schematic, so {track} cannot"),
+            net => format!(
+                "This pad is {}, the track is {track}. Joined, they would be a short circuit",
+                doc.net_shown(net)
+            ),
+        })
     }
 
     /// A track can also be pulled from one place to the next.
