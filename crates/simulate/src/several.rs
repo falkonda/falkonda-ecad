@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Parts whose units each have the model on their own, such as the two halves of a dual amplifier
 //! with the model of a single one. A subcircuit with one of it for each unit goes around them.
 

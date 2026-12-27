@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Finds where tracks need teardrops: copper that widens a track towards a pad, a via or a wider
 //! track. The points are the same as those of KiCad.
 

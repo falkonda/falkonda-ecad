@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What the checks need to know of each sheet, in an order that does not depend on the file.
 
 use ecad_geom::Pt;

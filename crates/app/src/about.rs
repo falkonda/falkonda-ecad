@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::input::Key;
+use crate::notices::Notices;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
 
@@ -13,10 +14,10 @@ const SAYS: [(&str, &str); 3] = [
          or later. It comes without any warranty.",
     ),
     (
-        "Built on the work of KiCad",
-        "It reads and writes KiCad's files and follows its rules, and the part libraries inside are \
-         by the KiCad library team (CC-BY-SA 4.0). Falkonda is a project of its own: it is not \
-         connected with the KiCad project, nor endorsed by it.",
+        "Built on the work of KiCad and others",
+        "Falkonda began as a port of KiCad. Large parts are made from the source of the KiCad Developers, \
+         and the part libraries inside are by the KiCad library team (CC-BY-SA 4.0). It is a project of \
+         its own now: not connected with the KiCad project, nor endorsed by it.",
     ),
 ];
 
@@ -29,11 +30,15 @@ impl App {
         self.palette = None;
         self.prefs_open = false;
         self.about_open = true;
+        self.notices = None;
     }
 
     pub(crate) fn show_about(&mut self, window: Area) {
         if !self.about_open {
             return;
+        }
+        if self.notices.is_some() {
+            return self.show_notices(window);
         }
         self.ui.covered = true;
         self.ui.fill(window, 0.0, Color::hex(0).fade(0.45));
@@ -67,6 +72,9 @@ impl App {
                 let used = self.ui.paragraph(rest, says, 20.0, text(theme::BODY, theme::TEXT));
                 rest.cut_top(used + 12.0);
             }
+        }
+        if self.ui.side_button("notices", foot.cut_left(150.0), "Notices of others") {
+            self.notices = Some(Notices::default());
         }
         close |= self.ui.main_button("Done", foot.cut_right(90.0));
         self.about_open = !close;

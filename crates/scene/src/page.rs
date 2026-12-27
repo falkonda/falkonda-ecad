@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Draws one page of a schematic. Follows the `Plot` functions of KiCad's schematic editor.
 
 use crate::sink::{Memory, Sink};

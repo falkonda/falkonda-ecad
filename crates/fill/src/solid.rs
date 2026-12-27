@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Fills one zone on one layer, in the same steps as KiCad's `fillCopperZone`.
 
 use crate::nearby::{Necks, connect};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Pushes tracks and vias out of the way of the line that is being routed or dragged.
 //!
 //! What gets pushed may be in the way of something else, so the pushed lines go on a stack and

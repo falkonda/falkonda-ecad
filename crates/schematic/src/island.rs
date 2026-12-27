@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What touches what on one sheet. Port of the first half of `CONNECTION_GRAPH`.
 
 use crate::area::Area;

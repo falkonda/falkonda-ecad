@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Zones that are not solid: crossed lines, or dots that only even out the plating.
 //!
 //! The patterns are made while the copper is shrunk by half its smallest width, so holes are

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Where a machine puts the parts. Follows KiCad's `place_file_exporter.cpp`.
 
 use crate::sorting::by_number;

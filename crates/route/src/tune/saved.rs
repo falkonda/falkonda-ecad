@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Shapes as KiCad keeps them in a board file: an item that names the tracks of the shape, and the
 //! way that the track had before. KiCad can change such a shape later.
 

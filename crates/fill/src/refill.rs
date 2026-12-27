@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Fills zones again where a zone next to them lost copper, so that they take over its place.
 
 use crate::islands::{Contacts, remove};

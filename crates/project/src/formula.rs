@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Formulas in texts, `@{(3 - 2) * 8}`. Port of KiCad's `text_eval`, without its functions for
 //! dates, random numbers and version control.
 

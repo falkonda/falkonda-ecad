@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! One Gerber file for each layer, which is what board houses make boards from.
 
 mod aperture;

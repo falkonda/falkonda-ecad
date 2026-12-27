@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! KiCad's file layout. This is a port of `KICAD_FORMAT::Prettify`, driven by the tree instead of
 //! by characters. Line breaks depend on the running column, so the quirks are kept on purpose:
 //! a file saved here has to be the same file, byte for byte, as one saved by KiCad.

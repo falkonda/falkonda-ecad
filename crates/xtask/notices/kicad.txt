@@ -1,0 +1,302 @@
+Falkonda began as a port of KiCad (https://www.kicad.org) to Rust. Large parts of it are translated from KiCad's
+source, or follow it closely, and were changed on the way, in 2026: the router, the design rules and
+checks, copper areas, teardrops, shapes and curves, nets, the checks of schematics, factory files, readers of other
+programs and of older files, the page frame, tables for simulation and more. The files say so in their first line.
+
+KiCad is free software under the GNU General Public License, version 3 or later, and so is Falkonda. The source of
+Falkonda is at https://github.com/roskuttan/falkonda.
+
+KiCad is a project of its own. It is not connected with Falkonda and does not endorse it.
+
+Copyright The KiCad Developers, named below. The parts of KiCad that were ported also name:
+
+Copyright (C) 1992-2010 Lorenzo Marcantonio
+Copyright (C) 1992-2011 Jean-Pierre Charras
+Copyright (C) 1992-2011 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 1992-2011 jean-pierre Charras <jean-pierre.charras@gipsa-lab.inpg.fr>
+Copyright (C) 1992-2012 Lorenzo Marcantonio, l.marcantonio@logossrl.com
+Copyright (C) 1992-2013 Jean-Pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 1992-2013 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 1992-2013 jp.charras at wanadoo.fr
+Copyright (C) 1992-2015 Jean-Pierre Charras <jean-pierre.charras@ujf-grenoble.fr>
+Copyright (C) 1992-2017 Jean_Pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 1992-2017 jp.charras at wanadoo.fr
+Copyright (C) 1992-2018 Jean-Pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 1992-2018 Jean-Pierre Charras jp.charras at wanadoo.fr
+Copyright (C) 1992-2018 Jean_Pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 1992-2018 jean-pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 1992-2018 jp.charras at wanadoo.fr
+Copyright (C) 2004 Jean-Pierre Charras, jaen-pierre.charras@gipsa-lab.inpg.com
+Copyright (C) 2004 Jean-Pierre Charras, jean-pierre.charras@gipsa-lab.inpg.fr
+Copyright (C) 2004 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2004-2015 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2004-2019 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2005 Michael Niedermayer <michaelni@gmx.at>
+Copyright (C) 2006 Jean-Pierre Charras, jaen-pierre.charras@gipsa-lab.inpg.com
+Copyright (C) 2007 Dick Hollenbeck, dick@softplc.com
+Copyright (C) 2007 Jean-Pierre Charras, jaen-pierre.charras@gipsa-lab.inpg.com
+Copyright (C) 2007 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2007 Michael Geselbracht, mgeselbracht3@gmail.com
+Copyright (C) 2007-2008 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2007-2010 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2007-2010 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2007-2011 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2007-2012 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2007-2013 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2007-2014 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2007-2015 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2007-2016 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2008 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2008-2011 Wayne Stambaugh <stambaughw@verizon.net>
+Copyright (C) 2008-2013 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2008-2014 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2008-2015 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2008-2015 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2008-2015 Wayne Stambaugh <stambaughw@verizon.net>
+Copyright (C) 2008-2018 Jean-Pierre Charras, jean-pierre.charras@ujf-grenoble.fr
+Copyright (C) 2009 Jean-Pierre Charras, jaen-pierre.charras@gipsa-lab.inpg.com
+Copyright (C) 2009 Jean-Pierre Charras, jean-pierre.charras at wanadoo.fr
+Copyright (C) 2009 Jean-Pierre Charras, jean-pierre.charras@inpg.fr
+Copyright (C) 2009 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2009 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2009 jean-pierre.charras@gipsa-lab.inpg.fr
+Copyright (C) 2009-2014 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2009-2014 Jerry Jacobs
+Copyright (C) 2009-2016 Wayne Stambaugh <stambaughw@verizon.net>
+Copyright (C) 2009-2018 Jean-Pierre Charras, jean-pierre.charras@ujf-grenoble.fr
+Copyright (C) 2009-2018 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2009-2019 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2010 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2010 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2010 Virtenio GmbH, Torsten Hueter, torsten.hueter <at> virtenio.de
+Copyright (C) 2010 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2010 vladimir uryvaev <vovanius@bk.ru>
+Copyright (C) 2010-2012 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2011 Jean-Pierre Charras, <jp.charras@wanadoo.fr>
+Copyright (C) 2011 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2011 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2011 Wayne Stambaugh <stambaughw@verizon.net>
+Copyright (C) 2011-2013 Lorenzo Marcantonio <l.marcantonio@logossrl.com>
+Copyright (C) 2012 CERN
+Copyright (C) 2012 Jean-Pierre Charras
+Copyright (C) 2012 Jean-Pierre Charras, jean-pierre.charras@ujf-grenoble.fr
+Copyright (C) 2012 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2012 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2012 Torsten Hueter, torstenhtr <at> gmx.de
+Copyright (C) 2012 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2012 Wayne Stambaugh <stambaughw@verizon.net>
+Copyright (C) 2012-2015 Jean-Pierre Charras, jean-pierre.charras@ujf-grenoble.fr
+Copyright (C) 2012-2016 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2013 CERN
+Copyright (C) 2013 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2013 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2013 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2013-2014 CERN
+Copyright (C) 2013-2014 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2013-2015 CERN
+Copyright (C) 2013-2015 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2013-2016 CERN
+Copyright (C) 2013-2016 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2013-2016 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2013-2016 Wayne Stambaugh <stambaughw@verizon.net>
+Copyright (C) 2013-2017 CERN
+Copyright (C) 2013-2017 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2013-2017 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2013-2019 CERN
+Copyright (C) 2013-2019 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2013-2020 CERN
+Copyright (C) 2013-2021 CERN
+Copyright (C) 2014 CERN
+Copyright (C) 2014 Dick Hollenbeck, dick@softplc.com
+Copyright (C) 2014 Henner Zeller <h.zeller@acm.org>
+Copyright (C) 2014 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2014 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2014-2015 CERN
+Copyright (C) 2014-2015 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2014-2017 CERN
+Copyright (C) 2014-2020 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2015 CERN
+Copyright (C) 2015 Chris Pavlina <pavlina.chris@gmail.com>
+Copyright (C) 2015 Jean-Pierre Charras, jaen-pierre.charras at wanadoo.fr
+Copyright (C) 2015 Jean-Pierre Charras, jaen-pierre.charras@gipsa-lab.inpg.com
+Copyright (C) 2015 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2015 Jean-Pierre Charras, jp.charras at wanoadoo.fr
+Copyright (C) 2015 Simon Richter
+Copyright (C) 2015 SoftPLC Corporation, Dick Hollenbeck <dick@softplc.com>
+Copyright (C) 2015 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2015-2016 Cirilo Bernardo <cirilo.bernardo@gmail.com>
+Copyright (C) 2015-2017 Chris Pavlina <pavlina.chris@gmail.com>
+Copyright (C) 2015-2019 CERN
+Copyright (C) 2015-2020 Cirilo Bernardo <cirilo.bernardo@gmail.com>
+Copyright (C) 2016 CERN
+Copyright (C) 2016 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2016 Mario Luzeiro <mrluzeiro@ua.pt>
+Copyright (C) 2016 Mark Roszko <mark.roszko@gmail.com>
+Copyright (C) 2016 Wayne Stambaugh, stambaughw@gmail.com
+Copyright (C) 2016-2018 CERN
+Copyright (C) 2016-2020 CERN
+Copyright (C) 2016-2022 CERN
+Copyright (C) 2016-2023 CERN
+Copyright (C) 2017 CERN
+Copyright (C) 2017 Chris Pavlina <pavlina.chris@gmail.com>
+Copyright (C) 2017 Cirilo Bernardo <cirilo.bernardo@gmail.com>
+Copyright (C) 2017 Erich S. Heinzle
+Copyright (C) 2017 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2017 Jean_Pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 2017 Michael Geselbracht, mgeselbracht3@gmail.com
+Copyright (C) 2017 Tibor 'Igor2' Palinkas
+Copyright (C) 2017 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2017 Wayne Stambaugh <stambaughw@verizon.net>
+Copyright (C) 2018 CERN
+Copyright (C) 2018 Jean-Pierre Charras jp.charras at wanadoo.fr
+Copyright (C) 2018 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2018 Jean-Pierre Charras, jp.charras at wandadoo.fr
+Copyright (C) 2018 Jean_Pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 2018 Wayne Stambaugh <stambaughw@gmail.com>
+Copyright (C) 2018 jp.charras at wanadoo.fr
+Copyright (C) 2018-2020 CERN
+Copyright (C) 2019 CERN
+Copyright (C) 2019 Ian McInerney <Ian.S.McInerney@ieee.org>
+Copyright (C) 2019 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2019 Jean-Pierre Charras, jp.charras@wanadoo.fr
+Copyright (C) 2019 Jean_Pierre Charras <jp.charras at wanadoo.fr>
+Copyright (C) 2019 Thomas Pointhuber <thomas.pointhuber@gmx.at>
+Copyright (C) 2019-2020 CERN
+Copyright (C) 2019-2020 Thomas Pointhuber <thomas.pointhuber@gmx.at>
+Copyright (C) 2020 CERN
+Copyright (C) 2020 Ian McInerney <ian.s.mcinerney at ieee dot org>
+Copyright (C) 2020 Ian McInerney <ian.s.mcinerney@ieee.org>
+Copyright (C) 2020 Jan Mrázek <email@honzamrazek.cz>
+Copyright (C) 2020 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2020 Jon Evans <jon@craftyjon.com>
+Copyright (C) 2020 Joshua Redstone redstone at gmail.com
+Copyright (C) 2020 Roberto Fernandez Bautista <roberto.fer.bau@gmail.com>
+Copyright (C) 2020 Thomas Pointhuber <thomas.pointhuber@gmx.at>
+Copyright (C) 2020-2021 CERN
+Copyright (C) 2020-2021 Thomas Pointhuber <thomas.pointhuber@gmx.at>
+Copyright (C) 2021 CERN
+Copyright (C) 2021 Jean-Pierre Charras, jp.charras at wanadoo.fr
+Copyright (C) 2021 Mikołaj Wielgus <wielgusmikolaj@gmail.com>
+Copyright (C) 2021 Ola Rinta-Koski
+Copyright (C) 2021 Ola Rinta-Koski <gitlab@rinta-koski.net>
+Copyright (C) 2021 Roberto Fernandez Bautista <roberto.fer.bau@gmail.com>
+Copyright (C) 2021 Thomas Pointhuber <thomas.pointhuber@gmx.at>
+Copyright (C) 2022 CERN
+Copyright (C) 2022 Fabien Corona f.corona<at>laposte.net
+Copyright (C) 2022 Jon Evans <jon@craftyjon.com>
+Copyright (C) 2022 Mikolaj Wielgus
+Copyright (C) 2022 Sylwester Kocjan <s.kocjan@o2.pl>
+Copyright (C) 2023 Alex Shvartzkop <dudesuchamazing@gmail.com>
+Copyright (C) 2023 CERN
+Copyright (C) 2023 CERN (www.cern.ch)
+Copyright (C) 2023 Ethan Chien <liangtie.qian@gmail.com>
+Copyright (C) 2023 Mark Roszko <mark.roszko@gmail.com>
+Copyright (C) 2023 Mike Williams, mike@mikebwilliams.com
+Copyright (C) 2024 Alex Shvartzkop <dudesuchamazing@gmail.com>
+Copyright (C) 2024 CERN
+Copyright (C) 2024 Fabien Corona f.corona<at>laposte.net
+Copyright (C) 2024 Jean-Pierre Charras
+Copyright (C) 2024 Jon Evans <jon@craftyjon.com>
+Copyright (C) 2024 Mike Williams <mike@mikebwilliams.com>
+Copyright (C) 2026 Krishna Swaroop <krishna.swaroop@pixxel.co.in>
+Copyright (C) CERN
+Copyright 2016-2017 CERN
+
+The authors of KiCad, from its file AUTHORS.txt:
+
+김랑기, 킴슨김랑기, Camille 019, minsu kim (0xGabriel), 109247019824, 2tama3, 3GO, Marcus A, Martin
+Aberg, YÜKSEL AÇIKGÖZ, Rohan Agrawal, Johannes Agricola, Erik Agsjö, Nabeel Ahmad, aimylios, Miguel Angel
+Ajo, alevtina-karashokova, Nicoara Alex, alexfanqi, Kuzemko Alexsandr, Martin d' Allens, Reza Almanda, Werner
+Almesberger, Shawn Anastasio, Collin Anderson, Tom Andrews, Andrzej.W, Subaru Arai, Mikael Arguedas,
+aris-kimi, arturo182, Mahsum Aslan, Ettore Atalan, Lachlan Audas, Jean-Noel Avila, Pascal Baerten, Konstantin
+Baranovskiy, Adolfo Jayme Barrientos, Roman Bashkov, Roberto Fernandez Bautista, Bahtiyar Bayram, Cirilo
+Bbernardo, Balint Kiss, John Beard, Michael Beardsworth, Markus Becker, Matthew Beckler, Konrad Beckmann,
+Eduardo Behr, Frank Bennett, Roman Beranek, Francois Berder, Martin Berglund, Gustav Bergquist, Cirilo
+Bernardo, Joël Bertrand, Harry Best, Andreas Beutling, Pablo Bianchi, Brian F. G. Bidulock, Marine
+Biologist, Heitor Pascoal de Bittencourt, Anton Blanchard, Radovan Blažek, Steve Bollinger, Blair Bonnett,
+Franck Bourdonnec, Carlo Bramini, Ignas Brašiškis, Hanna Breisand, Matthias Breithaupt, Stefan Brüns,
+BugRepellentExtraStrong, Andreas Buhr, Ryan Bunch, Emery Burhan, Scott Candey, Mustafa Selçuk ÇAVDAR,
+Ondřej Čertík, Phinitnan Chanasabaeng, Fabrizio Tappero, jean-pierre charras, Shivpratap Chauhan, David
+Chen, Dingzhong Chen, Jiajie Chen, Joseph Chen, Joseph Y. Chen, Alexey Chernov, Chuang Kai Chiao, Ethan
+Chien, Ji Yoon Choi, David Chorváth, kai chiao chuang, Ivan Chuba, Marco Ciampa, Massimo Cioce, CloverGit,
+CNLiuGuang, Marcus Comstedt, Diogo Condeco, Colin Cooper, Emile Cormier, Fabien Corona, Garth Corral, Sergio
+Costas, Kevin Cozens, CraftedNightmare, Dan Cross, Andrew D'Addesio, Martin d'Allens, Julian Daube, David
+Beinder, Greg Davill, Camille Delbegue, Djamel Dellaa, Okan Demir, Albin Dennevi, Troy Denton, Alexander
+Dewing, Julio Dias, Nguyen Van Dien, Yann Diorcet, Mark van Doesburg, Sadıkhan Doğdu, Temuri Doghonadze,
+Sašo Domadenik, Ben Dooks, Pavel Dovgalyuk, Andrew Downing, Jan Dubiec, Lucas Dumont, Mads Dyrmann, Gerd v.
+Egidy, Jean Philippe EIMER, Ben Ellis, Ahmed Elswah, Oleg Endo, José Jorge Enríquez, Oğuz Ersen, Damien
+Espitallier, Jon Evans, Evan Shultz, Paul LeoNerd Evens, Paul Ewing, Steven A. Falco, István Farkas,
+Fat-Zer, Julien FAUCHER, Andrey Fedorushkov, Julian Fellinger, ferdymercury, Joe Ferner, Chris Fiege, Brian
+Fiete, Thomas Figueroa, Gilbert J.M. Forkel, Vincenzo Fortunato, Benedikt Freisen, Jacque Fresco, Drew
+Fustini, Flórián Fuszkó, Ronnie Gaensli, Christian Gagneraud, Kamil Galik, Gallego Novato, Ben Gamari,
+Thomas Gambier, Ashutosh Gangwar, Alessandro Gatti, Zenn Geeraerts, Alex Gellen, Robert Antoni Buj Gelonch,
+Hal Gentz, Lucas Gerads, Davide Gerhard, Michael Geselbracht, Augusto Fraga Giachero, Rob Gilton, Giulio
+Girardi, Jarl Gjessing, Jeff Glass, Alexander Golubev, Hidemichi Gotou, Angus Gratton, Andrea Greco, Element
+Green, Mathias Grimmberger, Johan Grip, Michal Grzegorzek, WANG Guan, Liu Guang, Niki Guldbrand, Mert
+Gülsoy, Tanay Gupta, gurqja3810, Alexander Guy, Zoltan Gyarmati, Jonathan Haas, Trần Phi Hải, Mark
+Hämmerling, Stefan Hamminga, Ma Han, hanebefl, Scott Hanson, Ben Harris, Lukas F. Hartmann, Jakob Haufe,
+Aylons Hazzud, Marcel Hecko, Stefan Helmert, Hartmut Henkel, Henner Zeller, Brian Henning, Axel Henriksson,
+Diego Herranz, Marco Hess, Seth Hillbrand, Arend-Jan van Hilten, SUENAGA Hiroki, Tokita,  Hiroshi, Petri
+Hodju, CJ van der Hoeven, David Holdeman, Dick Hollenbeck, Laurens Holst, Yang Hongbo, Mario Hros, Hubert Hu,
+Josue Huaroto, Eli Hughes, Huibean, Matt Huszagh, José Ignacio, IkomaSo, Marco Inacio, Jose Ingnacio,
+Kinichiro Inoguchi, Fabián Inostroza, Evgeniy Ivanov, Vlad Ivanov, Andre Iwers, Aurabindo J, Hasan Jaafar,
+James Jackson, Jerry Jacobs, Christian Jacobsen, Michal Jahelka, Jakub Janek, Martin Janitschke, Jonathan
+Jara-Almonte, Jason Tan, jehunseo, jeong-sangwon, jeongsuAn, Jerry Jacobs, Zhuang Jiezhi, j.Kolod, Johannes
+Wilkens, Richard Jonsson, Franck Jullien, Uibeom Jung, Hildo Guillardi Júnior, boonchai k, Radek K, Eeli
+Kaikkonen, Stanislav Kaliuk, Mert Kalkancı, lajos kamocsay, Povilas Kanapickas, KaoruZenyouji, Mikhail
+Karpenko, Kerusey Karyu, Henrik Kauhanen, Michael Kavanagh, Krzysztof Kawa, Tom Keddie, Graham Keeth, Yury
+Khalyavin, Nguyễn Ngọc Khánh, Eldar Khayrullin, Georges Khaznadar, Gary Kim, kinichiro, Ingo Kletti,
+Kliment, Sylwester Kocjan, Gökhan Koçmarlı, Uli Köhler, Clemens Koller, Ricky From Hong Kong, Asuki Kono,
+Baranoviskiy Konstantin, Baranovskiy Konstantin, Vitan Košpenda, Milonas Kostas, Jakub Kozdon, Hajo Nils
+Krabbenhöft, Martin Kratoška, Andrej Krpic, Simon Kueppers, Martijn Kuipers, Eric Kuzmenko, Radek Kuznik,
+KwonHyeokbeom, Robbert Lagerweij, Toni Laiho, Mika Laitio, Floris Lambrechts, Dimitris Lampridis, Marco
+Langer, Kevin Lannen, Lao Zhu, lê văn lập, Denis Latyshev, J. Lavoie, Anton Lazarev, ludovic
+léau-mercier, Dag Lem, leonardokr, levanlap2502, Pinpang Liao, Alex Life, lifekidyeaa, Rigo Ligo, Jonatan
+Liljedahl, William Lin, Huanyin Liu, Alexis Lockwood, Magnus Lundmark, Lukas Heiligenbrunner, Lukasz
+Iwaszkiewicz, Alexander Lunev, Mário Luzeiro, Johannes Maibaum, Mateusz Majchrzycki, Rachel Mant, Lorenzo
+Marcantonio, Markus Bonk, Martin Dallens, Gabriel Martinez, Miklós Márton, Massimo, Marco Mattila, Simo
+Mattila, Steffen Mauch, Maurice, Kirill Mavreshko, Brian Mayton, Miles McCoo, Charles McDowell, Ian
+McInerney, Ian McKellar, Moses McKnight, Martin McNamara, Cameron McQuinn, Jacob Mealey, Ievgenii
+Meshcheriakov, Balázs Meskó, Eryk Michalak, Michal Jahelka, Dmitry Mikhirev, Mojca Miklavec Groenhuis,
+Ashley Mills, Michael Misirlis, Michail Misirlis, Christoph Moench-Tegeder, Peter Montgomery, Alejandro
+García Montoro, Tomás Mora, Pedro Moreira, Chris Morgan, Felix Morgner, Jan Mrázek, M.Scholz, Frank
+Muenstermann, Keisuke Nakao, Michael Narigon, Jon Neal, Neko Nekowazarashi, Bastian Neumann, Mathias Neumann,
+Bế Trọng Nghĩa, Kristian Nielsen, Petri Niemelä, Christoph Nieß, Tom Niesse, Christiaan Nieuwlaat,
+Daniil Nikolaev, Érico Nogueira, nopeppermint, Hajdu Norbert, Allan Nordhøy, Nox_firegalaxy, Triyan W.
+Nugroho, Henrik Nyberg, Kristoffer Ödmark, Edwin van den Oetelaar, Russell Oliver, Roman Ondráček, Jason
+Oster, Nick Østergaard, Ken Ovo, Frank Palazzolo, Karl Palsson, Sven Pauli, Matus Pavelek, Chris Pavlina,
+Petr Pazourek, pedrolinharesmoreira, Peng Peng, Francisco R. Pereira, Patrick Pereira, Jacobo Aragunde Perez,
+Jose Perez, Matthew Petroff, Daniel Petrovich, Johannes Pfister, Fabian Pflug, Christian Pfluger, brian
+piccioni, Filip Piękoś, Mathieu Pilato, Nicolas Planel, Paweł Płóciennik, Thomas Pointhuber, Carl
+Poirier, Reece R. Pollack, pominglee, pondahai, Alain Portal, Andrei Pozolotin, Antia Puentes, Heikki
+Pulkkinen, PurkkaKoodari, Zoltan Puskas, Morgan Quigley, Robert Burton, Michał Radziejewicz, Stefan De
+Raedemaeker, Barabas Raffai, Jarrett Rainier, Urja Rannikko, Alexander Rauth, Hendrik v. Raven, Joshua
+Redstone, Petter Reinholdtsen, Michele Renda, reniemarquet, Jean-Samuel Reynaud, Dmitry Rezvanov, Simon
+Richter, Christoph Riehl, Thiadmer Riemersma, Gregor Riepl, RigoLigoRLC, Ola Rinta-Koski, Lubomir Rintel,
+Jonas Rittershofer, Érico Rolim, Marcus A. Romer, José Ignacio Romero, Jose I Romero, Heiko Rosemann, Fabio
+Rossi, Mark Roszko, Ian Roth, Erwan Rouault, Huang Rui, Dhineshkumar S, Clément Saccoccio, J. Morio
+Sakaguchi, Milan Šalka, Iñigo Figuero Sanz, Kuba Sawulski, Simon Schaak, Ross Schlaikjer, Christian
+Schlüter, Julius Schmidt, Marvin Schmidt, Felix Schneider, Carsten Schoenert, Armin Schoisswohl, Simon
+Schubert, Karl SCHUH, Michal Schulz, Adrian Scripcă, Pradeepa Senanayake, Marco Serantoni, Rafael Serrano,
+Frank Severinsen, David Shah, Andrii Shelestov, Yang sheng, Cheng Sheng, Chetan Shinde, Alexander Shuklin,
+Alex Shvartzkop, Brian Sidebotham, Fernando Ferreira Silva, Paulo Henrique Silva, Rafael Silva, Guillaume
+Simard, Adam Simpkins, René Široký, Slawomir Siudym, Martin Sivak, Elias Sjögreen, Rihards Skuja, Dominik
+Sliwa, Kacper Słomiński, Ruben De Smet, Blake Smith, Dejan Smole, Ikoma So, Jan Sobków, Michal Sojka,
+Rafael Sokolowski, Vesa Solonen, Frank Sonnenberg, Ronald Sousa, Craig Southeren, Dr. Thomas Spindler, Wayne
+Stambaugh, Seppe Stas, Bernhard Stegmaier, Michael Steinberg, Marco Sterbik, Alexander Stock, Martin Stoilov,
+Jan Straka, Stuart Tyler Relyt, SubaruArai, Maciej Sumiński, Zhen Sun, Kuba Sunderland-Ober, Håvard Syslak,
+Build System, SYSUeric66, Grzegorz Szymaszek, Phạm Minh Tấn, taotieren, Fabrizio Tappero, Dimitris
+Tassopoulos, Nimish Telang, Martin Thierer, Karl Thorén, Lauritz Tieste, Ricky Tigg, Daniel Treffenstädt,
+Hans Henry von Tresckow, Salvador E. Tropea, Wellington Terumi Uemura, Uli Koehler, Vladimir Ur, Yutaro
+Urata, Yon Uriarte, Matthias Urlichs, Murat Ursavaş, Vladimir Uryvaev, Julie Vairai, Andrej Valek, Henri
+Valta, Dave Vandenbout, Fabio Varesano, Benjamin Vernoux, VicSanRoPe, Arnau Llovet Vidal, Riku Viitanen,
+Frank Villaro-Dixon, Mark Visser, Forrest Voight, Tormod Volden, Jan Vykydal, Bartek Wacławik, Johannes
+Wågen, Adam Wahab, Oliver Walters, Jonathan Warner, Dan Weatherill, Christian Weickhmann, Bevan Weiss, Simon
+Wells, Dominik Wernberger, Jan Wichmann, Bernhard M. Wiedemann, Mikołaj Wielgus, Bas Wijnen, Mike Williams,
+Nick Winters, Tomasz Włostowski, Adam Wolf, Andrzej Wolski, Céleste Wouters, Damian Wrobel, Andrew Wygle,
+VEDAT YAMAN, Jiaxun Yang, yangyangdaji, Robert Yates, Yegor Yefremov, Li Yidong, Kenta Yonekura, Youbao, Jeff
+Young, Tian Yunhao, YunJiSang, yurayko, Alexander Zakamaldin, ZbeeGin, Frank Zeeman, Karl Zeilhofer, Henner
+Zeller, Kevin Zheng, Eric Zhuang, Farkas G. Zoltán, Andrew Zonenberg, Nils VAN ZUIJLEN, Дмитрий
+Дёмин, Александр Закамалдин, 向阳阳, 撒景賢, 欠陥電気, 木 王, 郝弘毅,
+Damjan Prerad. See the git repository on GitLab for contributors:
+https://gitlab.com/kicad/code/kicad/-/graphs/master

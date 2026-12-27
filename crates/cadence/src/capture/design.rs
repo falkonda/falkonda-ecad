@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! A whole design or library as OrCAD Capture keeps it.
 
 use super::bytes::{Age, Bytes, Props};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Joining, cutting and growing, on top of Clipper2, the library KiCad uses.
 
 use crate::fracture::split_at_bridges;

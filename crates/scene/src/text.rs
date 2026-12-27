@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 use std::borrow::Cow;
 use crate::sink::Sink;
 use crate::{PageNames, Surface, TOLERANCE};

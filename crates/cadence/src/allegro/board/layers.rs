@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Which layer of ours each class and subclass is.
 
 use crate::allegro::blocks::{Block, LayerName, On};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The items the router works on, and branches of the board to try changes in.
 //!
 //! The first node holds the board. A branch only holds what was added to it and what it hides

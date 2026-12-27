@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Whether the board has what its schematic asks for: the same parts, with the same settings and
 //! fields, and each pad on the net of its pin.
 

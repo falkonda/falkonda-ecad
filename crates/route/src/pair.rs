@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The two lines of a differential pair, and how closely they keep together.
 
 use crate::chain::Chain;

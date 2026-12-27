@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Numbers with unit prefixes. In fields of a schematic `M` is mega and `m` milli. SPICE does not
 //! tell capitals from small letters: there `M` is milli, and mega is `Meg`.
 

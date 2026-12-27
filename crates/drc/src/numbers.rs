@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Numbers as KiCad writes them in its messages.
 
 /// What a number measures. A million of the units that boards count in make one of these.

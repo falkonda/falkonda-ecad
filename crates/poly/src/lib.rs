@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Polygon sets in whole nanometres: joining, cutting, growing, and turning round shapes into
 //! points. Every function gives the same points in the same order as KiCad 11, so fills, solder
 //! masks and Gerbers come out the same.

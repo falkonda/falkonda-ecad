@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Net chains: signals that go on in another net behind a resistor or another small part. Their
 //! length, what branches off from them, and whether there is copper for the current to return.
 

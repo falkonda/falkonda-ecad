@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! A run of straight lines and arcs, the shape of every track the router works on.
 
 use crate::seg::{Line, box_of, cross, distance, distance_sq, seg};

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Versions of a product: which parts each of them leaves out, and which have other values there.
 //! Capture keeps them with what it knows from the parts database.
 

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Guesses from the way of the mouse whether a track should start straight or diagonal.
 
 use crate::chain::Chain;

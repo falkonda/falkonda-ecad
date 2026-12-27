@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Puts shapes into the words of the Gerber format.
 
 use super::aperture::{Apertures, Kind, OutlineKind};

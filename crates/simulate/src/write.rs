@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Writes the lines of a part for a netlist. Port of KiCad's `SPICE_GENERATOR` and those that are
 //! based on it.
 

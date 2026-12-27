@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The parts that go on the board or into a parts list, with the units of one package put
 //! together. Port of KiCad's `NETLIST_EXPORTER_XML`, which is what a board is updated from.
 

@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Sorts as the C++ library that KiCad is built with, so that ties come out in the same order.
 
 /// Shorter lists are sorted in one go.

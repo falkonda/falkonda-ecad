@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! What zones leave free: gaps around pads that spokes join, and distances to everything else.
 //!
 //! The parts are collected in KiCad's order, because the points of the result depend on it.

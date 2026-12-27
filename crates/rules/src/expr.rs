@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! The language of rule conditions, such as `A.NetClass == 'HV' && B.Type != 'Zone'`.
 //!
 //! Follows KiCad's `LIBEVAL`, oddities included: `||` binds tighter than `&&`, and `!a == b` means

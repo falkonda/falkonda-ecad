@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Places where a pair can start or end, and ways from one to another.
 //!
 //! A gate is a point for each of the two lines, with the gap between them, and short leads that

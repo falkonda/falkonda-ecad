@@ -1,3 +1,4 @@
+// Made from KiCad's source and changed, 2026. Copyright The KiCad Developers, GPL-3.0-or-later; see NOTICES.txt.
 //! Which holes are drilled in which run, and with which tool. Follows KiCad's
 //! `drill_enumerator.cpp` and `gendrill_writer_base.cpp`.
 
