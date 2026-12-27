@@ -845,10 +845,12 @@ impl App {
         let open_at: HashSet<_> = found.iter().filter(is_pin).map(|f| (f.sheet, f.at)).collect();
         // KiCad wants a flag wherever power comes in through a connector. The step for the
         // schematic knows connectors, and tells which supplies nothing feeds.
+        // The open list has them all, so the count has them, too.
         let is_told = is_on_way && !self.checks.open;
+        let is_listed = self.checks.open;
         let is_open = |f: &&Finding| {
             let is_supply = f.kind == Kind::Page(OnPage::PowerPinNotDriven);
-            open_at.contains(&(f.sheet, f.at)) || (is_told && is_supply)
+            !is_listed && (open_at.contains(&(f.sheet, f.at)) || (is_told && is_supply))
         };
         let open = found.iter().filter(is_open).count();
         if found.len() == open && !self.checks.open {
