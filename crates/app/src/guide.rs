@@ -80,6 +80,12 @@ impl Guide {
         self.run.as_ref()
     }
 
+    /// Whether the course marks this pin for a part. With its middle there, the part would lie on the pin.
+    pub(crate) fn marks_place_beside(&self, at: Pt) -> bool {
+        let ask = self.run.as_ref().and_then(|r| r.ask.as_ref());
+        ask.is_some_and(|a| matches!(a.act, Do::Place(_)) && a.pin.is_some_and(|p| p.1 == at))
+    }
+
     pub fn is_asking(&self) -> bool {
         self.asked.is_some()
     }

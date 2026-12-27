@@ -347,7 +347,8 @@ impl App {
         };
         let i = own.iter().filter(|o| **o < i).count();
         let mut all = vec![
-            head(format!("step {} of {total}", i + 1)),
+            // The name of the course is in the bar and above the list of its tasks.
+            Piece::Head { title: String::new(), note: format!("Step {} of {total}", i + 1) },
             Piece::Progress(i, total),
             Piece::Title(task.title.clone()),
             Piece::Says(self.names().with_keys(&task.says)),

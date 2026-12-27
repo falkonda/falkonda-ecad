@@ -21,7 +21,7 @@ use ecad_geom::{Pt, Rect};
 use ecad_guide::{Level, Tip};
 use ecad_helper::join::{self, Slip};
 use ecad_scene::Source;
-use ecad_schematic::{Audience, Component, Design, Nets};
+use ecad_schematic::{Audience, Component, Design, Nets, natural_order};
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -220,9 +220,25 @@ pub(crate) fn renamed<A, B>(f: ecad_finding::Finding<A>, kind: B) -> ecad_findin
     }
 }
 
+/// The line that a finding has in the list: what it is about.
+fn name_of(f: &Finding) -> String {
+    let names: Vec<String> = f.items.iter().map(|n| plain::item(&n.name)).collect();
+    // Its item is the part alone, which may lack many pads.
+    let pin = f.message.strip_prefix("No pad found for pin ").and_then(|m| m.strip_suffix(" in schematic"));
+    match (pin, &names[..]) {
+        (Some(pin), [part]) => format!("{part}, no pad {}", pin.split(" (").next().unwrap_or(pin)),
+        (_, []) => f.message.clone(),
+        _ => names.join(", "),
+    }
+}
+
 impl Looked {
     fn sorted(mut self) -> Looked {
-        self.found.sort_by_key(|f| (Reverse(f.severity), f.kind.place(), f.sheet));
+        // Those of a kind go by name, so that a part is found in a long list.
+        let mut named: Vec<_> = self.found.into_iter().map(|f| (name_of(&f), f)).collect();
+        let place = |f: &Finding| (Reverse(f.severity), f.kind.place(), f.sheet);
+        named.sort_by(|(a, f), (b, g)| place(f).cmp(&place(g)).then_with(|| natural_order(a, b)));
+        self.found = named.into_iter().map(|(_, f)| f).collect();
         self
     }
 
@@ -895,8 +911,7 @@ impl App {
                 let few = if is_whole { group.len() } else { most };
                 for (i, f) in (from..).zip(&group[..few]) {
                     let is_shown = shown == Some(i);
-                    let names: Vec<String> = f.items.iter().map(|n| plain::item(&n.name)).collect();
-                    let names = if names.is_empty() { f.message.clone() } else { names.join(", ") };
+                    let names = name_of(f);
                     let wide = at.w - 44.0;
                     let (mut lines, mut help) = (vec![names], Vec::new());
                     if is_shown {

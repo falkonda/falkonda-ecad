@@ -23,6 +23,7 @@
 - The main jobs stand in a row below the bar, each with a list of all that belongs to it (`jobs.rs`, rules in DESIGN.md). The steps are not at the foot any more. "What I want" and "Try it out" (F11) are offered beside "Route all" and "Make the files".
 - Shift F8 (`whole.rs`) makes the whole board with `ecad_finish::build_with`, the engine of `ecad make`: numbers, footprints, places, ground, layers, tracks, check. It asks only for footprints that nobody can guess (one choice serves all of a kind) and, with the review of F8, for real problems. The board is drawn as it grows. Once the schematic is done and the board untouched, the line above the foot offers to place the parts, or both in one go.
 - Shift M (`lay.rs`) and `build_with` prepare the board with the same `ecad_finish::ready`: marked planes, number of layers, ground. Each layout is a whole board of its own that takes the place of the old one, so it is one step to undo.
+- A ring marks the pin that the next part, power symbol or wire goes to (`Ask::pin`, `Ask::gap`).
 - The first task of a course on an empty page shows at once (`begin_course_at_once`), without waiting for the board
   or the background. While a course runs, chips are not offered the parts around them: the course teaches those.
 - With the line above the foot closed, its main button stands between the jobs and the tools (`next_button`), always equally wide, and the tools never move.
