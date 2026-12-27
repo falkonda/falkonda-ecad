@@ -172,6 +172,32 @@ impl App {
         found
     }
 
+    /// The print of the side that is seen, if it is shown.
+    fn shown_print(&self) -> Option<Surface> {
+        let flipped = self.camera.flipped();
+        let print = Surface::Layer(if flipped { Layer::B_SILK } else { Layer::F_SILK });
+        self.doc.as_ref()?.paints(flipped).iter().any(|p| p.surface == print).then_some(print)
+    }
+
+    /// Whether something is printed at most `reach` pixels from there, and whether that is words.
+    fn on_print(&self, print: Surface, at: [f32; 2], reach: f32) -> [bool; 2] {
+        let Some(doc) = &self.doc else { return [false; 2] };
+        let [x, y] = self.camera.to_board(at.map(f64::from));
+        let reach = reach as f64 / self.camera.scale();
+        let mut found = [false; 2];
+        doc.index.near(&doc.scene, print, pt(round(x), round(y)), reach, |h| {
+            found[0] = true;
+            found[1] |= matches!(
+                doc.item(h.item).source,
+                Source::Text(_)
+                    | Source::TextBox(_)
+                    | Source::FootprintText { .. }
+                    | Source::FootprintTextBox { .. }
+            );
+        });
+        found
+    }
+
     fn track_labels(&self, out: &mut Vec<Label>) {
         let (Some(doc), Some(top)) = (&self.doc, self.top_copper()) else { return };
         let (scale, seen) = (self.camera.scale(), self.seen());
@@ -180,20 +206,23 @@ impl App {
         let screen = Area::new(0.0, 0.0, w, h);
         let selected: HashSet<Target> = doc.selection.iter().copied().collect();
         let least = (SMALLEST * k) as f64 / FILL / scale;
+        let print = self.shown_print();
+        let first = out.len();
+        let mut over_lines: Vec<Label> = Vec::new();
         for n in doc.wide_tracks.iter().take_while(|n| n.width as f64 >= least) {
             if !n.bounds.touches(&seen) {
                 continue;
             }
-            let t = &doc.board.tracks[n.index.0 as usize];
-            if t.layer != top {
+            let track = &doc.board.tracks[n.index.0 as usize];
+            if track.layer != top {
                 continue;
             }
-            let Some(size) = self.letter_size(t.width as f64 * scale * FILL) else { continue };
+            let Some(size) = self.letter_size(track.width as f64 * scale * FILL) else { continue };
             let on = |p: Pt| self.camera.to_screen([p.x as f64, p.y as f64]).map(|v| v as f32);
-            let Some((a, b)) = inside(on(t.start), on(t.end), screen) else { continue };
+            let Some((a, b)) = inside(on(track.start), on(track.end), screen) else { continue };
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let length = dx.hypot(dy);
-            let name = &*connected(short(doc.net_name(t.net)));
+            let name = &*connected(short(doc.net_name(track.net)));
             let item = doc.first_track + n.index.0;
             let moves = self.moving.as_ref().filter(|m| !m.copy);
             let is_moved = |items: &[u32]| items.binary_search(&item).is_ok();
@@ -208,18 +237,50 @@ impl App {
                 continue;
             }
             let along = upright([(dx / length) as f64, (dy / length) as f64]);
-            // Pads have names of their own, so stay off them.
+            // Pads have names of their own, so stay off them, and off what is printed.
             let half = width / 2.0 / length;
-            let place = [0.5, 0.25, 0.75].into_iter().find_map(|t| {
+            // Words have to stay readable. Lines are only crossed by the one name of a net.
+            let mut crossing = None;
+            let mut place = None;
+            for t in [0.5, 0.25, 0.75, 0.375, 0.625] {
                 if t < half || t > 1.0 - half {
-                    return None;
+                    continue;
                 }
                 let point = |t: f32| [a[0] + dx * t, a[1] + dy * t];
-                let free = [t - half, t, t + half].into_iter().all(|t| !self.on_pad(top, point(t)));
-                free.then(|| point(t))
-            });
+                let at = point(t);
+                // The next piece of the same track may begin right here.
+                let is_told = out[first..]
+                    .iter()
+                    .any(|l| l.net == track.net && (l.at[0] - at[0]).hypot(l.at[1] - at[1]) < 1.5 * width);
+                if is_told || [t - half, t, t + half].into_iter().any(|t| self.on_pad(top, point(t))) {
+                    continue;
+                }
+                let steps = (width / size).ceil().max(2.0);
+                let letters = (0..=steps as u32).map(|i| t - half + 2.0 * half * i as f32 / steps);
+                let [any, words] = print.map_or([false; 2], |p| {
+                    letters.fold([false; 2], |[any, words], t| {
+                        let on = self.on_print(p, point(t), 0.6 * size);
+                        [any || on[0], words || on[1]]
+                    })
+                });
+                if !any {
+                    place = Some(at);
+                    break;
+                }
+                if !words && crossing.is_none() {
+                    crossing = Some(at);
+                }
+            }
+            let label = |at| Label { at, along, text: name.to_owned(), size, net: track.net, lit, bare: false };
             if let Some(at) = place {
-                out.push(Label { at, along, text: name.to_owned(), size, net: t.net, lit, bare: false });
+                out.push(label(at));
+            } else if let Some(at) = crossing {
+                over_lines.push(label(at));
+            }
+        }
+        for l in over_lines {
+            if out[first..].iter().all(|o| o.net != l.net) {
+                out.push(l);
             }
         }
     }

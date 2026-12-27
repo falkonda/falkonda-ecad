@@ -122,6 +122,7 @@ pub mod text;
 pub mod theme;
 mod trial;
 pub mod ui;
+mod unread;
 pub mod update;
 mod usual;
 mod variants;

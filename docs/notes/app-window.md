@@ -61,4 +61,8 @@
 - An area or filled shape that is being drawn has its outline on top of everything (`sketch_mark`), as the thin edge of the picture is lost on copper. Only tools that may draw on any layer list all layers.
 - The row of steps gives way in two stages (`jobs::Fit`): first the arrows go and the names move together, and only below about 700 points the names of the other steps.
 - The smallest window is 720 × 480 points (`window.rs`): look at each dialog there. What needs more scrolls between a title and buttons that stay (`Ui::begin_list` with `scrolled`, as in Preferences). Tab and the arrow keys also reach what is scrolled away, and the list follows (`Ui::focus_on`); a window that covers the design must be in `App::steps`, or Tab does nothing in it.
+- Why a file could not be opened or saved is said in plain words (`unread.rs`), never as the reader or the system puts it. A failed save also says that the changes are still there and what to do.
+- "None found" is only said of the board as it is now: until the new check is done the list says that it looks again (`App::is_behind`).
+- What a part keeps free (around an antenna) is drawn up to the board's edge only, as a line out there looks like stray copper (`edges.rs`). Names on tracks keep off printed words (`labels.rs`).
+- The panel for the layers does not count connections: the layouts count those of the ground area too, and two numbers look like a mistake.
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.

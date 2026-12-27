@@ -1,6 +1,7 @@
 //! A program that ends in the middle of the work.
 
 use crate::person::Person;
+use ecad_app::app::Command as Do;
 use ecad_app::document::Document;
 use ecad_app::input::Key;
 use ecad_app::question::{Next, Question};
@@ -210,4 +211,24 @@ fn lost_work_can_wait_or_go() {
     assert_eq!(lost.len(), 1);
     assert_eq!(lost[0].age(), "less than a minute ago");
     let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_failed_save_says_why_and_keeps_the_changes() {
+    let (mut p, path) = Person::with_both("gone");
+    p.changes_both();
+    let folder = path.parent().unwrap();
+    let away = folder.with_extension("away");
+    std::fs::rename(folder, &away).unwrap();
+    p.app.run(Do::Save);
+    p.wait(0.1);
+    let said = p.app.notice.as_ref().unwrap();
+    assert!(said.error && said.text.contains("its folder is not there any more"), "{}", said.text);
+    assert!(p.app.is_unsaved());
+
+    // Once the folder is back, the same step saves.
+    std::fs::rename(&away, folder).unwrap();
+    p.app.run(Do::Save);
+    p.wait(0.1);
+    assert!(!p.app.notice.as_ref().unwrap().error && !p.app.is_unsaved());
 }
