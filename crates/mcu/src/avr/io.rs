@@ -306,7 +306,7 @@ impl Avr {
             }
         }
         // The moment at which a pin changed.
-        if edge(8 - 8).is_some_and(|e| e == has(self.timers[1].control[1], 6)) {
+        if edge(0).is_some_and(|e| e == has(self.timers[1].control[1], 6)) {
             self.settle_timers(at);
             self.timers[1].capture = self.timers[1].count;
             self.raise(reason::CAPTURE);

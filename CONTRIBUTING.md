@@ -46,6 +46,7 @@ cargo run --release -p ecad-cli -- help                 # the command `ecad`
 cargo test -p ecad-board     # one crate at a time
 ```
 
+GitHub runs clippy and all tests on each pull request.
 A change should bring a test that would have caught the bug, or that shows the feature works.
 
 Don't run `cargo fmt` on the whole repository: some files are laid out by hand. Format one crate, and only where its
