@@ -181,7 +181,7 @@ impl Document {
             .filter_map(|(i, p)| {
                 Some(Link {
                     label: p.number.clone(),
-                    note: self.net_shown(p.net),
+                    note: seen_from(fp.reference(), self.net_name(p.net), self.pads_on(p.net)),
                     target: Goal::Here(Target::Item(self.pad_item(f, i as u32)?)),
                 })
             })
@@ -194,6 +194,17 @@ impl Document {
             links,
             ..Facts::default()
         }
+    }
+
+    /// The pads on a net, with their parts.
+    fn pads_on(&self, n: NetId) -> impl Iterator<Item = (String, String)> + '_ {
+        self.net_items(n).iter().filter_map(|&i| match self.item(i).source {
+            Source::Pad { footprint, pad } => {
+                let fp = &self.board.footprints[footprint as usize];
+                Some((fp.reference().to_owned(), fp.pads[pad as usize].number.clone()))
+            }
+            _ => None,
+        })
     }
 
     fn net_facts(&self, n: NetId, unit: Unit) -> Facts {
@@ -462,6 +473,24 @@ pub(crate) fn connected(net: &str) -> Cow<'_, str> {
     format!("{part} pin {name}{pad}").into()
 }
 
+/// What a pin of the part `own` is joined to. A net that has its name from this very part says nothing
+/// there, so the other end is named instead. `all` are the pins on the net, with their parts.
+pub(crate) fn seen_from(own: &str, net: &str, all: impl Iterator<Item = (String, String)>) -> String {
+    let is_own = net.rsplit_once("Net-(").is_some_and(|(_, n)| {
+        n.strip_prefix(own).is_some_and(|rest| rest.starts_with('-'))
+    });
+    if !is_own {
+        return connected(net).into_owned();
+    }
+    let mut others: Vec<_> = all.filter(|p| p.0 != own && !p.0.starts_with('#')).collect();
+    others.sort_by(|a, b| ecad_schematic::natural_order(&a.0, &b.0));
+    match &others[..] {
+        [] => connected(net).into_owned(),
+        [(part, pin)] => format!("{part} pin {pin}"),
+        [(part, pin), more @ ..] => format!("{part} pin {pin} and {} more", more.len()),
+    }
+}
+
 pub(crate) fn degrees(a: f64) -> String {
     let s = format!("{:.2}", a.rem_euclid(360.0));
     format!("{}°", s.trim_end_matches('0').trim_end_matches('.'))
@@ -486,6 +515,19 @@ mod tests {
         for (name, words) in shown {
             assert_eq!(connected(name), words);
         }
+    }
+
+    #[test]
+    fn a_net_named_after_the_part_itself_tells_the_other_end() {
+        let pins = |all: &[(&str, &str)]| {
+            all.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect::<Vec<_>>().into_iter()
+        };
+        let two = [("R8", "1"), ("D10", "K"), ("D9", "K")];
+        assert_eq!(seen_from("R8", "Net-(R8-Pad1)", pins(&two)), "D9 pin K and 1 more");
+        assert_eq!(seen_from("R8", "Net-(R8-Pad1)", pins(&two[..2])), "D10 pin K");
+        assert_eq!(seen_from("D9", "Net-(R8-Pad1)", pins(&two)), "R8 pin 1");
+        assert_eq!(seen_from("R8", "GND", pins(&two)), "GND");
+        assert_eq!(seen_from("R8", "Net-(R8-Pad1)", pins(&two[..1])), "R8 pin 1");
     }
 
     #[test]
