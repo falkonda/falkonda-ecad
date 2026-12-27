@@ -4,7 +4,7 @@ Falkonda runs on Linux. Windows and macOS have never been tried.
 
 ## Download
 
-[**Download Falkonda for Linux**](https://github.com/roskuttan/falkonda/releases/latest/download/ecad-linux.tar.xz)
+[**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
 (about 47 MB, for 64-bit PCs with a system from 2018 or newer)
 
 1. Unpack the file.
@@ -28,8 +28,8 @@ sudo apt install build-essential pkg-config libasound2-dev
 Then, in about 10 minutes on 4 cores:
 
 ```sh
-git clone https://github.com/roskuttan/falkonda
-cd falkonda
+git clone https://github.com/falkonda/falkonda-ecad
+cd falkonda-ecad
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 cargo build --release -p ecad-app -p ecad-cli
 target/release/ecad-app
@@ -44,7 +44,7 @@ export PATH="$PWD/target/release:$PATH"
 ## If it does not start
 
 It says why, and keeps that in `~/.local/state/ecad/problem.txt`.
-[Send it to us](https://github.com/roskuttan/falkonda/issues/new/choose) with a word on what you did.
+[Send it to us](https://github.com/falkonda/falkonda-ecad/issues/new/choose) with a word on what you did.
 
 If it names `libxkbcommon-x11.so`, that library is missing. On Ubuntu or Debian:
 `sudo apt install libxkbcommon-x11-0`.

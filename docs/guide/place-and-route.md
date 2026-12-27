@@ -43,7 +43,7 @@ If something cannot be kept, the check says so and why.
 
 ## Why is it like this?
 
-![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-here.webp)
+![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-this-chip.webp)
 
 Point at a part, a track or a via and press `?`. Or ask with a command:
 

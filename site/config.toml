@@ -1,7 +1,7 @@
 # The website, built by `cargo run -p xtask -- site`. The guide comes from docs/ and is added there.
 # When the repository or the website moves, change `base_url` and `repository` here. GitHub forwards the links
 # to the old repository that stand in the README and the guide; change those when there is time.
-base_url = "https://roskuttan.github.io/falkonda"
+base_url = "https://falkonda.github.io/falkonda-ecad"
 title = "Falkonda"
 description = "Draw the schematic. Falkonda places the parts, lays the tracks, checks the board and runs it on your screen. Free and open source."
 default_language = "en"
@@ -13,4 +13,4 @@ generate_feeds = false
 github_alerts = true
 
 [extra]
-repository = "https://github.com/roskuttan/falkonda"
+repository = "https://github.com/falkonda/falkonda-ecad"
