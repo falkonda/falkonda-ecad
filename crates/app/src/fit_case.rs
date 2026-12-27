@@ -17,6 +17,7 @@ use ecad_roles::{Kind, Roles};
 use ecad_sexpr::NodeId;
 
 const LABEL: &str = "Fit the board to its case";
+const DONE: &str = "The board fits its case now. Save it, and the case follows";
 /// Sizes that differ by less than this are the same, in millimetres.
 const SAME: f64 = 0.005;
 
@@ -284,7 +285,7 @@ impl App {
         let Some(doc) = &mut self.doc else { return Ok(()) };
         let ways = ways(doc, edge.and_then(|new| new.paths.first()).map(Path::bounds), order);
         if let Some(new) = edge {
-            doc.change(LABEL, |e| draw(e, new).map(|(nodes, _)| Some(nodes)))?;
+            doc.change(LABEL, |e| draw(e, new).map(|_| Some(Vec::new())))?;
         }
         let mut along = edge.is_some();
         for (by, nodes) in ways {
@@ -295,9 +296,12 @@ impl App {
             self.after_change();
         }
         self.write_places(LABEL, places, along);
+        if let Some(all) = self.doc.as_ref().map(|d| d.outline()).filter(|_| edge.is_some()) {
+            self.camera.fly(all, self.insets(), 1.0);
+        }
         let Some(doc) = &self.doc else { return Ok(()) };
         if ecad_finish::is_open(&doc.board) {
-            self.tell("The board has the size for its case".to_owned(), false);
+            self.tell(DONE.to_owned(), false);
             return Ok(());
         }
         let out: Vec<NodeId> =
@@ -316,14 +320,13 @@ impl App {
         let (stay, go): (Vec<_>, Vec<_>) = all.partition(|(_, f)| f.locked);
         let locked: Vec<String> = stay.iter().map(|(_, f)| f.reference().to_owned()).collect();
         let go: Vec<Target> = go.iter().map(|(i, _)| Target::Part(*i as u32)).collect();
-        if !go.is_empty() {
+        let is_placing = !go.is_empty();
+        if is_placing {
             self.select(go);
             self.place_all();
         }
         match &*locked {
-            [] if edge.is_some() => {
-                self.tell("The board has the size for its case".to_owned(), false)
-            }
+            [] if along && !is_placing => self.tell(DONE.to_owned(), false),
             [] => {}
             all => {
                 let (is, it) = if all.len() == 1 { ("is", "it") } else { ("are", "them") };
