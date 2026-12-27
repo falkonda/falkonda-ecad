@@ -668,7 +668,7 @@ impl App {
                 inner.cut_left(14.0 * s.depth.min(6) as f32);
                 let style = text(theme::BODY, ink);
                 let style = if shown { style.semibold() } else { style };
-                ui.text(inner, Side::Left, &s.own_name, style);
+                ui.text(inner, Side::Left, pages.sheet_name(i), style);
                 if r.clicked {
                     go = Some(i);
                 }
