@@ -21,7 +21,7 @@ jobs:
       ZIG: 0.17.1
       ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: The tag is the version in Cargo.toml
         if: github.ref_type == 'tag'
         run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
@@ -35,7 +35,7 @@ jobs:
           rustup target add x86_64-unknown-linux-gnu
           cargo install cargo-zigbuild --version 0.25.1 --locked
       - run: cargo run -p xtask --locked -- linux-download
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: target/linux-download/ecad-linux.tar.xz
@@ -54,13 +54,13 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: "{linux,windows}"
           path: files
           merge-multiple: true
       # Lets anyone check that a file was built here, from this source: gh attestation verify FILE -R OWNER/REPOSITORY
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: files/*
       - run: |

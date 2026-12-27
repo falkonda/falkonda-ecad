@@ -8,6 +8,7 @@
   Read it, then publish it by hand. Tags of versions can't be moved or deleted.
 - Only GitHub's own actions (`actions/...`) are used; other programs are fetched by version, with their checksum
   where there is one.
-- `dependabot.yml` asks for newer libraries once a month, for security holes at once.
+- `dependabot.yml` asks for newer libraries once a month, small steps only, and for security holes at once. Green checks
+  are not enough to merge one: look in the notes why a version is pinned (`clipper2-rust` must stay at 2.0.0).
 - Pages that all repositories share (security, help, conduct, the page of the organization) are in the repository
   `.github` of the organization.
