@@ -4,7 +4,7 @@
 
 use crate::problem::{Part, PinShape, Problem};
 use ecad_congest::Layout;
-use ecad_geom::{Nm, Pt};
+use ecad_geom::{Nm, Pt, Rect};
 use ecad_roles::Kind;
 
 /// What it costs, in millimetres of track, if two pads of a net cover each other.
@@ -56,7 +56,15 @@ pub(crate) fn throughs(parts: &[Part], layout: &Layout, pins_of: &[Vec<u32>], ow
         }
     }
     for (chip, pins) in signals.into_iter().enumerate() {
-        if parts[chip].kind != Kind::Chip || parts[chip].pads.len() < FIELD || !has_field(&parts[chip]) || pins.is_empty() {
+        if parts[chip].kind != Kind::Chip || parts[chip].pads.len() < FIELD || !has_field(&parts[chip]) {
+            continue;
+        }
+        // The two rows at each side get out between the others on their own side of the board.
+        let r = parts[chip].shapes[0].copper;
+        let pitch = (r.size().0 as f64 * r.size().1 as f64 / parts[chip].pads.len() as f64).sqrt();
+        let is_inside = |p: &u32| from_side(parts[chip].shapes[0].pins[*p as usize].at, &r) > 1.8 * pitch;
+        let pins: Vec<u32> = pins.into_iter().filter(is_inside).collect();
+        if pins.is_empty() {
             continue;
         }
         let small = |&i: &usize| i != chip && parts[i].kind.is_passive() && (1..=4).contains(&parts[i].pads.len()) && can_face(chip, i);
@@ -65,14 +73,17 @@ pub(crate) fn throughs(parts: &[Part], layout: &Layout, pins_of: &[Vec<u32>], ow
     out
 }
 
+/// How far a point is from the nearest side of a box.
+fn from_side(at: Pt, r: &Rect) -> f64 {
+    let near = [at.x - r.min.x, r.max.x - at.x, at.y - r.min.y, r.max.y - at.y];
+    f64::from(near.into_iter().min().unwrap_or(0))
+}
+
 /// Whether many pins of a chip are far from its sides.
 pub(crate) fn has_field(p: &Part) -> bool {
     let (pins, r) = (&p.shapes[0].pins, p.shapes[0].copper);
     let deep = r.size().0.min(r.size().1) as f64 / 5.0;
-    let is_inside = |q: &&PinShape| {
-        let near = [q.at.x - r.min.x, r.max.x - q.at.x, q.at.y - r.min.y, r.max.y - q.at.y];
-        f64::from(near.into_iter().min().unwrap_or(0)) > deep
-    };
+    let is_inside = |q: &&PinShape| from_side(q.at, &r) > deep;
     pins.iter().filter(is_inside).count() * 5 > pins.len()
 }
 

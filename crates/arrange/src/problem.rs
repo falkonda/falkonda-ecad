@@ -1221,7 +1221,7 @@ mod tests {
         let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 0.1 && (a[1] - b[1]).abs() < 0.1;
         let all: Vec<_> = [30.0, 19.0, 12.0].into_iter().map(widths).collect();
         let (plenty, some, none) = (all[0], all[1], all[2]);
-        assert!(plenty[0] > none[0] + 1.0 && plenty[1] > none[1] + 0.2, "{all:?}");
+        assert!(plenty[0] > none[0] + 1.0 && plenty[1] > none[1] + 0.15, "{all:?}");
         assert!(near(some, [plenty[0], none[1]]), "{all:?}");
     }
 }
