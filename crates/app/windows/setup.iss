@@ -28,6 +28,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 Compression=lzma2/max
 SolidCompression=yes
+; Both programs hold the same libraries. With room for a whole one, these are packed only once.
+LZMADictionarySize=262144
+LZMAUseSeparateProcess=yes
 WizardStyle=modern
 ChangesAssociations=yes
 ChangesEnvironment=yes

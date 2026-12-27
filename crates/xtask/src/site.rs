@@ -163,14 +163,19 @@ fn point(link: &str, from: &Page, pages: &[Page], base: &str, repository: &str) 
     let mut to = if let Some(page) = pages.iter().find(|p| Some(p.source.as_path()) == inside) {
         format!("@/docs/{}.md", page.name())
     } else if inside.is_some_and(|i| i.starts_with("pictures")) {
-        format!("{base}/{}", inside.unwrap_or(&target).display())
+        format!("{base}/{}", web(inside.unwrap_or(&target)))
     } else {
-        format!("{repository}/blob/main/{}", target.display())
+        format!("{repository}/blob/main/{}", web(&target))
     };
     if let Some(anchor) = anchor {
         write!(to, "#{anchor}").expect("text can be written");
     }
     to
+}
+
+/// A path as it is in an address, also when the website is made on Windows.
+fn web(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 fn copy(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {

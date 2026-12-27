@@ -13,8 +13,6 @@ use std::time::Duration;
 fn start(name: &str) -> (Person, PathBuf) {
     let temp = dunce::canonicalize(std::env::temp_dir()).unwrap();
     let dir = temp.join(format!("ecad-bring-{name}-{}", std::process::id()));
-    let temp = dunce::canonicalize(std::env::temp_dir()).unwrap();
-    let dir = temp.join(format!("ecad-bring-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("Old")).unwrap();
     let mut p = Person { app: App::new([1200, 800], 1.0, Arc::new(|| {})), now: 0.0 };

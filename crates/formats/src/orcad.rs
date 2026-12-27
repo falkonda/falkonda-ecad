@@ -114,7 +114,9 @@ mod tests {
         let project = b"(ExpressProject \"x\" (Folder \"Resources\" (File \".\\gone.dsn\")\n\
             (File \"C:\\work\\old place\\main.dsn\" (Type \"Schematic Design\"))))";
         assert!(is_project(project) && !is_project(b"(kicad_pcb"));
-        assert_eq!(schematic_of(&folder, project), Some(folder.join("Main.DSN")));
+        // Windows takes either way to write its name.
+        let real = |f: PathBuf| dunce::canonicalize(f).unwrap();
+        assert_eq!(schematic_of(&folder, project).map(real), Some(real(folder.join("Main.DSN"))));
         assert_eq!(schematic_of(&folder.join("allegro"), project), None);
         // Files of others with these endings.
         fs::write(folder.join("allegro/Main.brd"), "a board").unwrap();

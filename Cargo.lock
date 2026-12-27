@@ -1887,6 +1887,7 @@ dependencies = [
 name = "ecad-simulate"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "ecad-library",
  "ecad-project",
  "ecad-schematic",
