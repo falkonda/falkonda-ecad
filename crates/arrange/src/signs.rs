@@ -37,8 +37,9 @@ const LONGEST: [usize; 2] = [12, 12];
 const PITCH: f64 = 1.9 * MM as f64;
 /// How much room words at pins take outside the courtyard of their part.
 const HIGH: Nm = 800_000;
-/// The same for the word of a lamp, and how wide a letter of it is.
-const HIGH_AT_LAMPS: Nm = 1_000_000;
+/// The same for the word of a lamp or button. With less, it is as near to the next lamp and could be its word.
+const HIGH_AT_LAMPS: Nm = 1_500_000;
+/// How wide a letter of it is.
 const LETTER: Nm = 800_000;
 /// Parts with more pins have a sheet of paper that tells what they are.
 const MANY: usize = 40;
@@ -353,14 +354,14 @@ pub(crate) fn rows(board: &Board, roles: &Roles) -> HashMap<NodeId, Rect> {
     out
 }
 
-/// How long the words at lamps are.
+/// How long the words at lamps and buttons are, that need room beside them.
 pub(crate) fn lamps(board: &Board, roles: &Roles) -> HashMap<NodeId, Nm> {
-    let is_lamp: HashSet<NodeId> = board.footprints.iter().zip(&roles.parts).filter(|(_, r)| r.kind == Kind::Led).map(|(f, _)| f.node).collect();
+    let is_lamp: HashSet<NodeId> = board.footprints.iter().zip(&roles.parts).filter(|(_, r)| matches!(r.kind, Kind::Led | Kind::Switch)).map(|(f, _)| f.node).collect();
     let all = signs(board, roles).into_iter().filter(|s| is_lamp.contains(&s.part) && s.pins.is_empty());
     all.filter_map(|s| Some((s.part, s.title?.chars().count() as Nm * LETTER + LETTER))).collect()
 }
 
-/// The room for the word of a lamp, along its long side.
+/// The room for the word of a lamp or button, along its long side.
 pub(crate) fn lamp_room(long: Nm, yard: &Rect) -> Rect {
     let (w, h) = yard.size();
     let half = |of: i64| (of.max(i64::from(long)) / 2) as Nm;

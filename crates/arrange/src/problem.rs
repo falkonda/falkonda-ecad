@@ -989,7 +989,7 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
             first.bounds[side] = first.bounds[side].union(room);
             first.extent = first.extent.union(room);
         }
-        if let Some(&long) = lamps.get(&f.node).filter(|_| base == 0.0 && !is_fixed) {
+        if let Some(&long) = lamps.get(&f.node).filter(|_| base == 0.0 && !is_fixed && front.is_none()) {
             let room = crate::signs::lamp_room(long, &first.bounds[side]);
             first.boxes[side].push(room);
             first.bounds[side] = first.bounds[side].union(room);
