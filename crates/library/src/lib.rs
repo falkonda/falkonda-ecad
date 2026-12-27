@@ -20,6 +20,7 @@ pub mod search;
 mod skim;
 mod symbols;
 mod table;
+pub mod usual;
 
 pub use facts::{Fact, Facts, facts, facts_of};
 pub use footprints::Footprint;

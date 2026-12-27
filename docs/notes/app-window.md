@@ -50,6 +50,7 @@
 - The chooser shows the picture first and compares pins with pads afterwards (`Chooser::check`), as reading the footprints takes seconds the first time.
 - Words on a page that are too small to read fade (`Ink::is_words`, `fades` in `shapes.wgsl` and `soft.rs`). Lines keep their least width.
 - The chooser calls the usual parts by plain names (`usual::plain_name`), with the name in the library beside them. Who chose KiCad's keys and names sees only those.
+- A plain word brings the usual part first (`ecad_library::usual::USUAL`: "button", "usb c", "esp32", "terminal block"), only what the design has already comes before it. A test looks that each of them exists. Order numbers among the keywords count for our own parts only, as KiCad uses keywords for the chip inside a module.
 - The empty search begins with `search::FIRST`: the way from the first part to the files. While the libraries are read, the chosen usual part is lit already, Escape drops it and another click replaces it (`App::awaited_part`).
 - New wires keep off the edges of symbols (`ecad_schematic::kept_free`), except those where pins end.
 - A net that nobody named reads as its pin wherever a person sees it: "D1 pin A", not `Net-(D1-A)`, and "IN", not "/IN" (`facts::connected`, `Document::net_shown`). `net_name` stays the name in the file, for looking up and for fields.
@@ -65,7 +66,7 @@
 - "None found" is only said of the board as it is now: until the new check is done the list says that it looks again (`App::is_behind`).
 - What a part keeps free (around an antenna) is drawn up to the board's edge only, as a line out there looks like stray copper (`edges.rs`). Names on tracks keep off printed words (`labels.rs`).
 - The panel for the layers does not count connections: the layouts count those of the ground area too, and two numbers look like a mistake.
-- Errors that the electrical check finds in the schematic are tips of its step, so it has no tick while there are some (`mistakes_on_page` in `checks.rs`, `Path::checked_on_page`). Those that the guide finds itself, such as open pins, are left to it. The words of a tip come from `says_of`, not from KiCad.
+- Errors that the electrical check finds in the schematic are tips of its step, so it has no tick while there are some (`mistakes_on_page` in `checks.rs`, `Path::checked_on_page`). Those that the guide finds itself, such as open pins, are left to it. The words of a tip come from `says_of`, not from KiCad. Where a rule has a size, `size_words` tells it in the open mistake as well.
 - The file of a sheet opens the whole design at that sheet (`whole_of` in `project.rs`): a project in its folder or up to two above has to lead to it. A sheet with a `.kicad_pro` of its own name stays alone.
 - A card of a layout is called by what it is best at (`strengths` in `lay.rs`: Best, Smallest, Shortest tracks, Fewest vias), and only then by its size, as several often have the same. One that looks like another (every pad within 0.3 mm) is not offered (`looks_like`).
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.

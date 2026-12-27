@@ -1281,7 +1281,7 @@ impl App {
             self.tell(format!("There are no parts yet. {} places one", self.keys_for(Part)), false);
             return true;
         }
-        if !matches!(command, Route | Arrange | Fill | Make | Space | Simulate | Analyzer | Signals) || self.in_space() {
+        if !matches!(command, Route | Arrange | Fill | Make | Space | Simulate | Live | Analyzer | Signals) || self.in_space() {
             return false;
         }
         let Some(board) = self.halves().find(|d| !d.is_schematic()) else { return false };
@@ -1890,6 +1890,9 @@ impl App {
         // What a finished board does is asked for from its pages, too.
         use Command::{Analyzer, Live, Signals, Simulate};
         if self.on_schematic() && matches!(command, Simulate | Live | Analyzer | Signals) {
+            if self.lacks_something(command) {
+                return;
+            }
             return match self.what_lacks(crate::jobs::Does::Run(command)) {
                 Some(why) => self.tell(why.to_owned(), false),
                 None => self.do_next(command),
