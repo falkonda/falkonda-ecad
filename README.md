@@ -13,7 +13,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-F24A1D"></a>
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/rust-1.95%2B-F24A1D">
-  <img alt="Runs on Linux" src="https://img.shields.io/badge/runs%20on-Linux-F24A1D">
+  <img alt="Runs on Linux and Windows" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows-F24A1D">
 </p>
 
 <p align="center">
@@ -92,7 +92,10 @@ board whose own pads break its rules. [How it was measured](docs/notes/autoroute
 ## Quick start
 
 [**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
-(47 MB), unpack it, and double-click **Install Falkonda**. It asks for no password.
+(47 MB), unpack it, and double-click **Install Falkonda**. Or
+[**download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe) (54 MB) and open it.
+Neither asks for a password. Windows warns about an unknown publisher: click *More info*, then *Run anyway*.
+There is [the command alone](docs/guide/install.md#without-a-window) too, for servers.
 
 The start screen has two courses that go from an empty page to a finished board: an LED (15 minutes) and a
 lamp that blinks (45 minutes). Or open a KiCad project you already have. The [user guide](docs/README.md) shows the rest.
@@ -134,7 +137,7 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 
 ## What is missing
 
-- **Windows and macOS** have never been tried.
+- **Windows** was only tried on test machines so far, not on a real PC. **macOS** has never been tried.
 - **Very large boards:** on a 12-layer board with 5,028 connections the router left 832 open after 42 minutes.
 - **Processors:** STM32F4, RP2040 and nRF52 don't run their programs yet; chips we don't know only draw current.
 - **Factory files:** no IPC-2581 and no ODB++ yet.
@@ -148,7 +151,7 @@ You don't need to know Rust. What helps most:
 - **Open one of your boards** and [tell us](https://github.com/falkonda/falkonda-ecad/issues/new/choose) what is
   wrong, ugly or hard to find.
 - **Compare with the real world:** you have a board on your desk that we can simulate? Measure it.
-- **Try it on Windows or macOS** and say what happens.
+- **Try it on your Windows PC or on a Mac** and say what happens.
 - **Write code:** [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change.
 
 ## Support Falkonda
