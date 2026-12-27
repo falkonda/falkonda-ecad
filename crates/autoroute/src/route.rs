@@ -778,7 +778,7 @@ impl<'a> Router<'a> {
         /// about places goes on making them dearer. Once few wires are left in conflict, they have to give in.
         const DEAREST: f32 = 20.0;
         const FEW: f64 = 0.3;
-        /// After so many rounds, supplies that are still in the way of others need no more be wide.
+        /// If nets still fight after so many rounds, there is little room, and supplies need no more be wide.
         const WAITS: usize = 8;
         // So many rounds without getting better are enough. Pairs are few and matter most.
         let patience = if self.is_planning { 14 } else { 6 };
@@ -787,8 +787,7 @@ impl<'a> Router<'a> {
         for round in 1..=rounds {
             self.round = round;
             if round > WAITS {
-                let wide = self.wide_ones().into_iter().filter(|&n| self.fights(n).iter().any(|&f| f > 0)).collect::<Vec<_>>();
-                self.make_thin(&wide);
+                self.make_thin(&self.wide_ones());
             }
             let mut again = Vec::new();
             let mut fights = 0;
