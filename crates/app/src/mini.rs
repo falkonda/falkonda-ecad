@@ -75,22 +75,41 @@ pub(crate) fn of_course(id: &str) -> Option<&'static Mini> {
     COURSES.iter().find(|c| c.0 == id)?.1.as_ref()
 }
 
+/// What a file looks like, or why there is nothing to see.
+#[derive(Clone)]
+pub(crate) enum Seen {
+    Drawn(Arc<Mini>),
+    /// It can be read, but nothing was drawn yet.
+    Empty,
+    /// It is damaged, or not allowed to be read. Opening it says more.
+    Unreadable,
+}
+
 /// The drawings that were made, with the time of the file.
 #[derive(Default)]
 pub(crate) struct Minis {
-    all: Vec<(PathBuf, Option<SystemTime>, Option<Arc<Mini>>)>,
-    asked: Option<Receiver<(PathBuf, Option<Mini>)>>,
+    all: Vec<(PathBuf, Option<SystemTime>, Seen)>,
+    asked: Option<Receiver<(PathBuf, Seen)>>,
 }
 
 impl Mini {
-    /// Reads a file and draws it. `None` if there is nothing to see.
-    fn of(path: &Path) -> Option<Mini> {
+    /// Reads a file and draws it.
+    fn of(path: &Path) -> Seen {
         // The board says more than its schematic, once something is on it.
-        let board = path.with_extension("kicad_pcb");
-        if let Some(mini) = Board::open(&board).ok().and_then(|b| Mini::of_board(&b)) {
-            return Some(mini);
+        let board = Board::open(&path.with_extension("kicad_pcb"));
+        if let Some(mini) = board.as_ref().ok().and_then(Mini::of_board) {
+            return Seen::Drawn(Arc::new(mini));
         }
-        Mini::of_design(&Design::load(&path.with_extension("kicad_sch")).ok()?)
+        let design = Design::load(&path.with_extension("kicad_sch"));
+        if let Some(mini) = design.as_ref().ok().and_then(Mini::of_design) {
+            return Seen::Drawn(Arc::new(mini));
+        }
+        // A click opens this very file, so its trouble counts, not that of the other one.
+        let is_read = match path.extension().is_some_and(|e| e == "kicad_sch") {
+            true => design.is_ok(),
+            false => board.is_ok(),
+        };
+        if is_read { Seen::Empty } else { Seen::Unreadable }
     }
 
     pub(crate) fn of_design(design: &Design) -> Option<Mini> {
@@ -217,7 +236,7 @@ pub fn picture(
     shade: theme::Shade,
     ground: [u8; 3],
 ) -> Option<Vec<u8>> {
-    let mini = Mini::of(path)?;
+    let Seen::Drawn(mini) = Mini::of(path) else { return None };
     theme::wear(shade, Arc::new(shade.look()));
     let [wide, high] = size;
     let mut to = vec![ground.map(|c| f32::from(c) / 255.0); wide * high];
@@ -291,8 +310,8 @@ fn fill(lines: &[[[f32; 2]; 2]], h: f32, out: &mut Vec<Stroke>) {
 
 impl App {
     /// The drawing of a file, or `None` while it is made or if there is none.
-    pub(crate) fn mini(&self, path: &Path) -> Option<Arc<Mini>> {
-        self.minis.all.iter().find(|m| m.0 == path)?.2.clone()
+    pub(crate) fn mini(&self, path: &Path) -> Option<Seen> {
+        Some(self.minis.all.iter().find(|m| m.0 == path)?.2.clone())
     }
 
     /// Has drawings made of what is on the start screen, one after the other.
@@ -302,7 +321,7 @@ impl App {
                 Ok((path, mini)) => {
                     let time = time_of(&path);
                     self.minis.all.retain(|m| m.0 != path);
-                    self.minis.all.push((path, time, mini.map(Arc::new)));
+                    self.minis.all.push((path, time, mini));
                     self.minis.asked = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
@@ -344,5 +363,23 @@ mod tests {
         fill(&lines, 1.0, &mut out);
         let area: f32 = out.iter().map(|s| 2.0 * s.along[0] / STRIPS as f32).sum();
         assert!((area - 0.75).abs() < 0.02, "{area}");
+    }
+
+    #[test]
+    fn a_file_without_a_picture_says_why() {
+        let folder = std::env::temp_dir().join(format!("ecad-seen-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let of = |name: &str, text: &str| {
+            let file = folder.join(name);
+            std::fs::write(&file, text).unwrap();
+            Mini::of(&file)
+        };
+        let good = include_str!("../courses/light.kicad_pcb");
+        let empty = "(kicad_pcb (version 20241229) (generator \"test\"))";
+        assert!(matches!(of("good.kicad_pcb", good), Seen::Drawn(_)));
+        assert!(matches!(of("cut.kicad_pcb", &good[..good.len() / 2]), Seen::Unreadable));
+        assert!(matches!(of("empty.kicad_pcb", empty), Seen::Empty));
+        assert!(matches!(Mini::of(&folder.join("gone.kicad_pcb")), Seen::Unreadable));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
