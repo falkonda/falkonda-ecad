@@ -21,8 +21,8 @@ const FIRST: [(&str, &str); 14] = [
     ("N MOSFET", "Device:Q_NMOS_GSD"),
     ("Crystal", "Device:Crystal"),
     ("Button", "Switch:SW_Push"),
-    ("2 pins", "Connector_Generic:Conn_01x02"),
-    ("4 pins", "Connector_Generic:Conn_01x04"),
+    ("Connector 2", "Connector_Generic:Conn_01x02"),
+    ("Connector 4", "Connector_Generic:Conn_01x04"),
     ("Ground", "power:GND"),
     ("+5 V", "power:+5V"),
 ];

@@ -297,6 +297,15 @@ impl Ui {
         out
     }
 
+    /// The same for what is drawn until [`Ui::end_clip`], where it needs more than the `Ui`.
+    pub(crate) fn begin_clip(&mut self, area: Area) {
+        self.clips.push(self.clip().overlap(area));
+    }
+
+    pub(crate) fn end_clip(&mut self) {
+        self.clips.pop();
+    }
+
     pub fn hovers(&self, area: Area) -> bool {
         let area = self.clip().overlap(area);
         !self.blocked && self.input.pointer.is_some_and(|p| area.has(p))

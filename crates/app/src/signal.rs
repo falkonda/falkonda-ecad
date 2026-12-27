@@ -285,8 +285,8 @@ impl App {
             let value = symbol.fields.iter().find(|f| f.name == "Value");
             let value = value.map_or("", |f| &f.value);
             hint = format!("{}  {}", p.reference, value);
-            if let Some(sheet) = design.sheets.get(p.sheet) {
-                hint += &format!("  on sheet {}", sheet.own_name);
+            if p.sheet < design.sheets.len() {
+                hint += &format!("  on sheet {}", crate::pages::sheet_name(design, p.sheet));
             }
             if r.clicked {
                 goal = Some(Goal::There(p.sheet, Source::Node(symbol.node)));

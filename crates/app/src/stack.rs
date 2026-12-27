@@ -134,13 +134,18 @@ impl App {
         let is_chosen = doc.active.is_some();
         let mut rest = area;
         let mut work = None;
-        let tight = rows.len() as f32 * 82.0 > area.w;
+        // First the tabs move together, and only then the others go by their number.
+        let bold = text(theme::BODY, theme::TEXT).semibold();
+        let names: f32 = rows.iter().map(|r| self.ui.width(&r.title(), bold)).sum();
+        let count = rows.len() as f32;
+        let tight = names + count * 40.0 > area.w;
+        let by_number = names + count * 32.0 > area.w;
         for (i, row) in rows.iter().enumerate() {
             let on = at == Some(row.surface);
             let style = text(theme::BODY, if on { theme::TEXT } else { theme::QUIET });
             let style = if on { style.semibold() } else { style };
             let title = row.title();
-            let name = if tight && !on { (i + 1).to_string() } else { title };
+            let name = if by_number && !on { (i + 1).to_string() } else { title };
             let name = name.as_str();
             let w = self.ui.width(name, style) + if tight { 32.0 } else { 40.0 };
             if rest.w < w {

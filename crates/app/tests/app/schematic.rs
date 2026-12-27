@@ -112,11 +112,11 @@ fn a_double_click_opens_a_sheet_or_takes_the_net() {
     p.does(Event::Mods(Mods { alt: true, ..Mods::default() }));
     p.presses(Key::Up);
     p.does(Event::Mods(Mods::default()));
-    assert_eq!((p.sheet(), p.has()), ("Root", vec!["Sheet  Power".to_owned()]));
+    assert_eq!((p.sheet(), p.has()), ("test", vec!["Sheet  Power".to_owned()]));
     p.presses(Key::Enter);
     assert_eq!(p.sheet(), "Power");
     p.presses(Key::PageUp);
-    assert_eq!(p.sheet(), "Root");
+    assert_eq!(p.sheet(), "test");
     p.wait(1.0);
     p.double_clicks(68.0, 50.8);
     assert_eq!(p.has(), ["Net  /IN"]);
@@ -137,7 +137,7 @@ fn a_net_stays_selected_on_every_sheet() {
 
     // A link leads to the pin, wherever it is.
     p.app.go_to(facts.links[0].target);
-    assert_eq!((p.sheet(), p.has().len()), ("Root", 1));
+    assert_eq!((p.sheet(), p.has().len()), ("test", 1));
     assert!(p.has()[0].starts_with("Pin  R2 2"));
 }
 
@@ -151,7 +151,7 @@ fn search_finds_parts_on_other_sheets() {
     p.command('k');
     p.types("root");
     p.presses(Key::Enter);
-    assert_eq!(p.sheet(), "Root");
+    assert_eq!(p.sheet(), "test");
 }
 
 #[test]

@@ -20,7 +20,7 @@ fn a_signal_is_followed_over_sheets_and_a_click_goes_there() {
     p.presses(Key::Delete);
     assert_eq!(p.parts(), before);
 
-    assert_eq!(p.sheet(), "Root");
+    assert_eq!(p.sheet(), "test");
     let at = p.app.signal_part("R3").unwrap();
     p.does(Event::Pointer(at));
     // The wheel keeps what is under the pointer there.

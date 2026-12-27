@@ -187,7 +187,7 @@ fn a_footprint_is_changed_on_the_board_and_the_schematic_follows() {
 
 /// Gives all parts of the test's schematic a footprint.
 pub fn gives_footprints(p: &mut Person) {
-    for (sheet, x, y) in [("Root", 50.8, 50.8), ("Root", 76.2, 50.8), ("Power", 50.8, 101.6)] {
+    for (sheet, x, y) in [("test", 50.8, 50.8), ("test", 76.2, 50.8), ("Power", 50.8, 101.6)] {
         if p.sheet() != sheet {
             p.app.run(Command::NextSheet);
             p.wait(1.0);

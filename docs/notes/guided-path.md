@@ -23,7 +23,9 @@
 - The main jobs stand in a row below the bar, each with a list of all that belongs to it (`jobs.rs`, rules in DESIGN.md). The steps are not at the foot any more. "What I want" and "Try it out" (F11) are offered beside "Route all" and "Make the files".
 - Shift F8 (`whole.rs`) makes the whole board with `ecad_finish::build_with`, the engine of `ecad make`: numbers, footprints, places, ground, layers, tracks, check. It asks only for footprints that nobody can guess (one choice serves all of a kind) and, with the review of F8, for real problems. The board is drawn as it grows. Once the schematic is done and the board untouched, the line above the foot offers to place the parts, or both in one go.
 - Shift M (`lay.rs`) and `build_with` prepare the board with the same `ecad_finish::ready`: marked planes, number of layers, ground. Each layout is a whole board of its own that takes the place of the old one, so it is one step to undo.
-- With the line above the foot closed, its main button stands at the right of the row of jobs (`next_button`).
+- The first task of a course on an empty page shows at once (`begin_course_at_once`), without waiting for the board
+  or the background. While a course runs, chips are not offered the parts around them: the course teaches those.
+- With the line above the foot closed, its main button stands between the jobs and the tools (`next_button`), always equally wide, and the tools never move.
 - Checked on 2026-12-26 with KiCad 11.0.0, boards made with Shift F8 and saved: ecc83 (11 s), complex_hierarchy (28 s), StickHub (66 s) and the four-layer CM5 carrier (120 s) no errors, pic_programmer (25 s) one: the pads of its solder jumper are closer than its own net class asks for. None has open connections.
 - "Your board is ready to make" also needs a schematic that has no quarrel with the board, such as pins without a pad.
 - Layouts of Shift M are still tried by the router in the background (`ecad_arrange::try_out`), so each says whether it can be routed fully. The tracks only come onto the board with the tick "With its tracks".

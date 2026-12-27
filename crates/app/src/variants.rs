@@ -178,9 +178,9 @@ fn differences(doc: &Document, variant: &str) -> Vec<(String, String)> {
                 }
                 out.push((part.reference.clone(), words));
             }
-            for (i, sheet) in design.sheets.iter().enumerate() {
+            for i in 0..design.sheets.len() {
                 if design.sheet_difference(i, variant).is_some_and(|d| d.dnp == Some(true)) {
-                    out.push((sheet.own_name.clone(), "None of its parts are fitted".to_owned()));
+                    out.push((crate::pages::sheet_name(design, i).to_owned(), "None of its parts are fitted".to_owned()));
                 }
             }
         }

@@ -158,6 +158,13 @@ fn a_course_begins_in_a_project_of_its_own_and_goes_on_there() {
         p.waits_for_the_path();
     };
     p.app.take_course(light);
+    while p.app.is_loading() {
+        std::thread::sleep(Duration::from_millis(1));
+        p.wait(0.01);
+    }
+    // The first task is there with the empty page, whatever else is still being read.
+    assert!(p.app.guide.path().is_some());
+    assert_eq!(p.app.guide.run().unwrap().task().unwrap().0, 0);
     opens(&mut p);
     let file = home.join("Light an LED/Light an LED.kicad_sch");
     assert_eq!(p.doc().path, file);

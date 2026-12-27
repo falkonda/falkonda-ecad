@@ -148,7 +148,8 @@ fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
 
 impl App {
     /// What comes next at the right of the jobs, one click away while the line above the foot is closed.
-    pub(crate) fn next_button(&mut self, rest: &mut Area) {
+    /// Only if `others` stays for what is beside it.
+    pub(crate) fn next_button(&mut self, rest: &mut Area, others: f32) {
         if self.guide.shown || self.is_making_whole() || self.looks_only() {
             return;
         }
@@ -176,8 +177,10 @@ impl App {
             return;
         }
         let style = text(theme::BODY, theme::TEXT).semibold();
-        let w = self.ui.width(label, style) + 28.0;
-        if rest.w < w + 320.0 {
+        // As wide for all words as for the longest, so that what is beside it keeps its place.
+        let longest = self.ui.width("Show the mistakes", style).max(self.ui.width("Show what is open", style));
+        let w = longest.max(self.ui.width(label, style)) + 28.0;
+        if rest.w < w + others {
             return;
         }
         rest.cut_right(8.0);
@@ -352,6 +355,8 @@ impl App {
         let act = run.act();
         let label = match act {
             Do::Place(name) | Do::Power(name) => &match crate::usual::by_name(name) {
+                // The task says how many pins.
+                Some((plain, _)) if plain.starts_with("Connector") => "Place connector".to_owned(),
                 Some((plain, _)) => format!("Place {}", within(plain)),
                 None => format!("Find {name}"),
             },

@@ -207,6 +207,10 @@ impl App {
         if std::mem::take(&mut self.around.at_once) {
             return self.draw_known();
         }
+        // A course teaches just these parts, one after the other.
+        if self.guide.run.as_ref().is_some_and(|r| r.task().is_some()) {
+            return;
+        }
         if self.has_selection() || std::mem::replace(&mut self.around.is_said, true) {
             return;
         }

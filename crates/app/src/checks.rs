@@ -951,8 +951,8 @@ impl App {
                     if !is_shown {
                         // Only on another sheet one needs to know which.
                         let other = pages.filter(|p| f.sheet.is_some_and(|s| s != p.sheet));
-                        let other = other.and_then(|p| p.design.sheets.get(f.sheet?));
-                        if let Some(name) = other.map(|s| &s.own_name) {
+                        let other = other.and_then(|p| Some((p, f.sheet.filter(|s| *s < p.design.sheets.len())?)));
+                        if let Some(name) = other.map(|(p, s)| p.sheet_name(s)) {
                             let w = ui.width(name, small).min(90.0);
                             ui.text(inner.cut_right(w), Side::Right, name, small);
                             inner.cut_right(8.0);

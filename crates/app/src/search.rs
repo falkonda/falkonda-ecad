@@ -255,10 +255,12 @@ fn on_pages(doc: &Document, pages: &Pages, query: &str, found: &mut Vec<(i32, En
         }
     }
     for (i, s) in design.sheets.iter().enumerate().filter(|_| several) {
-        if let Some(score) = score(query, &s.own_name) {
+        let name = crate::pages::sheet_name(design, i);
+        // KiCad calls the first one "Root".
+        if let Some(score) = score(query, name).max(score(query, &s.own_name)) {
             let entry = Entry {
                 kind: "Sheet",
-                title: s.own_name.clone(),
+                title: name.to_owned(),
                 also: String::new(),
                 note: format!("page {}", s.number),
                 action: Action::Select(Goal::Sheet(i)),
