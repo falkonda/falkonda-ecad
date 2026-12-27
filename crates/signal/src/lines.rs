@@ -7,7 +7,7 @@ use crate::stack::{Place, Stack};
 use ecad_geom::Nm;
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 /// Works out lines on a board and remembers them, since each takes some milliseconds.
 ///
@@ -76,6 +76,24 @@ const PER_MILLIMETRE: f64 = 1e9;
 impl Lines {
     pub fn new(stack: Stack) -> Lines {
         Lines { stack, known: RwLock::default(), cuts: RwLock::default(), losses: RwLock::default(), holes: RwLock::default() }
+    }
+
+    /// The lines of a stack, with all that was worked out for it before. To solve a field takes long, and
+    /// a router looks at the same board many times.
+    pub fn of(stack: Stack) -> Arc<Lines> {
+        /// So many stacks are kept.
+        const KEPT: usize = 4;
+        static KNOWN: Mutex<Vec<Arc<Lines>>> = Mutex::new(Vec::new());
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(lines) = known.iter().find(|l| l.stack == stack) {
+            return lines.clone();
+        }
+        if known.len() == KEPT {
+            known.remove(0);
+        }
+        let lines = Arc::new(Lines::new(stack));
+        known.push(lines.clone());
+        lines
     }
 
     /// Capacitance and inductance of tracks beside each other. `sizes` has the widths of the
