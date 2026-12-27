@@ -65,3 +65,4 @@ Rules, shapes and fills: `design-rules.md`.
 - Never fill a `OnceLock` with work that runs on rayon: a waiting thread steals another check that needs the same cell and waits for itself. This froze 1 of 25 runs (found and fixed before PR 124 was merged). Test new shared caches with some hundred runs on one board.
 - KiCad gives loose tracks that touch the same net before it checks, so small test boards need pads at the ends of tracks.
 - Fields on layers that the board does not have are not there for KiCad.
+- The words for each kind of mistake are `Kind::in_words` in `crates/drc/src/words.rs`; `title` is what KiCad says. The window, the page for the factory and `ecad` say the first.
