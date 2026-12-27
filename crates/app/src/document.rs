@@ -851,6 +851,29 @@ impl Document {
         out
     }
 
+    /// Everything, and how much of it is on hidden layers only. Those come along, as a board that is
+    /// moved without its solder mask would be broken.
+    pub fn pick_all(&self, flipped: bool) -> (Vec<Target>, usize) {
+        let has_shape = |i: &u32| !self.index.boxes[*i as usize].is_empty();
+        let mut all: Vec<Target> = (0..self.scene.items.len() as u32)
+            .filter(has_shape)
+            .map(|i| self.part_of(i).map_or(Target::Item(i), Target::Part))
+            .filter(|t| self.is_selectable(*t))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        all.sort_unstable_by_key(|t| match *t {
+            Target::Part(f) => (0, f),
+            Target::Item(i) => (1, i),
+            Target::Net(n) => (2, n.0),
+        });
+        let mut around = self.scene.bounds;
+        self.bodies.iter().filter(|b| !b.is_empty()).for_each(|b| around = around.union(*b));
+        let seen: HashSet<Target> = self.pick_box(around, true, flipped).into_iter().collect();
+        let hidden = all.iter().filter(|t| !seen.contains(t)).count();
+        (all, hidden)
+    }
+
     /// Only the shapes of some targets, to be drawn over the board.
     pub fn extract(&self, targets: &[Target]) -> Scene {
         only(&self.scene, &self.items_of(targets))

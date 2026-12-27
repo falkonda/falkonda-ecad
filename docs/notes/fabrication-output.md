@@ -7,3 +7,4 @@
 - Not understood yet: on the Allegro import `8851_HW-U1-VCU118` KiCad gives some vias another net than the board file has.
 - To check polygon code, KiCad's `libs/kimath` compiles alone with g++ against the wx and boost headers from apt (`apt-get download`, unpack, no install). Good oracle.
 - New files are formatted with `rustfmt --edition 2024 --config use_small_heuristics=Max`.
+- A printed board stays where its file has it on the paper. If it stands beside that, or notes beside the board are wider than the paper, the board goes to the middle and pages with such notes get a larger paper (`on_paper` in `crates/paper/src/pages.rs`): nothing may be cut off. vme-wren shows both.

@@ -18,6 +18,9 @@ pub struct Facing {
     pub at: Nm,
     /// The footprint says so itself, with a line where the board ends.
     pub is_drawn: bool,
+    /// How far from the origin the board may end already, as only an antenna is beyond that. It radiates best
+    /// with nothing but air below and beside it.
+    pub beyond: Option<Nm>,
 }
 
 /// One way for a part to stand at the edge, in one of its poses.
@@ -72,7 +75,10 @@ impl EdgeWish {
                 let at = if d.x != 0 { pt(d.x * f.at, middle.y) } else { pt(middle.x, d.y * f.at) };
                 let (w, h) = bounds.size();
                 let half = (if d.x != 0 { h } else { w } / 2) as Nm;
-                vec![Front { quarter: f.quarter, at, half, extra: 0.0 }]
+                let own = Front { quarter: f.quarter, at, half, extra: 0.0 };
+                // Where the edge is given, there may be a case around it, so that only what stands so already goes on.
+                let over = f.beyond.map(|b| Front { at: if d.x != 0 { pt(d.x * b, middle.y) } else { pt(middle.x, d.y * b) }, extra: OVERHANG, ..own });
+                std::iter::once(own).chain(over).collect()
             }
             None if kind == Kind::Connector && !bounds.is_empty() => {
                 let (w, h) = bounds.size();
@@ -155,6 +161,8 @@ const REACHABLE: f64 = 0.7;
 /// What it costs that nothing can be plugged into a socket, as it looks at other parts, and from how many
 /// millimetres on. That is no question of a few millimetres of track.
 const SHUT: f64 = 30.0;
+/// As good as at the edge for who looks, but a little worse than right at one that is given, in millimetres.
+const OVERHANG: f64 = 1.0;
 const SHUT_FROM: f64 = 3.0;
 /// So many millimetres away from its edge is a part that stands at another one than a person wants.
 const WRONG: f64 = 60.0;
@@ -218,7 +226,7 @@ pub fn facing(f: &Footprint, kind: Kind) -> Option<Facing> {
             (false, true, _) => 0,
             (false, false, _) => 2,
         };
-        return Some(Facing { quarter, at: along(a, quarter), is_drawn: true });
+        return Some(Facing { quarter, at: along(a, quarter), is_drawn: true, beyond: None });
     }
     if let Some(edge) = drawn_edge(f, pins) {
         return Some(edge);
@@ -251,7 +259,9 @@ pub fn facing(f: &Footprint, kind: Kind) -> Option<Facing> {
             let is_beyond = pads.iter().all(|&p| !area.contains(p));
             let reaches = far_side(&area, quarter) >= far_side(&body, quarter) - MM;
             if is_beyond && reaches && (is(&RADIO) || area.size().0.max(area.size().1) > 8 * i64::from(MM)) {
-                return Some(Facing { quarter, at: far_side(&body, quarter), is_drawn: false });
+                // Where the area without copper begins, on the side of the pins.
+                let beyond = Some(-far_side(&area, quarter ^ 2)).filter(|_| is(&RADIO));
+                return Some(Facing { quarter, at: far_side(&body, quarter), is_drawn: false, beyond });
             }
         }
     }
@@ -302,7 +312,7 @@ pub fn facing(f: &Footprint, kind: Kind) -> Option<Facing> {
         // The metal reaches a little over the edge, so that a plug goes all the way in.
         at -= MM;
     }
-    Some(Facing { quarter, at, is_drawn: false })
+    Some(Facing { quarter, at, is_drawn: false, beyond: None })
 }
 
 /// No socket is that wide and deep at once. What is drawn there is a board that goes on top.
@@ -397,7 +407,7 @@ fn drawn_edge(f: &Footprint, pins: Pt) -> Option<Facing> {
         };
         let far = f64::from(along(a - at, quarter)).abs() - a.distance(b) * 0.01;
         if best.is_none_or(|b| far < b.0) {
-            best = Some((far, Facing { quarter, at: along(a, quarter), is_drawn: true }));
+            best = Some((far, Facing { quarter, at: along(a, quarter), is_drawn: true, beyond: None }));
         }
     }
     best.filter(|b| b.0 < 4.0 * f64::from(MM)).map(|b| b.1)

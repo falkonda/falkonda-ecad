@@ -111,7 +111,8 @@ pub(crate) fn on_board(kind: OnBoard) -> &'static str {
         CourtyardsOverlap => "Parts stand in each other's way",
         MissingCourtyard => "Footprint doesn't say how much room it needs",
         MalformedCourtyard => "The room that a footprint needs is not a closed shape",
-        PthInsideCourtyard | NpthInsideCourtyard => "Hole under another part",
+        PthInsideCourtyard => "Hole under another part",
+        NpthInsideCourtyard => "Screw hole under another part",
         ItemOnDisabledLayer => "Something lies on a layer that the board doesn't have",
         InvalidOutline => "Edge of the board is not closed",
         MissingFootprint => "Part of the schematic is not on the board",
@@ -142,6 +143,14 @@ pub(crate) fn on_board(kind: OnBoard) -> &'static str {
         NetChainTuningProfiles => "Pieces of one signal are tuned in different ways",
         other => other.title(),
     }
+}
+
+/// The net that a report names with an item, as in "Track [GND] on F.Cu, length 3.2 mm".
+pub(crate) fn net_in(name: &str) -> Option<String> {
+    let (_, after) = name.split_once(" [")?;
+    let ends = ["] on ", "] of ", "]"];
+    let (net, _) = ends.iter().find_map(|end| after.split_once(end))?;
+    (net != "<no net>").then(|| connected(net).into_owned())
 }
 
 /// What a report calls an item, as one would say it: "Symbol U2 Pin 5 [VIN, Power input, Line]" is
@@ -206,24 +215,73 @@ pub(crate) fn item(name: &str) -> String {
         }
         return format!("{part}, {pad}, {net}");
     }
-    if let Some((what, net, after)) = brackets(name) {
-        let is_known = ["Track", "Track (arc)", "Via", "Zone", "Arc", "Teardrop"].contains(&what.as_str());
-        if is_known {
-            let what = match what.as_str() {
-                "Zone" => "Area",
-                "Track (arc)" => "Track",
-                what => what,
-            };
-            let after = after.split(", priority").next().unwrap_or("");
-            // A via goes through all layers, mostly.
-            let after = if what == "Via" { "" } else { after };
-            let after = after.replace("length ", "");
-            let net = connected(&net);
-            return format!("{what} {net} {}", in_plain_layers(&after)).trim_end().to_owned();
+    for (theirs, ours) in [
+        ("NPTH pad of ", "Hole of "),
+        ("PCB text box ", "Text box "),
+        ("PCB text ", "Text "),
+        ("Footprint text of ", "Text of "),
+        ("Rule Area ", "Keep-out area "),
+        ("Rule area ", "Keep-out area "),
+    ] {
+        if let Some(rest) = name.strip_prefix(theirs) {
+            return format!("{ours}{}", in_plain_layers(rest));
         }
     }
-    let name = in_plain_layers(name);
-    name.strip_prefix("Segment on ").map_or(name.clone(), |rest| format!("Line on {rest}"))
+    match name {
+        "PCB" => return "The board".to_owned(),
+        "Reference Image" => return "Picture".to_owned(),
+        _ => {}
+    }
+    let (what, net, after) = brackets(name).unwrap_or_else(|| {
+        let (what, rest) = name.split_once(' ').unwrap_or((name, ""));
+        (what.to_owned(), String::new(), rest.to_owned())
+    });
+    let what = what.replace("Zone", "Area").replace(" (arc)", "");
+    let what = if what == "Segment" { "Line".to_owned() } else { what };
+    // A via goes through all layers, mostly.
+    let after = if what == "Via" { "" } else { after.split(", priority").next().unwrap_or("") };
+    let after = in_plain_layers(&after.replace("length ", "").replace(" - ", " to "));
+    let net = match net.as_str() {
+        "" => String::new(),
+        // Drawings have none, mostly.
+        "<no net>" if ["Track", "Via", "Area"].iter().any(|w| what.starts_with(w)) => {
+            " without a net".to_owned()
+        }
+        "<no net>" => String::new(),
+        net => format!(" {}", connected(net)),
+    };
+    format!("{what}{net} {after}").trim_end().to_owned()
+}
+
+/// A layer in the words of the list of layers, and a length without zeros at its end.
+fn plain_layer(name: &str) -> String {
+    let inner = name.strip_prefix("In").and_then(|l| l.strip_suffix(".Cu"));
+    if let Some(n) = inner.filter(|n| n.parse::<u8>().is_ok()) {
+        return format!("inner {n}");
+    }
+    if let Some(mm) = name.strip_suffix(" mm").and_then(|n| n.parse::<f64>().ok()) {
+        return format!("{mm} mm");
+    }
+    let of_side = [("F.", "the front"), ("B.", "the back")]
+        .iter()
+        .find_map(|(sign, side)| Some((side, name.strip_prefix(sign)?)));
+    let kind = of_side.and_then(|(side, kind)| {
+        Some((side, match kind {
+            "Cu" => "",
+            "Silkscreen" => " print",
+            "Mask" => " mask",
+            "Paste" => " paste",
+            "Adhesive" => " glue",
+            "Courtyard" => " room",
+            "Fab" => " assembly",
+            _ => return None,
+        }))
+    });
+    match (kind, name) {
+        (Some((side, kind)), _) => format!("{side}{kind}"),
+        (None, "Edge.Cuts") => "the board edge".to_owned(),
+        _ => name.to_owned(),
+    }
 }
 
 /// The layer as in the list of layers: "on F.Cu, 3 mm" is "on the front, 3 mm".
@@ -232,18 +290,12 @@ fn in_plain_layers(text: &str) -> String {
         return text.to_owned();
     };
     let (before, rest) = text.split_at(start + 3);
-    let end = rest.find(',').unwrap_or(rest.len());
-    let (layer, after) = rest.split_at(end);
-    let inner = layer.strip_prefix("In").and_then(|l| l.strip_suffix(".Cu"));
-    let plain = match layer {
-        "F.Cu" => "the front".to_owned(),
-        "B.Cu" => "the back".to_owned(),
-        "F.Silkscreen" => "the front print".to_owned(),
-        "B.Silkscreen" => "the back print".to_owned(),
-        "Edge.Cuts" => "the board edge".to_owned(),
-        _ => inner.map_or_else(|| layer.to_owned(), |n| format!("inner {n}")),
+    let several = |part: &str| {
+        let to = |p: &str| p.split(" to ").map(plain_layer).collect::<Vec<_>>().join(" to ");
+        part.split(" and ").map(to).collect::<Vec<_>>().join(" and ")
     };
-    format!("{before}{plain}{after}")
+    let parts: Vec<String> = rest.split(", ").map(several).collect();
+    format!("{before}{}", parts.join(", "))
 }
 
 #[cfg(test)]
@@ -271,9 +323,27 @@ mod tests {
             ("Via [GND] on F.Cu - B.Cu", "Via GND"),
             ("Zone [GND] on F.Cu, priority 0", "Area GND on the front"),
             ("Segment on F.Silkscreen", "Line on the front print"),
+            ("Segment of J10 on B.Silkscreen", "Line of J10 on the back print"),
+            ("Track [<no net>] on F.Cu, length 40.0000 mm", "Track without a net on the front, 40 mm"),
+            ("Polygon [<no net>] of A1 on F.Cu", "Polygon of A1 on the front"),
+            ("Rectangle [GND] on B.Cu", "Rectangle GND on the back"),
+            ("Zone 'main' [GND] on F.Cu and In1.Cu, priority 2", "Area 'main' GND on the front and inner 1"),
+            ("Rule Area on F.Cu, In1.Cu and 2 more", "Keep-out area on the front, inner 1 and 2 more"),
+            ("NPTH pad of J12", "Hole of J12"),
+            ("PCB text 'rev 2' on F.Mask", "Text 'rev 2' on the front mask"),
+            ("Blind via [GND] on F.Cu - In1.Cu", "Blind via GND on the front to inner 1"),
         ] {
             assert_eq!(item(theirs), ours);
         }
+    }
+
+    #[test]
+    fn the_net_of_an_item_is_found() {
+        let net = |name| net_in(name);
+        assert_eq!(net("Track [/D[0]] on F.Cu, length 3.2 mm").as_deref(), Some("D[0]"));
+        assert_eq!(net("Pad 2 [GND] of U1 on F.Cu").as_deref(), Some("GND"));
+        assert_eq!(net("Pad 2 [<no net>] of U1 on F.Cu"), None);
+        assert_eq!(net("Footprint R1"), None);
     }
 
     #[test]

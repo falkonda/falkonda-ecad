@@ -20,7 +20,7 @@ const HAND: &str = r#"(kicad_pcb (version 20240108) (generator "test")
     (property "Reference" "R2" (at 0 0) (layer "F.SilkS"))
     (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND"))))"#;
 
-fn hand() -> Person {
+pub(crate) fn hand() -> Person {
     Person::at(Document::new("board.kicad_pcb".into(), Board::parse(HAND).unwrap()))
 }
 

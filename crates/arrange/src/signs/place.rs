@@ -23,6 +23,8 @@ const STEP: Nm = 250_000;
 const WORD: Nm = 350_000;
 /// How far from its part a word for the whole may be.
 const REACH: Nm = 3 * MM;
+/// So near to a new word names go elsewhere too if one that it lies on finds no place.
+const MAKE_WAY: Nm = 3 * MM;
 
 // What it costs, compared with a millimetre away from the part.
 /// Over the part, where the words are hidden once it is there.
@@ -38,6 +40,8 @@ const SMALLER: f64 = 0.6;
 const WRONG: f64 = 40.0;
 /// A plus or minus that seems to belong to a capacitor.
 const MARK: f64 = 6.0;
+/// A word for the whole part is so many times nearer to its own part than to others that people use.
+const CLEARLY: f64 = 2.0;
 /// Nearer to a part that nobody would take it for, which still looks careless.
 const CARELESS: f64 = 2.0;
 
@@ -101,10 +105,11 @@ impl Around {
         self.small[side].iter().any(|p| p.0 != net && from_middle(room, &p.1) < own + 0.1)
     }
 
-    /// Whether another part that could be meant is as near as its own.
+    /// Whether people could take it for that of another part. Between two buttons a word has to be far nearer to
+    /// its own, as they press the one that they take it for.
     fn is_strayed(&self, room: &Rect, side: usize, part: NodeId) -> bool {
         let least = |own: bool| self.bodies[side].iter().filter(|b| (b.0 == part) == own).map(|b| gap(room, &b.1)).fold(f64::INFINITY, f64::min);
-        least(false) < least(true) + 0.1
+        least(false) < CLEARLY * least(true) + 0.5
     }
 
     /// Whether any other part is nearer.
@@ -370,7 +375,8 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
             out.no_room.push(signs[i].part);
         }
     }
-    // Words that only help come last, and names of parts do not make way for these.
+    // Words that only help come last. Names of parts make way for these if they find another place.
+    let mut extras: Vec<NodeId> = Vec::new();
     order.sort_by_key(|&i| signs[i].pins.is_empty() && part(signs[i].part).is_some_and(|f| f.pads.len() <= 2));
     for i in order {
         let Some(f) = part(signs[i].part) else { continue };
@@ -381,7 +387,7 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         let beyond = own.map(self::around).fold(Rect::EMPTY, Rect::union);
         let Some(place) = find_title(&old, &around, f, w, beyond).filter(|p| is_free(&around, w, p)) else { continue };
         if is_extra && around.on_names(&apart(room_at(w, &place), place.turn.0 != 0.0), w.piece.side) > 0.0 {
-            continue;
+            extras.push(w.piece.nodes[0]);
         }
         put(e, &mut around, w, place)?;
         placed.insert(w.piece.nodes[0]);
@@ -391,15 +397,39 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     if !lost.is_empty() {
         e.delete(&lost)?;
     }
-    out.texts = new.iter().map(|n| n.1).filter(|n| placed.contains(n)).collect();
     // Names under the new words find another place.
-    let now = e.refresh();
-    let new = now.texts.iter().filter(|t| placed.contains(&t.node));
-    lines.extend(new.map(|t| (side_of(t.layer).unwrap_or(0), apart(self::around(t), t.angle.0.rem_euclid(180.0) == 90.0))));
-    let is_hit = |side: usize, r: &Rect| lines.iter().any(|(s, room)| *s == side && overlap(room, r) > 0.0);
-    let hit: HashSet<NodeId> = (0..2).flat_map(|side| around.names[side].iter().filter(move |n| is_hit(side, &n.1)).map(|n| n.0)).collect();
-    let moved = labels::labels_beside(now, &hit, &lines);
-    labels::apply(&moved, e)?;
+    let free_names = |side: usize| around.names[side].iter();
+    loop {
+        let now = e.refresh();
+        let words = now.texts.iter().filter(|t| placed.contains(&t.node));
+        let words: Vec<(NodeId, usize, Rect)> = words.map(|t| (t.node, side_of(t.layer).unwrap_or(0), apart(self::around(t), t.angle.0.rem_euclid(180.0) == 90.0))).collect();
+        let mut rooms = lines.clone();
+        rooms.extend(words.iter().map(|w| (w.1, w.2)));
+        let near = |by: Nm| -> HashSet<NodeId> {
+            let is_hit = |side: usize, r: &Rect| rooms.iter().any(|(s, room)| *s == side && overlap(&room.grown(by), r) > 0.0);
+            (0..2).flat_map(|side| free_names(side).filter(move |n| is_hit(side, &n.1)).map(|n| n.0)).collect()
+        };
+        let mut moved = labels::labels_beside(now, &near(0), &rooms);
+        if moved.iter().any(|l| l.hide) {
+            // Those around them make way too.
+            moved = labels::labels_beside(now, &near(MAKE_WAY), &rooms);
+        }
+        // The name of a part says more than a word that only helps.
+        let hidden: Vec<Pt> = moved.iter().filter(|l| l.hide).map(|l| l.from).collect();
+        let far = |n: &NodeId| {
+            let room = words.iter().find(|w| w.0 == *n).map_or(Rect::EMPTY, |w| w.2);
+            hidden.iter().map(|p| gap(&room, &Rect::of([*p]))).fold(f64::INFINITY, f64::min)
+        };
+        let nearest = extras.iter().copied().map(|n| (far(&n), n)).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, extra)) = nearest.filter(|_| !hidden.is_empty()) else {
+            labels::apply(&moved, e)?;
+            break;
+        };
+        extras.retain(|n| *n != extra);
+        placed.remove(&extra);
+        e.delete(&[extra])?;
+    }
+    out.texts = new.iter().map(|n| n.1).filter(|n| placed.contains(n)).collect();
     Ok(out)
 }
 

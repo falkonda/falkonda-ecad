@@ -37,6 +37,9 @@ const LONGEST: [usize; 2] = [12, 12];
 const PITCH: f64 = 1.9 * MM as f64;
 /// How much room words at pins take outside the courtyard of their part.
 const HIGH: Nm = 800_000;
+/// The same for the word of a lamp, and how wide a letter of it is.
+const HIGH_AT_LAMPS: Nm = 1_000_000;
+const LETTER: Nm = 800_000;
 /// Parts with more pins have a sheet of paper that tells what they are.
 const MANY: usize = 40;
 
@@ -273,8 +276,10 @@ fn sign(board: &Board, reader: &Reader, i: usize) -> Option<Sign> {
         }
         Kind::Led if f.pads.len() == 2 => {
             let words = pin_words(&wires, reader);
-            let of = |kind: NetKind| wires.iter().zip(&words).find(|(w, _)| w.as_ref().is_some_and(|w| w.kind == kind)).and_then(|(_, w)| w.clone());
-            out.title = of(NetKind::Signal).or_else(|| of(NetKind::Supply)).and_then(short).filter(|w| w != "K" && w != "A");
+            // Not every supply is known as one, and every lamp has it.
+            let is_supply = |w: &Wire| w.kind == NetKind::Supply || is_voltage(w.name.trim_start_matches('+'));
+            let of = |supply: bool| wires.iter().zip(&words).find(|(w, _)| w.as_ref().is_some_and(|w| w.kind != NetKind::Ground && is_supply(w) == supply)).and_then(|(_, w)| w.clone());
+            out.title = of(false).or_else(|| of(true)).and_then(short).filter(|w| w != "K" && w != "A");
         }
         Kind::TestPoint if letters(f.reference()) == Some("TP") => {
             out.title = pin_words(&wires, reader).pop().flatten().and_then(short);
@@ -346,6 +351,24 @@ pub(crate) fn rows(board: &Board, roles: &Roles) -> HashMap<NodeId, Rect> {
         }
     }
     out
+}
+
+/// How long the words at lamps are.
+pub(crate) fn lamps(board: &Board, roles: &Roles) -> HashMap<NodeId, Nm> {
+    let is_lamp: HashSet<NodeId> = board.footprints.iter().zip(&roles.parts).filter(|(_, r)| r.kind == Kind::Led).map(|(f, _)| f.node).collect();
+    let all = signs(board, roles).into_iter().filter(|s| is_lamp.contains(&s.part) && s.pins.is_empty());
+    all.filter_map(|s| Some((s.part, s.title?.chars().count() as Nm * LETTER + LETTER))).collect()
+}
+
+/// The room for the word of a lamp, along its long side.
+pub(crate) fn lamp_room(long: Nm, yard: &Rect) -> Rect {
+    let (w, h) = yard.size();
+    let half = |of: i64| (of.max(i64::from(long)) / 2) as Nm;
+    let at = pt(yard.min.x / 2 + yard.max.x / 2, yard.min.y / 2 + yard.max.y / 2);
+    match w >= h {
+        true => Rect { min: pt(at.x - half(w), yard.min.y - HIGH_AT_LAMPS), max: pt(at.x + half(w), yard.min.y) },
+        false => Rect { min: pt(yard.max.x, at.y - half(h)), max: pt(yard.max.x + HIGH_AT_LAMPS, at.y + half(h)) },
+    }
 }
 
 /// The room for such words beside a part, on the side that does not look off the board.

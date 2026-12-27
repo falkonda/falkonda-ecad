@@ -196,6 +196,26 @@ impl Choice {
                 && !(is_open(l) && (own_is_whole || self.all.iter().any(is_whole)))
     }
 
+    /// What each of the layouts is best at, once the router has tried them.
+    fn strengths(&self) -> Vec<Option<&'static str>> {
+        let measure = |(i, l): (usize, &Layout)| {
+            let r = l.routed.as_ref().filter(|r| r.open == 0)?;
+            let is_right = l.doubts.is_some() && !is_wrong(&l.doubts) && l.proposal.no_room.is_empty();
+            let [w, h] = l.size;
+            (is_right && self.is_offered(i)).then_some(Measure {
+                area: w * h,
+                length: r.length,
+                vias: r.vias,
+            })
+        };
+        let all: Vec<_> = self.all.iter().enumerate().map(measure).collect();
+        let is_choice = self.own.is_some() || (0..all.len()).filter(|i| self.is_offered(*i)).count() > 1;
+        if !is_choice {
+            return vec![None; all.len()];
+        }
+        strengths(&all, if self.trial.is_some() { "Best so far" } else { "Best" })
+    }
+
     /// Whether nothing better was found than the board as it was.
     fn has_no_other(&self) -> bool {
         self.own.is_some() && (0..self.all.len()).all(|i| !self.is_offered(i))
@@ -499,6 +519,37 @@ fn is_wrong(doubts: &Option<Vec<Doubt>>) -> bool {
     doubts.iter().flatten().any(|d| d.about != About::Connections)
 }
 
+/// What a finished layout measures: square millimetres, millimetres of track, and vias.
+#[derive(Clone, Copy)]
+struct Measure {
+    area: f64,
+    length: f64,
+    vias: usize,
+}
+
+/// What each layout is best at, for those that are without mistakes. The first one of them is the best.
+fn strengths(all: &[Option<Measure>], first: &'static str) -> Vec<Option<&'static str>> {
+    let mut out = vec![None; all.len()];
+    if let Some(i) = all.iter().position(Option::is_some) {
+        out[i] = Some(first);
+    }
+    // Only what can be seen counts, so nobody has to think about half a millimetre.
+    let mut least = |name: &'static str, value: &dyn Fn(Measure) -> f64| {
+        let values = || all.iter().enumerate().filter_map(|(i, m)| Some((value((*m)?), i)));
+        let low = values().map(|v| v.0).fold(f64::INFINITY, f64::min);
+        let is_low = |v: f64| 0.99 * v <= low;
+        // Of several that are alike the first one has the name, and none if one of them has another.
+        let alike: Vec<usize> = values().filter(|v| is_low(v.0)).map(|v| v.1).collect();
+        if values().any(|v| !is_low(v.0)) && alike.iter().all(|&i| out[i].is_none()) {
+            out[alike[0]] = Some(name);
+        }
+    };
+    least("Smallest", &|m| m.area);
+    least("Shortest tracks", &|m| m.length);
+    least("Fewest vias", &|m| m.vias as f64);
+    out
+}
+
 /// Whether the board is right, apart from open connections, as those are said already.
 fn verdict(ui: &mut Ui, mut at: Area, doubts: &Option<Vec<Doubt>>) {
     if doubts.is_none() {
@@ -522,8 +573,12 @@ fn wrong_with_it(ui: &mut Ui, choice: &Choice, said: &[String], is_bad: bool, re
         is_whole && l.doubts.is_some() && !is_wrong(&l.doubts) && l.proposal.no_room.is_empty()
     };
     if is_bad && let Some(l) = choice.all.iter().find(is_right) {
+        let i = choice.all.iter().position(|o| std::ptr::eq(o, l));
         let [w, h] = l.size;
-        let words = format!("The one of {w:.0} × {h:.0} mm has no mistakes.");
+        let words = match i.and_then(|i| choice.strengths()[i]) {
+            Some(name) => format!("The one called \u{201c}{name}\u{201d} has no mistakes."),
+            None => format!("The one of {w:.0} × {h:.0} mm has no mistakes."),
+        };
         lines.extend(ui.wrapped(&words, rest.w, 2, quiet).into_iter().map(|l| (l, quiet)));
     }
     for words in said {
@@ -1053,19 +1108,22 @@ impl App {
                 let is_best = choice.trial.is_none() && choice.has_no_other();
                 plain = Some(match is_best {
                     true => "No layout was found that is better than yours".to_owned(),
-                    false => "Your board stays as it is until you pick another one".to_owned(),
+                    false => "Your board stays until you pick another".to_owned(),
                 });
                 &own.doubts
             }
             own => {
                 let (mm, vias) = l.lost;
-                let vias = count(vias, "via", "vias");
+                let vias = match vias {
+                    0 => String::new(),
+                    n => format!(" and {}", count(n, "via", "vias")),
+                };
                 plain = match (own.is_some() && mm > 0.0, l.has_new_edge) {
                     (true, true) => {
-                        Some(format!("Your edge, {mm:.0} mm of track and {vias} go for this one"))
+                        Some(format!("Your edge, {mm:.0} mm of track{vias} go for this one"))
                     }
                     (true, false) => {
-                        Some(format!("Your {mm:.0} mm of track and {vias} go for this one"))
+                        Some(format!("Your {mm:.0} mm of track{vias} go for this one"))
                     }
                     (false, true) => Some("The edge of your board changes for this one".to_owned()),
                     (false, false) => None,
@@ -1131,6 +1189,7 @@ impl App {
         let place = Area { x: area.x, w: area.w, ..rest };
         let doc = self.doc.as_ref();
         let own_review = choice.own.as_ref().and_then(|o| o.review.as_ref());
+        let strengths = choice.strengths();
         self.ui.scrolled("layouts", place, |ui, at| {
             let mut y = at.y;
             let name = text(theme::BODY, theme::TEXT).medium();
@@ -1171,12 +1230,14 @@ impl App {
                 let [w, h] = l.size;
                 let size = format!("{w:.0} × {h:.0} mm");
                 let line = inner.cut_top(20.0);
-                ui.text(line, Side::Left, &size, name);
+                let strength = strengths[i];
+                ui.text(line, Side::Left, strength.unwrap_or(&size), name);
                 points(ui, line, Some(&l.review));
                 if let Some(r) = &l.routed {
                     let (words, style) = match r.open {
+                        0 if strength.is_some() => (size, quiet),
                         0 if !choice.with_tracks => ("Can be routed fully".to_owned(), quiet),
-                        0 => (format!("All {} connected", r.wanted), quiet),
+                        0 => ("All connected".to_owned(), quiet),
                         n if !choice.with_tracks => {
                             (format!("{n} of {} would stay open", r.wanted), warning)
                         }
@@ -1271,5 +1332,25 @@ impl App {
         } else if let Some(targets) = go {
             self.go_to_all(targets.into_iter().map(Goal::Here).collect());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_layout_is_called_by_what_it_is_best_at() {
+        let m = |area, length, vias| Some(Measure { area, length, vias });
+        let of = |all: &[Option<Measure>]| strengths(all, "Best");
+        let all = [None, m(100.0, 380.0, 70), m(100.0, 350.0, 72), m(80.0, 400.0, 71), m(100.0, 390.0, 60)];
+        let names = [None, Some("Best"), Some("Shortest tracks"), Some("Smallest"), Some("Fewest vias")];
+        assert_eq!(of(&all), names);
+        // Nobody is told of what cannot be seen, or of the same twice.
+        assert_eq!(of(&[m(100.0, 350.0, 5), m(100.0, 349.0, 5), m(100.0, 380.0, 5)]), [Some("Best"), None, None]);
+        let two = [m(100.0, 300.0, 4), m(100.0, 310.0, 4), m(80.0, 400.0, 9), m(80.0, 410.0, 9)];
+        assert_eq!(of(&two), [Some("Best"), None, Some("Smallest"), None]);
+        assert_eq!(of(&[m(50.0, 100.0, 2), m(100.0, 200.0, 5)]), [Some("Best"), None]);
+        assert_eq!(of(&[None, None]), [None, None]);
     }
 }

@@ -18,6 +18,7 @@ Falkonda's own.
 | `M`, `R`, `Shift R` | move, turn, turn back |
 | `Ctrl Z`, `Ctrl Shift Z` | undo, redo |
 | `Ctrl D` | duplicate |
+| `Ctrl A` | select everything |
 | `E`, `V` | edit, set the value |
 | `U` | millimetres, mils or inches |
 | `H` | hide or show the panels |

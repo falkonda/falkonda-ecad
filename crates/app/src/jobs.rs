@@ -209,6 +209,7 @@ const MORE: [(&str, &[Command]); 4] = [
             Command::Delete,
             Command::Lock,
             Command::Follow,
+            Command::SelectAll,
             Command::SelectNet,
         ],
     ),

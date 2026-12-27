@@ -2,6 +2,7 @@
 
 use crate::app::{App, Command, Request};
 use crate::guide::Run;
+use crate::mini::Seen;
 use crate::origin::Origin;
 use crate::rooms::SIDE;
 use crate::theme;
@@ -249,9 +250,17 @@ impl App {
         let r = self.ui.sense(id(("recent", path)), whole);
         let lit = self.ui.glide(id(("recent lit", path)), r.hovered as u8 as f32);
         self.ui.fill(picture, theme::RADIUS, theme::FIELD.mix(theme::HOVER, lit * 0.6));
-        if let Some(mini) = self.mini(path) {
-            mini.draw(&mut self.ui, picture.inset(18.0, 14.0));
-        }
+        let words_in = match self.mini(path) {
+            Some(Seen::Drawn(mini)) => {
+                mini.draw(&mut self.ui, picture.inset(18.0, 14.0));
+                ""
+            }
+            Some(Seen::Empty) => "Nothing on it yet",
+            Some(Seen::Unreadable) => "This file can't be read",
+            // Large boards take a moment.
+            None => "Drawing it…",
+        };
+        self.ui.text(picture, Side::Center, words_in, text(theme::SMALL, theme::QUIET));
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         let folder = path.parent().map(|p| p.to_string_lossy()).unwrap_or_default();
         let style = text(theme::BODY, theme::TEXT).semibold();
