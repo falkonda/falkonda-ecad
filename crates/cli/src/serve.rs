@@ -4,7 +4,7 @@
 use crate::{Outcome, draw};
 use ecad_board::Board;
 use ecad_geom::{MM, Nm, Pt, pt, round};
-use ecad_render::{Renderer, View, look};
+use ecad_render::{View, look};
 use ecad_scene::Scene;
 use ecad_schematic::{Classes, Design, Nets};
 use serde_json::{Value, json};
@@ -209,13 +209,12 @@ struct Server {
     on_disk: Vec<Held>,
     work: Work,
     last: Option<Last>,
-    renderer: Option<Renderer>,
 }
 
 impl Server {
     fn open(file: &Path) -> Result<Server, String> {
         let (work, on_disk) = read(file)?;
-        Ok(Server { file: file.to_owned(), on_disk, work, last: None, renderer: None })
+        Ok(Server { file: file.to_owned(), on_disk, work, last: None })
     }
 
     /// The answer to a message, if it wants one.
@@ -358,18 +357,12 @@ impl Server {
         };
         let is_board = matches!(self.work, Work::Board(_));
         view.flipped = is_board && arguments["back"].as_bool().unwrap_or(false);
-        let cannot = |e: &dyn std::fmt::Display| format!("cannot draw here: {e}");
-        if self.renderer.is_none() {
-            self.renderer = Some(Renderer::headless().map_err(|e| cannot(&e))?.0);
-        }
-        let Some(renderer) = &mut self.renderer else { return Err("cannot draw here".to_owned()) };
-        let model = renderer.upload(&scene);
         let (paper, paints) = match is_board {
             true => (look::BACKGROUND, look::layers(&scene, view.flipped)),
             false => (look::PAPER, look::inks(&scene)),
         };
-        let pixels = renderer.image(&model, &view, paper, &paints).map_err(|e| cannot(&e))?;
-        let png = draw::png(&pixels, view.width, view.height).map_err(|e| cannot(&e))?;
+        let pixels = ecad_render::image(&scene, &view, paper, &paints);
+        let png = draw::png(&pixels, view.width, view.height).map_err(|e| format!("cannot draw here: {e}"))?;
         Ok(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}))
     }
 

@@ -13,7 +13,7 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `schematic` | Schematic pages and their editing, the sheet hierarchy, and nets under KiCad's names |
 | `rules` | Net classes and design rules, and what they mean for actual items |
 | `text` | KiCad's stroke font |
-| `scene`, `render` | Turns boards and schematic pages into shapes and draws them with the GPU |
+| `scene`, `render` | Turns boards and schematic pages into shapes and draws them, on the graphics card or on the processor |
 | `app` | The desktop window: look around boards and schematics, search them, change and save them, lay tracks, and go from one to the other |
 | `poly` | Joins, cuts and grows polygons, with the same points as KiCad |
 | `shape` | The outlines of everything on a board, the distances between them, the board's edge and courtyards |

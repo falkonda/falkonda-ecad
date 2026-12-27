@@ -1,6 +1,6 @@
 use crate::Outcome;
 use ecad_render::look::{self, Look};
-use ecad_render::{Renderer, View};
+use ecad_render::View;
 use ecad_schematic::{Classes, Nets};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -61,10 +61,6 @@ pub fn run(board: &str, picture: &str, options: &[&str]) -> Outcome {
         ecad_scene::build(&board)
     };
     lap("build");
-    let (mut renderer, card) = Renderer::headless()?;
-    lap("open card");
-    let model = renderer.upload(&scene);
-    lap("upload");
 
     let (w, h) = scene.bounds.size();
     let mut view = match window {
@@ -88,11 +84,11 @@ pub fn run(board: &str, picture: &str, options: &[&str]) -> Outcome {
         (None, true) => (look::PAPER, look::inks(&scene)),
         (None, false) => (look::BACKGROUND, look::layers(&scene, back)),
     };
-    let pixels = renderer.image(&model, &view, paper, &paints)?;
+    let pixels = ecad_render::image(&scene, &view, paper, &paints);
     lap("draw");
     save_png(picture, &pixels, view.width, view.height)?;
     let counts = scene.counts();
-    println!("{} shapes and {} triangles, drawn by {card}", counts.bars, counts.triangles);
+    println!("{} shapes and {} triangles", counts.bars, counts.triangles);
     if !scene.bad_outlines.is_empty() {
         println!("{} outlines have a wrong area", scene.bad_outlines.len());
     }

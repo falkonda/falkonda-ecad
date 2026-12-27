@@ -1731,7 +1731,9 @@ dependencies = [
  "ecad-geom",
  "ecad-project",
  "ecad-scene",
+ "ecad-schematic",
  "pollster 0.4.0",
+ "rayon",
  "serde_json",
  "wgpu",
 ]
