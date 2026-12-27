@@ -42,7 +42,7 @@ pub struct Loads {
 }
 
 impl Tidy<'_> {
-    /// How the parts share the current is not known, so all of them count the same.
+    /// What each track and via of a net carries, as far as it is known.
     pub(crate) fn loads(&self, net: u32, power: &Power, joints: &[Joint], planes: &Planes) -> Loads {
         let own = &self.task.nets[net as usize];
         // Joints, then the pins, then the pieces of planes.
@@ -98,13 +98,24 @@ impl Tidy<'_> {
                 next.entry(b).or_default().push((i, a));
             }
         }
-        // The parts behind each place, seen from where the current comes from.
+        // The current behind each place, seen from where it comes from.
         let mut parts: HashMap<usize, f64> = HashMap::new();
+        let mut taken: HashMap<usize, f64> = HashMap::new();
+        let is_known = |p: u32| power.known.iter().any(|k| k.0.contains(&p));
         for &p in own.pins.iter().filter(|p| self.task.pins[**p as usize].is_pad) {
-            *parts.entry(groups.of(place[&p])).or_default() += if power.idle.contains(&p) { IDLE } else { 1.0 };
+            let into = if is_known(p) { &mut taken } else { &mut parts };
+            *into.entry(groups.of(place[&p])).or_default() += if power.idle.contains(&p) && !is_known(p) { IDLE } else { 1.0 };
         }
+        // How the others share it is not known, so all of them count the same.
         parts.remove(&from);
-        let all: f64 = parts.values().sum();
+        let all = parts.values().sum::<f64>() + taken.iter().filter(|t| *t.0 != from).map(|t| t.1).sum::<f64>();
+        parts.values_mut().for_each(|share| *share *= amps / all.max(IDLE));
+        for (pins, amps) in &power.known {
+            let ends: BTreeSet<usize> = pins.iter().filter_map(|p| Some(groups.of(*place.get(p)?))).collect();
+            for end in ends.iter().filter(|e| **e != from) {
+                *parts.entry(*end).or_default() += amps / ends.len() as f64;
+            }
+        }
         let mut order = vec![(from, None)];
         let mut seen: BTreeSet<usize> = [from].into();
         let mut queue = VecDeque::from([from]);
@@ -123,7 +134,7 @@ impl Tidy<'_> {
             share.insert(strand, behind);
             *parts.entry(a).or_default() += behind;
         }
-        let load = |i: usize| amps * share.get(&i).map_or(0.0, |s| s / all.max(IDLE));
+        let load = |i: usize| share.get(&i).map_or(0.0, |s| s.min(amps));
         let mut vias = Vec::new();
         for j in joints.iter().filter(|j| !j.vias.is_empty()) {
             let most = j.ends.iter().map(|e| load(e.0)).fold(0.0, f64::max);

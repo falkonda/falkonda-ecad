@@ -25,6 +25,8 @@ struct Looks {
     odd: usize,
     /// Open holes in pads that a part is soldered to without having heat to lead away.
     in_pads: usize,
+    /// Millimetres of supplies outside planes, and those of them that are at least as wide as is good.
+    supplies: [f64; 2],
     /// Millimetres on layers that are planes.
     on_planes: f64,
     tips: BTreeMap<String, usize>,
@@ -64,6 +66,12 @@ fn look(path: &Path) -> Looks {
     for t in &board.tracks {
         let mm = t.start.distance(t.end) / 1e6;
         out.length += mm;
+        let net = task.nets.get(t.net.0 as usize).filter(|n| !n.is_ground);
+        let good = net.zip(task.layers.iter().position(|&l| l == t.layer)).map_or(0.0, |(n, l)| task.supply_width(n, l));
+        if good > 0.0 {
+            out.supplies[0] += mm;
+            out.supplies[1] += if t.width as f64 > 0.99 * good { mm } else { 0.0 };
+        }
         out.on_planes += if is_plane(t.layer) { mm } else { 0.0 };
         *length.entry(t.net).or_default() += mm;
         out.tiny += (mm < 0.1) as usize;
@@ -161,6 +169,7 @@ fn pairs(board: &Board, rules: &Rules) -> (f64, f64, Vec<(f64, String)>) {
 fn main() {
     let files: Vec<String> = std::env::args().skip(1).collect();
     let mut all: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut supplies = [[0.0; 2]; 2];
     println!("{:22} {:>13} {:>11} {:>9} {:>11} {:>11} {:>13} {:>11} {:>9} {:>9} {:>9}", "board", "mm", "vias", "most", "detour", "95 of 100", "worst", "bends", "sharp", "tiny", "odd");
     for pair in files.as_chunks::<2>().0 {
         let [a, b] = [look(pair[0].as_ref()), look(pair[1].as_ref())];
@@ -191,6 +200,12 @@ fn main() {
         if a.on_planes + b.on_planes > 0.0 {
             println!("    on planes: {} mm", two(&|l| format!("{:.0}", l.on_planes)));
         }
+        if b.supplies[0] > 0.0 {
+            println!("    supplies: {} mm, wide {}", two(&|l| format!("{:.0}", l.supplies[0])), two(&|l| format!("{:.0}%", 100.0 * l.supplies[1] / l.supplies[0].max(0.001))));
+            for (sum, l) in supplies.iter_mut().zip([&a, &b]) {
+                *sum = [sum[0] + l.supplies[0], sum[1] + l.supplies[1]];
+            }
+        }
         if a.in_pads + b.in_pads > 0 {
             println!("    open holes in pads that only hold a part: {}", two(&|l| l.in_pads.to_string()));
         }
@@ -208,5 +223,6 @@ fn main() {
         }
     }
     println!("all boards");
+    println!("    supplies that are wide: {}", supplies.map(|s| format!("{:.0}%", 100.0 * s[1] / s[0].max(0.001))).join("/"));
     all.iter().for_each(|(k, (x, y))| println!("    {k}: {x}/{y}"));
 }
