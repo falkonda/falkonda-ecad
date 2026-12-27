@@ -161,7 +161,8 @@ impl App {
             rest = Area { y: at.y, h: inside, ..rest };
             inside
         });
-        self.ui.begin_clip(Area { x: view.x - 14.0, w: view.w + 14.0, ..view });
+        let shown = Area { x: view.x - 14.0, w: view.w + 14.0, ..view };
+        self.ui.begin_list("preferences", shown, rest.y);
         let head = text(theme::SMALL, theme::QUIET).medium();
         let body = text(theme::BODY, theme::TEXT);
         let small = text(theme::SMALL, theme::QUIET);
@@ -250,7 +251,7 @@ impl App {
             }
         }
 
-        self.ui.end_clip();
+        self.ui.end_list();
         close |= self.ui.main_button("Done", foot.cut_right(90.0));
         if new != self.prefs {
             self.set_prefs(new);

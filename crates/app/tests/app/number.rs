@@ -82,3 +82,16 @@ fn parts_without_a_number_get_one_at_once() {
     assert!(p.references().iter().all(|r| !r.ends_with('?')));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_window_can_be_used_with_the_keyboard_alone() {
+    let (mut p, _) = Person::with_schematic("number-keys");
+    p.app.run(Command::Number);
+    p.wait(0.1);
+    p.presses(Key::Tab);
+    assert!(p.app.ui.focus().is_some(), "Tab goes to the first choice");
+    p.presses(Key::Escape);
+    p.wait(0.1);
+    p.presses(Key::Tab);
+    assert!(p.app.ui.focus().is_none(), "the window is closed");
+}

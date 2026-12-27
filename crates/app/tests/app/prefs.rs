@@ -102,3 +102,27 @@ fn the_name_of_the_app_and_whose_work_it_is_can_be_found() {
     p.wait(0.1);
     assert!(!p.app.is_about_open());
 }
+
+#[test]
+fn keys_reach_every_choice_in_a_low_window() {
+    let stops = |height| {
+        let mut p = person();
+        p.does(Event::Resize([720, height]));
+        p.app.run(Command::Preferences);
+        p.wait(0.2);
+        p.presses(Key::Tab);
+        let first = p.app.ui.focus().expect("the first choice");
+        let mut n = 0;
+        loop {
+            n += 1;
+            p.presses(Key::Tab);
+            p.wait(0.5);
+            let at = p.app.ui.focus().expect("a choice");
+            assert!(p.app.ui.place(at).is_some_and(|a| a.h > 12.0), "stop {n} is not seen");
+            if at == first {
+                break n;
+            }
+        }
+    };
+    assert_eq!(stops(480), stops(900));
+}
