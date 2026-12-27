@@ -72,4 +72,4 @@
 - A board or schematic with nothing on it has no mistakes: the missing edge counts from the first thing on (`is_blank` in `checks.rs`).
 - What a mistake is about is said in the words of the list of layers (`plain::item`), and its things stand apart with "·", as their names have commas.
 - Mistakes that read the same are one line with a count (`alike` in `checks.rs`), and each click on it goes to the next of them.
-- On an empty board Route all, Place all, Fill, the files for the factory and 3D say that it is still empty and how to begin (`lacks_a_board` in `app.rs`).
+- On an empty board Route all, Place all, Fill, the files for the factory and 3D say that it is still empty and how to begin (`lacks_something` in `app.rs`). Jobs of the board, such as the files for the factory, go there when they are asked for in the schematic (`run_on_board`).

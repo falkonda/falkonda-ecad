@@ -271,3 +271,31 @@ fn the_search_on_a_board_finds_sheets() {
     assert!(!p.sees_board());
     assert_eq!(p.sheet(), "Power");
 }
+
+#[test]
+fn jobs_of_the_board_can_be_asked_for_in_the_schematic() {
+    use ecad_app::app::Command;
+    let (mut p, _) = Person::with_project("board-jobs");
+    assert!(!p.sees_board());
+    assert!(!p.asks_for_files().is_empty());
+    assert!(p.sees_board());
+
+    // With nothing there, they say how to begin.
+    let dir = std::env::temp_dir().join(format!("ecad-no-parts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut p, _) = Person::with_project("no-parts");
+    p.does(Event::Create(dir.join("New")));
+    while p.app.is_loading() || p.app.is_loading_other() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        p.wait(0.01);
+    }
+    for c in [Command::Number, Command::Tidy, Command::Usual, Command::Make, Command::Route] {
+        p.app.notice = None;
+        p.app.run(c);
+        p.wait(0.1);
+        let says = p.app.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default();
+        let begins = ["There are no parts yet", "The board is still empty"];
+        assert!(begins.iter().any(|b| says.starts_with(b)), "{c:?}: {says}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
