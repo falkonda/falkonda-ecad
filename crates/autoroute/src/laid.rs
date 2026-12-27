@@ -6,7 +6,7 @@ use crate::route::Router;
 use crate::split::{self, Lines};
 use crate::task::Task;
 use crate::tidy::{self, Tidy};
-use crate::solid::{closest, side_to_side};
+use crate::solid::{closest, point_to_side};
 use crate::world::Piece;
 use crate::{Copper, Outcome, outcome, solid};
 use ecad_board::Board;
@@ -67,9 +67,11 @@ impl Laid {
         self.is_whole && self.gates.iter().any(|g| g.is_open())
     }
 
-    /// How far its lines are from a connection, and the piece that is nearest.
+    /// How far its lines are from the ends of a connection, and the piece that is nearest. What shuts one in is at
+    /// an end. Pairs somewhere between two ends that are far apart can be passed.
     pub fn nearest(&self, from: Vec2, to: Vec2) -> (f64, Option<Piece>) {
-        let all = self.lines.iter().flatten().map(|p| (side_to_side(from, to, p.a, p.b), Some(*p)));
+        let far = |p: &Piece| point_to_side(from, p.a, p.b).min(point_to_side(to, p.a, p.b));
+        let all = self.lines.iter().flatten().map(|p| (far(p), Some(*p)));
         all.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f64::INFINITY, None))
     }
 
@@ -108,12 +110,13 @@ pub fn make_longer(router: &mut Router<'_>, link: &Link) -> bool {
     false
 }
 
-/// The pair that has to change something for a connection.
+/// The pair that has to change something for a connection. The nearest may not be to blame, so each gets its turn
+/// before one is moved again.
 fn to_blame(router: &Router<'_>, made: &[Laid], e: &Stuck) -> Option<usize> {
     let far = |m: &Laid| m.nearest(e.from, e.to).0;
     let own = |m: &Laid| router.task.pairs[m.link.pair].nets.contains(&e.net) && m.is_shut() && (e.is_missing || m.tries < TRIES);
     let other = |m: &Laid| e.is_missing && m.tries < TRIES && far(m) < NEAR;
-    let nearest = |is_in: &dyn Fn(&Laid) -> bool| (0..made.len()).filter(|&i| is_in(&made[i])).min_by(|&a, &b| far(&made[a]).total_cmp(&far(&made[b])));
+    let nearest = |is_in: &dyn Fn(&Laid) -> bool| (0..made.len()).filter(|&i| is_in(&made[i])).min_by(|&a, &b| made[a].tries.cmp(&made[b].tries).then(far(&made[a]).total_cmp(&far(&made[b]))));
     nearest(&own).or_else(|| nearest(&other))
 }
 
@@ -142,7 +145,7 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
         let (net, all) = (m.link.net, router.routes.clone());
         // Tracks that do not get to an end start at its pads. Others are near something of the pair.
         let of_pads = |g: &Gate| stuck.iter().filter(is_own).flat_map(|e| g.pads.map(|p| (p - e.from).length().min((p - e.to).length()))).fold(f64::INFINITY, f64::min);
-        let of_gate = |g: &Gate| stuck.iter().map(|e| side_to_side(e.from, e.to, g.at, g.at)).fold(f64::INFINITY, f64::min);
+        let of_gate = |g: &Gate| stuck.iter().map(|e| (e.from - g.at).length().min((e.to - g.at).length())).fold(f64::INFINITY, f64::min);
         let open = m.gates.iter().filter(|g| g.is_open() && of_pads(g) < f64::INFINITY).min_by(|a, b| of_pads(a).total_cmp(&of_pads(b)));
         let gate = open.or_else(|| m.gates.iter().filter(|g| of_gate(g) < NEAR).min_by(|a, b| of_gate(a).total_cmp(&of_gate(b))));
         router.free_lines(net);
@@ -154,7 +157,9 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
                 router.close_gates(net, |o| is_alike(o) || (o.layer == g.layer && o.at == g.at));
             }
             (None, Some(p)) => {
-                let at = closest((stuck[0].from + stuck[0].to).scaled(0.5), p.a, p.b);
+                let ends = [stuck[0].from, stuck[0].to].map(|e| closest(e, p.a, p.b));
+                let far = [(ends[0] - stuck[0].from).length(), (ends[1] - stuck[0].to).length()];
+                let at = ends[(far[1] < far[0]) as usize];
                 router.route_elsewhere(net, at, Some(p.layers).filter(|_| p.drill == 0.0));
             }
             (None, None) => {}
@@ -165,15 +170,39 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
             let loose: Vec<u32> = router.nets().into_iter().filter(|n| !fixed.contains(n)).collect();
             router.make_room(&loose, &[net], 0, true);
         }
-        if router.missing_of(net) > 0 || router.has_detour(net) || !make_longer(router, &m.link) {
-            router.restore(all);
-            router.set_lines(net, &m.lines);
-            fixed.insert(net);
-            (m.is_whole, m.tries) = (stays, TRIES);
+        let is_good = |router: &mut Router<'_>, l: &Link| router.missing_of(l.net) == 0 && !router.has_detour(l.net) && make_longer(router, l);
+        if is_good(router, &m.link) {
+            before.push((i, all[net as usize].clone(), stays));
+            again.push(m.link.clone());
             continue;
         }
-        before.push((i, all[net as usize].clone(), stays));
-        again.push(m.link.clone());
+        // Those next to it may hold it where it is, so they look for a place together.
+        let is_near = |o: &Laid| stuck.iter().any(|e| o.nearest(e.from, e.to).0 < NEAR);
+        let others: Vec<usize> = (0..made.len()).filter(|&k| k != i && fixed.contains(&made[k].link.net) && made[k].tries < TRIES && is_near(&made[k])).collect();
+        let links: Vec<Link> = others.iter().chain([&i]).map(|&k| made[k].link.clone()).collect();
+        if !others.is_empty() && !router.is_stopped() {
+            for l in &links {
+                router.free_lines(l.net);
+                fixed.remove(&l.net);
+            }
+            let loose: Vec<u32> = router.nets().into_iter().filter(|n| !fixed.contains(n)).collect();
+            let nets: Vec<u32> = links.iter().map(|l| l.net).collect();
+            router.make_room(&loose, &nets, 0, true);
+            if links.iter().all(|l| is_good(router, l)) {
+                router.say(|| format!("{} pairs move together", links.len()));
+                for (&k, l) in others.iter().chain([&i]).zip(links) {
+                    before.push((k, all[l.net as usize].clone(), if k == i { stays } else { made[k].is_whole }));
+                    again.push(l);
+                }
+                continue;
+            }
+        }
+        router.restore(all);
+        for (&k, l) in others.iter().chain([&i]).zip(&links) {
+            router.set_lines(l.net, &made[k].lines);
+            fixed.insert(l.net);
+        }
+        (made[i].is_whole, made[i].tries) = (stays, TRIES);
     }
     router.say(|| format!("{count} pairs are in the way or have no good way to their ends, {} of them go elsewhere", again.len()));
     if again.is_empty() {
