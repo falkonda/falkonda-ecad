@@ -17,4 +17,4 @@ If it does not start, it says why, and keeps that in
 ~/.local/state/ecad/problem.txt
 
 Free software under the GNU GPL, version 3 or later (see LICENSE).
-Source: https://github.com/roskuttan/kicad-rust
+Source: https://github.com/roskuttan/falkonda
