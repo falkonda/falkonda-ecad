@@ -14,7 +14,7 @@ ecad-render.workspace = true
 ecad-scene.workspace = true
 ecad-solid.workspace = true
 ecad-space.workspace = true
-glam = { version = "0.30", features = ["bytemuck"] }
+glam = { version = "0.34", features = ["bytemuck"] }
 pollster = "0.4"
 wgpu = "31"
 
