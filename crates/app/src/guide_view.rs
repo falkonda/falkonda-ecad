@@ -351,7 +351,10 @@ impl App {
         ];
         let act = run.act();
         let label = match act {
-            Do::Place(name) | Do::Power(name) => &format!("Find {name}"),
+            Do::Place(name) | Do::Power(name) => &match crate::usual::by_name(name) {
+                Some((plain, _)) => format!("Place {}", within(plain)),
+                None => format!("Find {name}"),
+            },
             Do::Wire => "Draw a wire",
             Do::Value => "Set the value",
             Do::Footprint => "Choose a footprint",
@@ -710,5 +713,14 @@ impl App {
             }
             self.ui.frame(area, r, color.fade(0.12), color);
         }
+    }
+}
+
+/// A name as it stands within a sentence: "resistor", but "LED".
+fn within(name: &str) -> String {
+    let mut all = name.chars();
+    match (all.next(), all.next()) {
+        (Some(a), Some(b)) if b.is_lowercase() => a.to_lowercase().chain(name.chars().skip(1)).collect(),
+        _ => name.to_owned(),
     }
 }

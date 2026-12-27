@@ -155,7 +155,7 @@ impl App {
             }
             let color = row.color();
             let color = if row.visible { color } else { color.fade(0.35) };
-            let mut inner = own.inset(12.0, 0.0);
+            let mut inner = own.inset(if tight { 8.0 } else { 12.0 }, 0.0);
             let chip = inner.cut_left(9.0);
             self.ui.fill(Area { y: chip.y + chip.h / 2.0 - 4.5, h: 9.0, ..chip }, 1.5, color);
             inner.cut_left(7.0);

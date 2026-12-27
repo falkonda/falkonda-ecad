@@ -194,7 +194,10 @@ fn follows(p: &mut Person, places: &[(f64, f64)]) {
             Do::Place(_) | Do::Power(_) => {
                 p.app.do_task();
                 p.waits_until("the libraries are read", |p| !p.app.is_reading_libraries());
-                p.presses(Key::Enter);
+                // What is not in the list of usual parts is searched for.
+                if p.app.is_choosing_part() {
+                    p.presses(Key::Enter);
+                }
                 let own =
                     || *places.next().unwrap_or_else(|| panic!("a part for “{}”", task.title));
                 let (x, y) = ask.pin.map_or_else(own, |(_, at)| mm(at));

@@ -33,7 +33,7 @@ The 555 is a timer from 1972 and still made. Search for NE555P and put it in the
 ## Add the connector and the lamp
 goal: part Connector*:*01x02*|Device:Battery*
 goal: part Device:LED*
-do: place Conn_01x02_Pin
+do: place Conn_01x02
 do: place LED
 lesson: power
 Put a connector with two pins on the left and an LED on the right.
