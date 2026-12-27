@@ -30,6 +30,7 @@ mod supply;
 mod text;
 mod turned;
 mod why;
+mod words;
 pub mod wiring;
 
 pub use chain::SIDE_WAY;

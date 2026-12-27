@@ -1892,8 +1892,8 @@ jiff-core 0.1.8  Unlicense OR MIT  https://github.com/BurntSushi/jiff
 jiff-static 0.2.46  Unlicense OR MIT  https://github.com/BurntSushi/jiff
 jiff-tzdb 0.1.10  Unlicense OR MIT  https://github.com/BurntSushi/jiff
 jiff-tzdb-platform 0.1.3  Unlicense OR MIT  https://github.com/BurntSushi/jiff
-kern-math 0.1.0  Apache-2.0  https://github.com/roskuttan/PartScript 313e1607e4995c9f13b70fe4b592a983b02d83c7
-kern-script 0.1.0  Apache-2.0  https://github.com/roskuttan/PartScript 313e1607e4995c9f13b70fe4b592a983b02d83c7
+kern-math 0.1.0  Apache-2.0  https://github.com/falkonda/PartScript 313e1607e4995c9f13b70fe4b592a983b02d83c7
+kern-script 0.1.0  Apache-2.0  https://github.com/falkonda/PartScript 313e1607e4995c9f13b70fe4b592a983b02d83c7
 khronos-egl 6.0.0  MIT/Apache-2.0  https://github.com/timothee-haudebourg/khronos-egl
 kurbo 0.13.2  Apache-2.0 OR MIT  https://github.com/linebender/kurbo
 libc 0.2.192  MIT OR Apache-2.0  https://github.com/rust-lang/libc

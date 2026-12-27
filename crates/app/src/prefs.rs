@@ -161,7 +161,8 @@ impl App {
             rest = Area { y: at.y, h: inside, ..rest };
             inside
         });
-        self.ui.begin_clip(Area { x: view.x - 14.0, w: view.w + 14.0, ..view });
+        let shown = Area { x: view.x - 14.0, w: view.w + 14.0, ..view };
+        self.ui.begin_list("preferences", shown, rest.y);
         let head = text(theme::SMALL, theme::QUIET).medium();
         let body = text(theme::BODY, theme::TEXT);
         let small = text(theme::SMALL, theme::QUIET);
@@ -189,7 +190,7 @@ impl App {
         self.ui.text(row, Side::Left, "Pictures at the tools", body);
         rest.cut_top(8.0);
         let mut row = rest.cut_top(32.0);
-        let label = format!("{}…", new.shade.name());
+        let label = format!("{}…", self.shade().name());
         let colors = self.ui.side_button("choose colours", row.cut_right(168.0), &label);
         self.ui.text(row, Side::Left, "Colours", body);
 
@@ -250,7 +251,7 @@ impl App {
             }
         }
 
-        self.ui.end_clip();
+        self.ui.end_list();
         close |= self.ui.main_button("Done", foot.cut_right(90.0));
         if new != self.prefs {
             self.set_prefs(new);

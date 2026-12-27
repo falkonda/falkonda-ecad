@@ -238,6 +238,11 @@ fn find(root: &Path) -> Vec<Lost> {
     out
 }
 
+/// Whether there is work in `root` that a program left behind.
+pub(crate) fn has_lost(root: &Path) -> bool {
+    !find(root).is_empty()
+}
+
 impl Rescue {
     /// Keeps things in a new folder in `root`, and looks there for work that was lost.
     pub fn new(root: &Path) -> io::Result<Rescue> {

@@ -89,9 +89,9 @@ fn clicks_take_parts_wires_pins_and_labels() {
     p.clicks(48.3, 51.9);
     assert_eq!(p.has(), ["Part  R1"]);
     p.clicks(54.6, 50.8);
-    assert_eq!(p.has(), ["Pin  R1 2  /IN"]);
+    assert_eq!(p.has(), ["Pin  R1 2  IN"]);
     p.clicks(68.0, 50.8);
-    assert_eq!(p.has(), ["Wire  /IN"]);
+    assert_eq!(p.has(), ["Wire  IN"]);
     // Between the letters.
     p.clicks(62.0, 50.1);
     assert_eq!(p.has(), ["Label  IN"]);
@@ -119,7 +119,7 @@ fn a_double_click_opens_a_sheet_or_takes_the_net() {
     assert_eq!(p.sheet(), "test");
     p.wait(1.0);
     p.double_clicks(68.0, 50.8);
-    assert_eq!(p.has(), ["Net  /IN"]);
+    assert_eq!(p.has(), ["Net  IN"]);
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn a_part_shows_its_fields_and_nets() {
     let facts = doc.facts(Target::Part(1), Default::default());
     assert_eq!(facts.fields, [("MPN".to_owned(), "RC0402".to_owned())]);
     let pins: Vec<_> = facts.links.iter().map(|l| (l.label.as_str(), l.note.as_str())).collect();
-    assert_eq!(pins, [("1", "not connected"), ("2", "/IN")]);
+    assert_eq!(pins, [("1", "not connected"), ("2", "IN")]);
 }
 
 impl Person {
@@ -348,4 +348,29 @@ fn a_move_that_joins_nets_says_so() {
     p.clicks(91.44, 50.8);
     let said = p.app.notice.as_ref().unwrap().text.clone();
     assert!(said.starts_with("Joined /IN and ") && said.ends_with("Ctrl Z takes it back"));
+}
+
+#[test]
+fn the_list_of_sheets_shows_where_one_is() {
+    let (_, dir) = Person::with_schematic("sheet-list");
+    let path = dir.join("test.kicad_sch");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let (from, to) = (text.find("  (sheet (at").unwrap(), text.find("  (sheet_instances").unwrap());
+    let copy = |n: usize| {
+        let sheet = text[from..to].replace("\"s1\"", &format!("\"s{n}\""));
+        let sheet = sheet.replace("\"p1\"", &format!("\"p{n}\"")).replace("Power", &format!("Power {n}"));
+        sheet.replace("(page \"2\")", &format!("(page \"{}\")", n + 1))
+    };
+    let more: String = (2..40).map(copy).collect();
+    std::fs::write(&path, format!("{}{more}{}", &text[..to], &text[to..])).unwrap();
+    let mut p = Person::at(Document::open(&path).unwrap());
+    p.wait(0.5);
+    let row = |p: &Person, sheet: usize| p.app.ui.place(ecad_app::ui::id(("sheet", sheet)));
+    assert!(row(&p, 0).is_some() && row(&p, 39).is_none());
+    p.app.go_to(Goal::Sheet(39));
+    p.wait(0.5);
+    assert!(row(&p, 39).is_some_and(|a| a.h > 20.0), "{:?}", row(&p, 39));
+    p.app.go_to(Goal::Sheet(0));
+    p.wait(0.5);
+    assert!(row(&p, 0).is_some_and(|a| a.h > 20.0));
 }

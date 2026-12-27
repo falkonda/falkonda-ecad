@@ -291,7 +291,11 @@ impl App {
             }
             Ok(()) if review.report.is_empty() && review.rows.is_empty() => {
                 self.behind = false;
-                self.tell("The board matches the schematic".to_owned(), false);
+                let words = match review.components.is_empty() {
+                    true => "Place parts in the schematic first",
+                    false => "The board matches the schematic",
+                };
+                self.tell(words.to_owned(), false);
             }
             // Where nothing gets lost there is nothing to ask. One undo takes it back.
             Ok(()) if !self.whole.wanted && review.is_plain() && review.keeps_all() => {
@@ -458,8 +462,23 @@ impl App {
         rest.cut_top(18.0);
         let mut row = rest.cut_top(34.0);
         let mut tracks = false;
+        // What stops most first boards is one click away.
+        let lacks = review.report.notes.iter().any(|n| matches!(n.kind, NoteKind::NoFootprint));
+        let mut gives = false;
+        if lacks {
+            let (label, w) = ("Choose footprints for me", 200.0);
+            if review.report.is_empty() {
+                gives = self.ui.main_button(label, row.cut_right(w)) || go;
+                go = false;
+                row.cut_right(8.0);
+            } else {
+                let place = row.cut_left(w);
+                self.ui.frame(place, theme::SMALL_RADIUS, Color::CLEAR, theme::PANEL_EDGE);
+                gives = self.ui.button(label, place, label, false);
+            }
+        }
         if review.report.is_empty() {
-            if self.whole.wanted {
+            if self.whole.wanted && !lacks {
                 let label = if places { "Place the parts" } else { "Lay the tracks" };
                 tracks = self.ui.main_button(label, row.cut_right(150.0)) || go;
                 go = false;
@@ -480,6 +499,9 @@ impl App {
             let place = row.cut_right(90.0);
             self.ui.frame(place, theme::SMALL_RADIUS, Color::CLEAR, theme::PANEL_EDGE);
             close |= self.ui.button("Cancel", place, "Cancel", false);
+        }
+        if gives {
+            return self.give_footprints_for_update();
         }
         if tracks {
             self.review = Some(review);

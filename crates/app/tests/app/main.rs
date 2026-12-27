@@ -20,6 +20,7 @@ mod filling;
 mod film;
 mod guide;
 mod hand;
+mod inside;
 mod jobs;
 mod keep;
 mod lay;

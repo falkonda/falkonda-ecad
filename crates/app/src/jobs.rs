@@ -746,7 +746,7 @@ impl App {
                         (own[i].title, says, of_own[i], lacks[i].is_some())
                     }
                     None => {
-                        let name = if is_urgent { "Show what is open" } else { "Show the tips" };
+                        let name = if is_urgent { "Show what to fix" } else { "Show the tips" };
                         (name, left.as_ref().map_or("Nothing any more", |l| &l.note), "", false)
                     }
                 };

@@ -155,7 +155,7 @@ fn labels_are_named_where_they_go_and_count_on() {
     let labels: Vec<String> = p.labels().into_iter().map(|l| l.0).collect();
     assert_eq!(labels, ["OUT", "D0", "D1"]);
     p.clicks(55.88, 101.6);
-    assert_eq!(p.has(), ["Pin  R3 2  /Power/D0"]);
+    assert_eq!(p.has(), ["Pin  R3 2  Power/D0"]);
 }
 
 #[test]
