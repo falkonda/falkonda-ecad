@@ -1,0 +1,15 @@
+# The website, built by `cargo run -p xtask -- site`. The guide comes from docs/ and is added there.
+base_url = "https://roskuttan.github.io/falkonda"
+title = "Falkonda"
+description = "Draw the schematic. Falkonda places the parts, lays the tracks, checks the board and runs it on your screen. Free and open source."
+default_language = "en"
+compile_sass = false
+build_search_index = false
+generate_feeds = false
+
+[markdown]
+github_alerts = true
+
+[extra]
+repository = "https://github.com/roskuttan/falkonda"
+download = "https://github.com/roskuttan/falkonda/releases/latest/download/ecad-linux.tar.xz"

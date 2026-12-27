@@ -1,12 +1,17 @@
-# README, user guide, downloads
+# README, website, user guide, downloads
 
-- State 2026-12-26. The README shows first and tells second: banner, moving picture, one picture for each job, a chart.
+- State 2026-12-27. The README shows first and tells second: banner, moving picture, one picture for each job, a chart.
   The long list of what works is `docs/what-works.md`.
-- The user guide is `docs/README.md` and `docs/guide/`, as a website with search: `mdbook build docs` (mdBook 0.5.4)
-  writes `target/guide`. The workflow `guide.yml` builds it on each pull request that touches `docs/`, and publishes
-  it once GitHub Pages is switched on for the repository (Settings, Pages, Source: GitHub Actions).
-- A page in the guide needs a line in `docs/SUMMARY.md`. Links that leave `docs/` are full addresses, or the website
-  breaks them.
+- The website is a start page and the user guide. `cargo run -p xtask -- site` makes it in `target/site/html`, with
+  Zola 0.23.0 (pages) and Pagefind 1.6.0 (search) in the PATH; `--base http://localhost:PORT` to look at it with a
+  local server. The look is ours, by hand, in `site/`: no theme, no framework, nothing loaded from other servers.
+- The guide's text stays in `docs/README.md` and `docs/guide/`, readable on GitHub. `crates/xtask/src/site.rs` copies
+  it and points its links at the website; the menu is `docs/SUMMARY.md`. A page needs a line there.
+- The workflow `guide.yml` builds it on each pull request that touches it, and publishes it once GitHub Pages is
+  switched on for the repository (Settings, Pages, Source: GitHub Actions).
+- The start page shows one board in four states, wiped over each other while scrolling (`site/static/board/`, all of
+  the same size and cut). On phones, without scripts and with reduced motion each step has its own picture.
+- The numbers on the start page are those of the README: change both.
 - When a key, a name in the job lists (`jobs.rs`) or a command changes, change the guide in the same pull request.
 
 ## Pictures

@@ -1,12 +1,12 @@
-# Builds the user guide (docs/) and publishes it on GitHub Pages.
-name: Guide
+# Builds the website with the user guide (site/ and docs/) and publishes it on GitHub Pages.
+name: Website
 
 on:
   push:
     branches: [main]
-    paths: [docs/**, .github/workflows/guide.yml]
+    paths: &paths [docs/**, site/**, crates/xtask/**, .github/workflows/guide.yml]
   pull_request:
-    paths: [docs/**, .github/workflows/guide.yml]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -17,14 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Get mdBook
+      - name: Get Zola and Pagefind
         run: |
-          curl -sSfL https://github.com/rust-lang/mdBook/releases/download/v0.5.4/mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz | tar xz -C /usr/local/bin
-      - run: mdbook build docs
+          get() { curl -sSfL "https://github.com/$1" | sudo tar xz -C /usr/local/bin "$2"; }
+          get getzola/zola/releases/download/v0.23.0/zola-v0.23.0-x86_64-unknown-linux-gnu.tar.gz zola
+          get Pagefind/pagefind/releases/download/v1.6.0/pagefind-v1.6.0-x86_64-unknown-linux-musl.tar.gz pagefind
+      - run: cargo test -p xtask
+      - run: cargo run -p xtask -- site
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
-          path: target/guide
+          path: target/site/html
 
   publish:
     # Only once Pages is switched on: Settings, Pages, Source: GitHub Actions.
