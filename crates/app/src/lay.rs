@@ -411,6 +411,7 @@ fn try_all(
         let (board, homeless) =
             complete(t.finished()?, &moved, own.ready.gets_ground, compute, watch)?;
         let mut found: Vec<Doubt> = homeless.into_iter().collect();
+        found.extend(ecad_finish::left_out(&own.ready.board, &board));
         found.extend(doubts(&board, false));
         let routed = Routed {
             open: count_open(&board),

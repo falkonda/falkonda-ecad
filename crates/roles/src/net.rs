@@ -25,7 +25,7 @@ impl NetKind {
 
 /// The name without the sheets it is on, in capitals. Names that KiCad made up from a pin, such as
 /// `Net-(U1-FB)`, say nothing.
-fn own_name(name: &str) -> Option<String> {
+pub fn own_name(name: &str) -> Option<String> {
     let name = unescape(&level(name));
     let made_up = ["Net-(", "unconnected-(", "/Net-("].iter().any(|p| name.starts_with(p));
     (!made_up).then(|| name.rsplit('/').next().unwrap_or("").to_uppercase())
@@ -49,7 +49,7 @@ fn words(name: &str) -> impl Iterator<Item = &str> {
 }
 
 /// `+3V3`, `5V`, `1.8V`, `-12V`, `3V3A`.
-fn is_voltage(word: &str) -> bool {
+pub fn is_voltage(word: &str) -> bool {
     let word = word.trim_start_matches(['+', '-']);
     let digits = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
     if digits.len() == word.len() {

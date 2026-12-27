@@ -1,6 +1,7 @@
 //! Print that belongs to the board and not to a footprint: "5V" beside the pin of a connector, "RESET"
 //! at a button, a title, a logo. What stands beside a part goes along with it, off the pads and lines at
-//! the new place. The rest stays where it is, unless a part came to lie there.
+//! the new place. The rest stays where it is, unless a part came to lie there. Texts in copper do the same,
+//! but all of them before there are tracks, as they would join pads and tracks of different nets.
 
 use crate::art::{Free, Print};
 use crate::labels::{GAP, SMALL, LINES, body, gap, letters};
@@ -34,6 +35,8 @@ const MARK: i64 = 5 * MM as i64;
 /// How far from its place a label looks for a free one, and in what steps.
 const FAR: Nm = 6 * MM;
 const STEP: Nm = 250_000;
+/// Texts in copper keep off pads by so much more than print does.
+const APART: Nm = 150_000;
 /// The same for titles and logos, which look on the whole board.
 const WIDE_STEP: Nm = 500_000;
 
@@ -41,31 +44,41 @@ const WIDE_STEP: Nm = 500_000;
 const WHOLE: f64 = 1.5;
 
 // What a square millimetre of overlap costs, compared with a millimetre away from the best place.
-const ON_PRINT: f64 = 30.0;
+pub(crate) const ON_PRINT: f64 = 30.0;
 const ON_BODY: f64 = 6.0;
 const OFF_BOARD: f64 = 60.0;
 const TOUCH: f64 = 2.0;
 /// Nearer to another pin than to its own, which can make a person connect it the wrong way round.
 const WRONG_PIN: f64 = 40.0;
+/// Plus and minus nearer to a capacitor or the like, which seem to be its marks.
+const OTHER_PIN: f64 = 6.0;
 const TURNED: f64 = 0.5;
 const SMALLER: f64 = 1.0;
 
 /// Something printed, as large as it moves: a text, or drawings that touch or are in one group.
-struct Piece {
-    nodes: Vec<NodeId>,
-    side: usize,
-    room: Rect,
+pub(crate) struct Piece {
+    pub nodes: Vec<NodeId>,
+    pub side: usize,
+    pub room: Rect,
     /// If it is one text and nothing else.
-    text: Option<Text>,
+    pub text: Option<Text>,
+}
+
+impl Piece {
+    fn is_copper(&self) -> bool {
+        self.text.as_ref().is_some_and(|t| COPPER.contains(&t.layer))
+    }
 }
 
 /// A label and the part, and maybe the pin, that it speaks of.
-struct Label {
-    piece: Piece,
-    part: NodeId,
-    pad: Option<NodeId>,
+pub(crate) struct Label {
+    pub piece: Piece,
+    pub part: NodeId,
+    pub pad: Option<NodeId>,
     /// How far the pin is from it.
-    away: f64,
+    pub away: f64,
+    /// People could take it for another pin before anything moved.
+    pub was_wrong: bool,
 }
 
 /// What is printed on the board itself, as it was before parts moved.
@@ -82,12 +95,12 @@ fn is_locked(doc: &Doc, n: NodeId) -> bool {
     })
 }
 
-fn side_of(layer: Layer) -> Option<usize> {
-    SILK.iter().position(|&l| l == layer)
+pub(crate) fn side_of(layer: Layer) -> Option<usize> {
+    SILK.iter().chain(&COPPER).position(|&l| l == layer).map(|i| i % 2)
 }
 
 /// Around a text as it is drawn.
-fn around(t: &Text) -> Rect {
+pub(crate) fn around(t: &Text) -> Rect {
     item::text(t, &t.text, MAX_ERROR).bounds()
 }
 
@@ -97,7 +110,8 @@ fn pieces(board: &Board) -> Vec<Piece> {
     let mut all: Vec<Piece> = Vec::new();
     for t in board.texts.iter().filter(|t| t.visible) {
         if let Some(side) = side_of(t.layer) {
-            all.push(Piece { nodes: vec![t.node], side, room: around(t), text: Some(t.clone()) });
+            let more = if COPPER.contains(&t.layer) { APART } else { 0 };
+            all.push(Piece { nodes: vec![t.node], side, room: around(t).grown(more), text: Some(t.clone()) });
         }
     }
     for s in &board.shapes {
@@ -131,7 +145,7 @@ fn pieces(board: &Board) -> Vec<Piece> {
                 (None, Some(_)) => frames(&p.room, &own.1.room),
                 _ => false,
             };
-            p.side == own.1.side && *group == own.0 && (group.is_some() || is_one)
+            p.side == own.1.side && p.is_copper() == own.1.is_copper() && *group == own.0 && (group.is_some() || is_one)
         }) {
             let (_, with) = out.swap_remove(i);
             own.1.nodes.extend(with.nodes);
@@ -150,7 +164,7 @@ fn frames(drawing: &Rect, text: &Rect) -> bool {
 }
 
 /// Whether a text names a net, such as "5V" for `+5V` or "SIG" for `/Sensor/SIG`.
-fn names_net(text: &str, net: &str) -> bool {
+pub(crate) fn names_net(text: &str, net: &str) -> bool {
     let plain = |s: &str| s.trim().trim_start_matches(['+', '/', '~']).to_ascii_uppercase();
     let last = net.rsplit('/').next().unwrap_or(net);
     !text.trim().is_empty() && plain(text) == plain(last)
@@ -163,11 +177,11 @@ fn is_for_people(f: &Footprint) -> bool {
 }
 
 /// How far a pin is from the middle of a label, as long ones reach past other pins.
-fn from_middle(label: &Rect, pin: &Rect) -> f64 {
+pub(crate) fn from_middle(label: &Rect, pin: &Rect) -> f64 {
     gap(&Rect::of([middle(label)]), pin)
 }
 
-fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
+pub(crate) fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
     let own = f.pads.iter().find(|p| p.node == pad);
     own.map_or(Rect::EMPTY, |p| pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds())))
 }
@@ -224,19 +238,19 @@ fn owner(board: &Board, piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> 
 }
 
 /// What a print has to keep off on one side of the board, and what each square millimetre of it costs.
-struct Taken {
-    things: [Vec<(Rect, f64)>; 2],
+pub(crate) struct Taken {
+    pub things: [Vec<(Rect, f64)>; 2],
     area: Option<PolySet>,
 }
 
-fn overlap(a: &Rect, b: &Rect) -> f64 {
+pub(crate) fn overlap(a: &Rect, b: &Rect) -> f64 {
     let (w, h) = (a.max.x.min(b.max.x) - a.min.x.max(b.min.x), a.max.y.min(b.max.y) - a.min.y.max(b.min.y));
     if w <= 0 || h <= 0 { 0.0 } else { f64::from(w) * f64::from(h) / f64::from(MM).powi(2) }
 }
 
 impl Taken {
     /// Without the print of `moving`, and without names of parts that look for their own place later.
-    fn new(board: &Board, moving: &HashSet<NodeId>, renamed: &HashSet<NodeId>) -> Taken {
+    pub fn new(board: &Board, moving: &HashSet<NodeId>, renamed: &HashSet<NodeId>) -> Taken {
         let mut things: [Vec<(Rect, f64)>; 2] = Default::default();
         for f in &board.footprints {
             let own_names: Vec<NodeId> = match renamed.contains(&f.node) {
@@ -273,12 +287,18 @@ impl Taken {
         Taken { things, area: closed.is_good.then_some(closed.area).filter(|a| !a.is_empty()) }
     }
 
-    fn cost(&self, room: &Rect, side: usize) -> f64 {
+    pub fn cost(&self, room: &Rect, side: usize) -> f64 {
         let corners = |r: Rect| [r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)];
         let is_off = self.area.as_ref().is_some_and(|a| corners(room.grown(GAP)).iter().any(|&c| !a.contains(c)));
         let hits = self.things[side].iter().map(|(r, cost)| (overlap(room, r), cost)).filter(|h| h.0 > 0.0);
         hits.map(|(area, cost)| cost * area + if *cost >= ON_PRINT { TOUCH } else { 0.0 }).sum::<f64>()
             + if is_off { OFF_BOARD } else { 0.0 }
+    }
+
+    /// Whether print there can be read, though it may be under a part.
+    pub fn is_clear(&self, room: &Rect, side: usize) -> bool {
+        let is_hit = self.things[side].iter().any(|(r, cost)| *cost >= ON_PRINT && overlap(room, r) > 0.0);
+        !is_hit && self.cost(room, side) < OFF_BOARD
     }
 
     /// Whether nothing is in the way of print there, apart from bodies of parts.
@@ -287,34 +307,95 @@ impl Taken {
     }
 }
 
+/// A pin that a label can be read for, and how sure that is.
+struct Mistake {
+    room: Rect,
+    /// At a connector, a test point or a jumper. Pins of others are only mistaken for plus and minus, as those
+    /// are marks of capacitors and diodes too.
+    is_for_people: bool,
+}
+
+/// The pins with another net than a label speaks of, near where it goes.
+fn mistakes(board: &Board, l: &Label, side: usize, near: &Rect) -> Vec<Mistake> {
+    let own = board.footprints.iter().find(|f| f.node == l.part).and_then(|f| f.pads.iter().find(|p| Some(p.node) == l.pad));
+    let Some(own) = own else { return Vec::new() };
+    let is_sign = l.piece.text.as_ref().is_some_and(|t| is_sign(&t.text));
+    let mut out = Vec::new();
+    for f in &board.footprints {
+        let is_for_people = f.node == l.part || is_for_people(f);
+        if !is_for_people && !is_sign {
+            continue;
+        }
+        let others = f.pads.iter().filter(|p| p.net != own.net || p.net == NetId::NONE && p.node != own.node);
+        out.extend(others.map(|p| pad_room(f, p.node, side)).filter(|r| r.touches(near)).map(|room| Mistake { room, is_for_people }));
+    }
+    out
+}
+
+/// Whether a text says which pin is plus or minus.
+pub fn is_sign(text: &str) -> bool {
+    matches!(text.trim(), "+" | "-" | "\u{2212}" | "\u{2013}")
+}
+
+/// The labels of `before` that are not on the board any more, each with the name of its part. A label is left
+/// out sooner than printed where people would read it for another pin.
+pub fn left_out(before: &Board, after: &Board) -> Vec<(String, String)> {
+    let left: HashSet<NodeId> = after.texts.iter().map(|t| t.node).collect();
+    let gone = Loose::new(before).labels.into_iter().filter(|l| l.piece.nodes.iter().any(|n| !left.contains(n)));
+    gone.filter_map(|l| {
+        let part = before.footprints.iter().find(|f| f.node == l.part)?;
+        Some((l.piece.text?.text, part.reference().to_owned()))
+    }).collect()
+}
+
 impl Loose {
     pub fn new(board: &Board) -> Loose {
         let mut out = Loose { labels: Vec::new(), others: Vec::new() };
         for piece in pieces(board) {
             match owner(board, &piece) {
-                Some((part, pad, away)) => out.labels.push(Label { piece, part, pad, away }),
+                Some((part, pad, away)) => {
+                    let mut label = Label { piece, part, pad, away, was_wrong: false };
+                    label.was_wrong = label.is_mistaken(board, label.piece.side, &label.piece.room);
+                    out.labels.push(label);
+                }
                 None => out.others.push(piece),
             }
         }
         out
     }
 
+    /// The parts that something printed speaks of.
+    pub fn labelled(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.labels.iter().map(|l| l.part)
+    }
+
     /// Takes labels along with the parts that moved, and makes way with others where these came to lie on
     /// them. For before the names of the parts look for a place.
     pub fn follow(&self, e: &mut Edit, moves: &[PartMove]) -> Result<(), EditError> {
         let moves: HashMap<NodeId, &PartMove> = moves.iter().filter(|m| m.is_change()).map(|m| (m.node, m)).collect();
-        if self.labels.is_empty() || moves.is_empty() {
+        if moves.is_empty() {
+            return Ok(());
+        }
+        self.labels_follow(e, &moves)?;
+        self.free_of(e, Piece::is_copper)
+    }
+
+    fn labels_follow(&self, e: &mut Edit, moves: &HashMap<NodeId, &PartMove>) -> Result<(), EditError> {
+        if self.labels.is_empty() {
             return Ok(());
         }
         let moving = self.labels.iter().flat_map(|l| l.piece.nodes.iter().copied()).collect();
         let mut taken = Taken::new(e.refresh(), &moving, &moves.keys().copied().collect());
+        let mut lost = Vec::new();
         let (own, others): (Vec<&Label>, Vec<&Label>) = self.labels.iter().partition(|l| moves.contains_key(&l.part));
-        let (free, hit): (Vec<&Label>, Vec<&Label>) = others.into_iter().partition(|l| taken.is_free(&l.piece.room, l.piece.side));
+        let is_good = |e: &Edit, l: &Label| l.was_wrong || !l.is_mistaken(e.board(), l.piece.side, &l.piece.room);
+        let was_good = |e: &Edit, l: &&Label| taken.is_free(&l.piece.room, l.piece.side) && is_good(e, l);
+        let (free, hit): (Vec<&Label>, Vec<&Label>) = others.into_iter().partition(|l| was_good(e, l));
         free.iter().for_each(|l| taken.things[l.piece.side].push((l.piece.room, ON_PRINT)));
         for l in hit {
             let (center, side) = (middle(&l.piece.room), l.piece.side);
-            let place = l.best(e.board(), &taken, side, center, Angle(0.0));
-            l.piece.put(e, &mut taken, center, side, place)?;
+            let place = l.best(e.board(), &taken, side, center, Angle(0.0)).1;
+            l.put(e, &mut taken, center, side, place, &mut lost)?;
         }
         for l in own {
             let m = moves[&l.part];
@@ -330,18 +411,25 @@ impl Loose {
             }
             let by = Angle(m.angle.0 - old).normalized();
             let wanted = (center - m.from).rotated(by) + m.to;
-            let place = l.best(e.board(), &taken, side, wanted, by);
-            l.piece.put(e, &mut taken, center, side, place)?;
+            let place = l.best(e.board(), &taken, side, wanted, by).1;
+            l.put(e, &mut taken, center, side, place, &mut lost)?;
         }
-        Ok(())
+        if lost.is_empty() { Ok(()) } else { e.delete(&lost) }
     }
 
     /// Gives titles and logos that parts came to lie on a free place, as near as there is one. For when
     /// all else has its place.
     pub fn make_room(&self, e: &mut Edit) -> Result<(), EditError> {
-        let own = self.others.iter().flat_map(|p| p.nodes.iter().copied()).collect();
+        self.free_of(e, |p| !p.is_copper())
+    }
+
+    fn free_of(&self, e: &mut Edit, which: impl Fn(&Piece) -> bool) -> Result<(), EditError> {
+        if !self.others.iter().any(&which) {
+            return Ok(());
+        }
+        let own = self.others.iter().filter(|p| which(p)).flat_map(|p| p.nodes.iter().copied()).collect();
         let taken = Taken::new(e.refresh(), &own, &HashSet::new());
-        let hit: Vec<&Piece> = self.others.iter().filter(|p| !taken.is_free(&p.room, p.side)).collect();
+        let hit: Vec<&Piece> = self.others.iter().filter(|p| which(p) && !taken.is_free(&p.room, p.side)).collect();
         if hit.is_empty() {
             return Ok(());
         }
@@ -369,14 +457,14 @@ fn room_of(board: &Board, nodes: &[NodeId], side: usize) -> Rect {
 }
 
 /// Where the middle of a label goes, how it is turned, and the size of its letters if they get smaller.
-struct Place {
-    at: Pt,
-    turn: Angle,
-    small: Option<(Pt, Nm)>,
+pub(crate) struct Place {
+    pub at: Pt,
+    pub turn: Angle,
+    pub small: Option<(Pt, Nm)>,
 }
 
 /// Letters of at least the smallest size that can be read, so many times as large as they are.
-fn smaller(board: &Board, t: &Text, times: f64) -> Option<(Pt, Nm)> {
+pub(crate) fn smaller(board: &Board, t: &Text, times: f64) -> Option<(Pt, Nm)> {
     let least = ecad_rules::Settings::of(board).setup.text_height.max(SMALL);
     let high = ((f64::from(t.size.y) * times) as Nm).max(least);
     let wide = i64::from(t.size.x) * i64::from(high) / i64::from(t.size.y.max(1));
@@ -384,20 +472,52 @@ fn smaller(board: &Board, t: &Text, times: f64) -> Option<(Pt, Nm)> {
 }
 
 /// How large a box is once it lies across.
-fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
+pub(crate) fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
     let (w, h) = room.size();
     let (w, h) = if is_across { (h, w) } else { (w, h) };
     pt((w as f64 * times / 2.0) as Nm, (h as f64 * times / 2.0) as Nm)
 }
 
+/// The rooms of a pad and of others of the part that are connected to the same.
+fn own_rooms(f: &Footprint, pad: NodeId, side: usize) -> Vec<Rect> {
+    let net = f.pads.iter().find(|p| p.node == pad).map(|p| p.net).filter(|n| *n != NetId::NONE);
+    f.pads.iter().filter(|p| p.node == pad || Some(p.net) == net).map(|p| pad_room(f, p.node, side)).collect()
+}
+
+fn nearest(pins: &[Rect], label: &Rect) -> f64 {
+    pins.iter().map(|p| from_middle(label, p)).fold(f64::INFINITY, f64::min)
+}
+
 impl Label {
-    fn best(&self, board: &Board, taken: &Taken, side: usize, wanted: Pt, by: Angle) -> Place {
+    /// Where people would take it for another pin than its own.
+    fn is_mistaken(&self, board: &Board, side: usize, room: &Rect) -> bool {
         let part = board.footprints.iter().find(|f| f.node == self.part);
-        let rooms: Vec<(bool, Rect)> = part.into_iter().flat_map(|f| {
-            let net = f.pads.iter().find(|p| Some(p.node) == self.pad).map(|p| p.net);
-            let own = f.pads.iter().filter(move |p| Some(p.node) == self.pad || Some(p.net) != net);
-            own.map(move |p| (Some(p.node) == self.pad, pad_room(f, p.node, side)))
-        }).collect();
+        let Some((f, pad)) = part.zip(self.pad).filter(|_| self.piece.text.is_some()) else { return false };
+        let own = nearest(&own_rooms(f, pad, side), room);
+        let near = Rect::of([middle(room)]).grown((own * f64::from(MM)) as Nm + MM);
+        mistakes(board, self, side, &near).iter().any(|m| m.is_for_people && from_middle(room, &m.room) < own + CLEAR)
+    }
+
+    /// Puts it at a place, or on the list of those that are left out if it would mislead there.
+    pub fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place, lost: &mut Vec<NodeId>) -> Result<(), EditError> {
+        self.piece.put(e, taken, center, side, to)?;
+        let Some((room, _)) = taken.things[side].pop() else { return Ok(()) };
+        let is_sign = self.piece.text.as_ref().is_some_and(|t| is_sign(&t.text));
+        // Half a plus, cut off by a pad, could be a minus.
+        if (is_sign || !self.was_wrong) && self.is_mistaken(e.board(), side, &room) || is_sign && !taken.is_clear(&room, side) {
+            lost.extend(&self.piece.nodes);
+        } else {
+            taken.things[side].push((room, ON_PRINT));
+        }
+        Ok(())
+    }
+
+    /// The best place and what it costs.
+    pub fn best(&self, board: &Board, taken: &Taken, side: usize, wanted: Pt, by: Angle) -> (f64, Place) {
+        let part = board.footprints.iter().find(|f| f.node == self.part);
+        let reach = Rect::of([wanted]).grown(2 * FAR);
+        let others = mistakes(board, self, side, &reach);
+        let pins = part.zip(self.pad).map(|(f, pad)| own_rooms(f, pad, side));
         // A mark turns with its part. Letters stay level, as they were, if there is room for it.
         let turns = self.piece.text.is_none();
         let quarter = (by.0 / 90.0).round().rem_euclid(2.0) == 1.0;
@@ -429,10 +549,11 @@ impl Label {
                 let at = wanted + off;
                 let room = Rect { min: at - half, max: at + half };
                 let mut cost = far + extra + here.cost(&room, side);
-                if self.pad.is_some() {
-                    let least = |own: bool| rooms.iter().filter(|r| r.0 == own).map(|r| from_middle(&room, &r.1)).fold(f64::INFINITY, f64::min);
-                    let (own, other) = (least(true), least(false));
-                    cost += (own - self.away).max(0.0) + if other < own + CLEAR { WRONG_PIN } else { 0.0 };
+                if let Some(pins) = pins.as_ref().filter(|_| cost < best.0) {
+                    let own = nearest(pins, &room);
+                    let is_nearer = |sure: bool| others.iter().any(|m| m.is_for_people == sure && from_middle(&room, &m.room) < own + CLEAR);
+                    cost += (own - self.away).max(0.0) + if is_nearer(true) { WRONG_PIN } else { 0.0 }
+                        + if is_nearer(false) { OTHER_PIN } else { 0.0 };
                 }
                 if cost < best.0 {
                     let turn = if turns { by } else { Angle(if is_across { 90.0 } else { 0.0 }) };
@@ -440,7 +561,7 @@ impl Label {
                 }
             }
         }
-        best.1
+        best
     }
 }
 
@@ -451,7 +572,7 @@ fn small_is(piece: &Piece, times: f64) -> bool {
 
 impl Piece {
     /// Moves it from around `center` to a place, which is taken then.
-    fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place) -> Result<(), EditError> {
+    pub fn put(&self, e: &mut Edit, taken: &mut Taken, center: Pt, side: usize, to: Place) -> Result<(), EditError> {
         self.turn(e, center, to.turn)?;
         if let Some((size, thickness)) = to.small {
             e.set_text_size(self.nodes[0], size, thickness)?;

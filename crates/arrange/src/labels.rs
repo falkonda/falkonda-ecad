@@ -168,8 +168,14 @@ pub fn covered(board: &Board, moved: &HashSet<NodeId>) -> HashSet<NodeId> {
 
 /// Finds places for the names of some parts. The others are left alone.
 pub fn labels(board: &Board, of: &HashSet<NodeId>) -> Vec<Label> {
+    labels_beside(board, of, &[])
+}
+
+/// The same, but no name goes to these places on the front (0) or on the back (1).
+pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize, Rect)]) -> Vec<Label> {
     // What is in the way on the front and on the back.
     let mut things: [Vec<(NodeId, Rect, f64)>; 2] = Default::default();
+    taken.iter().for_each(|(side, room)| things[*side].push((board.doc.root(), *room, ON_NAME)));
     let edge = board_area(board, MAX_ERROR);
     let mut rooms = Vec::new();
     for f in &board.footprints {

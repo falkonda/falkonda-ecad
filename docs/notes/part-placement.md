@@ -38,7 +38,8 @@ Goal: very accurate, no LLM, one click without setup. Report numbers honestly, a
 - Panels: channels with knobs, buttons or upright sockets (`Team.is_panel` in `alike.rs`) are never turned on their own, and equal knobs and sockets stand in rows across channels. Marked parts of one kind in a row look the same way.
 - Parts keep 0.75 mm from the edge of a board (`OFF_EDGE`), sockets aside, and a socket that opens into the board costs extra (`SHUT` in `edge.rs`).
 - Of several layouts that are routed at once, those that need twice the steps of the first complete one stop (`Race` in `ecad-compute`, `SLOWER` and `HARDER` in `trial.rs`). It counts steps and not time, so results stay the same on every computer. StickHub got 2 tries for a smaller board in 200 s before, and 5 now.
-- Not good yet: text in copper stays where it is and parts are placed on it (pic_programmer within its own edge: 4 to 6 faults), `edge.rs` takes the lever of a ZIF socket for its opening, and ecc83-pp has 2 helpers that are too far away.
+- Texts in copper make way like print does (`Loose`), but before there are tracks. pic_programmer within its own edge had 19 faults without that, and has none now.
+- What a chip or a module is put on from above has no opening, however far its lever or its drawing reaches (`is_for_chips`, `BOARD` in `edge.rs`). Example `edges` on 42 boards: 131 right and 9 wrong, 12 wrong before. The GPS tracker went from 9.2 to 9.9 points.
 - Ideas, not started: names placed alike in channels, room in a drawn outline for a connector's notch, more parallel work in the last steps on large boards, the holes that hold an M.2 card.
 
 ## Design
