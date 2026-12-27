@@ -151,7 +151,7 @@ impl Store {
             let is_gone = all.iter().flat_map(|v| &v.files).all(|(path, _)| !path.exists());
             let last = fs::metadata(dir.path()).and_then(|m| m.modified());
             // Nobody comes back for what was made for a moment only.
-            let brief = std::env::temp_dir();
+            let brief = whole(&std::env::temp_dir());
             let was_brief = all.iter().flat_map(|v| &v.files).all(|(p, _)| p.starts_with(&brief));
             let wait = if was_brief { HOUR } else { GONE };
             if !all.is_empty() && is_gone && last.is_ok_and(|t| age(t) > wait) {
@@ -204,15 +204,16 @@ fn age(t: SystemTime) -> u64 {
     t.elapsed().unwrap_or_default().as_secs()
 }
 
-/// The same file has the same name from every folder and through links.
+/// The same file has the same name from every folder and through links. On Windows without `\\?\` before
+/// it, as `Design` names its pages: else no page that was kept is found again.
 fn whole(path: &Path) -> PathBuf {
     // A file that is being replaced, or is not there yet, still has its folder.
     let by_folder = || {
         let (folder, name) = (path.parent()?, path.file_name()?);
         let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
-        Some(fs::canonicalize(folder).ok()?.join(name))
+        Some(dunce::canonicalize(folder).ok()?.join(name))
     };
-    fs::canonicalize(path)
+    dunce::canonicalize(path)
         .ok()
         .or_else(by_folder)
         .or_else(|| std::path::absolute(path).ok())

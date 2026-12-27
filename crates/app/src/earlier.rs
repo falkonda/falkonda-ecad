@@ -58,7 +58,7 @@ impl State {
             names.push(path);
         }
         // Names were made whole when they were kept, and pages are looked up by their names.
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let design = Design::load_with(&path, known).map_err(|e| e.to_string())?;
         Ok(State::Pages(design, names))
     }

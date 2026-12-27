@@ -130,3 +130,36 @@ fn a_schematic_comes_back_and_what_was_there_stays_in_the_list() {
     assert_eq!(symbols(&p), one_less);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+/// A sheet from a folder beside the project, whose file somebody took away since.
+#[test]
+fn a_sheet_whose_file_is_gone_comes_back_too() {
+    let (p, folder) = Person::with_schematic("gone");
+    drop(p);
+    let (inside, beside) = (folder.join("inside"), folder.join("beside"));
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::create_dir_all(&beside).unwrap();
+    let path = inside.join("test.kicad_sch");
+    let top = texts(&folder.join("test.kicad_sch"));
+    std::fs::write(&path, top.replace("\"power.kicad_sch\"", "\"../beside/power.kicad_sch\"")).unwrap();
+    let sheet = beside.join("power.kicad_sch");
+    std::fs::rename(folder.join("power.kicad_sch"), &sheet).unwrap();
+    let mut p = Person::at(Document::open(&path).unwrap());
+    p.app.store = Some(Store::at(folder.join("kept")));
+    let design = |p: &Person| p.doc().pages.as_ref().unwrap().design.clone();
+    assert_eq!(design(&p).pages.len(), 2);
+    p.clicks(76.2, 50.8);
+    p.presses(Key::Delete);
+    p.command('s');
+    std::fs::remove_file(&sheet).unwrap();
+
+    assert_eq!(p.opens_the_versions(), 1);
+    p.app.go_back_to(0);
+    assert_eq!(design(&p).warnings, [""; 0]);
+    assert_eq!(design(&p).pages.len(), 2);
+    // Saving puts the file back.
+    p.command('s');
+    assert!(!p.doc().is_unsaved(), "{}", p.notice());
+    assert!(sheet.is_file());
+    let _ = std::fs::remove_dir_all(folder);
+}
