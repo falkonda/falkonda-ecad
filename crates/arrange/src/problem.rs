@@ -952,6 +952,8 @@ fn covers_of(covers: &[Cover], parts: usize) -> Vec<Vec<u32>> {
 fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], builder: &Builder, is_new: bool) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::with_capacity(board.footprints.len());
     let words = crate::signs::rows(board, roles);
+    // A board that is drawn already is as large as it is, and a lamp may have to do without its word there.
+    let lamps = if is_new { crate::signs::lamps(board, roles) } else { Default::default() };
     for (f, role) in board.footprints.iter().zip(&roles.parts) {
         let side = if f.side == Layer::B_CU { BACK } else { FRONT };
         let is_fixed = stays[parts.len()];
@@ -979,6 +981,12 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
         let (mut first, pads) = builder.shape(f, role.kind, Angle(base), side, front.as_mut());
         if let Some(row) = words.get(&f.node).filter(|_| base == 0.0 && !is_fixed) {
             let room = crate::signs::room(row, &first.bounds[side], front.map(|f| f.quarter));
+            first.boxes[side].push(room);
+            first.bounds[side] = first.bounds[side].union(room);
+            first.extent = first.extent.union(room);
+        }
+        if let Some(&long) = lamps.get(&f.node).filter(|_| base == 0.0 && !is_fixed) {
+            let room = crate::signs::lamp_room(long, &first.bounds[side]);
             first.boxes[side].push(room);
             first.bounds[side] = first.bounds[side].union(room);
             first.extent = first.extent.union(room);

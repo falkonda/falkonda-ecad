@@ -1365,3 +1365,67 @@ fn parts_on_the_back_leave_room_for_vias() {
         }
     }
 }
+
+#[test]
+fn a_new_board_ends_below_an_antenna() {
+    // The first 6 mm of the module are its antenna.
+    let name = r#"(property "Reference" "U1""#;
+    let area = r#"(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) (copperpour not_allowed) (footprints allowed))
+        (polygon (pts (xy -9 -15) (xy 9 -15) (xy 9 -9) (xy -9 -9))))"#;
+    let text = new_board().doc.write(Default::default());
+    let at = text.find(name).unwrap();
+    let mut board = Board::parse(format!("{}{area}{}", &text[..at], &text[at..])).unwrap();
+    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
+    assert!(best.no_room.is_empty());
+    let edge = best.outline.as_ref().unwrap().bounds;
+    board.edit("Place", |e| best.apply(e)).unwrap();
+    let u1 = board.footprints.iter().find(|f| f.reference() == "U1").unwrap();
+    let outside = |y: i32| {
+        let p = u1.transform.apply(pt(0, y * MM));
+        (edge.min.x - p.x).max(p.x - edge.max.x).max(edge.min.y - p.y).max(p.y - edge.max.y)
+    };
+    assert!((5 * MM..=6 * MM + MM / 4).contains(&outside(-15)), "{} of the antenna is over the edge", outside(-15));
+    for p in &u1.pads {
+        assert!(edge.grown(-MM / 4).contains(p.position), "a pad is over the edge");
+    }
+    // It counts as at the edge once the outline is drawn.
+    let review = review::review(&board, Roles::of(&board));
+    assert!(review.of(review::Habit::Openings).unwrap().remarks.is_empty());
+}
+
+#[test]
+fn words_of_two_buttons_are_not_mixed_up() {
+    // The way of the word beside the second button is nearly as near to the first.
+    let button = |name: &str, x: i32, net: &str| format!(
+        r#"(footprint "Button_Switch_SMD:SW_SPST_TL3342" (layer "F.Cu") (at {x} 10) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "SW_Push" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+        (pad "1" smd rect (at -3 0) (size 1 1) (layers "F.Cu") (net "{net}")) (pad "2" smd rect (at 3 0) (size 1 1) (layers "F.Cu") (net "GND")))"#);
+    let mut board = Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {}{})"#, button("SW1", 10, "CHIP_PU"), button("SW2", 21, "BOOT")
+    )).unwrap();
+    print_words(&mut board);
+    let far = |word: &str, x: i32| {
+        let t = board.texts.iter().find(|t| t.text == word).unwrap();
+        let ink = ecad_shape::item::text(t, &t.text, 10_000).bounds();
+        let d = |a: i32, b: i32, lo: i32, hi: i32| f64::from((lo - b).max(a - hi).max(0));
+        d(ink.min.x, ink.max.x, (x - 3) * MM, (x + 3) * MM).hypot(d(ink.min.y, ink.max.y, 7 * MM, 13 * MM)) / 1e6
+    };
+    assert!(far("RESET", 21) > 2.0 * far("RESET", 10), "{} {}", far("RESET", 21), far("RESET", 10));
+    assert!(far("BOOT", 10) > 2.0 * far("BOOT", 21), "{} {}", far("BOOT", 10), far("BOOT", 21));
+}
+
+#[test]
+fn every_lamp_of_a_new_board_says_what_it_shows() {
+    let lamp = |i: usize, net: &str| format!(
+        r#"(footprint "LED_SMD:LED_0603" (layer "F.Cu") (at -20 5) (property "Reference" "D{i}" (at 0 -1.5 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)))) (property "Value" "red" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -1.5 -0.75) (end 1.5 0.75) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+        (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "{net}") (pinfunction "K")) (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu") (net "+3V3") (pinfunction "A")))"#);
+    let all: String = ["CHRG", "STDBY", "STATUS"].iter().enumerate().map(|(i, n)| lamp(i + 1, n)).collect();
+    let (mut board, found) = placed(heap((0.0, 0.0), false, 30, &all));
+    assert!(found.no_room.is_empty());
+    print_words(&mut board);
+    let mut words: Vec<&str> = board.texts.iter().map(|t| t.text.as_str()).collect();
+    words.sort_unstable();
+    assert_eq!(words, ["CHRG", "STATUS", "STDBY"]);
+}

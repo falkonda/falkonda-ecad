@@ -70,6 +70,8 @@ pub(crate) fn is_marked(p: &Part, name: &str) -> bool {
 
 /// What it is worth that such a part lies like the others, in millimetres of track for a millimetre of its size.
 const SAME_WAY: f64 = 0.9;
+/// Beside a chip with rows of balls, tracks need the room more. With more than this, connections stay open there.
+const SAME_WAY_IF_DENSE: f64 = 0.35;
 /// How much more channels of a panel want to stand in a row than others.
 const PANEL: f64 = 3.0;
 
@@ -179,8 +181,9 @@ impl Alike {
                 marked.entry(name).or_default().push(i as u32);
             }
         }
+        let same_way = if parts.iter().any(crate::through::is_dense) { SAME_WAY_IF_DENSE } else { SAME_WAY };
         for of in marked.into_values().filter(|of| of.len() > 2 && of.iter().any(|&i| !parts[i as usize].is_fixed)) {
-            let weight = SAME_WAY * parts[of[0] as usize].area.sqrt();
+            let weight = same_way * parts[of[0] as usize].area.sqrt();
             rows.push(Row { parts: of, is_way: true, weight });
         }
         let mut rows_of = vec![Vec::new(); parts.len()];

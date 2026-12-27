@@ -56,7 +56,7 @@ pub(crate) fn throughs(parts: &[Part], layout: &Layout, pins_of: &[Vec<u32>], ow
         }
     }
     for (chip, pins) in signals.into_iter().enumerate() {
-        if parts[chip].kind != Kind::Chip || parts[chip].pads.len() < FIELD || !has_field(&parts[chip]) {
+        if !is_dense(&parts[chip]) {
             continue;
         }
         // The two rows at each side get out between the others on their own side of the board.
@@ -80,6 +80,10 @@ fn from_side(at: Pt, r: &Rect) -> f64 {
 }
 
 /// Whether many pins of a chip are far from its sides.
+pub(crate) fn is_dense(p: &Part) -> bool {
+    p.kind == Kind::Chip && p.pads.len() >= FIELD && has_field(p)
+}
+
 pub(crate) fn has_field(p: &Part) -> bool {
     let (pins, r) = (&p.shapes[0].pins, p.shapes[0].copper);
     let deep = r.size().0.min(r.size().1) as f64 / 5.0;
