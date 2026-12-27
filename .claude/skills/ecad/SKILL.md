@@ -122,6 +122,8 @@ What the person wants goes in **before** `arrange`:
 - Words to print go beside parts, not under their bodies, where nobody sees them later.
 - Copper layers: `ecad layers X.kicad_sch` says what is best and why; `arrange --layers 4` decides it.
 
+Commands keep what they write over: `ecad earlier FILE` lists it, `--back N` brings it back.
+
 After a change of the schematic: `update --write`, then `arrange` and `route` again. `arrange` leaves
 connectors on the board where they are, unless `--all`. To lay all tracks anew: `route --again`.
 Single things by hand: `ecad track`, `ecad drag`, `ecad fanout X.kicad_pcb U1` (leads all pads of a chip out), or a script for boards (`ecad script --guide`).

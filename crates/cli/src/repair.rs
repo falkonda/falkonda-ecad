@@ -40,7 +40,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
     let stopped = if is_stopped { ", stopped before the end" } else { "" };
     println!("\n{} of {before} mistakes repaired, in {:.1} s{stopped}", before - after, start.elapsed().as_secs_f32());
     if !is_try && !done.is_empty() {
-        std::fs::write(out, mender.board().doc.write(Default::default()))?;
+        crate::files::save(mender.board(), out)?;
     }
     Ok(if after == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

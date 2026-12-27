@@ -8,6 +8,7 @@ mod convert;
 mod coil;
 mod drag;
 mod draw;
+mod earlier;
 mod drc;
 mod erc;
 mod edge;
@@ -290,6 +291,8 @@ ecad: tools for KiCad boards and schematics
   ecad mask BOARD COLOR [-o FILE]
                                 the colour of the solder mask: green, red, yellow, blue, white,
                                 black, purple, or your own as #RRGGBB
+  ecad earlier FILE             the versions from before a board or a schematic was saved over
+  ecad earlier FILE --back N    go back to one of them; the one of now is kept too
   ecad repair BOARD [-o FILE]   repair what breaks the design rules, where tracks and vias can do
                                 that, and tell what stays and why. No repair causes a new mistake
       --try                     only tell what it would do
@@ -450,6 +453,7 @@ pub fn run() -> ExitCode {
         ["judge", options @ ..] => judge::run(options),
         ["mask", board, color, options @ ..] => mask::run(board, color, options),
         ["repair", board, options @ ..] => repair::run(board, options),
+        ["earlier", file, options @ ..] => earlier::run(file, options),
         ["route", words @ ..] if !words.is_empty() => route::run(words),
         ["track", board, words @ ..] => track::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),

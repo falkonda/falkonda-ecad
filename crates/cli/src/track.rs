@@ -86,7 +86,7 @@ pub fn save(board: &mut Board, out: &str) -> crate::Outcome {
         let poured = ecad_fill::refill(board.clone());
         board.edit("Fill zones", |e| poured.store(e))?;
     }
-    std::fs::write(out, board.doc.write(Default::default()))?;
+    crate::files::save(board, out)?;
     println!("wrote {out}");
     Ok(ExitCode::SUCCESS)
 }

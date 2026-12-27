@@ -121,7 +121,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     if lost > 0 {
         println!("{lost} cut-outs are not in the new shape and are gone");
     }
-    std::fs::write(out, board.doc.write(Default::default()))?;
+    crate::files::save(&board, out)?;
     tell(&board);
     println!("wrote {out}");
     Ok(ExitCode::SUCCESS)

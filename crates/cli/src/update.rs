@@ -36,7 +36,7 @@ pub fn run(schematic: &str, board: &str, words: &[&str]) -> crate::Outcome {
     report.changes.iter().for_each(|c| println!("{c}"));
     report.notes.iter().for_each(|n| println!("note: {n}"));
     if write && (new || !report.is_empty()) {
-        std::fs::write(path, board.doc.write(Default::default()))?;
+        crate::files::save(&board, path)?;
     }
     let done = if write { "made" } else { "to make" };
     let parts = components.len();

@@ -379,7 +379,7 @@ fn others(mut all: Vec<Layout>) -> Vec<Layout> {
 }
 
 /// Width and height in millimetres.
-fn size_of(board: &Board) -> [f64; 2] {
+pub(crate) fn size_of(board: &Board) -> [f64; 2] {
     let (w, h) = ecad_shape::closed::board_area(board, 10_000).area.bounds().size();
     [w as f64 / 1e6, h as f64 / 1e6]
 }
@@ -463,7 +463,7 @@ fn is_same(a: &Proposal, b: &Proposal) -> bool {
     a.outline == b.outline && places(a) == places(b)
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
+pub(crate) fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -508,6 +508,36 @@ fn verdict(ui: &mut Ui, mut at: Area, doubts: &Option<Vec<Doubt>>) {
         false => ("No mistakes", theme::QUIET),
     };
     ui.text(at.cut_top(STEP), Side::Left, words, text(theme::SMALL, color));
+}
+
+/// Says at the foot of the panel what is wrong with the chosen layout, and which one is right. That
+/// is found out later, so nothing above it moves.
+fn wrong_with_it(ui: &mut Ui, choice: &Choice, said: &[String], is_bad: bool, rest: &mut Area) {
+    let (quiet, warning) =
+        (text(theme::SMALL, theme::QUIET), text(theme::SMALL, theme::WARNING));
+    let mut lines = Vec::new();
+    let is_right = |l: &&Layout| {
+        let is_whole = l.routed.as_ref().is_none_or(|r| r.open == 0);
+        is_whole && l.doubts.is_some() && !is_wrong(&l.doubts) && l.proposal.no_room.is_empty()
+    };
+    if is_bad && let Some(l) = choice.all.iter().find(is_right) {
+        let [w, h] = l.size;
+        let words = format!("The one of {w:.0} × {h:.0} mm has no mistakes.");
+        lines.extend(ui.wrapped(&words, rest.w, 2, quiet).into_iter().map(|l| (l, quiet)));
+    }
+    for words in said {
+        lines.extend(ui.wrapped(words, rest.w, 3, warning).into_iter().map(|l| (l, warning)));
+    }
+    if lines.is_empty() {
+        return;
+    }
+    lines.truncate((rest.h * 0.4 / STEP) as usize);
+    let mut foot = rest.cut_bottom(lines.len() as f32 * STEP + 10.0);
+    ui.fill(foot.cut_top(1.0), 0.0, theme::PANEL_EDGE);
+    foot.cut_top(9.0);
+    for (line, style) in &lines {
+        ui.text(foot.cut_top(STEP), Side::Left, line, *style);
+    }
 }
 
 impl App {
@@ -1049,12 +1079,14 @@ impl App {
             true => d.text.clone(),
             false => format!("Once it has its tracks: {}", d.text),
         }));
-        for words in said {
-            let warning = text(theme::SMALL, theme::WARNING);
-            for line in self.ui.wrapped(&words, rest.w, 3, warning) {
-                self.ui.text(rest.cut_top(STEP), Side::Left, &line, warning);
-            }
+        // Right below the head, as what is found later must not push it away from the pointer.
+        let (mut switch, mut route) = (false, false);
+        if !is_own && !choice.with_tracks {
+            rest.cut_top(8.0);
+            route = self.ui.main_button("Route: lay the tracks", rest.cut_top(theme::BUTTON));
+            rest.cut_top(6.0);
         }
+        wrong_with_it(&mut self.ui, choice, &said, is_wrong(known) && !is_own, &mut rest);
         // The layers above say it already, if they are there.
         let words = choice.layers.as_deref().filter(|_| !is_own && self.layers.offer.is_none());
         for words in plain.as_deref().into_iter().chain(words) {
@@ -1063,11 +1095,6 @@ impl App {
             }
         }
         rest.cut_top(8.0);
-        let (mut switch, mut route) = (false, false);
-        if !is_own && !choice.with_tracks {
-            route = self.ui.main_button("Route: lay the tracks", rest.cut_top(theme::BUTTON));
-            rest.cut_top(10.0);
-        }
         if let Some(trial) = &choice.trial {
             let (done, total) = trial.watch.progress();
             let mut row = rest.cut_top(20.0);

@@ -1,0 +1,14 @@
+[package]
+name = "ecad-earlier"
+description = "Keeps what a file was before it is saved over, so that nobody loses a finished board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dunce.workspace = true
+flate2 = "1"
+
+[lints]
+workspace = true
