@@ -301,7 +301,11 @@ impl App {
         };
         self.drawing = Some(Drawing::sketching(tool, sketch));
         if let Some(doc) = &mut self.doc {
-            doc.list_all_layers(true);
+            // The edge has only one layer to go to, so the others would just be in the way.
+            doc.list_all_layers(false);
+            let edge = Surface::Layer(Layer::EDGE);
+            let has_edge = doc.layers.iter().any(|r| r.surface == edge);
+            doc.list_all_layers(tool != Tool::Outline || !has_edge);
         }
         self.keep_sketch_layer(false);
         if let Some(p) = self.pointer.filter(|_| !self.over_ui()) {
@@ -593,7 +597,7 @@ impl App {
     pub(crate) fn sketch_note(&self) -> Option<String> {
         let d = self.drawing.as_ref()?;
         let (s, doc) = (d.sketch.as_ref()?, self.doc.as_ref()?);
-        let layer = doc.layer_name(s.layer);
+        let layer = doc.layer_in_words(s.layer);
         if !s.is_busy()
             && let Some(words) = self.plan_words()
         {

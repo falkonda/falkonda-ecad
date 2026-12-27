@@ -1,6 +1,6 @@
 //! What the side panel says about something on the board.
 
-use crate::document::{Document, Goal, Target, track_length};
+use crate::document::{Document, Goal, Target, layer_in_words, layer_title, track_length};
 use crate::keep;
 use ecad_board::{BarcodeKind, Layer, LayerSet, NetId, PadKind, PadShape, Text, ViaKind};
 use ecad_geom::Nm;
@@ -94,10 +94,16 @@ pub struct Facts {
 }
 
 impl Document {
-    /// The user's name for a layer.
+    /// The same inside of a sentence.
+    pub(crate) fn layer_in_words(&self, l: Layer) -> String {
+        let user = self.board.layers.iter().find(|d| d.layer == l);
+        layer_in_words(l, user.and_then(|d| d.user_name.as_deref()))
+    }
+
+    /// What a layer is, as the list of layers says it.
     pub fn layer_name(&self, l: Layer) -> String {
         let user = self.board.layers.iter().find(|d| d.layer == l);
-        user.and_then(|d| d.user_name.clone()).unwrap_or_else(|| l.name())
+        layer_title(l, user.and_then(|d| d.user_name.as_deref()))
     }
 
     fn layer_names(&self, set: LayerSet) -> String {
@@ -146,7 +152,7 @@ impl Document {
 
     pub(crate) fn net_link(&self, n: NetId) -> Link {
         let target = Goal::Here(Target::Net(n));
-        Link { label: self.net_name(n).to_owned(), note: String::new(), target }
+        Link { label: self.net_name(n).to_owned(), note: "Show all of it".to_owned(), target }
     }
 
     fn part_facts(&self, f: u32, unit: Unit) -> Facts {
@@ -322,7 +328,11 @@ impl Document {
                 };
                 Facts {
                     kind: "Copper area".to_owned(),
-                    title: if z.name.is_empty() { net.rsplit('/').next().unwrap_or(&net).to_owned() } else { z.name.clone() },
+                    title: if z.name.is_empty() {
+                        net.rsplit('/').next().unwrap_or(&net).to_owned()
+                    } else {
+                        z.name.clone()
+                    },
                     rows: vec![
                         ("Net", net),
                         ("Layers", self.layer_names(z.layers)),

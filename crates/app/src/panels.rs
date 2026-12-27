@@ -513,7 +513,7 @@ impl App {
             self.ui.text(row, Side::Right, &value, text(theme::BODY, theme::TEXT));
         }
         rest.cut_top(8.0);
-        let hint = "Click on anything to see what it is and to change it.";
+        let hint = "Click anything to see and change it.";
         self.ui.paragraph(rest.inset(theme::PADDING, 0.0), hint, 16.0, text(theme::SMALL, theme::FAINT));
     }
 

@@ -42,4 +42,8 @@
 - What the running board says (`live.shown`) is by the places of parts in the list. `drop_old_live` lets go of it once the board has other parts.
 - Things can be put up to a metre from the middle (`FURTHEST`); further away the products of distances overflow.
 - Opens on a real card (RTX 3050, Vulkan, Wayland). Else checked on a software renderer, X11 and Wayland. macOS, file dialogs in a real window: not tried. Windows: [windows](windows.md).
+- Layers have plain names wherever a person reads them (`layer_title` in `document.rs`), with the name in the file beside it only in the list of layers. A name that a person gave wins. The settings take both.
+- `Camera::keep_framed`: a view that was fitted is fitted again when a panel opens or the window changes, until a person moves it. In 3D the same (`InSpace::framed`), also when models come in after the board.
+- The chooser shows the picture first and compares pins with pads afterwards (`Chooser::check`), as reading the footprints takes seconds the first time.
+- Words on a page that are too small to read fade (`Ink::is_words`, `fades` in `shapes.wgsl` and `soft.rs`). Lines keep their least width.
 - Quick builds: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 and an own target dir. Format only with `cargo fmt -p ecad-app`.

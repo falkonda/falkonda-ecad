@@ -1,7 +1,7 @@
 //! Writes the files that a board house needs. Shows first what they will hold, and what does not
 //! look finished yet.
 
-use crate::app::{App, Request};
+use crate::app::{App, Command, Request};
 use crate::facts::Unit;
 use crate::input::Key;
 use crate::theme::{self, Color};
@@ -233,7 +233,8 @@ impl App {
         };
         let told: Vec<Vec<String>> = doubts.iter().map(&mut wrapped).collect();
         let more: usize = told.iter().map(|lines| lines.len() - 1).sum();
-        let lists = doubts.len().max(1) as f32 * ROW + more as f32 * STEP + files.len().max(1) as f32 * ROW;
+        let lists =
+            doubts.len().max(1) as f32 * ROW + more as f32 * STEP + files.len().max(1) as f32 * ROW;
         let h = 36.0 + 22.0 + 22.0 + 14.0 + lists + 14.0 + 10.0 + 20.0 + 24.0 + 20.0 + 34.0;
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         self.ui.panel(area);
@@ -295,8 +296,12 @@ impl App {
         let words = if making.written { "They are in" } else { "They go to" };
         let words = format!("{words} the folder “{FOLDER}” next to the board");
         self.ui.text(place, Side::Left, &words, small);
-        let words = "Some kinds of mistakes are not checked yet. F7 lists which";
-        self.ui.text(rest.cut_top(24.0), Side::Left, words, text(theme::SMALL, theme::FAINT));
+        let words = "Some kinds of mistakes are not checked yet";
+        let faint = text(theme::SMALL, theme::FAINT);
+        let mut row = rest.cut_top(24.0);
+        let beside = self.ui.width(words, faint) + 8.0;
+        self.ui.text(row.cut_left(beside), Side::Left, words, faint);
+        let which = self.ui.button("see unchecked", row.cut_left(76.0), "See which", false);
 
         rest.cut_top(20.0);
         let mut row = rest.cut_top(34.0);
@@ -333,6 +338,10 @@ impl App {
             let targets = self.doc.as_ref().map(|d| d.targets_of(&nodes));
             self.select(targets.unwrap_or_default());
             return self.zoom_to_selection();
+        }
+        if which {
+            self.run(Command::Check);
+            return;
         }
         if fill {
             making.order = None;

@@ -29,7 +29,7 @@ use ecad_schematic::{Design, Edit, EditAll, EditError, Mirror, Pairing, Renumber
 use ecad_sexpr::NodeId;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 const ROW: f32 = 42.0;
 
@@ -60,6 +60,10 @@ pub(crate) struct Chooser {
     /// The last one that was asked for, and what came of it.
     pictured: Option<(Place, Result<Arc<Sample>, String>)>,
     asked: Option<(Place, Receiver<Result<Sample, String>>)>,
+    /// How the pins of the pictured one go with the pads of its footprint, if it has one that could
+    /// be read. This takes longer than the picture.
+    checked: Option<(Place, Option<Pairing>)>,
+    checking: Option<(Place, Receiver<Option<Pairing>>)>,
     /// The picture has changed.
     pub fresh: bool,
     /// Where the picture is on screen, in points.
@@ -360,8 +364,8 @@ impl Chooser {
     /// How the pins of the chosen one go with its footprint, once that is known.
     fn fit(&self) -> Option<&Pairing> {
         let at = self.hit()?.at;
-        let (_, sample) = self.pictured.as_ref().filter(|p| p.0 == at)?;
-        sample.as_ref().ok()?.fit.as_ref().filter(|f| f.joined + f.pins.len() > 0)
+        let (_, fit) = self.checked.as_ref().filter(|c| c.0 == at)?;
+        fit.as_ref().filter(|f| f.joined + f.pins.len() > 0)
     }
 
     /// The chosen part, if it is not a block.
@@ -420,13 +424,12 @@ impl Chooser {
             self.fresh = true;
         }
         let Some(at) = self.hit().map(|h| h.at) else { return };
+        self.check(at, shelf, compute, wake);
         // One at a time: while one is made, the choice may go on.
         if self.asked.is_some() || self.pictured.as_ref().is_some_and(|p| p.0 == at) {
             return;
         }
         let known = shelf.known(&self.used, at).clone();
-        let footprint = self.hit().and_then(|h| h.passive.as_ref()?.footprint.clone());
-        let footprint = footprint.unwrap_or_else(|| known.info.footprint.clone());
         // What is on a page is quickly taken from there.
         let is_symbol = !matches!(self.kind, Kind::Footprint(_));
         let here = is_symbol && matches!(at, Place::Used(_));
@@ -438,20 +441,44 @@ impl Chooser {
             if is_elsewhere {
                 ecad_library::outside::try_again();
             }
-            let mut sample = match here {
+            let sample = match here {
                 Some(symbol) => symbol.and_then(|s| Sample::symbol(s, known.info)),
                 None => shelf.sample(&known),
             };
-            if let Ok(sample) = &mut sample
-                && let Some(symbol) = &sample.symbol
-            {
-                sample.fit = shelf.fit(symbol, &footprint);
-            }
             if send.send(sample).is_ok() {
                 wake();
             }
         });
         self.asked = Some((at, answer));
+    }
+
+    /// Has the pins of the pictured one compared with the pads of its footprint.
+    fn check(&mut self, at: Place, shelf: &Arc<Shelf>, compute: &Compute, wake: &Wake) {
+        if let Some((of, answer)) = &self.checking {
+            match answer.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                fit => self.checked = Some((*of, fit.ok().flatten())),
+            }
+            self.checking = None;
+        }
+        if self.checked.as_ref().is_some_and(|c| c.0 == at) {
+            return;
+        }
+        let Some((_, Ok(sample))) = self.pictured.as_ref().filter(|p| p.0 == at) else { return };
+        if sample.symbol.is_none() {
+            return;
+        }
+        let own = self.hit().and_then(|h| h.passive.as_ref()?.footprint.clone());
+        let (sample, shelf, wake) = (sample.clone(), shelf.clone(), wake.clone());
+        let (send, answer) = channel();
+        compute.pool.spawn(move || {
+            let footprint = own.unwrap_or_else(|| sample.info.footprint.clone());
+            let fit = sample.symbol.as_ref().and_then(|s| shelf.fit(s, &footprint));
+            if send.send(fit).is_ok() {
+                wake();
+            }
+        });
+        self.checking = Some((at, answer));
     }
 
     /// The chosen one, ready to be placed.
@@ -622,6 +649,8 @@ impl App {
             chosen: 0,
             pictured: None,
             asked: None,
+            checked: None,
+            checking: None,
             fresh: true,
             frame: Area::default(),
             pointer: None,
@@ -751,6 +780,7 @@ impl App {
             c.search(&shelf, self.doc.as_ref());
             // It may have been missing only until now.
             (c.pictured, c.asked, c.fresh) = (None, None, true);
+            (c.checked, c.checking) = (None, None);
             // What the design has keeps its place.
             if let Some(Place::Used(_)) = chosen {
                 let same = c.found.iter().position(|h| Some(h.at) == chosen);
@@ -1049,12 +1079,11 @@ impl App {
                 let quiet = text(theme::SMALL, theme::QUIET);
                 self.ui.paragraph(picture.inset(16.0, 16.0), e, 16.0, quiet);
             }
-            _ if shelf.is_elsewhere(known) => {
+            _ => {
                 let words = if c.waits.is_some() { "Loading, then it is yours" } else { "Loading" };
                 let quiet = text(theme::SMALL, theme::QUIET);
                 self.ui.text(picture, Side::Center, words, quiet);
             }
-            _ => {}
         }
         rest.cut_top(12.0);
         let title = text(theme::TITLE, theme::TEXT).semibold();

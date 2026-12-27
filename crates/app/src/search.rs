@@ -77,7 +77,7 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
             Some(false) if c.is_for_schematic() => "In the schematic",
             _ => continue,
         };
-        if !is_here && query.is_empty() {
+        if query.is_empty() && (!is_here || c == Command::Search) {
             continue;
         }
         let title = c.title(doc).to_owned();
@@ -96,7 +96,8 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
     for lesson in lessons().iter().filter(|_| doc.is_some() && !query.is_empty()) {
         if let Some(score) = score(&query, &lesson.title).max(score(&query, lesson.id)) {
             found.push((
-                score - 150,
+                // Whoever types what they want to do gets that first, and then what there is to read.
+                score - 450,
                 Entry {
                     kind: "Learn",
                     title: lesson.title.clone(),
@@ -162,6 +163,11 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
                 .then_with(|| x.title.len().cmp(&y.title.len()))
                 .then_with(|| x.title.cmp(&y.title))
         });
+    }
+    if query.is_empty() {
+        // What works on the design that is open comes before files and settings.
+        let is_own = |e: &Entry| matches!(e.action, Action::Run(c) if c.is_for_board() || c.is_for_schematic());
+        found.sort_by_key(|(_, e)| !is_own(e));
     }
     found.truncate(MOST);
     found.into_iter().map(|(_, e)| e).collect()

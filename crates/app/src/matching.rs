@@ -8,7 +8,6 @@ use crate::change::{Kept, LONGER};
 use crate::document::Document;
 use crate::drawing::Drawing;
 use crate::facts::Unit;
-use crate::icons::Icon;
 use crate::input::Key;
 use crate::line::Line;
 use crate::matcher::{Answer, Ask, Change, How, Lane, Pointed, Shown};
@@ -772,13 +771,10 @@ impl App {
         let was_typing = typing.is_some();
         let mut pressed = None;
         let mut rest = area;
-        let head = rest.cut_top(36.0);
-        let close = Area::new(area.right() - 36.0, head.y + 5.0, 28.0, 28.0);
-        let kind = Area { y: head.y + 10.0, h: 18.0, ..head.inset(theme::PADDING, 0.0) };
-        self.ui.text(kind, Side::Left, "Lengths", text(theme::SMALL, theme::QUIET));
-        if self.ui.icon_button("no lengths", close, Icon::Close, false) {
+        if self.ui.closable(rest.cut_top(theme::HEAD_ROW), "Lengths", "", "no lengths") {
             pressed = Some(Pressed::Close);
         }
+        rest.cut_top(8.0);
         self.ui.scrolled("lengths", rest, |ui, at| {
             let mut view = View { ui, unit: self.unit, doc, m, rest: Area { h: f32::MAX, ..at } };
             let more = view.connection().or(view.everything()).or(view.goal(&mut typing));
@@ -895,11 +891,14 @@ impl View<'_> {
 
     /// Choices beside each other. Gives the one that was pressed if it is another one.
     fn choices<T: Copy>(&mut self, all: &[(T, &str, bool)]) -> Option<T> {
-        let mut row = self.rest.cut_top(theme::BUTTON).inset(theme::PADDING - 2.0, 0.0);
+        let frame = self.rest.cut_top(theme::BUTTON + 2.0).inset(theme::PADDING, 0.0);
+        self.rest.cut_top(4.0);
+        self.ui.frame(frame, theme::SMALL_RADIUS, theme::FIELD, theme::PANEL_EDGE);
+        let mut row = frame.inset(2.0, 2.0);
         let w = row.w / all.len() as f32;
         let mut pressed = None;
         for &(what, label, on) in all {
-            let place = row.cut_left(w).inset(2.0, 0.0);
+            let place = row.cut_left(w);
             if self.ui.button(&format!("lengths {label}"), place, label, on) && !on {
                 pressed = Some(what);
             }

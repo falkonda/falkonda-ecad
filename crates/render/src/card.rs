@@ -41,7 +41,8 @@ struct ViewUniform {
     scale: [f32; 2],
     size: [f32; 2],
     thinnest: f32,
-    pad: f32,
+    /// 1 for words, which get fainter where they are too small to be read.
+    fades: f32,
 }
 
 /// Same layout as [`ecad_scene::Bar`].
@@ -164,6 +165,9 @@ pub struct Renderer {
     coverage_layout: wgpu::BindGroupLayout,
     view: wgpu::Buffer,
     view_bind: wgpu::BindGroup,
+    /// The same view for words.
+    words: wgpu::Buffer,
+    words_bind: wgpu::BindGroup,
     colors: wgpu::Buffer,
     colors_bind: wgpu::BindGroup,
     targets: Option<Targets>,
@@ -231,6 +235,7 @@ impl Renderer {
             })
         };
         let view = buffer("view", view_size);
+        let words = buffer("words", view_size);
         let colors = buffer("colors", COLOR_STEP * MAX_LAYERS as u64);
         let bind = |layout, buffer, size| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -247,6 +252,7 @@ impl Renderer {
             })
         };
         let view_bind = bind(&view_layout, &view, view_size);
+        let words_bind = bind(&view_layout, &words, view_size);
         let colors_bind = bind(&color_layout, &colors, 16);
 
         let shapes = device.create_shader_module(wgpu::include_wgsl!("shapes.wgsl"));
@@ -404,6 +410,8 @@ impl Renderer {
             coverage_layout,
             view,
             view_bind,
+            words,
+            words_bind,
             colors,
             colors_bind,
             targets: None,
@@ -489,9 +497,11 @@ impl Renderer {
             scale: [if view.flipped { -scale } else { scale }, scale],
             size: [size.0 as f32, size.1 as f32],
             thinnest: view.thinnest,
-            pad: 0.0,
+            fades: 0.0,
         };
         self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniform));
+        let words = ViewUniform { fades: 1.0, ..uniform };
+        self.queue.write_buffer(&self.words, 0, bytemuck::bytes_of(&words));
 
         let drawn: Vec<(&Paint, &GpuSheet)> = layers
             .iter()
@@ -556,7 +566,8 @@ impl Renderer {
                     clear([0.0; 4]),
                     wgpu::StoreOp::Discard,
                 );
-                p.set_bind_group(0, &self.view_bind, &[]);
+                let is_words = crate::is_words(paint.surface);
+                p.set_bind_group(0, if is_words { &self.words_bind } else { &self.view_bind }, &[]);
                 if let Some((vertices, indices)) = &sheet.mesh {
                     p.set_pipeline(&self.triangles);
                     p.set_vertex_buffer(0, vertices.slice(..));

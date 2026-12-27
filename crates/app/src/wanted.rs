@@ -2,7 +2,7 @@
 //! asked for with buttons, about what is selected or the whole board, and kept in the project.
 
 use crate::app::{App, Command};
-use crate::document::{Document, Target};
+use crate::document::{Document, Target, layer_title};
 use crate::icons::Icon;
 use crate::input::Key;
 use crate::line::Line;
@@ -479,14 +479,15 @@ impl Wanted {
                 let mut row = Area { h: theme::BUTTON, ..whole };
                 for l in &copper {
                     let own_name = l.name();
-                    let label = rules.layer_name(*l);
+                    let given = rules.layer_name(*l);
+                    let label = &*layer_title(*l, Some(given));
                     let w = ui.width(label, body.medium()) + 16.0;
                     if w > row.w {
                         row = Area { y: row.bottom(), h: theme::BUTTON, ..whole };
                     }
                     let place = row.cut_left(w);
                     let is_lit = own.iter().any(|o| {
-                        [&*own_name, own_name.trim_end_matches(".Cu"), label]
+                        [&*own_name, own_name.trim_end_matches(".Cu"), given]
                             .iter()
                             .any(|n| n.eq_ignore_ascii_case(o))
                     });
@@ -500,7 +501,7 @@ impl Wanted {
                         match is_lit {
                             true => all.retain(|o| {
                                 !o.eq_ignore_ascii_case(&own_name)
-                                    && !o.eq_ignore_ascii_case(label)
+                                    && !o.eq_ignore_ascii_case(given)
                                     && !o.eq_ignore_ascii_case(own_name.trim_end_matches(".Cu"))
                             }),
                             false => all.push(own_name.to_string()),
@@ -587,8 +588,8 @@ impl Wanted {
             says(ui, &mut y, "Most tracks of a layer run");
             for l in &copper {
                 let name = l.name();
-                let mut row = Area { h: theme::BUTTON, ..inner(y) };
-                y += theme::BUTTON;
+                let mut row = Area { h: theme::BUTTON + 2.0, ..inner(y) };
+                y += theme::BUTTON + 4.0;
                 let is_it = |w: &(String, Way)| {
                     [&*name, name.trim_end_matches(".Cu"), rules.layer_name(*l)]
                         .iter()
@@ -596,8 +597,11 @@ impl Wanted {
                 };
                 let way = self.wishes.ways.iter().find(|w| is_it(w)).map(|w| w.1);
                 let choices = [("down", Some(Way::Down)), ("across", Some(Way::Across)), ("freely", None)];
+                let frame = row.cut_right(3.0 * WAY + 4.0).inset(0.0, 1.0);
+                ui.frame(frame, theme::SMALL_RADIUS, theme::FIELD, theme::PANEL_EDGE);
+                let mut fields = frame.inset(2.0, 2.0);
                 for (label, choice) in choices {
-                    let place = row.cut_right(WAY);
+                    let place = fields.cut_right(WAY);
                     let clicked = ui.button(&format!("way {name} {label}"), place, label, way == choice);
                     if clicked && way != choice {
                         let mut wishes = self.wishes.clone();
@@ -608,7 +612,7 @@ impl Wanted {
                 }
                 let dot = row.cut_left(16.0);
                 ui.fill(Area::new(dot.x, dot.y + dot.h / 2.0 - 4.0, 8.0, 8.0), 4.0, of_layer(*l));
-                ui.text(row, Side::Left, rules.layer_name(*l), body);
+                ui.text(row, Side::Left, &layer_title(*l, Some(rules.layer_name(*l))), body);
             }
             y += GAP;
             let (via, gaps) = (self.wishes.via_price, self.wishes.gaps_through);
