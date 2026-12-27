@@ -44,6 +44,7 @@ Name: files; Description: "Open KiCad files with {#Name} on a double click"; Fla
 Source: "{#Programs}\ecad-app.exe"; DestDir: "{app}"; DestName: "Falkonda.exe"; Flags: ignoreversion
 Source: "{#Programs}\ecad.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "..\..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\..\..\NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\Falkonda.exe"; Comment: "Draw schematics, make circuit boards and try them out"
