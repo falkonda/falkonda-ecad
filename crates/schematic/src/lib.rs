@@ -36,7 +36,7 @@ mod wiring;
 
 pub use blank::BLANK;
 pub use classes::Classes;
-pub use clear::Others;
+pub use clear::{Others, kept_free};
 pub use components::{Audience, Component, ComponentVariant, Simulated, Terminal};
 pub use design::{Design, is_old, LoadError, Part, PlacedPin, Sheet};
 pub use ecad_edit::EditError;

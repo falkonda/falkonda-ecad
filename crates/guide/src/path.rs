@@ -84,6 +84,11 @@ impl Step {
         self.tips.iter().filter(|t| t.level == Level::Problem).count()
     }
 
+    fn lacks_only_values(&self) -> bool {
+        let mut all = self.tips.iter().filter(|t| t.level == Level::Problem).peekable();
+        all.peek().is_some() && all.all(|t| t.key == "no-value")
+    }
+
     fn settle(&mut self) {
         if self.state == State::Open
             && self.total > 0
@@ -114,6 +119,9 @@ impl Step {
             (State::Done, Stage::Make) => "files ready".to_owned(),
             (State::Open, Stage::Schematic) if self.total == 0 => "empty".to_owned(),
             (State::Open, Stage::Schematic) if left > 0 => of(left, "pin open", "pins open"),
+            (State::Open, Stage::Schematic) if self.lacks_only_values() => {
+                of(self.problems(), "value missing", "values missing")
+            }
             (State::Open, Stage::Tracks) => format!("{left} to connect"),
             (State::Open, Stage::Parts | Stage::Placement) if left > 0 => {
                 format!("{left} to go")

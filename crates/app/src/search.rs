@@ -10,6 +10,20 @@ use ecad_scene::Surface;
 use ecad_schematic::{Item, unescape};
 
 const MOST: usize = 60;
+/// What is offered first while nothing is typed: the way from the first part to the files.
+const FIRST: [Command; 11] = [
+    Command::Part,
+    Command::Wire,
+    Command::Arrange,
+    Command::Route,
+    Command::Track,
+    Command::Whole,
+    Command::Check,
+    Command::Live,
+    Command::Space,
+    Command::Make,
+    Command::Print,
+];
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Action {
@@ -165,9 +179,12 @@ pub fn find(doc: Option<&Document>, names: &Names, query: &str) -> Vec<Entry> {
         });
     }
     if query.is_empty() {
-        // What works on the design that is open comes before files and settings.
-        let is_own = |e: &Entry| matches!(e.action, Action::Run(c) if c.is_for_board() || c.is_for_schematic());
-        found.sort_by_key(|(_, e)| !is_own(e));
+        // What most people come for, then what else works on the design, then files and settings.
+        found.sort_by_key(|(_, e)| match e.action {
+            Action::Run(c) if FIRST.contains(&c) => FIRST.iter().position(|f| *f == c),
+            Action::Run(c) if c.is_for_board() || c.is_for_schematic() => Some(FIRST.len()),
+            _ => Some(FIRST.len() + 1),
+        });
     }
     found.truncate(MOST);
     found.into_iter().map(|(_, e)| e).collect()
