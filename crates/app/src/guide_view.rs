@@ -28,6 +28,8 @@ pub(crate) enum Click {
     /// Shows or hides the list of all that is open.
     List,
     Run(Command),
+    /// Shows what is open in a step.
+    Look(Stage),
     /// Goes to a tip.
     Show(usize),
     Fix(usize),
@@ -240,6 +242,21 @@ impl App {
         let nowhere = || Piece::Head { title: String::new(), note: String::new() };
         if let Some(facts) = self.finished_whole().filter(|_| self.guide.stage.is_none()) {
             let undo = self.keys_for(Command::Undo);
+            if let Some(wrong) = self.wrong_in_schematic() {
+                let says = format!(
+                    "{wrong}. The board repeats what the schematic says, so it would not work as it is. \
+                     {undo} takes it back."
+                );
+                return vec![
+                    nowhere(),
+                    Piece::Title("The board is made, but the schematic has a mistake".to_owned()),
+                    Piece::Says(says),
+                    Piece::Buttons(vec![
+                        ("Show what to fix".to_owned(), Click::Look(Stage::Schematic)),
+                        ("Make the files".to_owned(), Click::Run(Command::Make)),
+                    ]),
+                ];
+            }
             let says = format!(
                 "{facts}. All is connected, and the check found no mistake. {undo} takes it back."
             );
@@ -520,6 +537,7 @@ impl App {
             Some(Click::Close) => self.guide.shown = false,
             Some(Click::List) => self.guide.list = !self.guide.list,
             Some(Click::Run(c)) => self.do_next(c),
+            Some(Click::Look(stage)) => self.look_at_stage(stage),
             Some(Click::Show(i)) => self.show_tip(i),
             Some(Click::Fix(i)) => self.fix_tip(i),
             Some(Click::Settle(i, c)) => self.settle_tip(i, c),

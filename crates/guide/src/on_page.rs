@@ -163,7 +163,7 @@ fn unfed(net: &Net, nets: &Nets, places: &Places) -> Option<Tip> {
 }
 
 /// Parts that do nothing, as all of their pins are on one net. A wire that runs over another one
-/// leads to this.
+/// leads to this. Not one of KiCad's own demos has such a part.
 fn bridged(design: &Design, nets: &Nets) -> Vec<Tip> {
     let places = Places::new(design);
     let mut pins: HashMap<&str, usize> = HashMap::new();
@@ -182,7 +182,7 @@ fn bridged(design: &Design, nets: &Nets) -> Vec<Tip> {
                 let title = format!("{} is bridged", n.reference);
                 let says = "Both of its pins are on the same net, so no current goes through it. \
                             Look for a wire that touches another one.";
-                let tip = Tip::new("bridged", Level::Advice, title).says(says).lesson("net");
+                let tip = Tip::new("bridged", Level::Problem, title).says(says).lesson("net");
                 found.push(places.point(tip, n));
             }
         }

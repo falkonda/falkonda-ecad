@@ -119,6 +119,31 @@ fn a_whole_board_is_made_in_one_go() {
 }
 
 #[test]
+fn a_mistake_of_the_schematic_is_told_before_the_files_are_made() {
+    let (mut p, dir) = Person::with_schematic("whole-bridged");
+    library(&dir);
+    gives_footprints(&mut p);
+    p.app.run(Command::Save);
+    // A wire from one end of R1 to the other.
+    let path = dir.join("test.kicad_sch");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let wire = r#"(wire (pts (xy 45.72 50.8) (xy 55.88 50.8)) (stroke (width 0)) (uuid "over"))"#;
+    let text = text.replacen("(label ", &format!("{wire}\n  (label "), 1);
+    assert!(text.contains(wire));
+    std::fs::write(&path, text).unwrap();
+    let mut p = Person::at(Document::open(&path).unwrap());
+    p.app.run(Command::Whole);
+    p.waits_until("it is made", |p| p.sees_board() && !p.app.is_making_whole());
+    p.waits_for_the_path();
+    let doubts = p.asks_for_files();
+    let is_told = |d: &String| d.starts_with("In the schematic: ");
+    assert!(doubts.iter().any(is_told), "{doubts:?}");
+    let tips = p.open_in(ecad_guide::Stage::Schematic);
+    assert!(tips.iter().any(|t| t == "R1 is bridged"), "{tips:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_whole_board_asks_for_footprints_that_nobody_can_guess() {
     let (mut p, dir) = Person::with_schematic("whole-asks");
     library(&dir);

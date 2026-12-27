@@ -508,6 +508,17 @@ impl App {
         Some(&outcome.facts)
     }
 
+    /// What is wrong in the schematic itself, in words: the board repeats it faithfully, so its own check
+    /// finds nothing.
+    pub(crate) fn wrong_in_schematic(&self) -> Option<String> {
+        let step = self.guide.path()?.step(Stage::Schematic);
+        let first = &step.first_problem()?.title;
+        Some(match step.problems() {
+            1 => first.clone(),
+            n => format!("{first}, and {} more", n - 1),
+        })
+    }
+
     /// Whether the schematic is done and nobody began with the board.
     pub(crate) fn offers_whole(&self) -> bool {
         let Some(path) = self.guide.path().filter(|_| self.guide.run().is_none()) else {

@@ -190,6 +190,12 @@ impl App {
         match making.looking.as_ref().map(Receiver::try_recv) {
             Some(Ok(mut order)) => {
                 order.doubts.extend(self.not_on_board());
+                let wrong = self.wrong_in_schematic().map(|w| Doubt {
+                    text: format!("In the schematic: {w}"),
+                    nodes: Vec::new(),
+                    about: About::Schematic,
+                });
+                order.doubts.extend(wrong);
                 let is_good = order.doubts.is_empty();
                 let is_safe = is_ours(&making.folder, &order.files);
                 (making.order, making.looking) = (Some(order), None);
