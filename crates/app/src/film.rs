@@ -53,9 +53,12 @@ impl Films {
     }
 }
 
-/// Asks in the background whether the system was told that things should not move. Windows is not
-/// asked yet.
+/// Asks in the background whether the system was told that things should not move.
 pub fn ask_system(wants_calm: Arc<AtomicBool>) {
+    #[cfg(windows)]
+    if crate::windows::wants_calm() {
+        wants_calm.store(true, Ordering::Relaxed);
+    }
     let (program, words, calm) = if cfg!(target_os = "macos") {
         ("defaults", ["read", "com.apple.universalaccess", "reduceMotion"], "1")
     } else if cfg!(target_os = "linux") {
