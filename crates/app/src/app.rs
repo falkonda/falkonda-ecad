@@ -1497,6 +1497,9 @@ impl App {
             || self.printing.is_some();
         let is_window = self.prefs_open
             || self.about_open
+            || self.numbering.is_some()
+            || self.arrival.is_some()
+            || self.followed.is_some()
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()

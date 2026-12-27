@@ -204,6 +204,7 @@ impl App {
             offset = at.y - area.y;
             height
         });
+        self.ui.begin_list("start", area, area.y + offset);
         let mut rest = Area { y: area.y + offset + 20.0 + spare, ..room };
         let title = text(theme::LARGE, theme::TEXT).semibold();
         if !recent.is_empty() {
@@ -233,6 +234,7 @@ impl App {
                 click = Some(Click::Course(c));
             }
         }
+        self.ui.end_list();
         click
     }
 

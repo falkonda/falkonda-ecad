@@ -171,8 +171,10 @@ pub struct Ui {
     dt: f32,
     /// What Enter presses, and everything that can be pressed, from the last pass and this one.
     focus: Option<Id>,
-    stops: Vec<(Id, Area)>,
-    new_stops: Vec<(Id, Area)>,
+    stops: Vec<Stop>,
+    new_stops: Vec<Stop>,
+    /// The lists that scroll and are being drawn, each with its place and where its content starts.
+    lists: Vec<(Id, Area, f32)>,
     /// Enter was pressed on the focus.
     entered: bool,
     /// Those that slide, and by how much the arrow keys moved the focus.
@@ -180,6 +182,23 @@ pub struct Ui {
     nudged: f32,
     /// Something still moves, so another frame is needed.
     pub moving: bool,
+}
+
+/// Something that can be pressed, for the keyboard.
+struct Stop {
+    id: Id,
+    /// The part of it that shows, or all of it where it is scrolled away.
+    area: Area,
+    is_seen: bool,
+    list: Option<InList>,
+}
+
+/// Where something lies in a list that scrolls, and how much of the list shows.
+struct InList {
+    id: Id,
+    top: f32,
+    bottom: f32,
+    room: f32,
 }
 
 /// How fast small changes of colour and place settle, per second.
@@ -226,6 +245,7 @@ impl Ui {
             focus: None,
             stops: Vec::new(),
             new_stops: Vec::new(),
+            lists: Vec::new(),
             entered: false,
             sliders: Vec::new(),
             nudged: 0.0,
@@ -254,9 +274,11 @@ impl Ui {
             self.focus = None;
         }
         self.stops = std::mem::take(&mut self.new_stops);
-        let place = self.stops.iter().find(|s| Some(s.0) == self.focus).map(|s| s.1);
-        match place {
-            Some(place) => {
+        let place = self.stops.iter().find(|s| Some(s.id) == self.focus);
+        match place.map(|s| (s.area, s.is_seen)) {
+            // Its list is still on the way to it.
+            Some((_, false)) => {}
+            Some((place, true)) => {
                 let line = (2.0 * self.scale).round();
                 let radius = (theme::SMALL_RADIUS + 1.0) * self.scale;
                 let form = [radius, line, 0.0, 0.0];
@@ -297,12 +319,15 @@ impl Ui {
         out
     }
 
-    /// The same for what is drawn until [`Ui::end_clip`], where it needs more than the `Ui`.
-    pub(crate) fn begin_clip(&mut self, area: Area) {
+    /// The same for what is drawn until [`Ui::end_list`], where it needs more than the `Ui`. It lies
+    /// in the list `name`, whose content starts at `start`.
+    pub(crate) fn begin_list(&mut self, name: &str, area: Area, start: f32) {
         self.clips.push(self.clip().overlap(area));
+        self.lists.push((id(("scroll", name)), area, start));
     }
 
-    pub(crate) fn end_clip(&mut self) {
+    pub(crate) fn end_list(&mut self) {
+        self.lists.pop();
         self.clips.pop();
     }
 
@@ -313,7 +338,7 @@ impl Ui {
 
     /// Where something that can be pressed was drawn last.
     pub fn place(&self, id: Id) -> Option<Area> {
-        self.stops.iter().find(|s| s.0 == id).map(|s| s.1)
+        self.stops.iter().find(|s| s.id == id && s.is_seen).map(|s| s.area)
     }
 
     pub fn focus(&self) -> Option<Id> {
@@ -343,23 +368,34 @@ impl Ui {
         if n == 0 {
             return;
         }
-        let at = self.stops.iter().position(|s| Some(s.0) == self.focus);
+        let at = self.stops.iter().position(|s| Some(s.id) == self.focus);
         let new = match (at, back) {
             (None, false) => 0,
             (None, true) => n - 1,
             (Some(i), false) => (i + 1) % n,
             (Some(i), true) => (i + n - 1) % n,
         };
-        self.focus = Some(self.stops[new].0);
+        self.focus_on(new);
+    }
+
+    /// Goes to a stop, and scrolls its list so that it is seen.
+    fn focus_on(&mut self, stop: usize) {
+        let s = &self.stops[stop];
+        self.focus = Some(s.id);
+        if let Some(l) = &s.list {
+            let at = self.scrolls.entry(l.id).or_insert(0.0);
+            // With room for the line around it.
+            *at = at.min(l.top - 6.0).max(l.bottom + 6.0 - l.room).max(0.0);
+        }
     }
 
     /// Goes to what is nearest in a direction.
     pub fn focus_towards(&mut self, way: [f32; 2]) {
-        let Some(from) = self.stops.iter().find(|s| Some(s.0) == self.focus) else { return };
+        let Some(from) = self.stops.iter().find(|s| Some(s.id) == self.focus) else { return };
         // Between the edges, so that a wide thing below is not far.
         let gap = |a: f32, aw: f32, b: f32, bw: f32| (b - (a + aw)).max(a - (b + bw)).max(0.0);
         let far = |to: &Area| {
-            let a = &from.1;
+            let a = &from.area;
             let (x, y) = (gap(a.x, a.w, to.x, to.w), gap(a.y, a.h, to.y, to.h));
             let ahead = (to.x + to.w / 2.0 - a.x - a.w / 2.0) * way[0]
                 + (to.y + to.h / 2.0 - a.y - a.h / 2.0) * way[1];
@@ -367,9 +403,14 @@ impl Ui {
             (ahead > 1.0 && (along > 0.0 || across == 0.0))
                 .then_some(along + 3.0 * across + 0.01 * ahead)
         };
-        let all = self.stops.iter().filter(|s| s.0 != from.0);
-        let best = all.filter_map(|s| Some((far(&s.1)?, s.0))).min_by(|a, b| a.0.total_cmp(&b.0));
-        self.focus = best.map(|b| b.1).or(self.focus);
+        // What is scrolled away is reached only from its own list.
+        let own = from.list.as_ref().map(|l| l.id);
+        let is_near = |s: &Stop| s.is_seen || own.is_some() && s.list.as_ref().map(|l| l.id) == own;
+        let all = self.stops.iter().enumerate().filter(|(_, s)| s.id != from.id && is_near(s));
+        let best = all.filter_map(|(i, s)| Some((far(&s.area)?, i)));
+        if let Some((_, to)) = best.min_by(|a, b| a.0.total_cmp(&b.0)) {
+            self.focus_on(to);
+        }
     }
 
     /// Makes `area` react to the pointer, and lets the keyboard go there.
@@ -379,8 +420,13 @@ impl Ui {
         // Not what is only there to be clicked beside a window.
         let whole = self.clips.first().copied().unwrap_or_default();
         let is_ground = area.w >= whole.w && area.h >= whole.h;
-        if !self.blocked && !is_ground && seen.w > 2.0 && seen.h > 2.0 {
-            self.new_stops.push((id, seen));
+        let is_seen = seen.w > 2.0 && seen.h > 2.0;
+        let list = self.lists.last().map(|&(id, view, start)| {
+            let (top, bottom) = (area.y - start, area.bottom() - start);
+            InList { id, top, bottom, room: view.h }
+        });
+        if !self.blocked && !is_ground && (is_seen || list.is_some()) {
+            self.new_stops.push(Stop { id, area: if is_seen { seen } else { area }, is_seen, list });
             r.clicked |= self.entered && self.focus == Some(id);
         }
         r
@@ -838,7 +884,9 @@ impl Ui {
         }
         let at = self.glide(id, goal);
         let content = Area { y: area.y - at, ..area };
+        self.lists.push((id, area, content.y));
         let height = self.clipped(area, |ui| inside(ui, content));
+        self.lists.pop();
         let most = (height - area.h).max(0.0);
         self.scrolls.insert(id, goal.min(most));
         if most > 0.0 {
@@ -929,5 +977,40 @@ mod tests {
         }
         assert!((top - (10.0 - 100.0)).abs() < 50.5, "{top}");
         assert_eq!(ui.scrolls.values().next(), Some(&100.0));
+    }
+
+    #[test]
+    fn keys_reach_what_is_scrolled_away() {
+        let mut ui = Ui::new(Letters::new(|| {}));
+        let draw = |ui: &mut Ui| {
+            ui.begin(WINDOW, 0.1);
+            ui.scrolled("list", PLACE, |ui, at| {
+                for i in 0..5 {
+                    ui.sense(i, Area::new(at.x, at.y + 30.0 * i as f32, at.w, 30.0));
+                }
+                150.0
+            });
+            ui.sense(9, Area::new(10.0, 60.0, 100.0, 30.0));
+            ui.end();
+        };
+        draw(&mut ui);
+        for expected in [0, 1, 2, 3, 4, 9, 0] {
+            ui.focus_next(false);
+            for _ in 0..60 {
+                draw(&mut ui);
+            }
+            assert_eq!(ui.focus(), Some(expected));
+            assert!(ui.place(expected).is_some_and(|a| a.h > 20.0), "{expected} is not seen");
+        }
+        // Down goes through the list before it leaves it, and up comes back in.
+        for expected in [1, 2, 3, 4, 9] {
+            ui.focus_towards([0.0, 1.0]);
+            for _ in 0..60 {
+                draw(&mut ui);
+            }
+            assert_eq!(ui.focus(), Some(expected));
+        }
+        ui.focus_towards([0.0, -1.0]);
+        assert_eq!(ui.focus(), Some(4));
     }
 }
