@@ -110,7 +110,7 @@ fn no_edge(board: &Board, edge: &Closed, parts: Rect) -> Tip {
                 shape will do.";
     let area = round_out(parts.grown(ROOM));
     let (w, h) = area.size();
-    let label = format!("Draw one around the parts, {} × {} mm", w / MM as i64, h / MM as i64);
+    let label = format!("Draw an edge, {} × {} mm", w / MM as i64, h / MM as i64);
     let fix = Fix::board(&label, move |e| edge_around(e, area));
     let corner = |x, y| pt(x, y);
     let ghost = Mark {

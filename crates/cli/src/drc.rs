@@ -116,7 +116,8 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
         eprintln!("{misprints} names or marks are printed wrong");
     }
     if !unwanted.is_empty() {
-        eprintln!("{} parts are not where or as low as they are wanted", unwanted.len());
+        let are = if unwanted.len() == 1 { "part is" } else { "parts are" };
+        eprintln!("{} {are} not where or as low as wanted", unwanted.len());
     }
     let done = Kind::ALL.len() - missing.len();
     let kinds = Kind::ALL.len();
