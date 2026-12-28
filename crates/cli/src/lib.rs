@@ -4,7 +4,6 @@ mod advice;
 mod around;
 mod block;
 mod buy;
-mod collection;
 mod instead;
 mod arrange;
 mod convert;
@@ -207,6 +206,9 @@ ecad: tools for KiCad boards and schematics
       SCHEMATIC REFERENCE       for a part of a design
       --take NAME               put that one into the schematic
       --package FOOTPRINT  --all
+  ecad parts check FOLDER       looks for mistakes in a collection of parts, such as falkonda/parts
+      --card FILE...            shows these parts, to compare them with their data sheets
+  ecad parts collect FILE... --to FOLDER --maker NAME   adds parts to a collection
   ecad parts have [PART COUNT]  what you have at home, which needs not be bought
   ecad parts have used SCHEMATIC --boards NUMBER
                                 take what these boards needed out of it

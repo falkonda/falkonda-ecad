@@ -1,11 +1,12 @@
-//! A folder of parts that many people add to: checking it, and taking in new parts.
+//! The commands around a collection.
 
-use crate::Outcome;
-use ecad_collection::{Collection, Finding};
+use crate::{Collection, Finding};
 use ecad_library::{Libraries, Places};
 use ecad_parts::Found;
 use std::path::Path;
 use std::process::ExitCode;
+
+type Outcome = Result<ExitCode, Box<dyn std::error::Error>>;
 
 /// What everybody has, and nothing that only this computer has.
 fn known() -> Libraries {
@@ -81,5 +82,24 @@ pub fn collect(words: &[&str]) -> Outcome {
     if added.is_empty() {
         return Err("there is no part in it".into());
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Makes the pack of a collection, and the small file beside it that says which one is the newest.
+pub fn pack(words: &[&str]) -> Outcome {
+    let [folder, to] = words else { return Err("say: ecad-collection pack FOLDER TO".into()) };
+    let (name, notes) = Collection::at(Path::new(folder))?.pack(Path::new(to))?;
+    notes.iter().for_each(|n| eprintln!("note: {n}"));
+    println!("{name}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Reads what somebody wrote into the form for a new part: prints the maker, then the address of each
+/// file. Only files that lie at GitHub itself are taken.
+pub fn request(words: &[&str]) -> Outcome {
+    let [file] = words else { return Err("say: ecad-collection request FILE".into()) };
+    let request = crate::request::read(&std::fs::read_to_string(file)?)?;
+    println!("{}", request.maker);
+    request.files.iter().for_each(|f| println!("{f}"));
     Ok(ExitCode::SUCCESS)
 }

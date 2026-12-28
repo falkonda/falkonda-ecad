@@ -9,16 +9,23 @@
 
 mod card;
 mod check;
+pub mod command;
+pub mod request;
 
 pub use check::Finding;
 
+use ecad_library::pack::About;
 use ecad_parts::{Added, FOLDER_VARIABLE, Found, Same, Store};
 use ecad_sexpr::{Doc, NodeId, Style};
+use sha2::{Digest, Sha256};
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// The part of the name before `.kicad_symdir`, `.pretty` or `.3dshapes`.
 const ENDINGS: [&str; 3] = ["kicad_symdir", "pretty", "3dshapes"];
+
+/// The file that names the newest pack, see `ecad_library::outside::Outside::follow`.
+pub const NEWEST: &str = "newest.txt";
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Collection {
@@ -80,6 +87,28 @@ impl Collection {
         out.sort();
         out.dedup();
         Ok(out)
+    }
+
+    /// Writes the pack that Falkonda reads into a folder. Its name comes from what is in it, so an
+    /// older one beside it stays as it is for those who still read it. Gives the name and what the
+    /// pack doesn't have.
+    pub fn pack(&self, to: &Path) -> Result<(String, Vec<String>), Box<dyn std::error::Error>> {
+        let text = |name: &str| std::fs::read_to_string(self.folder.join(name)).unwrap_or_default();
+        let about = text("about.txt");
+        let says = |key: &str| {
+            let mut lines = about.lines().filter_map(|l| l.split_once(':'));
+            let line = lines.find(|(k, _)| k.trim().eq_ignore_ascii_case(key));
+            line.map(|(_, v)| v.trim().to_owned()).ok_or(format!("about.txt does not say {key}"))
+        };
+        let about = About { name: says("name")?, licence: says("licence")?, credits: says("credits")? };
+        let shared = Store::at(&self.folder).share(&[], about)?;
+        let sum = Sha256::digest(&shared.bytes);
+        let sum: String = sum[..6].iter().map(|b| format!("{b:02x}")).collect();
+        let name = format!("falkonda-parts-{sum}.pack");
+        std::fs::create_dir_all(to)?;
+        std::fs::write(to.join(&name), &shared.bytes)?;
+        std::fs::write(to.join(NEWEST), format!("{name}\n"))?;
+        Ok((name, shared.notes))
     }
 
     /// 3D files are named from where the collection is, not from where it was on this computer.

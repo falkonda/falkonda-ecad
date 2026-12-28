@@ -11,6 +11,7 @@ ecad-library.workspace = true
 ecad-parts.workspace = true
 ecad-schematic.workspace = true
 ecad-sexpr.workspace = true
+sha2 = "0.10"
 
 [lints]
 workspace = true
