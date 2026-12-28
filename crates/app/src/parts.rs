@@ -50,6 +50,8 @@ pub(crate) struct Chooser {
     query: Line,
     used: Vec<Known>,
     found: Vec<Hit>,
+    /// Where these are from. The libraries can be read anew while it is open, and then their places differ.
+    from: Arc<Shelf>,
     /// Blocks that go with what is typed. They stand above the parts.
     blocks: Vec<Deed>,
     /// Those that are kept for all projects.
@@ -391,7 +393,8 @@ impl Chooser {
         self.waits = Some(hit);
     }
 
-    fn search(&mut self, shelf: &Shelf, doc: Option<&Document>) {
+    fn search(&mut self, shelf: &Arc<Shelf>, doc: Option<&Document>) {
+        self.from = shelf.clone();
         let query = self.query.text();
         self.found = match &self.kind {
             Kind::Footprint(fit) => shelf.find_footprints(&self.used, query, fit),
@@ -575,7 +578,7 @@ impl App {
     fn take_wanted(&mut self) {
         let Some(id) = self.chooser.as_ref().and_then(|c| c.wanted.clone()) else { return };
         let Some(mut c) = self.chooser.take() else { return };
-        let shelf = self.shelves.shelf(&c.kind);
+        let shelf = c.from.clone();
         let hit = c.found.iter().find(|h| shelf.known(&c.used, h.at).id == id).cloned();
         match hit {
             Some(hit) if shelf.is_elsewhere(shelf.known(&c.used, hit.at)) && !c.is_here(&hit) => {
@@ -674,6 +677,7 @@ impl App {
             query: Line::default(),
             used,
             found: Vec::new(),
+            from: Arc::default(),
             blocks: Vec::new(),
             kept,
             near,
@@ -721,7 +725,7 @@ impl App {
     /// The names of what the window to choose a part offers, blocks first, with their values.
     pub fn offered_parts(&self) -> Vec<String> {
         let Some(c) = &self.chooser else { return Vec::new() };
-        let shelf = self.shelves.shelf(&c.kind);
+        let shelf = &c.from;
         let name = |h: &Hit| {
             let id = &shelf.known(&c.used, h.at).id;
             h.value.as_ref().map_or(id.clone(), |v| format!("{id} {v}"))
@@ -738,7 +742,7 @@ impl App {
 
     /// Hangs a part on the pointer.
     fn hold(&mut self, chooser: &mut Chooser, hit: &Hit) {
-        let shelf = self.shelves.shelf(&chooser.kind);
+        let shelf = chooser.from.clone();
         let known = shelf.known(&chooser.used, hit.at);
         // A part like others in the design gets the footprint that they have.
         let footprint = matches!(hit.at, Place::Used(_)).then(|| known.info.footprint.clone());
@@ -818,9 +822,11 @@ impl App {
             self.shelves.arrive();
             return;
         };
-        if self.shelves.arrive() {
+        self.shelves.arrive();
+        // Whoever else waits for the libraries may have seen them come first.
+        let new = self.shelves.slot(&c.kind).ready.clone().filter(|s| !Arc::ptr_eq(s, &c.from));
+        if let Some(shelf) = new {
             let chosen = c.hit().map(|h| h.at);
-            let shelf = self.shelves.shelf(&c.kind);
             if let (Kind::Footprint(_), Some(doc)) = (&c.kind, &self.doc) {
                 let counts = match &doc.pages {
                     Some(pages) => shelf::footprints(&pages.design, None),
@@ -845,7 +851,7 @@ impl App {
             self.chooser = Some(c);
             return self.take_wanted();
         }
-        let shelf = self.shelves.shelf(&c.kind);
+        let shelf = c.from.clone();
         self.ui.covered = true;
         self.ui.fill(window, 0.0, Color::hex(0).fade(0.35));
         let (mut go, mut close, mut make, mut find) = (None, false, false, false);
