@@ -827,6 +827,18 @@ fn read_rows(page: &Page, number: usize, is_strict: bool) -> Vec<Pinout> {
                 && crate::balls::is_told(&p.text)
         });
         let mut told: Vec<String> = inside.map(|p| p.text.clone()).collect();
+        // The part's own name, often turned, in a part with two sides.
+        let own = page.words.iter().filter(|w| {
+            let m = w.middle();
+            let is_pin = || pins.iter().any(|p| p.1.contains(&w.text));
+            sides.len() == 2
+                && (area.0..area.1).contains(&m.x)
+                && (top..bottom).contains(&m.y)
+                && w.text.len() > 4
+                && !crate::make::names_in(&w.text).is_empty()
+                && !is_pin()
+        });
+        told.extend(own.map(|w| w.text.clone()));
         told.push(title(area, &phrases, &pins));
         let title = told.join(" ");
         // At least most of them need a name.

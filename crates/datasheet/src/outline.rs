@@ -143,7 +143,11 @@ pub fn size(name: &str, min: Option<f64>, nominal: Option<f64>, max: Option<f64>
 
 /// `D1/E1`
 fn is_two(name: &str) -> bool {
-    name.split_once('/').is_some_and(|(a, b)| (1..3).contains(&a.len()) && a.len() == b.len())
+    name.split_once('/').is_some_and(|(a, b)| {
+        // `D/E`, `D1/E1` and `D2/E2`.
+        let (one, other) = (a.strip_prefix('D'), b.strip_prefix('E'));
+        a.len() < 3 && one.is_some() && one == other
+    })
 }
 
 /// The sizes by their letters, if this is a table of sizes.
@@ -325,7 +329,9 @@ fn count(text: &str) -> Option<u32> {
         text.split_whitespace().map(|w| w.trim_matches(['(', ')', ','])).collect();
     let before = words.windows(2).find_map(|w| {
         let is_pin = ["LEAD", "LEADS", "LD", "PIN", "PINS", "PAD", "PADS"].contains(&w[1]);
-        w[0].parse().ok().filter(|_| is_pin)
+        // `24-QFN` as well.
+        let is_family = FAMILIES.iter().any(|(n, _)| *n == w[1]);
+        w[0].parse().ok().filter(|n| is_pin || is_family && *n > 2)
     });
     before.or_else(|| {
         words.iter().find_map(|w| {
@@ -525,7 +531,14 @@ pub fn meaning(
             let body = get(&["E1", "E"])?;
             let thick = get(&["C", "c"])?;
             out.insert("body", vec![body, along]);
-            out.insert("between", vec![get(&["eA", "e1", "E"])?]);
+            let mut between = get(&["eA", "e1", "E"])?;
+            // The legs are bent to go into holes on a grid of tenths of an inch.
+            let usual = [7.62, 10.16, 15.24];
+            let near = |u: &&f64| (between.min - 0.3..between.max + 0.3).contains(*u);
+            if let Some(u) = usual.iter().find(near) {
+                between = Size::exact(*u);
+            }
+            out.insert("between", vec![between]);
             out.insert("lead", vec![Size::exact(width.max.hypot(thick.max))]);
         }
         _ => return None,

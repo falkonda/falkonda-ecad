@@ -287,9 +287,16 @@ fn columns(t: &Table) -> Option<Columns> {
         all.join(" ")
     };
     // Controllers: power in one column, ports in the next, then what each port can do.
-    let port = find(&PORT).filter(|_| find(&NAME).is_none());
+    let is_port = |c: &usize| {
+        let filled = body.clone().map(|r| text(r, *c)).filter(|t| !t.is_empty());
+        heads[*c].to_uppercase() == "I/O PIN" && filled.count() > 0
+    };
+    let port = find(&PORT).or_else(|| (0..wide).filter(others).find(is_port));
+    let port = port.filter(|_| find(&NAME).is_none());
     if let Some(port) = port.filter(|_| !numeric.is_empty() && wide > numeric.len() + 2) {
-        let rest = (0..wide).filter(others).filter(|c| *c != port);
+        // From which supply a port is fed is no use of it.
+        let is_use = |c: &usize| *c != port && !has(&heads[*c], &["SUPPLY"]);
+        let rest = (0..wide).filter(others).filter(is_use);
         let numbers = numeric.iter().map(|&c| (c, label(c))).collect();
         let uses: Vec<usize> = rest.collect();
         let names = std::iter::once(port).chain(uses.iter().copied()).collect();
@@ -342,6 +349,13 @@ fn starts_again(t: &Table, c: &Columns, lists: &[PinList]) -> bool {
     })
 }
 
+/// `PIN(1) SAMD2xE` without the number of a note, which may stand over any of the columns.
+fn unnoted(heading: &String) -> String {
+    let is_note = |w: &&str| w.len() == 1 && w.bytes().all(|b| b.is_ascii_digit());
+    let words: Vec<&str> = heading.split(' ').filter(|w| !is_note(w)).collect();
+    if words.is_empty() { heading.clone() } else { words.join(" ") }
+}
+
 /// `P47*1` without the mark of a note.
 fn unmarked(name: &str) -> &str {
     match name.rsplit_once('*') {
@@ -369,7 +383,7 @@ pub fn lists(tables: &[Table]) -> Vec<PinList> {
         let goes_on = last.is_some_and(|(before, count)| {
             let headings = out[out.len() - count.min(out.len())..].iter().map(|l| &l.heading);
             count == many
-                && (c.head == 0 || headings.eq(c.numbers.iter().map(|n| &n.1)))
+                && (c.head == 0 || headings.map(unnoted).eq(c.numbers.iter().map(|n| unnoted(&n.1))))
                 // Below the same heading, another package starts from 1 again.
                 && (c.head == 0 || !starts_again(t, &c, &out[out.len() - count..]))
                 && t.page <= before.page + 1

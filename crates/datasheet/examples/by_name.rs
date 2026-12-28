@@ -63,6 +63,12 @@ fn is_same(ours: &[String], theirs: &str) -> bool {
             return true;
         }
         let o = plain(o);
+        let usual = |n: &str| match n {
+            "VSS" | "GND" | "AGND" | "DGND" | "GNDA" => "GND".to_owned(),
+            "VDD" | "VCC" | "V+" => "VCC".to_owned(),
+            n => n.to_owned(),
+        };
+        let (o, a) = (usual(&o), usual(&a));
         o == a || o.is_empty() || o.len() > 1 && a.contains(&o) || a.len() > 1 && o.contains(&a)
     })
 }
@@ -122,6 +128,8 @@ fn main() {
             let l = pack.footprints.iter().find(|l| l.name == library)?;
             pack.text(l.find(foot)?).ok()
         };
+        // KiCad may have the part in some of its packages only.
+        let form = |t: &str| ecad_datasheet::outline::family(t).map(|f| f.1);
         let mut lines = Vec::new();
         let (mut is_whole, mut is_silent) = (false, false);
         for r in &read {
@@ -131,6 +139,10 @@ fn main() {
                 let Some((n, bad)) = wrong(r, &pins_of(&t)) else { continue };
                 let mut points = bad.len() * 10;
                 let own = p.info.footprint.as_str();
+                let ours = r.footprint.as_ref().map_or(r.package.as_str(), |f| f.name.as_str());
+                if form(ours).is_some() && form(own).is_some() && form(ours) != form(own) {
+                    continue;
+                }
                 let foot = match (&r.footprint, feet(own)) {
                     (Some(a), Some(b)) => match pads(&a.text, &b) {
                         Ok(d) if d < 0.35 => format!("pads right ({d:.2})"),

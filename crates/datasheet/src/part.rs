@@ -107,7 +107,22 @@ fn clean(name: &str) -> String {
     for note in ["(MSB)", "(LSB)", "(Note)", "(NOTE)", "*"] {
         name = name.replace(note, "");
     }
-    name.trim().to_owned()
+    let name = name.trim();
+    ported(name).unwrap_or_else(|| name.to_owned())
+}
+
+/// `PC1 (ADC1/PCINT9)` and `(PCINT6/XTAL1) PB6` with the port first, and what else it does after it.
+fn ported(name: &str) -> Option<String> {
+    let (port, uses) = match name.strip_prefix('(') {
+        Some(rest) => rest.rsplit_once(')').map(|(uses, port)| (port, uses))?,
+        None => name.strip_suffix(')')?.split_once('(')?,
+    };
+    let port = port.trim();
+    let is_port = (3..5).contains(&port.len())
+        && port.starts_with('P')
+        && port[2..].bytes().all(|b| b.is_ascii_digit())
+        && port.as_bytes()[1].is_ascii_uppercase();
+    (is_port && !uses.contains(['(', ')'])).then(|| format!("{port}/{}", uses.replace(' ', "")))
 }
 
 /// The names in `P010/VREFH0`, but not those in `R/~{W}` or `KI/O6`.
@@ -693,14 +708,14 @@ fn confirm(part: &mut Part, truth: &[Told], pages: &[crate::Page], drawings: &[P
 }
 
 /// What the sheet says about where the metal area below the part goes.
-fn metal_text(pages: &[crate::Page]) -> Vec<String> {
+pub(crate) fn metal_text<'a>(pages: impl IntoIterator<Item = &'a crate::Page>) -> Vec<String> {
     let mut out = Vec::new();
     for page in pages {
         let lines = crate::outline::lines(page);
         for (i, (_, line)) in lines.iter().enumerate() {
             let low = line.to_lowercase();
             let is_metal =
-                ["exposed", "thermal pad", "metal pad", "die pad", "epad", "heat sink"].iter();
+                ["exposed", "bottom pad", "thermal pad", "metal pad", "die pad", "epad", "heat sink"].iter();
             if is_metal.clone().any(|w| low.contains(w)) {
                 // A sentence goes on in the next lines.
                 let more = lines[i..].iter().take(3).map(|l| l.1.as_str());
@@ -712,6 +727,26 @@ fn metal_text(pages: &[crate::Page]) -> Vec<String> {
 }
 
 /// Gives the metal area the name of the pin that it has to be connected to.
+/// The part with its metal area connected as one of these texts says, the first that says it.
+pub(crate) fn with_metal(part: &Part, texts: &[Vec<String>]) -> Part {
+    let mut bare = part.clone();
+    let before = bare.metal.take();
+    for (pin, _) in bare.pins.iter_mut().filter(|p| p.0.number == "EP") {
+        if Some(&pin.name) == before.as_ref() {
+            let about = std::mem::take(&mut pin.description);
+            *pin = Pin::with_kind("EP", "EP", Some(Kind::Passive));
+            pin.description = about;
+        }
+    }
+    for text in texts {
+        connect_metal(&mut bare, text);
+        if bare.metal.is_some() {
+            break;
+        }
+    }
+    bare
+}
+
 fn connect_metal(part: &mut Part, text: &[String]) {
     for (pin, _) in part.pins.iter_mut().filter(|p| p.0.number == "EP") {
         if !pin.name.contains(char::is_alphanumeric) {

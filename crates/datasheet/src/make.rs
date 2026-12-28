@@ -3,6 +3,7 @@
 use crate::book;
 use crate::ends::{self, Order};
 use crate::facts;
+use crate::family;
 use crate::jeita;
 use crate::outline::{self, Outline};
 use crate::page::{Page, Word};
@@ -78,7 +79,7 @@ fn is_name(word: &str) -> bool {
             || letters == 1 && digits >= 3 && word.starts_with(|c: char| c.is_ascii_alphabetic())
             // Diodes and transistors by JEDEC: `1N4148`, `2N7002`.
             || digits > 3 && ["1N", "2N", "3N"].iter().any(|s| word.starts_with(s)))
-        && is_plain
+        && (is_plain || family::is_mixed(word))
         && !is_rating(word)
         && !["-BIT", "-PIN", "-PORT", "-CHANNEL", "MHZ", "KHZ"].iter().any(|s| word.ends_with(s))
         && outline::family(word).is_none()
@@ -95,6 +96,11 @@ pub(crate) fn names_in(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for w in text.split(|c: char| c.is_whitespace() || ",;()[]™®".contains(c)) {
         let w = w.trim_matches(['-', '/', '.', ':']);
+        if let Some(all) = family::spread(w).filter(|a| is_name(&a[0])) {
+            let new: Vec<String> = all.into_iter().filter(|a| !out.contains(a)).collect();
+            out.extend(new);
+            continue;
+        }
         // `TP5551/TP5552/TP5554` are three.
         let all: Vec<&str> = w.split('/').collect();
         let is_many =
@@ -118,6 +124,10 @@ fn product_of(orders: &[Order], name: &str) -> String {
 /// The parts that the data sheet is about: from the top of its first page, or else what stands at
 /// the top of most pages.
 pub fn names(pages: &[Page]) -> Vec<String> {
+    let family = family::products(pages);
+    if !family.is_empty() {
+        return family;
+    }
     let mut all = named(pages);
     // `TPT773x` in the title is a TPT7730 or a TPT7731 in the table of order numbers.
     let mut orders = ends::orders(pages);
@@ -591,6 +601,7 @@ pub fn parts(pages: &[Page], density: Density) -> Vec<Ready> {
 /// The same, checked against what the maker's list says about the products in this sheet.
 pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready> {
     let names = names(pages);
+    let is_processor = !family::products(pages).is_empty();
     let mut sizes = outline::read(pages);
     for o in &mut sizes {
         book::check(o);
@@ -620,6 +631,10 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
     more.retain(|m| !sizes.iter().any(|o| o.code == m.code && !o.lacks_metal()));
     sizes.retain(|o| !more.iter().any(|m| m.code == o.code));
     sizes.extend(more);
+    // Pages with the drawing of a package that has metal below.
+    let mut metals: Vec<usize> =
+        sizes.iter().filter(|o| o.sizes.contains_key("pad") && o.page > 0).map(|o| o.page).collect();
+    metals.dedup();
     let mut out: Vec<Ready> = Vec::new();
     // Some makers name the package at the end of the order number.
     let orders = ends::orders(pages);
@@ -662,7 +677,9 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
     let drawn: Vec<usize> =
         read.iter().filter(is_drawn).filter_map(|p| p.pages.first().copied()).collect();
     for mut part in read {
-        let is_for_all = has_one && part.sides.is_some();
+        let on = part.pages.first().and_then(|p| pages.get(p.wrapping_sub(1)));
+        let is_said = part.sides.is_some() && on.is_some_and(|p| family::shows_all(p, &names));
+        let is_for_all = has_one && part.sides.is_some() || is_said;
         let mut mine: Vec<String> = names_in(&part.title);
         // `ISL6622ACBZ` in a title is one of the parts in the heading, `VDD33` is none.
         mine.retain(|m| names.iter().any(|n| m.starts_with(&n[..n.len().min(4)])));
@@ -680,7 +697,28 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
             mine = mine.iter().flat_map(of_family).collect();
             mine.dedup();
         }
+        if is_processor {
+            mine = family::meant(&part.title, &names).into_iter().cloned().collect();
+            let count = part.pins.iter().filter(|(p, _)| p.number != "EP").count();
+            let by_name = |n: &&String| family::pins_by_name(n) == Some(count);
+            // The heading above the drawing.
+            if mine.is_empty()
+                && let Some(page) = on
+            {
+                let all = pinout::phrases(page, &[]);
+                let heads: Vec<_> = all.iter().filter(|p| p.size > 9.5 && p.turns == 0).collect();
+                let heads: Vec<&str> = heads.iter().map(|p| p.text.as_str()).collect();
+                mine = family::meant(&heads.join(" "), &names).into_iter().cloned().collect();
+            }
+            if mine.is_empty() {
+                mine = names.iter().filter(by_name).cloned().collect();
+            }
+        }
         let is_named = !mine.is_empty();
+        // Tables of a processor's uses look like tables of pins.
+        if is_processor && !is_named {
+            continue;
+        }
         if mine.is_empty() {
             mine.clone_from(&names);
         }
@@ -805,6 +843,18 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
                     }
                 }
                 let own = figures.get(name).map_or("", String::as_str);
+                let known = o.filter(|o| o.page > 0 && o.sizes.contains_key("pad") && metals.len() > 1);
+                let known = known.map(|o| {
+                    // What a drawing of a package says counts for that package only.
+                    let own = part::metal_text(pages.iter().skip(o.page - 1).take(2));
+                    let is_drawing = |i: usize| metals.iter().any(|m| *m == i || *m + 1 == i);
+                    let rest = pages.iter().enumerate();
+                    let rest = rest.filter(|(i, _)| {
+                        part.pages.contains(&(i + 1)) || !is_drawing(i + 1)
+                    });
+                    part::with_metal(part, &[own, part::metal_text(rest.map(|p| p.1))])
+                });
+                let part = known.as_ref().unwrap_or(part);
                 let Some(mut r) = ready(name, &symbol, part, o, density, own) else { return };
                 // No other product of the sheet comes in this package.
                 let comes = |n: &&String| {
