@@ -1,9 +1,11 @@
 //! Changes parts by hand: the pins and shapes of symbols, the pads and shapes of footprints. The
 //! file stays the source: what is not understood here is kept as it is.
 
+mod footprint;
 mod history;
 mod symbol;
 
+pub use footprint::{FootMark, FootPad, FootShape, FootprintDraft, PadChange, PadKind};
 pub use history::Draft;
 pub use symbol::{Mark, NewShape, PinChange, SymbolDraft, SymbolPin, Text, Words};
 
