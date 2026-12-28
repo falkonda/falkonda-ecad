@@ -44,6 +44,21 @@ $ ecad parts buy board.kicad_sch --boards 5 --prices from-the-shop.xlsx
 
 Prices change, and what fits on paper may be sold out: look at the cart before you pay.
 
+## Another part in its place
+
+Is a part sold out or too dear? Select it and press *Other parts that fit*, or choose *What else fits* beside it in
+*Parts to buy*. Falkonda looks for parts with the same pins, the same size and the same function, the best first, and
+says in yellow what is worse: `800 mA instead of 1 A`. *Take* puts one into your schematic. Undo brings the old one
+back.
+
+Falkonda compares what the library says. It can't see everything, so it also names what to compare in the data
+sheets before you order.
+
+```text
+$ ecad parts instead AMS1117-3.3
+$ ecad parts instead board.kicad_sch U1 --take NCP1117-3.3_SOT223
+```
+
 ## Share your own
 
 *Schematic → Your parts and packs* loads packs of others and makes one of yours. Your projects keep a copy of the
