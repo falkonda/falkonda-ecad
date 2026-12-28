@@ -3,6 +3,7 @@
 //! STEP files hold exact surfaces. The kernel of PartScript, a port of Open CASCADE to Rust, cuts
 //! them into triangles. VRML files hold triangles already.
 
+mod exact;
 mod material;
 mod step;
 mod unpack;
@@ -10,6 +11,7 @@ mod vrml;
 #[cfg(any(target_env = "msvc", target_os = "macos"))]
 mod sincos;
 
+pub use exact::Exact;
 pub use material::Material;
 
 use std::fmt;

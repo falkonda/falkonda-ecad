@@ -49,6 +49,7 @@ mod live;
 mod shift;
 mod signals;
 mod simulate;
+mod step;
 mod tidy;
 mod trace;
 mod track;
@@ -86,6 +87,9 @@ ecad: tools for KiCad boards and schematics
       --layers F.Cu,Edge.Cuts   these layers on one page, the last on top; --back: from behind
       --black  --scale NUMBER   without colours; larger or smaller
       --no-frame                boards without the page frame and title block
+  ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
+      --no-parts  --vias        the bare board; also the holes of vias
+      --all-parts               also parts that are not fitted
   ecad netlist SCHEMATIC        what connects to what, under KiCad's net names
   ecad simulate SCHEMATIC       simulate what the schematic or its workbook asks for
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
@@ -443,6 +447,7 @@ pub fn run() -> ExitCode {
         ["parts", what, words @ ..] => parts::run(what, words),
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
+        ["step", file, out, options @ ..] => step::run(file, out, options),
         ["make", schematic, options @ ..] => make::run(schematic, options),
         ["fix", file, options @ ..] => fix::run(file, options),
         ["heights", file, options @ ..] => fix::heights(file, options),

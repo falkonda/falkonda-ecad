@@ -36,6 +36,7 @@ ecad-earlier = { path = "crates/earlier" }
 ecad-solid = { path = "crates/solid" }
 ecad-models = { path = "crates/models" }
 ecad-space = { path = "crates/space" }
+ecad-step = { path = "crates/step" }
 ecad-render3d = { path = "crates/render3d" }
 ecad-compute = { path = "crates/compute" }
 ecad-channel = { path = "crates/channel" }

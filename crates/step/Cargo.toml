@@ -1,0 +1,24 @@
+[package]
+name = "ecad-step"
+description = "Writes a board with its parts as a STEP file, for mechanical programs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ecad-board.workspace = true
+ecad-geom.workspace = true
+ecad-models.workspace = true
+ecad-poly.workspace = true
+ecad-project.workspace = true
+ecad-solid.workspace = true
+ecad-space.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+ecad-compute.workspace = true
+ecad-library.workspace = true
+
+[lints]
+workspace = true

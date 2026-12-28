@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::SystemTime;
 
 /// Goes up whenever the same file would give other triangles.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 /// The most that is kept on the disk.
 const MOST: u64 = 1 << 30;
 
