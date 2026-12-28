@@ -81,3 +81,16 @@ Keys, prices and what is at home lie in the folder of the own parts under `shops
 rule and the ranges in its data sheets (X7R V.25 of 2024, X5R V.21 of 2016, NP0 V.18 of 2019). A capacitor without
 a voltage gets the highest up to 50 V. The rule does not say that a shop has the part.
 Parts without pins and without a number (logos, holes) are not on the list.
+
+## Replacement parts (`crates/instead`, `ecad parts instead`, window `stand_in.rs`)
+- `Shelf::find` compares each pin by number and meaning, the package by its name, the function and figures by the
+  words of the library's description, and `facts.txt` where both parts are in it. About 1 s for the first search
+  (all libraries are read), then 0.1 s. Nothing goes out to a network.
+- A wrong stand-in is worse than none: an unknown voltage or memory size finds nothing (`Unknown::NoFigure`), and what is
+  less is always a `Note::Less`. What no description tells (gate voltage, capacitors of a regulator) is named by
+  `Original::to_compare`.
+- `put` keeps the drawing of the symbol if a pin would move, as wires end there, and deletes the old order numbers.
+- Order numbers are cut to the library's name only if what follows has no digits: digits can be a voltage.
+- Not compared yet: gain of optocouplers, speed grades, temperature range. Not in the search: resistors, capacitors,
+  connectors ("any of the same value and size").
+- Try one: `cargo run -p ecad-instead --example try 2N7002`.

@@ -4,6 +4,7 @@ mod advice;
 mod around;
 mod block;
 mod buy;
+mod instead;
 mod arrange;
 mod convert;
 mod coil;
@@ -201,6 +202,10 @@ ecad: tools for KiCad boards and schematics
       --ask                     ask the shops you have a free key for. Only order numbers are sent
       --only SHOP               all from one shop, instead of the cheapest for each part
       --variant NAME
+  ecad parts instead PART       other parts with the same pins, package and function, and what is worse
+      SCHEMATIC REFERENCE       for a part of a design
+      --take NAME               put that one into the schematic
+      --package FOOTPRINT  --all
   ecad parts have [PART COUNT]  what you have at home, which needs not be bought
   ecad parts have used SCHEMATIC --boards NUMBER
                                 take what these boards needed out of it

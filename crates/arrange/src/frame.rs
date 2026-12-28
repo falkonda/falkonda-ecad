@@ -29,6 +29,8 @@ pub(crate) const MARGIN: Nm = 1_250_000;
 /// New boards end at whole millimetres, small ones at halves.
 const STEPS: [Nm; 2] = [MM, MM / 2];
 const SMALL: i64 = 20 * MM as i64;
+/// Their edges lie on whole hundredths of a millimetre.
+const FINE: Nm = MM / 100;
 /// Holes keep this far from the edge, those that say what room they need and others.
 const HOLE_GAP: [Nm; 2] = [MM / 2, MM * 3 / 2];
 
@@ -100,27 +102,27 @@ pub(crate) fn needed(parts: &[Part]) -> f64 {
     sides[0].max(sides[1]).max((sides[0] + sides[1] + free) / 2.0)
 }
 
-/// The board to begin with, which is [`Options::room`] times as large as its parts, and whether it is a
-/// new one that nobody drew. `gaps` are square millimetres that it needs beside them.
-pub fn frame(board: &Board, parts: &[Part], options: &Options, gaps: f64) -> (Outline, bool) {
-    let drawn = board.shapes.iter().filter(|s| s.layers.contains(Layer::EDGE));
-    let drawn = drawn.flat_map(|s| drawing(&s.geometry, 0, false, 10_000)).fold(Rect::EMPTY, |a, s| a.union(s.bounds()));
-    if drawn.size().0 > i64::from(MM) && drawn.size().1 > i64::from(MM) {
-        // Somebody began to draw one, but it is not closed.
-        return (Outline { form: Form::Rectangle, bounds: drawn }, false);
-    }
+/// The sides of a board, in millimetres, and what they come from.
+struct Least {
+    width: f64,
+    height: f64,
+    /// All around it, for what has to be at the edge.
+    around: f64,
+    /// The largest part, and what a person wants at a place far from the corner.
+    most: (f64, f64),
+    wished: (f64, f64),
+}
+
+/// The least board of so many square millimetres that also has room for what is long, and for what has to be at
+/// the edge.
+fn least(parts: &[Part], area: f64, aspect: f64, tight: bool) -> Least {
     let mm = f64::from(MM);
-    let boxes = |p: &Part| shifted(&p.shapes[usize::from(p.home.pose)].extent, p.home.at);
-    // Usual boards are not made smaller for what may go to the back.
-    let on = |side: usize| parts.iter().filter(|p| p.stands_on() == side).map(|p| p.area).sum::<f64>();
-    let own = if options.tight { needed(parts) } else { on(0).max(on(1)) };
-    let area = options.area.unwrap_or(options.room * own + gaps);
-    let (aspect, is_round) = (options.aspect.max(0.1), options.form == Form::Round);
+    let aspect = aspect.max(0.1);
     let mut height = (area / aspect).sqrt().max(LEAST);
     let is_facing = |p: &&Part| p.edge.as_ref().is_some_and(|e: &EdgeWish| e.is_facing);
     let wide = |p: &Part| p.shapes[0].extent.size().0.max(p.shapes[0].extent.size().1) as f64 / mm;
     let taken: f64 = parts.iter().filter(is_facing).map(wide).sum();
-    let around = taken / EDGE_USE[usize::from(options.tight)];
+    let around = taken / EDGE_USE[usize::from(tight)];
     height = height.max(around / 2.0 / (1.0 + aspect));
     // Everything has to fit that must be on the board, such as a card that lies over it.
     let must = |p: &Part| {
@@ -144,14 +146,42 @@ pub fn frame(board: &Board, parts: &[Part], options: &Options, gaps: f64) -> (Ou
         height = (area / width).max(most.1 + 2.0).max(around / 2.0 - width).max(LEAST).min(height);
     }
     // And what a person wants at a place far from the corner.
-    let least = parts.iter().filter_map(|p| {
+    let wished = parts.iter().filter_map(|p| {
         let (w, h) = p.shapes[0].extent.size();
         Some(p.wish?.least((w as f64 / mm, h as f64 / mm)))
     });
-    let least = least.fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)));
-    let (width, height) = (width.max(least.0), height.max(least.1));
+    let wished = wished.fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)));
+    Least { width: width.max(wished.0), height: height.max(wished.1), around, most, wished }
+}
+
+/// The square millimetres of the least board for these parts, side by side without any room between them.
+pub(crate) fn least_area(parts: &[Part]) -> f64 {
+    let area = |aspect: f64| {
+        let l = least(parts, needed(parts), aspect, true);
+        l.width * l.height
+    };
+    [1.0, 1.4, 2.2].into_iter().map(area).fold(f64::INFINITY, f64::min)
+}
+
+/// The board to begin with, which is [`Options::room`] times as large as its parts, and whether it is a
+/// new one that nobody drew. `gaps` are square millimetres that it needs beside them.
+pub fn frame(board: &Board, parts: &[Part], options: &Options, gaps: f64) -> (Outline, bool) {
+    let drawn = board.shapes.iter().filter(|s| s.layers.contains(Layer::EDGE));
+    let drawn = drawn.flat_map(|s| drawing(&s.geometry, 0, false, 10_000)).fold(Rect::EMPTY, |a, s| a.union(s.bounds()));
+    if drawn.size().0 > i64::from(MM) && drawn.size().1 > i64::from(MM) {
+        // Somebody began to draw one, but it is not closed.
+        return (Outline { form: Form::Rectangle, bounds: drawn }, false);
+    }
+    let mm = f64::from(MM);
+    let boxes = |p: &Part| shifted(&p.shapes[usize::from(p.home.pose)].extent, p.home.at);
+    // Usual boards are not made smaller for what may go to the back.
+    let on = |side: usize| parts.iter().filter(|p| p.stands_on() == side).map(|p| p.area).sum::<f64>();
+    let own = if options.tight { needed(parts) } else { on(0).max(on(1)) };
+    let area = options.area.unwrap_or(options.room * own + gaps);
+    let is_round = options.form == Form::Round;
+    let Least { width, height, around, most, wished: least } = least(parts, area, options.aspect, options.tight);
     // Whole millimetres, and half ones for boards that have to be small.
-    let step = if options.tight { 4.0 } else { 1.0 };
+    let step = if options.tight { 4.0 } else { 2.0 };
     let half = |size: f64| ((size / 2.0 * step).ceil() / step * mm) as Nm;
     let half = if is_round {
         let round = if options.area.is_some() { 1.0 } else { ROUND };
@@ -341,6 +371,8 @@ impl Problem {
                 _ => {
                     // Nothing holds the board where it was, so its parts get the same room on both sides.
                     let start = ((i64::from(around.0) + i64::from(around.1) - i64::from(long)) / 2) as Nm;
+                    // Places counted from its corner are written down in thousandths.
+                    let start = (start + FINE / 2).div_euclid(FINE) * FINE;
                     let is_good = least.0 > least.1 || start <= least.0 && start + long >= least.1;
                     if part == 1.0 && is_good {
                         return (start, start + long);
@@ -425,7 +457,10 @@ impl Problem {
         if half >= old {
             return outline;
         }
+        let fine = |v: Nm| (v + FINE / 2).div_euclid(FINE) * FINE;
+        let at = pt(fine(best.1.x), fine(best.1.y));
+        let middle = if far(&all, at) <= half { at } else { best.1 };
         let half = pt(half as Nm, half as Nm);
-        Outline { bounds: Rect { min: best.1 - half, max: best.1 + half }, ..outline }
+        Outline { bounds: Rect { min: middle - half, max: middle + half }, ..outline }
     }
 }
