@@ -374,3 +374,34 @@ fn the_list_of_sheets_shows_where_one_is() {
     p.wait(0.5);
     assert!(row(&p, 0).is_some_and(|a| a.h > 20.0));
 }
+
+#[test]
+fn the_file_of_a_sheet_opens_the_whole_design() {
+    let (mut p, dir) = Person::with_schematic("whole-of-sheet");
+    let of = |name: &str| dir.join(name);
+    let sheet = files()[1].0;
+    let opens = |p: &mut Person| {
+        p.app.open(of(sheet));
+        while p.app.is_loading() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            p.wait(0.01);
+        }
+    };
+    // Nothing says that it belongs to a design.
+    opens(&mut p);
+    assert_eq!(p.doc().path, of(sheet));
+
+    std::fs::write(of("test.kicad_pro"), "{}").unwrap();
+    opens(&mut p);
+    assert_eq!(p.doc().path.canonicalize().unwrap(), of("test.kicad_sch").canonicalize().unwrap());
+    assert!(!p.sheet().is_empty() && p.doc().pages.as_ref().unwrap().sheet > 0);
+    let told = p.app.notice.as_ref().map(|n| n.text.as_str());
+    let stem = std::path::Path::new(sheet).file_stem().unwrap().to_str().unwrap();
+    assert_eq!(told, Some(&*format!("{stem} is a sheet of test, so all of it is open")));
+
+    // One with a project of its own is opened by itself.
+    std::fs::write(of(sheet).with_extension("kicad_pro"), "{}").unwrap();
+    opens(&mut p);
+    assert_eq!(p.doc().path, of(sheet));
+    std::fs::remove_dir_all(dir).unwrap();
+}

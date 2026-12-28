@@ -29,6 +29,7 @@ U5 pin 2 VCC: capacitor 100nF to ground
 - **Tidy up the page** (`Shift T`) puts parts and wires in good order. What is connected stays the same.
 - **Blocks** (`Shift B`) are circuits to use again. A USB-C input and supplies are ready-made.
 - **Follow a signal** (`S`) shows its way through all sheets.
+- **Open the file of any sheet** and the whole design opens, at that sheet.
 - **Variants** (`Shift V`) are the same board with other parts on it.
 
 ## Mistakes

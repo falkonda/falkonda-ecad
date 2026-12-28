@@ -313,6 +313,12 @@ fn jobs_of_the_board_can_be_asked_for_in_the_schematic() {
         let begins = ["There are no parts yet", "The board is still empty"];
         assert!(begins.iter().any(|b| says.starts_with(b)), "{c:?}: {says}");
     }
+    // The key for the running board asks for the same, not for a place for each part.
+    p.app.notice = None;
+    p.presses(Key::F(10));
+    p.wait(0.1);
+    let says = p.app.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default();
+    assert!(says.starts_with("The board is still empty"), "{says}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

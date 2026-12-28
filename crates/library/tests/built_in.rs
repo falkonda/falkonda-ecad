@@ -285,3 +285,42 @@ fn order_numbers_find_their_part() {
     assert!(count > 100, "{count}");
     assert!(wrong.is_empty(), "{} of {count}: {wrong:?}", wrong.len());
 }
+
+/// Somebody who knows no part numbers takes the first one of the list.
+#[test]
+fn plain_words_bring_the_usual_part_first() {
+    let all = searchable(&built_in().symbols);
+    for (typed, id) in [
+        ("resistor", "Device:R"),
+        ("cap", "Device:C"),
+        ("red led", "Device:LED"),
+        ("Button", "Switch:SW_Push"),
+        ("USB-C", "Connector:USB_C_Receptacle_USB2.0_16P"),
+        ("usb c", "Connector:USB_C_Receptacle_USB2.0_16P"),
+        ("esp32", "RF_Module:ESP32-WROOM-32E"),
+        ("esp32-s3", "RF_Module:ESP32-S3-WROOM-1"),
+        ("esp32 c3", "RF_Module:ESP32-C3-WROOM-02"),
+        ("stm32", "MCU_ST_STM32F1:STM32F103C8Tx"),
+        ("3.3v regulator", "Regulator_Linear:AMS1117-3.3"),
+        ("terminal block", "Connector:Screw_Terminal_01x02"),
+        ("ground", "power:GND"),
+    ] {
+        assert_eq!(find(&all, typed).first().map(String::as_str), Some(id), "{typed}");
+    }
+}
+
+/// A name that no library has would be passed over without a word.
+#[test]
+fn the_usual_parts_are_there() {
+    let all = searchable(&built_in().symbols);
+    let mut lost = Vec::new();
+    for (words, parts) in ecad_library::usual::USUAL {
+        for word in *words {
+            let hits = find(&all, word);
+            if !hits.iter().zip(*parts).all(|(h, p)| h == p) || hits.len() < parts.len() {
+                lost.push(format!("{word}: {parts:?}, got {hits:?}"));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
