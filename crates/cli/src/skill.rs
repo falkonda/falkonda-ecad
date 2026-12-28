@@ -45,7 +45,7 @@ pub fn skill(words: &[&str], all: &[Skill], home: Result<&Path, String>) -> Outc
         }
         [name] => match all.iter().find(|s| s.name == *name) {
             Some(skill) => print!("{}", skill.text),
-            None => return Err(format!("there is no skill {name}, only {}", known())),
+            None => return Err(format!("there is no skill {name}, only {}", known()).into()),
         },
         _ => return Err("usage: ecad skill [NAME | --install | --remove]".into()),
     }
