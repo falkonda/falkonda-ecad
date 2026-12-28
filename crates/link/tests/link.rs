@@ -153,3 +153,25 @@ fn several_designs_are_told_apart() {
     assert!(lamp.hear().is_none());
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+/// A person thinks for a while before they allow something, and an AI before it asks for the next thing.
+#[test]
+fn both_ends_have_time() {
+    let folder = folder("time");
+    let door = door(&folder, "lamp");
+    let program = talk(folder.clone(), vec![("look", json!({}))]);
+    next(&door);
+    let What::Call(call) = next(&door).what else { panic!("no call") };
+    let file = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+    let known: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut quiet = TcpStream::connect(("127.0.0.1", known["port"].as_u64().unwrap() as u16)).unwrap();
+    writeln!(quiet, "{}", json!({"key": known["key"], "program": "quiet"})).unwrap();
+    assert!(matches!(next(&door).what, What::Came(name) if name == "quiet"));
+    // Longer than either end waits for the first line of the other.
+    std::thread::sleep(Duration::from_secs(7));
+    writeln!(quiet, "{}", json!({"tool": "look"})).unwrap();
+    assert!(matches!(next(&door).what, What::Call(_)));
+    call.reply.send(Ok(Content::Text("a lamp".to_owned())));
+    assert_eq!(program.join().unwrap()[0]["content"][0]["text"], "a lamp");
+    std::fs::remove_dir_all(folder).unwrap();
+}

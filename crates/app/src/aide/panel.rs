@@ -85,9 +85,10 @@ impl App {
         names.dedup();
         let words = match (names.is_empty(), aide.stopped) {
             (true, true) => "Stopped. Nothing can be changed by an AI.".to_owned(),
+            (true, false) if !aide.steps.is_empty() => "The AI program has left. It can come back at any time.".to_owned(),
             (true, false) => "No AI program is here yet.".to_owned(),
             (false, true) => format!("{} is stopped and changes nothing.", names.join(" and ")),
-            (false, false) => format!("{} is here. Write there what you want.", names.join(" and ")),
+            (false, false) => format!("{} is here. Write to it what you want.", names.join(" and ")),
         };
         State { words, is_busy: false }
     }
@@ -224,7 +225,7 @@ impl App {
         let mut tall = 0.0;
         ui.scrolled(LIST, rest, |ui, at| {
             let mut c = Column { at: at.inset(14.0, 0.0), y: at.y };
-            if !is_visited && asks.is_none() {
+            if !is_visited && asks.is_none() && rows.is_empty() {
                 c.head(ui, "1. Connect your AI program");
                 if programs.found.is_empty() && programs.looking.is_none() {
                     c.says(ui, "None that Falkonda knows was found on this computer. Any program that speaks MCP works: copy the setup and add it there.", theme::QUIET);

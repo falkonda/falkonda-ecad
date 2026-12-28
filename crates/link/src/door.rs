@@ -242,16 +242,17 @@ fn receive(
     closed: &AtomicBool,
     tell: &dyn Fn(What) -> bool,
 ) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(PATIENCE))?;
     stream.set_nodelay(true)?;
+    // The limit belongs to the end that reads: on Windows each clone has its own.
     let mut from = BufReader::new(stream.try_clone()?);
+    from.get_ref().set_read_timeout(Some(PATIENCE))?;
     let Some(first) = line(&mut from, FIRST)? else { return Ok(()) };
     let first: Value = serde_json::from_str(&first).unwrap_or_default();
     if !is_same(first["key"].as_str().unwrap_or_default(), &secrets.key) {
         return Ok(());
     }
     writeln!(stream, "{}", json!({"proof": secrets.proof}))?;
-    stream.set_read_timeout(None)?;
+    from.get_ref().set_read_timeout(None)?;
     if !tell(What::Came(plain(first["program"].as_str().unwrap_or_default()))) {
         return Ok(());
     }

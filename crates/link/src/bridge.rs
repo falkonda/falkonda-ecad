@@ -57,9 +57,10 @@ impl Known {
         let at = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
         let mut to = TcpStream::connect_timeout(&at, PATIENCE)?;
         to.set_nodelay(true)?;
-        to.set_read_timeout(Some(PATIENCE))?;
         writeln!(to, "{}", json!({"key": self.key, "program": program}))?;
+        // The limit belongs to the end that reads: on Windows each clone has its own.
         let mut from = BufReader::new(to.try_clone()?);
+        from.get_ref().set_read_timeout(Some(PATIENCE))?;
         let first = line(&mut from, 4 << 10)?.unwrap_or_default();
         let first: Value = serde_json::from_str(&first).unwrap_or_default();
         // The window may have ended, and another program has its port now.
@@ -67,7 +68,7 @@ impl Known {
             return Err(std::io::ErrorKind::ConnectionRefused.into());
         }
         // From here on a person may have to answer first.
-        to.set_read_timeout(None)?;
+        from.get_ref().set_read_timeout(None)?;
         Ok(Way { from, to })
     }
 }
