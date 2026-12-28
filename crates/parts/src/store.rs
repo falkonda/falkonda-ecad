@@ -74,6 +74,18 @@ impl Store {
         self.folder.join(format!("{}.pretty", self.library))
     }
 
+    /// The symbols of this library, by name.
+    pub fn names(&self) -> Vec<String> {
+        let files = ecad_library::pack::files(&self.symbols(), "kicad_sym").unwrap_or_default();
+        let name = |path: PathBuf| Some(path.file_stem()?.to_str()?.to_owned());
+        files.into_iter().filter_map(name).collect()
+    }
+
+    /// The file that a symbol of this name has.
+    pub fn symbol_file(&self, name: &str) -> PathBuf {
+        self.symbols().join(format!("{}.kicad_sym", file_name(name)))
+    }
+
     fn models(&self) -> PathBuf {
         self.folder.join(format!("{}.3dshapes", self.library))
     }
@@ -249,7 +261,8 @@ fn renamed(symbol: &Doc, name: &str) -> Doc {
     doc
 }
 
-pub(crate) fn set_field(symbol: &mut Doc, name: &str, value: &str) {
+/// Gives the symbol of a library with one symbol a field with this value.
+pub fn set_field(symbol: &mut Doc, name: &str, value: &str) {
     let Some(root) = symbol.find(symbol.root(), "symbol") else { return };
     let is_it = |p: &NodeId| symbol.arg(*p, 0).is_some_and(|a| symbol.text(a) == name);
     let field = symbol.find_all(root, "property").find(is_it);

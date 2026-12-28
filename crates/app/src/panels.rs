@@ -78,9 +78,12 @@ impl App {
             || self.prefs_open
             || self.about_open
             || self.newer.is_some()
+            || self.ready.is_open
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
+            || self.desk.is_some()
             || self.making.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
@@ -103,6 +106,7 @@ impl App {
             let rooms = self.rooms(window);
             self.show_whole(rooms.design);
             self.show_compared(rooms.design);
+            self.follow_ready(rooms.bar);
             self.bar(rooms.bar, window);
             // Its buttons show and hide panels, which then need their room at once.
             let rooms = self.rooms(window);
@@ -152,11 +156,14 @@ impl App {
         self.show_chooser(window);
         self.show_prefs(window);
         self.show_about(window);
+        self.show_ready(window);
         self.show_newer(window);
         self.show_earlier(window);
         self.show_colors(window);
+        self.hear_collection();
         self.show_packs(window);
         self.show_buying(window);
+        self.show_desk(window);
         self.show_making(window);
         self.show_printing(window);
         self.show_arrival(window);
@@ -256,6 +263,8 @@ impl App {
         if has_jobs {
             // Left of the tools, which stay under the pointer when it comes, goes or has other words.
             self.next_button(&mut row, 320.0 - place.w);
+            // Beside the search, which gives the room for it. The jobs may stand closer for it, but keep their names.
+            self.ready_sign(&mut row, |app, left| app.jobs_keep_names(left - 40.0));
             // The jobs first: what is left is for the search.
             if !self.inside {
                 let wide = (row.w - self.jobs_width(row.w - 40.0) - 20.0).clamp(30.0, 230.0);
@@ -267,6 +276,7 @@ impl App {
         // In a narrow window the search shrinks to its icon first, then the name.
         let style = text(theme::BODY, theme::TEXT).semibold();
         let named = self.ui.width(&name, style).min(320.0) + 14.0;
+        self.ready_sign(&mut row, |_, left| left > named + 130.0);
         let search = match row.w - named {
             left if left < 130.0 => 34.0,
             left => (left - 24.0).min(300.0),
@@ -384,6 +394,8 @@ impl App {
             return;
         }
         let (name, keys) = (command.title(self.doc.as_ref()), self.keys_for(command));
+        let own = self.ready_words(under);
+        let name = own.as_deref().unwrap_or(name);
         let (main, side) = (text(theme::SMALL, theme::TEXT), text(theme::SMALL, theme::QUIET));
         let (a, b) = (self.ui.width(name, main), self.ui.width(keys, side));
         let w = a + b + 32.0;
@@ -748,17 +760,6 @@ impl App {
             self.loose_count(&mut rest);
         }
         self.finding_count(&mut rest);
-
-        // At this end, so that no button moves when it comes.
-        if let Some(version) = self.waiting() {
-            let words = format!("Version {version} is ready");
-            let w = self.ui.width(&words, text(theme::BODY, theme::TEXT)) + 20.0;
-            if rest.w > w + 40.0
-                && self.ui.button("new version", rest.cut_right(w).inset(0.0, 3.0), &words, false)
-            {
-                self.run(Command::Newer);
-            }
-        }
 
         let hovered = || self.doc.as_ref().and_then(|d| Some(d.brief(d.hover?)));
         let under = self.moving_note().or_else(|| self.drawing_note());

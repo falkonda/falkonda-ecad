@@ -33,8 +33,9 @@ New versions come [by themselves](#new-versions). To take it away, right-click F
 
 ## New versions
 
-Falkonda fetches a new version while you work and shows *Version … is ready* at the foot of the window. Click it to read
-what is new, then *Restart*. Your design opens again, and you are asked first about anything that is not saved.
+Falkonda fetches a new version while you work. When it is ready, a small sign in the top bar says *New version …*. Click it
+to see what is new, then *Restart and update*. Your design opens again, and you are asked first about anything that is not
+saved. *Later* makes the sign small until the next start.
 
 - **Look for one now:** *New versions* on the start screen, or press Ctrl K and type *new version*. In a terminal:
   `ecad upgrade`.
@@ -42,7 +43,7 @@ what is new, then *Restart*. Your design opens again, and you are asked first ab
   not open at all, the one before comes back by itself.
 - **Switch it off:** untick *Get new versions automatically* on that page. Then it asks nobody until you look yourself.
 
-Once a day it asks GitHub for the newest version. It sends nothing about you or your designs.
+Every few hours it asks GitHub for the newest version. It sends nothing about you or your designs.
 
 Version 0.1.1 and older can't do this yet: download Falkonda once more and install it over the old one. Your designs and
 settings stay. The command [without a window](#without-a-window) is always renewed that way.
