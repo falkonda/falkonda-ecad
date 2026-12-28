@@ -55,7 +55,10 @@ fn a_change_holds_at_once_and_can_be_undone_even_after_saving() {
     keep(&mut board, &path).unwrap();
     let now = read();
     assert_eq!(now["mine"], true);
-    assert_eq!(now["text_variables"]["ROUTE_OLD_SIZES"], "0.3", "the router has to know what was usual");
+    assert_eq!(
+        now["text_variables"]["ROUTE_OLD_SIZES"], "0.3",
+        "the router has to know what was usual"
+    );
     assert_eq!(now["board"]["design_settings"]["defaults"]["x"], 1);
     assert_eq!(now["board"]["design_settings"]["rules"]["min_copper_edge_clearance"], 0.3);
     assert_eq!(now["net_settings"]["classes"][0]["pcb_color"], "red");
@@ -172,4 +175,32 @@ fn says_when_a_gap_is_too_large_for_the_pads() {
     let found = too_large(&board, &roles, &sizes);
     assert!(found[0].contains("U1") && found[0].contains("0.2 mm apart"), "{found:?}");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// In tight places the autorouter goes down to the limits, so only they can be too large for a chip.
+#[test]
+fn vias_between_pins_may_go_down_to_the_limits() {
+    let pin = |x: i32, y: i32| {
+        let at = |i: i32| f64::from(i) * 0.8;
+        let name = format!("{}{}", char::from(b'A' + y as u8), x + 1);
+        format!(
+            r#"(pad "{name}" smd circle (at {} {}) (size 0.45 0.45) (layers "F.Cu") (net "N{name}"))"#,
+            at(x),
+            at(y)
+        )
+    };
+    let pins: String = (0..64).map(|i| pin(i % 8, i / 8)).collect();
+    let part = format!(
+        r#"(footprint "x:grid" (layer "F.Cu") (at 30 30) (property "Reference" "U2" (at 0 0) (layer "F.SilkS")) {pins})"#
+    );
+    let board =
+        Board::parse(BLANK.trim_end().strip_suffix(')').unwrap().to_owned() + &part + ")").unwrap();
+    let roles = Roles::of(&board);
+    let mut sizes = Sizes::of(&board).unwrap();
+    sizes.set(ALL_NETS, Size::Track, Some(0.1)).unwrap();
+    sizes.set(ALL_NETS, Size::Gap, Some(0.125)).unwrap();
+    let found = too_large(&board, &roles, &sizes);
+    assert!(found.len() == 1 && found[0].contains("U2"), "{found:?}");
+    sizes.set_limit(Limit::Via, 0.4).unwrap();
+    assert!(too_large(&board, &roles, &sizes).is_empty());
 }

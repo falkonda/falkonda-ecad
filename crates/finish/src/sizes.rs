@@ -628,11 +628,16 @@ pub fn why_limit(of: Limit) -> &'static str {
 
 /// Where the sizes don't fit the parts of a board, in words. Such a board can't be routed without mistakes.
 pub fn too_large(board: &Board, roles: &Roles, sizes: &Sizes) -> Vec<String> {
+    /// In tight places the autorouter takes vias down to the limits, but none smaller than this.
+    const SMALLEST: (f64, f64) = (0.4, 0.2);
     let mut out = Vec::new();
     let track = sizes.get(ALL_NETS, Size::Track).max(sizes.limit(Limit::Track));
     let gap = sizes.get(ALL_NETS, Size::Gap).max(sizes.limit(Limit::Gap));
-    let via = sizes.get(ALL_NETS, Size::Via).max(sizes.limit(Limit::Via));
-    let hole = sizes.get(ALL_NETS, Size::Hole).max(sizes.limit(Limit::Hole));
+    let least = |size: Size, of: Limit, smallest: f64| {
+        sizes.get(ALL_NETS, size).min(smallest).max(sizes.limit(of))
+    };
+    let via = least(Size::Via, Limit::Via, SMALLEST.0);
+    let hole = least(Size::Hole, Limit::Hole, SMALLEST.1);
     if let Some(chip) = fields(board, roles).into_iter().min_by_key(|f| f.pitch) {
         let (pitch, pad) = (f64::from(chip.pitch) / 1e6, f64::from(chip.pad) / 1e6);
         if !fits(pitch, pad, (track, via, hole), gap) {

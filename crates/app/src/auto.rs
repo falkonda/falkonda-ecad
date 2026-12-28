@@ -97,6 +97,11 @@ struct Running {
 }
 
 impl Outcome {
+    /// Whether it ended before it was done, by a person or by the time that was set.
+    pub fn is_stopped(&self) -> bool {
+        self.stopped
+    }
+
     /// What the wishes cost, once that is known.
     pub fn cost(&self) -> Option<&str> {
         match &self.cost {
