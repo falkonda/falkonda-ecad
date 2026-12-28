@@ -545,3 +545,28 @@ fn a_line_with_an_order_goes_from_pin_to_pin() {
         assert_eq!(open(&b), 1, "{without}: {:?}", found.copper.tracks);
     }
 }
+
+#[test]
+fn a_pair_that_fits_nowhere_side_by_side_is_planned_line_by_line() {
+    // A wall through both layers with two holes, each as wide as one line needs.
+    let wall = |top: f64, bottom: f64| {
+        format!(
+            r#"(zone (layers "F.Cu" "B.Cu") (uuid "w{top}") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+            (polygon (pts (xy 9 {top}) (xy 11 {top}) (xy 11 {bottom}) (xy 9 {bottom}))))"#
+        )
+    };
+    let walls = wall(0.0, 7.8) + &wall(8.2, 11.8) + &wall(12.2, 20.0);
+    let mut b = board(&[(3.0, 9.3, "USB_P"), (3.0, 10.7, "USB_N"), (17.0, 9.3, "USB_P"), (17.0, 10.7, "USB_N")], &walls);
+    let (places, watch) = (Places::new(&b), Watch::default());
+    let rules = Rules::load(&b, &places);
+    let mut task = ecad_autoroute::task::Task::new(&b, &rules, &places);
+    let step = task.grid_step();
+    let links: Vec<u32> = task.join_pairs().iter().map(|l| l.net).collect();
+    assert_eq!(links.len(), 1);
+    assert_eq!(Router::new(&task, step, &watch).plan(&links), links);
+    let mut task = ecad_autoroute::task::Task::new(&b, &rules, &places);
+    task.pairs[0].is_apart = true;
+    assert!(task.join_pairs().is_empty());
+    let found = routed(&mut b, 1);
+    assert_eq!((found.open.len(), open(&b), too_close(&b)), (0, 0, 0));
+}
