@@ -1371,6 +1371,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-draft"
+version = "0.1.1"
+dependencies = [
+ "ecad-geom",
+ "ecad-library",
+ "ecad-package",
+ "ecad-sexpr",
+]
+
+[[package]]
 name = "ecad-drc"
 version = "0.1.1"
 dependencies = [
