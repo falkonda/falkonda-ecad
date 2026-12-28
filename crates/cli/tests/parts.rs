@@ -117,3 +117,44 @@ fn what_to_buy_and_where() {
     let (ok, _, err) = parts(home, &["buy", "a.kicad_sch", "--ask"]);
     assert!(!ok && err.contains("no account"), "{err}");
 }
+
+/// The command says what is worse, and puts another part into the schematic.
+#[test]
+fn another_part_in_its_place() {
+    let home = std::env::temp_dir().join(format!("ecad-cli-instead-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let home = Folder(home);
+    let home = home.0.as_path();
+    let (ok, out, err) = parts(home, &["instead", "AMS1117-3.3"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("TLV1117-33") && out.contains("worse: 800 mA instead of 1 A"), "{out}");
+    assert!(out.contains("Compare in the data sheets"), "{out}");
+    let (ok, _, err) = parts(home, &["instead", "AMS1117-3.3", "--take", "AP1117-33"]);
+    assert!(!ok && err.contains("name it"), "{err}");
+
+    let field = |name: &str, value: &str| format!("(property \"{name}\" \"{value}\" (at 0 0 0))");
+    let fields = [
+        field("Reference", "U1"),
+        field("Value", "AMS1117-3.3"),
+        field("Footprint", "Package_TO_SOT_SMD:SOT-223-3_TabPin2"),
+        field("MPN", "AMS1117-3.3"),
+    ];
+    let pin = |kind: &str, name: &str, number: u32| {
+        format!("(pin {kind} line (at {} 0 0) (length 2.54) (name \"{name}\") (number \"{number}\"))", number * 10)
+    };
+    let pins = [pin("power_in", "GND", 1), pin("power_out", "VO", 2), pin("power_in", "VI", 3)].concat();
+    let page = format!(
+        r#"(kicad_sch (version 20250114) (uuid "top") (paper "A4")
+        (lib_symbols (symbol "X" (in_bom yes) (on_board yes) (property "Reference" "U" (at 0 0 0)) (symbol "X_1_1" {pins})))
+        (symbol (lib_id "X") (at 50 50 0) (unit 1) (in_bom yes) (on_board yes) (uuid "u") {}
+        (instances (project "a" (path "/top" (reference "U1") (unit 1))))))"#,
+        fields.concat()
+    );
+    std::fs::write(home.join("a.kicad_sch"), page).unwrap();
+    let (ok, out, err) = parts(home, &["instead", "a.kicad_sch", "U1", "--take", "AP1117-33"]);
+    assert!(ok && out.contains("U1 is AP1117-33 now"), "{out}{err}");
+    let page = std::fs::read_to_string(home.join("a.kicad_sch")).unwrap();
+    assert!(page.contains("\"Value\" \"AP1117-33\"") && !page.contains("MPN"), "{page}");
+    // Its pins are drawn elsewhere, so the drawing stays, and the wires with it.
+    assert!(page.contains("(lib_id \"X\")"), "{page}");
+}

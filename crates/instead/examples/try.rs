@@ -1,7 +1,7 @@
 //! `try NAME...` prints what can stand in for parts.
 fn main() {
     let libraries = ecad_library::Libraries::for_project(std::path::Path::new("."));
-    let shelf = ecad_instead::Shelf::new(&libraries);
+    let shelf = ecad_instead::Shelf::new(libraries);
     for name in std::env::args().skip(1) {
         println!("== {name}");
         let (name, package) = name.split_once('@').unwrap_or((&name, ""));

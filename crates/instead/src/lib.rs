@@ -9,8 +9,9 @@ mod words;
 
 pub use package::is_same as is_same_package;
 
-use ecad_library::{Facts, Libraries, Library, SymbolInfo, facts};
-use ecad_schematic::{Design, LibSymbol, PinKind, read_lib_symbol, stacked_numbers};
+use ecad_library::{Facts, Libraries, Library, LibraryError, Symbol, SymbolInfo, facts};
+use ecad_schematic::{Design, Edit, EditError, LibSymbol, PinKind, read_lib_symbol, stacked_numbers};
+use ecad_sexpr::{Doc, NodeId};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use words::{Figure, Unit, figures, jobs, written};
@@ -30,7 +31,7 @@ pub struct Original {
     /// Its value or name.
     pub name: String,
     /// `Library:Name` of its symbol.
-    id: String,
+    pub id: String,
     package: String,
     info: SymbolInfo,
     legs: BTreeMap<String, Leg>,
@@ -75,6 +76,30 @@ impl StandIn {
     }
 }
 
+/// Puts a stand-in into the place of a symbol on a page. `source` is its symbol, which is drawn if
+/// all pins are where they were. What the old one was ordered by, in the fields `ordered`, goes.
+pub fn put(
+    page: &mut Edit,
+    node: NodeId,
+    new: &StandIn,
+    source: &Doc,
+    ordered: &[String],
+) -> Result<(), EditError> {
+    page.exchange_symbol(node, source, &new.id)?;
+    page.set_field(node, "Value", &new.name)?;
+    let has = |page: &Edit, name: &str| {
+        let symbol = page.page().symbols.iter().find(|s| s.node == node);
+        symbol.and_then(|s| s.fields.iter().find(|f| f.name == name)).map(|f| f.node)
+    };
+    for (name, value) in [("Datasheet", &new.datasheet), ("Description", &new.description)] {
+        if has(page, name).is_some() {
+            page.set_field(node, name, value)?;
+        }
+    }
+    let old: Vec<NodeId> = ordered.iter().filter_map(|name| has(page, name)).collect();
+    if old.is_empty() { Ok(()) } else { page.delete(&old) }
+}
+
 /// Why there is nothing to look for.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Unknown {
@@ -84,6 +109,8 @@ pub enum Unknown {
     Plain,
     /// Nothing says what it does.
     NoWords,
+    /// It gives a voltage, or keeps data, and nothing says how much.
+    NoFigure,
     NoPackage,
 }
 
@@ -93,6 +120,7 @@ impl std::fmt::Display for Unknown {
             Unknown::Missing => "there is no such part",
             Unknown::Plain => "any part of the same value and size will do",
             Unknown::NoWords => "no library says what this part does",
+            Unknown::NoFigure => "no library says its voltage or size, so nothing can be compared",
             Unknown::NoPackage => "this part has no footprint yet",
         })
     }
@@ -231,6 +259,12 @@ impl Nature {
         };
         let gives = [" output ", " fixed ", " reference ", " regulator ", " voltage "].iter().find_map(|w| volts(w));
         let gives = gives.or_else(|| jobs.contains(&"reference").then(|| volts(" "))?);
+        // `LM2596S-5` with 5 V somewhere in its description.
+        let ending = info.name.rsplit_once('-').and_then(|(_, n)| n.parse::<f64>().ok());
+        let gives = gives.or_else(|| {
+            let ending = ending?;
+            figures.iter().find(|f| f.unit == Unit::Volt && f.most == ending).map(|f| f.most)
+        });
         let gives = gives.filter(|_| is_source && !jobs.contains(&"adjustable"));
         if is_source && gives.is_none() && !jobs.contains(&"adjustable") {
             jobs.push("unknown voltage");
@@ -282,9 +316,6 @@ fn name_of(f: &Figure) -> Option<&'static str> {
 /// Compares the figures in both descriptions. `None` if they can't be the same part.
 fn compare(ours: &Nature, theirs: &Nature) -> Option<(Vec<Note>, f64)> {
     let (mut notes, mut share) = (Vec::new(), 1.0f64);
-    if ours.does("unknown voltage") || ours.does("unknown size") {
-        return None;
-    }
     if theirs.is_low_voltage && !ours.is_low_voltage {
         notes.push(Note::Less("made for low voltages".to_owned()));
     }
@@ -322,8 +353,12 @@ fn compare(ours: &Nature, theirs: &Nature) -> Option<(Vec<Note>, f64)> {
         let name = name_of(a);
         let same = |b: &&Figure| b.unit == a.unit && name_of(b) == name && !(b.unit == Unit::Volt && Some(b.most) == theirs.gives);
         let only = |n: &Nature| n.figures.iter().filter(|f| f.unit == a.unit).count() == 1;
+        // Chips for 5 V and for 3.3 V, where only one says that it is the supply.
+        let is_supply = |f: &Figure| f.unit == Unit::Volt && f.least.is_none() && f.most < 6.0 && matches!(name_of(f), None | Some("supply"));
         let any = || theirs.figures.iter().find(|b| b.unit == a.unit).filter(|_| ours.is_single() && (only(ours) || only(theirs)));
-        let Some(b) = theirs.figures.iter().find(same).or_else(any) else {
+        let is_chip = !ours.is_single() && ours.gives.is_none() && only(ours) && only(theirs) && is_supply(a);
+        let supply = || theirs.figures.iter().find(|b| is_chip && is_supply(b));
+        let Some(b) = theirs.figures.iter().find(same).or_else(any).or_else(supply) else {
             // The voltage that it bears must be known.
             if ours.is_single() && matches!(a.unit, Unit::Volt | Unit::Amp) {
                 notes.push(Note::Less(format!("nobody says if it bears {}", written(a.most, a.unit))));
@@ -347,7 +382,7 @@ fn compare(ours: &Nature, theirs: &Nature) -> Option<(Vec<Note>, f64)> {
                 let is_within = from <= a.least.unwrap_or(a.most) * 1.01 && to >= a.most * 0.99;
                 if is_within { continue } else { Note::Less(words) }
             }
-            Unit::Volt if name == Some("supply") && (is_less || is_more) => Note::Less(words),
+            Unit::Volt if (name == Some("supply") || is_chip) && (is_less || is_more) => Note::Less(words),
             _ if is_less => {
                 share = share.min(b.most / a.most);
                 Note::Less(words)
@@ -418,8 +453,10 @@ fn letters(name: &str) -> String {
 }
 
 /// Every symbol there is, with what is known about it.
-pub struct Shelf<'a> {
-    all: Vec<(&'a Library, String, SymbolInfo)>,
+pub struct Shelf {
+    libraries: Libraries,
+    /// With the place of its library.
+    all: Vec<(usize, String, SymbolInfo)>,
 }
 
 /// Those that are only drawings, and those that every value and size tells enough about.
@@ -428,34 +465,78 @@ fn is_plain(library: &str, reference: &str) -> bool {
     !matches!(reference, "U" | "Q" | "D" | "IC" | "VR" | "T" | "TR" | "V") || drawn.iter().any(|d| library.starts_with(d))
 }
 
-impl Shelf<'_> {
+impl Shelf {
     /// Reads all libraries. Takes about a second.
-    pub fn new(libraries: &Libraries) -> Shelf<'_> {
-        let read = |l| {
-            let all = Library::symbol_infos(l).unwrap_or_default();
-            all.into_iter().map(move |(name, info)| (l, name, info))
+    pub fn new(libraries: Libraries) -> Shelf {
+        let read = |(i, l): (usize, &Library)| {
+            let all = if l.disabled || l.hidden { Vec::new() } else { l.symbol_infos().unwrap_or_default() };
+            all.into_iter().map(move |(name, info)| (i, name, info))
         };
-        let usable = libraries.symbols.par_iter().filter(|l| !l.disabled && !l.hidden);
-        Shelf { all: usable.flat_map_iter(read).collect() }
+        let all = libraries.symbols.par_iter().enumerate().flat_map_iter(read).collect();
+        Shelf { libraries, all }
     }
 
-    fn named(&self, name: &str) -> Option<&(&Library, String, SymbolInfo)> {
-        let is_id = |(l, n, _): &&(&Library, String, SymbolInfo)| name.split_once(':') == Some((&l.name, n));
+    /// The symbol of a stand-in, for [`put`].
+    pub fn symbol(&self, id: &str) -> Result<Symbol, LibraryError> {
+        self.libraries.symbol(id)
+    }
+
+    fn each(&self) -> impl Iterator<Item = (&Library, &String, &SymbolInfo)> {
+        self.all.iter().map(|(l, name, info)| (&self.libraries.symbols[*l], name, info))
+    }
+
+    /// `package` is the footprint if it is known.
+    fn named(&self, name: &str, package: &str) -> Option<(&Library, &String, &SymbolInfo)> {
+        let is_id = |(l, n, _): &(&Library, &String, &SymbolInfo)| name.split_once(':') == Some((&l.name, n));
         let wanted = letters(name);
-        let same = || self.all.iter().find(|(_, n, _)| letters(n) == wanted);
+        // Some libraries only draw it, and say nothing about it.
+        let same = || {
+            let of = self.each().filter(|(_, n, _)| letters(n) == wanted);
+            of.min_by_key(|(.., i)| i.description.is_empty())
+        };
+        let is_number = |c: char| c.is_ascii_digit();
         // Order numbers have endings for the package and the reel.
         let begins = || {
-            let of = self.all.iter().filter(|(l, n, i)| {
-                n.len() >= 5 && !is_plain(&l.name, &i.reference) && wanted.starts_with(&letters(n))
+            let first = letters(name.split([',', '/']).next().unwrap_or(name));
+            let of = self.each().filter(|(l, n, i)| {
+                let is_long = n.len() >= 5 && !is_plain(&l.name, &i.reference);
+                // Other digits can be a voltage or another part.
+                let is_end = |rest: &str| !rest.contains(is_number) || ["LT1G", "LT3G", "T1G", "T3G"].contains(&rest);
+                is_long && first.strip_prefix(&letters(n)).is_some_and(is_end)
             });
             of.max_by_key(|(_, n, _)| n.len())
         };
-        self.all.iter().find(is_id).or_else(same).or_else(begins)
+        // `7805` for LM7805, and `LT1373` for LT1373CN8, if all of these do the same.
+        let part_of = || {
+            if wanted.len() < 4 || wanted.chars().filter(|c| is_number(*c)).count() < 3 {
+                return None;
+            }
+            let extra = |n: &str| {
+                let n = letters(n);
+                let start = if wanted.starts_with(is_number) { n.find(is_number).filter(|at| *at < 4)? } else { 0 };
+                let rest = n[start..].strip_prefix(&wanted)?;
+                (!rest.starts_with(is_number)).then_some(rest.len())
+            };
+            let of = self.each().filter(|(l, _, i)| {
+                let is_told = !i.description.is_empty() && !is_plain(&l.name, &i.reference);
+                is_told && (package.is_empty() || fits_package(i, package))
+            });
+            let mut all: Vec<_> = of.filter_map(|p| Some((extra(p.1)?, p))).collect();
+            all.sort_by_key(|(extra, _)| *extra);
+            let nature = |p: &(&Library, &String, &SymbolInfo)| Nature::of(&format!("{}:{}", p.0.name, p.1), p.2);
+            let first = nature(&all.first()?.1);
+            let is_same = |n: Nature| n.gives == first.gives && n.jobs == first.jobs;
+            all.iter().all(|(_, p)| is_same(nature(p))).then(|| all[0].1)
+        };
+        let tells = |p: &(&Library, &String, &SymbolInfo)| !p.2.description.is_empty();
+        let own = self.each().find(is_id);
+        let known = own.filter(tells).or_else(|| same().filter(tells)).or_else(begins).or_else(part_of);
+        known.or(own).or_else(same)
     }
 
     /// A part by its name in a library, or its order number.
     pub fn original(&self, name: &str) -> Result<Original, Unknown> {
-        let (library, own, info) = self.named(name).ok_or(Unknown::Missing)?;
+        let (library, own, info) = self.named(name, "").ok_or(Unknown::Missing)?;
         let symbol = library.symbol(own).map_err(|_| Unknown::Missing)?;
         let (symbol, _) = read_lib_symbol(&symbol.doc).ok_or(Unknown::Missing)?;
         Ok(Original {
@@ -480,11 +561,13 @@ impl Shelf<'_> {
         let ours = all.iter().find(|c| c.reference == reference).ok_or(Unknown::Missing)?;
         let alone: Vec<&str> =
             ours.terminals.iter().filter(|t| ends(&t.net) < 2).map(|t| t.number.as_str()).collect();
-        let known = self.named(&value).filter(|_| value.len() > 3).or_else(|| self.named(&symbol.lib_id));
+        let footprint = field("Footprint").unwrap_or_default();
+        let known = self.named(&value, footprint).filter(|_| value.len() > 3);
+        let known = known.or_else(|| self.named(&symbol.lib_id, footprint));
         let library = symbol.lib_id.split_once(':').map_or("", |(l, _)| l);
         let known = known.filter(|(l, _, i)| !is_plain(&l.name, &i.reference));
         let info = match known {
-            Some((.., info)) => info.clone(),
+            Some((_, _, info)) => info.clone(),
             None if is_plain(library, &drawn.reference) => return Err(Unknown::Plain),
             None => SymbolInfo {
                 name: value.clone(),
@@ -494,7 +577,7 @@ impl Shelf<'_> {
                 ..SymbolInfo::default()
             },
         };
-        let package = field("Footprint").unwrap_or_default().to_owned();
+        let package = footprint.to_owned();
         if package.is_empty() {
             return Err(Unknown::NoPackage);
         }
@@ -516,11 +599,15 @@ impl Shelf<'_> {
         if !nature.is_known() {
             return Err(Unknown::NoWords);
         }
+        if nature.does("unknown voltage") || nature.does("unknown size") {
+            return Err(Unknown::NoFigure);
+        }
         let own = facts(&format!("{} {}", part.name, part.info.name));
         let family = |i: &SymbolInfo| i.based_on.clone().unwrap_or(i.name.clone());
         let ours = family(&part.info);
         let names = [letters(&part.name), letters(&part.info.name)];
-        let look = |(l, name, info): &(&Library, String, SymbolInfo)| -> Option<StandIn> {
+        let look = |(l, name, info): &(usize, String, SymbolInfo)| -> Option<StandIn> {
+            let l = &self.libraries.symbols[*l];
             // Drawings without a number, such as `Q_NMOS_GSD`, can't be bought.
             let is_wrong = is_plain(&l.name, &info.reference)
                 || info.name.starts_with("Q_")
@@ -598,6 +685,9 @@ impl Original {
             ("NPN", "its gain, and how it bears heat"),
             ("PNP", "its gain, and how it bears heat"),
             ("Zener", "its tolerance and power"),
+            ("Schottky", "the voltage it loses, its leakage and how fast it is"),
+            ("rectifier", "the voltage it loses, its leakage and how fast it is"),
+            ("switching diode", "the voltage it loses, its leakage and how fast it is"),
             ("protection", "its clamping voltage and capacitance"),
             ("reference", "its tolerance"),
             ("linear regulator", "the voltage it loses, and the capacitors it needs"),
