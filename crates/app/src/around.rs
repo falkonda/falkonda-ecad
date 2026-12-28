@@ -351,6 +351,35 @@ impl App {
         });
     }
 
+    /// Draws the memory for the program of the processor that a tip is about.
+    pub(crate) fn draw_memory(&mut self, tip: usize) {
+        self.show_tip(tip);
+        let Some(pages) = self.doc.as_ref().and_then(|d| d.pages.as_ref()) else { return };
+        let all = ecad_guide::without_memory(&pages.design, &pages.nets);
+        let is_seen = |p: &&usize| {
+            let part = &pages.design.parts[**p];
+            let node = pages.design.symbol(part).node;
+            self.tip_at(tip).is_some_and(|t| t.sheet == Some(part.sheet) && t.nodes.contains(&node))
+        };
+        let Some(part) = all.iter().find(is_seen).copied() else { return };
+        self.draw_with(move |design| {
+            let page = design.sheets[design.parts[part].sheet].page;
+            let chip = design.parts[part].reference.clone();
+            Ok(match ecad_helper::memory::add_memory(design, part) {
+                Ok(memory) => Outcome {
+                    pages: vec![page],
+                    words: format!("Drew {memory}, where {chip} keeps its program. Ctrl Z takes it back"),
+                    parts: vec![memory],
+                },
+                Err(_) => Outcome {
+                    pages: Vec::new(),
+                    words: format!("There is no room for it on this page, or pins of {chip} are in use already"),
+                    parts: Vec::new(),
+                },
+            })
+        });
+    }
+
     fn draw_with(
         &mut self,
         draw: impl FnOnce(&mut Design) -> Result<Outcome, EditError> + Send + 'static,

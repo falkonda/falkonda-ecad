@@ -37,6 +37,19 @@ impl History {
         }
     }
 
+    /// Makes one change with this name out of the last `count` ones.
+    pub fn join(&mut self, count: usize, label: &str) {
+        let from = self.undo.len().saturating_sub(count);
+        let mut last = self.undo.split_off(from).into_iter();
+        let Some(mut all) = last.next() else { return };
+        for change in last {
+            all.nodes.then(change.nodes);
+            all.items.extend(change.items);
+        }
+        all.label = label.to_owned();
+        self.undo.push(all);
+    }
+
     /// Takes the last change back. Gives its name and the items it touched.
     pub fn undo(&mut self, doc: &mut Doc) -> Option<Step<'_>> {
         step(&mut self.undo, &mut self.redo, doc)

@@ -5,6 +5,7 @@
 //! with an edge of their own.
 
 use crate::app::{App, Command};
+use crate::auto::{MOVES, time, words_of_search};
 use crate::document::{Goal, Target, track_length};
 use crate::layers::chosen;
 use crate::mini::Mini;
@@ -23,9 +24,10 @@ use ecad_roles::Drawn;
 use ecad_sexpr::NodeId;
 use rayon::prelude::*;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 const STEP: f32 = 18.0;
 /// Height of the drawing of a layout.
@@ -154,11 +156,19 @@ impl Drop for Running {
     }
 }
 
+/// There is one search, another one follows it with a new edge, and that one runs.
+const KEEPS: u8 = 0;
+const FOLLOWS: u8 = 1;
+const RUNS: u8 = 2;
+
 /// The search for the tracks of all layouts.
 struct Trial {
     watch: Arc<ecad_compute::Watch>,
     /// The best layouts so far, as often as there are better ones, the best one first.
     result: Answer,
+    since: Instant,
+    /// Whether there is a second search, where the board gets a new edge: [`KEEPS`], [`FOLLOWS`] or [`RUNS`].
+    edge: Arc<AtomicU8>,
 }
 
 /// What is wrong with the board as it was, and what there is to say to the places of its parts.
@@ -171,6 +181,8 @@ impl Drop for Trial {
 }
 
 struct Choice {
+    /// How long the search for the best one took, once it came to its end.
+    finished: Option<Duration>,
     /// Shown until the board changes.
     version: usize,
     own: Option<Own>,
@@ -477,7 +489,7 @@ fn try_all(
         let r = &t.routed;
         let moved: HashSet<NodeId> = t.proposal.moves.iter().map(|m| m.node).collect();
         let (board, homeless) =
-            complete(t.finished()?, &moved, own.ready.gets_ground, compute, watch)?;
+            complete(t.finished()?, &moved, own.ready.gets_ground, compute, &watch.quiet_part())?;
         let mut found: Vec<Doubt> = homeless.into_iter().collect();
         found.extend(ecad_finish::left_out(&own.ready.board, &board));
         found.extend(doubts(&board, false));
@@ -491,6 +503,7 @@ fn try_all(
         Ok(Layout { doubts: Some(found), ..layout(own, t.proposal.clone(), Some(routed))? })
     };
     let all_finished = |all: &[ecad_arrange::Trial]| -> Result<Vec<Layout>, EditError> {
+        watch.begin("finishing the best ones");
         let all: Result<Vec<Layout>, EditError> =
             compute.pool.install(|| all.par_iter().map(finished).collect());
         let mut all = all?;
@@ -739,7 +752,7 @@ impl App {
     /// Seconds until its progress is to be drawn again.
     pub(crate) fn time_to_lay(&self) -> Option<f64> {
         let is_trying = self.layouts.choice.as_ref().is_some_and(|c| c.trial.is_some());
-        (self.layouts.running.is_some() || is_trying).then_some(0.1)
+        (self.layouts.running.is_some() || is_trying).then_some(MOVES)
     }
 
     pub(crate) fn look_at_layouts(&mut self) {
@@ -760,7 +773,9 @@ impl App {
             let (send_tried, tried) = channel();
             let routing = Arc::new(ecad_compute::Watch::default());
             let (send_checked, checks) = channel();
-            let trial = Some(Trial { watch: routing.clone(), result: tried });
+            let edge = Arc::new(AtomicU8::new(KEEPS));
+            let since = Instant::now();
+            let trial = Some(Trial { watch: routing.clone(), result: tried, since, edge: edge.clone() });
             let running = Running {
                 board: shown,
                 watch: watch.clone(),
@@ -828,6 +843,7 @@ impl App {
                         wake();
                     }
                 };
+                edge.store(if open_edge.is_some() { FOLLOWS } else { KEEPS }, Ordering::Relaxed);
                 let tried = try_all(&own, &options, all, &compute, &routing, &mut better);
                 let (open, is_round) = match (open_edge, tried) {
                     (Some(edge), Ok(all)) if !routing.is_stopped() => {
@@ -849,6 +865,7 @@ impl App {
                     all.retain(|l| is_whole(l) && l.size[0] * l.size[1] < least);
                     all
                 };
+                edge.store(RUNS, Ordering::Relaxed);
                 let form = if is_round { Form::Round } else { Form::Rectangle };
                 let wish = Some(crate::layers::count(&original));
                 let tried = ready(marked(open), &drawn, true, wish).and_then(|ready| {
@@ -914,6 +931,7 @@ impl App {
             Ok(Found { all, layers, .. }) => {
                 let own = Own::of(&doc.board).filter(|_| self.layouts.is_all && !is_ours);
                 let choice = Choice {
+                    finished: None,
                     version: doc.versions.now(),
                     own,
                     all,
@@ -964,6 +982,7 @@ impl App {
         let (all, has_new_edge) = match tried {
             Ok(found) if found.goes_on => (found.all, found.has_new_edge),
             Ok(found) => {
+                choice.finished = Some(trial.since.elapsed());
                 choice.trial = None;
                 if found.all.is_empty() {
                     let routes = std::mem::take(&mut choice.then_routes);
@@ -1114,6 +1133,17 @@ impl App {
         all.map(|l| format!("{:.0} × {:.0} mm", l.size[0], l.size[1])).collect()
     }
 
+    /// Whether the search for a better layout came to its end by itself, for tests.
+    pub fn layouts_finished(&self) -> bool {
+        self.layouts.choice.as_ref().is_some_and(|c| c.finished.is_some() && c.trial.is_none())
+    }
+
+    /// What is said about the search for a better layout, for tests. Nothing if there is none.
+    pub fn layouts_search(&self) -> Option<[String; 2]> {
+        let trial = self.layouts.choice.as_ref()?.trial.as_ref()?;
+        Some(words_of_search(&trial.watch, None))
+    }
+
     /// What is said about each layout, for tests and trials without a screen.
     pub fn layout_words(&self) -> Vec<String> {
         let word = |l: &Layout| {
@@ -1136,11 +1166,15 @@ impl App {
             let done = done.map_or(0, |r| r.watch.done.load(Ordering::Relaxed)) as f32 / 1000.0;
             self.ui.text(rest.cut_top(26.0), Side::Left, "Placing the parts", title);
             let words = "Trying thousands of places for each of them";
+            // Then they only have to be compared.
+            let words = if done < 1.0 { words } else { "Comparing the best ones" };
             self.ui.text(rest.cut_top(22.0), Side::Left, words, quiet);
             rest.cut_top(6.0);
             let line = rest.cut_top(4.0);
-            self.ui.fill(line, 2.0, theme::PRESSED);
-            self.ui.fill(Area { w: line.w * done.min(1.0), ..line }, 2.0, self.ui.light);
+            match done < 1.0 {
+                true => self.ui.done_line(line, done),
+                false => self.ui.moving_line(line, self.now),
+            }
             rest.cut_top(14.0);
             if self.ui.side_button("stop placing", rest.cut_top(theme::BUTTON), "Stop") {
                 self.layouts = Layouts::default();
@@ -1227,32 +1261,60 @@ impl App {
         }
         rest.cut_top(8.0);
         if let Some(trial) = &choice.trial {
-            let (done, total) = trial.watch.progress();
-            let mut row = rest.cut_top(20.0);
-            if total > 0 {
-                let part = format!("{} %", 100 * done.min(total) / total);
-                self.ui.text(row.cut_right(40.0), Side::Right, &part, quiet);
-            }
-            let words = match trial.watch.stage() {
-                "trying a smaller board" => "Making the board smaller",
-                _ if l.routed.is_some() => "Looking for a better one",
-                _ => "Trying which one routes best",
+            // How many tries it takes shows only at the end, so no part of a whole is shown.
+            let edge = trial.edge.load(Ordering::Relaxed);
+            let title = match l.routed.is_some() {
+                _ if edge == RUNS => "Trying a new edge",
+                true => "Looking for a better one",
+                false => "Trying which one routes best",
             };
-            self.ui.text(row, Side::Left, words, quiet);
-            let line = rest.cut_top(4.0);
-            self.ui.fill(line, 2.0, theme::PRESSED);
-            let part = done as f32 / total.max(1) as f32;
-            self.ui.fill(Area { w: line.w * part.min(1.0), ..line }, 2.0, self.ui.light);
+            let then = (edge == FOLLOWS).then_some("After that it tries a new edge");
+            let [what, ends] = words_of_search(&trial.watch, then);
+            let mut row = rest.cut_top(20.0);
+            self.ui.text(row.cut_right(70.0), Side::Right, &time(trial.since.elapsed()), quiet);
+            self.ui.text(row, Side::Left, title, text(theme::BODY, theme::TEXT).medium());
+            self.ui.moving_line(rest.cut_top(4.0), self.now);
+            rest.cut_top(6.0);
+            for line in [what, ends] {
+                self.ui.text(rest.cut_top(STEP), Side::Left, &line, quiet);
+            }
             rest.cut_top(8.0);
             if l.routed.is_some() {
-                let words =
-                    "Take one of these whenever you like. The best one so far is at the top.";
+                let words = match choice.own.is_some() {
+                    true => "Take one of these whenever you like. The best one so far is right below yours.",
+                    false => "Take one of these whenever you like. The best one so far is at the top.",
+                };
                 for line in self.ui.wrapped(words, rest.w, 3, quiet) {
                     self.ui.text(rest.cut_top(STEP), Side::Left, &line, quiet);
                 }
                 rest.cut_top(8.0);
             }
-        } else if !is_own && l.routed.is_some() && choice.with_tracks {
+        } else if let Some(took) = choice.finished {
+            // It takes as much room as before, so that nothing moves away from the pointer.
+            let mut row = rest.cut_top(20.0);
+            self.ui.text(row.cut_right(70.0), Side::Right, &time(took), quiet);
+            self.ui.text(row, Side::Left, "Finished", text(theme::BODY, theme::TEXT).medium());
+            self.ui.done_line(rest.cut_top(4.0), 1.0);
+            rest.cut_top(6.0);
+            let has_both = choice.all.iter().any(|l| l.has_new_edge) && choice.all.iter().any(|l| !l.has_new_edge);
+            let words = match (is_own, choice.has_no_other(), choice.chosen) {
+                _ if has_both => "The best one comes first, with your edge and with a new one",
+                (_, true, _) => "No try was better than yours",
+                (true, ..) => "The best one it found is right below yours, which is on the board",
+                (false, _, 0) => "The best one is on the board",
+                _ if choice.own.is_some() => "The best one is right below yours. You chose another",
+                _ => "The best one is at the top. You chose another",
+            };
+            let lines = self.ui.wrapped(words, rest.w, 2, quiet);
+            for i in 0..2 {
+                let row = rest.cut_top(STEP);
+                if let Some(line) = lines.get(i) {
+                    self.ui.text(row, Side::Left, line, quiet);
+                }
+            }
+            rest.cut_top(8.0);
+        }
+        if choice.trial.is_none() && !is_own && l.routed.is_some() && choice.with_tracks {
             let row = rest.cut_top(24.0);
             switch = self.ui.check("with tracks", row, "With its tracks", choice.with_tracks);
             rest.cut_top(8.0);

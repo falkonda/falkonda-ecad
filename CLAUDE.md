@@ -65,6 +65,8 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 
 ## In work and next
 
+What other programs have and we don't, ranked: [missing-tools](docs/notes/missing-tools.md).
+
 | Area | Next |
 | --- | --- |
 | Design checks | Teardrops switched on and off by a command and in the window (in work); then refill of only some zones |

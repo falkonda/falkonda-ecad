@@ -32,6 +32,9 @@ the chip gets +3V3 from the regulator, and a line says so: "U2 runs from U1 (3.3
 regulator is not joined, as it takes 3 to 3.6 V, and Falkonda says that too. It knows the common chips from
 their datasheets. For others it asks you to look, and never guesses.
 
+**Add its memory** is offered for an RP2040 or RP2350, which starts from a flash chip beside it. One click draws
+that chip with all its lines and parts.
+
 **Mark all** says of all other open pins of a chip that they stay unused.
 
 ## Order

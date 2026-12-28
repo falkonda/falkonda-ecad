@@ -37,6 +37,9 @@ like a toy is wrong: large round shapes, thick lines, big letters, bright fields
 | `BOARD`, `PAGE`, `LESSON` | behind a board, a page, the drawing of a lesson |
 | `ui.light` | the active tool, choice or step; caret and picked text; progress. Always `TEXT` |
 
+A full line or 100 % means finished, nothing else. Where nobody knows how much is left, use `Ui::moving_line` and say
+what is done now and since when.
+
 These are names, not colours: what each looks like is decided when it is drawn. So:
 
 - Write `theme::TEXT`, never a number. A colour of its own is `Color::of([r, g, b, a])`, only for what has

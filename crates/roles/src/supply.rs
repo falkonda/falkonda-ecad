@@ -2,8 +2,9 @@
 //! data sheets of the makers, for the families that are used most. What is not known here is `None`, and
 //! nobody may guess it.
 
-use ecad_schematic::{Design, PinKind, Power};
+use ecad_schematic::{Design, Nets, Node, PinKind, Power};
 use ecad_sexpr::markup::level;
+use std::collections::BTreeSet;
 
 /// What a chip may be supplied with, in volts.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,14 +52,12 @@ impl Rail {
 /// Where a chip can get a supply from.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Source {
-    /// From this one, the only one that fits.
-    From(Rail),
+    /// From this one, and others that fit too.
+    From(Rail, Vec<Rail>),
     /// There are regulators, but none makes what it needs.
     Unfit(Range, Vec<Rail>),
     /// Nobody here knows what the chip needs.
     Unknown(Vec<Rail>),
-    /// Several fit, and only a person knows which one is meant.
-    Several(Vec<Rail>),
     /// There is no regulator, or it is not a pin for the usual supply of a chip.
     None,
 }
@@ -76,8 +75,7 @@ impl Source {
             Source::Unknown(all) => {
                 Some(format!("{}. The datasheet of {reference} says whether it can run from that", list(all)))
             }
-            Source::Several(all) => Some(format!("{}. {reference} can run from any of them", list(all))),
-            Source::From(_) | Source::None => None,
+            Source::From(..) | Source::None => None,
         }
     }
 }
@@ -280,24 +278,56 @@ fn regulators(design: &Design) -> impl Iterator<Item = (usize, String, Option<f6
     })
 }
 
-/// Where a supply pin of a part can get its power from.
-pub fn source(design: &Design, part: usize, pin: &str) -> Source {
+/// What a linear regulator runs from, if another one is there to feed it: enough above what it makes, and
+/// little enough that it stays cool. Small ones break above 6 V.
+fn before(volts: f64) -> Range {
+    Range { least: volts + 1.3, most: (volts + 3.3).min(6.0), when: "" }
+}
+
+/// Where a supply pin of a part can get its power from. Of several regulators that fit, the one that most
+/// chips run from, as signals between them need the same voltage, and else the lowest: somebody put it there
+/// for a chip.
+pub fn source(design: &Design, nets: &Nets, part: usize, pin: &str) -> Source {
     let Some(own) = design.parts.get(part) else { return Source::None };
     let (library, name) = design.symbol(own).lib_id.split_once(':').unwrap_or(("", &own.value));
-    if library.starts_with("Regulator_") || !is_main(pin) {
-        return Source::None;
-    }
-    let all = rails(design);
-    if all.is_empty() {
-        return Source::None;
-    }
-    let Some(range) = takes(name).or_else(|| takes(&own.value)) else { return Source::Unknown(all) };
+    let mut all = rails(design);
+    let chained = library.starts_with("Regulator_");
+    let range = if chained {
+        let is_input = matches!(&*level(pin).to_uppercase(), "VI" | "VIN" | "IN");
+        let made = all.iter().find(|r| r.reference == own.reference).map(|r| r.volts);
+        let Some(made) = made.filter(|_| is_input && library == "Regulator_Linear") else { return Source::None };
+        all.retain(|r| r.reference != own.reference);
+        before(made)
+    } else {
+        if !is_main(pin) || all.is_empty() {
+            return Source::None;
+        }
+        let Some(range) = takes(name).or_else(|| takes(&own.value)) else { return Source::Unknown(all) };
+        range
+    };
     let mut fit: Vec<Rail> = all.iter().filter(|r| range.fits(r.volts)).cloned().collect();
-    match fit.len() {
-        0 => Source::Unfit(range, all),
-        1 => Source::From(fit.remove(0)),
-        _ => Source::Several(fit),
+    if fit.is_empty() {
+        // What a regulator runs from comes from outside then.
+        return if chained { Source::None } else { Source::Unfit(range, all) };
     }
+    fit.sort_by(|a, b| {
+        let count = |r: &Rail| chips_on(design, nets, r, &own.reference);
+        count(b).cmp(&count(a)).then(a.volts.total_cmp(&b.volts))
+    });
+    let first = fit.remove(0);
+    Source::From(first, fit)
+}
+
+/// How many other chips a regulator feeds. Regulators behind it don't count.
+fn chips_on(design: &Design, nets: &Nets, rail: &Rail, but: &str) -> usize {
+    let is_out = |n: &Node| n.reference == rail.reference && n.pin == rail.pin;
+    let Some(net) = nets.all.iter().find(|n| n.nodes.iter().any(is_out)) else { return 0 };
+    let is_regulator = |n: &Node| {
+        let part = design.parts.iter().find(|p| p.reference == n.reference);
+        part.is_some_and(|p| design.symbol(p).lib_id.starts_with("Regulator_"))
+    };
+    let takes = net.nodes.iter().filter(|n| n.kind == PinKind::PowerIn && n.reference != but && !is_regulator(n));
+    takes.map(|n| n.reference.as_str()).collect::<BTreeSet<_>>().len()
 }
 
 #[cfg(test)]

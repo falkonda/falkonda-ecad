@@ -1346,7 +1346,8 @@ impl<'a> Router<'a> {
                 (job, route, crossed, scratch.visited + scratch.guide.visited - before)
             })).collect();
             if self.round == 0 {
-                self.first_ones += done.iter().map(|d| self.connections(d.0.net)).sum::<u32>();
+                // Those that cross others are not done yet.
+                self.first_ones += done.iter().filter(|d| d.2 == 0).map(|d| self.connections(d.0.net)).sum::<u32>();
                 self.watch.set(self.first_ones, self.wanted);
             }
             let mut again = Vec::new();

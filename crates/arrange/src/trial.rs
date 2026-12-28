@@ -154,7 +154,9 @@ pub fn place_and_route_from(
     // Which proportions are tried. What fits depends on the parts, such as one long connector.
     let mut shape = 0;
     let aspects = [options.aspect, ASPECTS[2], ASPECTS[1]];
-    for round in 0..if count > MANY { 1 } else { ROUNDS + SMALLER_ROUNDS } {
+    let rounds = if count > MANY { 1 } else { ROUNDS + SMALLER_ROUNDS };
+    for round in 0..rounds {
+        watch.begin_try(round as u32 + 1, rounds as u32);
         let count = if count > MANY { 1 } else { options.count };
         let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), spills, aspect: aspects[shape % aspects.len()], ..options.clone() };
         watch.begin(if less.is_some() { "trying a smaller board" } else { "placing the parts" });
@@ -244,7 +246,9 @@ pub fn smallest(
     let (mut short, mut next) = (0.0, below.map(|b| 0.96 * b));
     // What was tried last and came out too large, as sides are rounded up.
     let mut rounded = f64::INFINITY;
-    for round in 0..12 {
+    const ROUNDS: u64 = 12;
+    for round in 0..ROUNDS {
+        watch.begin_try(round as u32 + 1, ROUNDS as u32);
         watch.begin("looking for the smallest board");
         let aspects: &[f64] = if options.form == Form::Round { &ASPECTS[..1] } else { &ASPECTS };
         let one = |(i, &aspect): (usize, &f64)| {

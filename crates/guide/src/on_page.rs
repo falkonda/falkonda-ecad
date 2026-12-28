@@ -68,8 +68,8 @@ impl<'a> Places<'a> {
     }
 
     /// Where a supply pin can get its power from.
-    fn source(&self, n: &Node) -> Source {
-        self.of(n).map_or(Source::None, |(part, _)| source(self.design, part, &unescape(&n.name)))
+    fn source(&self, n: &Node, nets: &Nets) -> Source {
+        self.of(n).map_or(Source::None, |(part, _)| source(self.design, nets, part, &unescape(&n.name)))
     }
 
     /// Points a tip at a pin.
@@ -108,7 +108,7 @@ pub(crate) fn open_points(design: &Design, nets: &Nets) -> Vec<Tip> {
             tip.says = "The chip takes its power there, and nothing is connected to it.".to_owned();
             tip.fix = None;
             tip.lesson = Some(if is_ground(n, nets) { "ground" } else { "power" });
-        } else if let Some(why) = places.source(n).why_not(&n.reference).filter(|_| n.kind == PinKind::PowerIn) {
+        } else if let Some(why) = places.source(n, nets).why_not(&n.reference).filter(|_| n.kind == PinKind::PowerIn) {
             tip.says = format!("The chip takes its power there. {why}.");
             tip.fix = None;
             tip.lesson = Some("power");
@@ -117,6 +117,13 @@ pub(crate) fn open_points(design: &Design, nets: &Nets) -> Vec<Tip> {
     // Without power nothing else matters.
     pins.sort_by_key(|t| t.key != "open-power");
     tips.extend(idle(nets, &places));
+    tips.extend(without_memory(design, nets).into_iter().map(|part| {
+        let p = &design.parts[part];
+        let title = format!("{} has nowhere to keep its program", p.reference);
+        let says = "This processor has no memory of its own for it. It starts from a flash chip on its QSPI pins, and there is none yet.";
+        let tip = Tip::new("no-memory", Level::Problem, title).says(says);
+        tip.about([design.symbol(p).node]).on_sheet(p.sheet).at(design.symbol(p).at)
+    }));
     tips.extend(without_power_unit(design));
     tips.extend(pins);
     tips.extend(bridged(design, nets));
@@ -234,11 +241,31 @@ fn unfed(net: &Net, nets: &Nets, places: &Places) -> Option<Tip> {
         );
         (format!("Nothing feeds {name}"), says)
     };
-    if let Some(why) = places.source(taker).why_not(&taker.reference) {
+    if let Some(why) = places.source(taker, nets).why_not(&taker.reference) {
         says += &format!(" {why}.");
     }
     let tip = Tip::new("no-supply", Level::Problem, title).says(says).lesson("power");
     Some(places.point(tip, taker))
+}
+
+/// Processors that keep their program in a chip beside them, while nothing is on the clock of that yet. Places in
+/// `Design::parts`. The RP2354 has it inside.
+pub fn without_memory(design: &Design, nets: &Nets) -> Vec<usize> {
+    let is_one = |p: &Part| {
+        let id = &design.symbol(p).lib_id;
+        let name = id.rsplit(':').next().unwrap_or(id);
+        ["RP2040", "RP2350"].iter().any(|n| name.starts_with(n))
+    };
+    let is_open = |p: &Part| {
+        let clock = |n: &&Node| n.reference == p.reference && n.name == "QSPI_SCLK";
+        let net = nets.all.iter().find(|net| net.nodes.iter().any(|n| clock(&n)));
+        net.is_some_and(|net| {
+            let is_own = |n: &Node| n.reference == p.reference || is_stem(&n.reference, "R");
+            net.members.is_empty() && net.nodes.iter().all(|n| is_own(n) && !n.no_connect)
+        })
+    };
+    let all = design.parts.iter().enumerate();
+    all.filter(|(_, p)| !p.reference.ends_with('?') && is_one(p) && is_open(p)).map(|(i, _)| i).collect()
 }
 
 /// Regulators that nothing runs from, though there are chips that take power.
@@ -253,7 +280,7 @@ fn idle(nets: &Nets, places: &Places) -> Vec<Tip> {
         return Vec::new();
     }
     // The first chip that wants another voltage than all of them make.
-    let other = chips.iter().find_map(|n| match places.source(n) {
+    let other = chips.iter().find_map(|n| match places.source(n, nets) {
         Source::Unfit(range, _) => Some(format!("{} needs {}", n.reference, range.words())),
         _ => None,
     });
@@ -302,7 +329,7 @@ fn to_feed(open: &Node, nets: &Nets, places: &Places) -> bool {
     if open.kind != PinKind::PowerIn {
         return false;
     }
-    if is_ground(open, nets) || matches!(places.source(open), Source::From(_)) {
+    if is_ground(open, nets) || matches!(places.source(open, nets), Source::From(..)) {
         return true;
     }
     let mut makers = nets.all.iter().flat_map(|n| &n.nodes).filter(|n| n.kind == PinKind::PowerOut).peekable();
@@ -346,7 +373,7 @@ pub fn pins_with_a_source(design: &Design, nets: &Nets) -> HashSet<(usize, Pt)> 
     }
     let pins = from.into_iter().flat_map(|i| &nets.all[i].items).filter_map(|(sheet, item)| {
         let Item::Pin { part, pin } = *item else { return None };
-        let mut pins = design.pins(&design.parts[part as usize]).into_iter();
+        let mut pins = design.pins(&design.parts[part as usize]);
         Some((*sheet, pins.find(|p| p.index == pin as usize)?.at))
     });
     pins.collect()

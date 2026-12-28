@@ -10,6 +10,7 @@ pub mod advice;
 pub mod around;
 pub mod join;
 pub mod feed;
+pub mod memory;
 mod place;
 pub mod rail;
 pub mod room;

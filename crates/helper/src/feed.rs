@@ -94,7 +94,7 @@ pub fn feed(design: &mut Design, pins: &[(usize, Pt)]) -> Result<Fed, EditError>
         let net = t.group.or(t.net);
         for c in &drawer.view.chips {
             let own = c.pins.iter().filter(|p| net.is_some() && p.net == net);
-            notes.extend(own.map(|p| source(design, c.part, &p.name)).find_map(|s| s.why_not(&c.reference)));
+            notes.extend(own.map(|p| source(design, &nets, c.part, &p.name)).find_map(|s| s.why_not(&c.reference)));
         }
     }
     let Some(first) = takers.first().copied() else {

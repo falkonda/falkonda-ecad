@@ -143,23 +143,56 @@ fn a_supply_that_nothing_feeds_gets_a_connector() {
     assert_eq!(asks(&mut p), 0);
 }
 
+/// A page with parts of the libraries, each at a place from the left in millimetres.
+fn with_parts(parts: &[(&str, f64)]) -> Person {
+    let empty = r#"(kicad_sch (version 20250114) (generator "eeschema") (uuid "10000000-0000-0000-0000-000000000000") (paper "A4") (lib_symbols))"#;
+    let mut design = Design::new("chips.kicad_sch".as_ref(), Page::parse(empty.to_owned()).unwrap());
+    let libraries = ecad_library::Libraries::for_project(".".as_ref());
+    for &(id, x) in parts {
+        let doc = libraries.symbol(id).unwrap().doc;
+        let place = |all: &mut ecad_schematic::EditAll| {
+            let node = all.page(0).add_symbol(&doc, id, ecad_geom::pt((x * 1e6) as i32, 76_200_000), 1)?;
+            all.number_symbols(0, &[node], ecad_schematic::Renumber::New)?;
+            ecad_scene::place_fields(all, 0, &[node], false)
+        };
+        design.edit_all("Add", place).unwrap();
+    }
+    Person::at(Document::schematic("chips.kicad_sch".into(), design))
+}
+
+#[test]
+fn one_click_adds_the_memory_that_a_processor_starts_from() {
+    let lacks = |p: &Person| {
+        let pages = p.doc().pages.as_ref().unwrap();
+        ecad_guide::without_memory(&pages.design, &pages.nets).len()
+    };
+    assert_eq!(lacks(&with_parts(&[("MCU_RaspberryPi:RP2354A", 101.6)])), 0, "it has one inside");
+    let mut p = with_parts(&[("MCU_RaspberryPi:RP2040", 101.6)]);
+    p.wait(0.5);
+    assert_eq!(lacks(&p), 1);
+    let before = p.parts();
+    let tips = |p: &Person| p.app.guide.path().map_or(Vec::new(), |p| p.steps.iter().flat_map(|s| &s.tips).map(|t| t.key).collect());
+    while !tips(&p).contains(&"no-memory") {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        p.wait(0.05);
+    }
+    let i = p.app.guide.path().unwrap().step(ecad_guide::Stage::Schematic).tips.iter().position(|t| t.key == "no-memory");
+    p.app.look_at_stage(ecad_guide::Stage::Schematic);
+    p.app.show_tip(i.unwrap());
+    p.wait(1.0);
+    p.clicks_button("Add its memory");
+    p.waits_for_the_helper();
+    assert!(p.parts().iter().any(|n| n == "U2 W25Q32JVSS"), "{:?}", p.parts());
+    assert_eq!(lacks(&p), 0);
+    p.command('z');
+    assert_eq!(p.parts(), before);
+}
+
 #[test]
 fn a_chip_beside_a_regulator_runs_from_it_and_that_is_said() {
-    let empty = r#"(kicad_sch (version 20250114) (generator "eeschema") (uuid "10000000-0000-0000-0000-000000000000") (paper "A4") (lib_symbols))"#;
     let says = |p: &Person, words: &str| p.app.notice.as_ref().is_some_and(|n| n.text.contains(words));
     let beside = |regulator: &str, chip: &str| {
-        let mut design = Design::new("chips.kicad_sch".as_ref(), Page::parse(empty.to_owned()).unwrap());
-        let libraries = ecad_library::Libraries::for_project(".".as_ref());
-        for (id, x) in [(regulator, 101_600_000), (chip, 177_800_000)] {
-            let doc = libraries.symbol(id).unwrap().doc;
-            let place = |all: &mut ecad_schematic::EditAll| {
-                let node = all.page(0).add_symbol(&doc, id, ecad_geom::pt(x, 76_200_000), 1)?;
-                all.number_symbols(0, &[node], ecad_schematic::Renumber::New)?;
-                ecad_scene::place_fields(all, 0, &[node], false)
-            };
-            design.edit_all("Add", place).unwrap();
-        }
-        let mut p = Person::at(Document::schematic("chips.kicad_sch".into(), design));
+        let mut p = with_parts(&[(regulator, 101.6), (chip, 177.8)]);
         for x in [101.6, 177.8] {
             p.clicks(x, 76.2);
             p.app.run(Command::Around);
