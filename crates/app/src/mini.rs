@@ -57,6 +57,9 @@ struct Stroke {
 
 /// The longer side is 1, the middle is at 0, 0.
 pub(crate) struct Mini {
+    /// Where the middle of the drawing is on the board, and how long its longer side is there.
+    pub(crate) middle: [f64; 2],
+    pub(crate) long: f64,
     pub size: [f32; 2],
     strokes: Vec<Stroke>,
 }
@@ -216,7 +219,8 @@ impl Mini {
                 i <= body || size(s) > least
             });
         }
-        Some(Mini { size: [w as f32 / long, h as f32 / long], strokes })
+        let middle = at.map(|v| v as f64);
+        Some(Mini { size: [w as f32 / long, h as f32 / long], middle, long: f64::from(long), strokes })
     }
 
     /// Draws it as large as it fits into `area`.

@@ -27,6 +27,26 @@ solder by hand. As a command: `ecad layouts my-board.kicad_sch`.
 board too, with how many parts go there and what soldering both sides costs more. Plugs, buttons, lamps and large parts
 stay on top. *Top only* hides it.
 
+## Better pins for the processor
+
+Most jobs of a processor can be done by many of its pins. From the right ones, tracks are short and don't cross.
+
+1. Place the parts first, because where they are decides which pins are best.
+2. Open **Place** and take **Better pins for the processor**.
+3. Look at the lines from the processor to the other parts. **Now** and **With better pins** switch between them.
+4. Take the tick away from a net that has to stay. A net below "These stay, unless you say any pin will do" moves too
+   if you tick it. That is for nets where the schematic doesn't tell what they need.
+5. Click **Change these pins**. The schematic and the board change together. Then lay the tracks (`Shift W`).
+6. Click **Write them for the program**. `pins.h` (C, Arduino) and `pins.py` (MicroPython) are then in the folder
+   `program-pins` next to the board.
+
+Only what surely works on the other pin moves: I2C goes only where the chip has I2C, a voltage is measured only where it
+can be measured, and a lamp that may be dimmed stays on a pin that can do so. Pins for USB, loading the program, the start of the
+chip and its crystal stay. Each net that stays says why. The app knows STM32, RP2040, RP2350, ESP32 (also S2, S3, C3 and C6), nRF52832,
+nRF52840 and ATmega328.
+
+As a command: `ecad pins my-board.kicad_pcb` shows it, and `--write` does it.
+
 ## How good is it?
 
 While it searches, it says which try it is ("Try 3 of at most 12") and how long it takes at most. You can take a layout

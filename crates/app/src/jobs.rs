@@ -95,6 +95,11 @@ const PLACE: &[Entry] = &[
         "Bring over what changed in the schematic",
         "New parts wait beside the board",
     ),
+    run(
+        Command::Pins,
+        "Better pins for the processor",
+        "Which ones are free to choose, so that tracks get short. Writes them down for the program",
+    ),
     run(Command::Usual, "Choose the usual footprints", "For all parts that have none yet"),
     run(
         Command::Outline,

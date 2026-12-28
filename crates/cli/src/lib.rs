@@ -41,6 +41,7 @@ mod netlist;
 mod new;
 mod number;
 mod parts;
+mod pins;
 mod place;
 mod roles;
 mod route;
@@ -307,6 +308,12 @@ ecad: tools for KiCad boards and schematics
       --across N  --down N      how many beside and below each other
       --score  --tabs           grooves (V-cut) to break along, or small bridges with holes
       --no-rails                without strips at the edges for the machine that puts parts on
+  ecad pins BOARD [CHIP]        better pins for the processor, so that tracks get short and don't cross: what
+                                moves, what stays and why. The schematic lies next to the board
+      --write                   change the schematic and the board, and write pins.h and pins.py for the program
+      --code                    only write the pins as they are for the program
+      --keep 3,4  --free 7      pins that stay, and pins that may move although the schematic does not tell
+      --routed-too              also nets that have tracks already; those tracks go
   ecad roles BOARD [SCHEMATIC]  what the parts and nets are for, and what belongs together
   ecad advice BOARD             tips about signals, power and noise
   ecad names BOARD              printed names that are wrong, missing, twice or beside another part,
@@ -487,6 +494,7 @@ pub fn run() -> ExitCode {
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
         ["panel", file, folder, options @ ..] => panel::run(file, folder, options),
+        ["pins", file, options @ ..] => pins::run(file, options),
         ["factory", file] => suits::run(file, None),
         ["factory", file, name] => suits::run(file, Some(name)),
         ["odb", file, out, options @ ..] => exchange::odb(file, out, options),

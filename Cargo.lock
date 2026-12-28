@@ -1002,6 +1002,7 @@ dependencies = [
  "ecad-panel",
  "ecad-paper",
  "ecad-parts",
+ "ecad-pins",
  "ecad-player",
  "ecad-poly",
  "ecad-project",
@@ -1253,6 +1254,7 @@ dependencies = [
  "ecad-panel",
  "ecad-paper",
  "ecad-parts",
+ "ecad-pins",
  "ecad-project",
  "ecad-render",
  "ecad-renew",
@@ -1859,6 +1861,20 @@ dependencies = [
  "ecad-sexpr",
  "flate2",
  "zip",
+]
+
+[[package]]
+name = "ecad-pins"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-edit",
+ "ecad-geom",
+ "ecad-helper",
+ "ecad-intent",
+ "ecad-roles",
+ "ecad-schematic",
+ "ecad-sexpr",
 ]
 
 [[package]]

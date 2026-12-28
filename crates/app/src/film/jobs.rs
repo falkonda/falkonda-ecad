@@ -52,6 +52,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Simulate => (3.6, "The brighter, the hotter.", heat),
         Command::Analyzer => (3.8, "How well an antenna takes its frequency.", analyzer),
         Command::Make => (3.8, "One file for each layer, all in one folder.", make),
+        Command::Pins => (3.6, "Each net starts where its part is, so fewer of them cross.", compare),
         Command::Many => (4.0, "The factory makes them together, and you break them apart.", make),
         Command::ForCase => (4.0, "One file that every mechanical program opens.", space),
         Command::Print => (3.4, "On paper, or as a PDF.", print),

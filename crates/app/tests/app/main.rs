@@ -41,6 +41,7 @@ mod origin;
 mod packs;
 mod parts;
 mod person;
+mod pins;
 mod power;
 mod prefs;
 mod print;
