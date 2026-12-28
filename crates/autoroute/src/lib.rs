@@ -79,6 +79,8 @@ pub struct Outcome {
     pub is_cut_short: bool,
     /// How many of the vias join the ground areas of several layers. They are the last ones.
     pub ground_vias: usize,
+    /// Where vias end inside the board because something had no way otherwise.
+    pub short_vias: Vec<short::Gain>,
 }
 
 /// A connection that could not be made: the two places that are closest to each other.
@@ -165,6 +167,7 @@ fn route_plans(board: &Board, rules: &Rules, wishes: &Wishes, compute: &Compute,
             }
             out.copper.tracks.extend(found.copper.tracks);
             out.copper.vias.extend(found.copper.vias);
+            out.short_vias.extend(found.short_vias);
             out.open = found.open;
             if i + 1 == count && out.wanted > 0 {
                 stitch::add_ground_vias(whole, rules, &plan, watch, &mut out);
@@ -259,7 +262,7 @@ impl Trial<'_> {
         let mut task = Task { via_price, ..task.clone() };
         if !uses_short && !task.shorts.is_empty() {
             task.shorts.clear();
-            Arc::make_mut(&mut task.plan).shorts.clear();
+            Arc::make_mut(&mut task.plan).shorts.kinds.clear();
         }
         if i > 0 {
             task.make_tight();
@@ -506,7 +509,12 @@ fn outcome(router: &mut Router<'_>, board: &Board, rules: &Rules) -> Outcome {
         });
         open.extend(real.filter(|r| r.len() != of_router.len()).unwrap_or(of_router));
     }
-    Outcome { copper: copper(&tidy, router.task), open, wanted: router.wanted, ..Outcome::default() }
+    let copper = copper(&tidy, router.task);
+    let mut short_vias: BTreeMap<NetId, usize> = BTreeMap::new();
+    copper.vias.iter().filter(|v| v.short.is_some()).for_each(|v| *short_vias.entry(v.net).or_default() += 1);
+    let gain = |(net, vias): (NetId, usize)| short::Gain { net, vias, connections: router.gained.get(&net.0).copied().unwrap_or(0) };
+    let short_vias = short_vias.into_iter().map(gain).collect();
+    Outcome { copper, open, wanted: router.wanted, short_vias, ..Outcome::default() }
 }
 
 /// Tracks and vias to add to a board.

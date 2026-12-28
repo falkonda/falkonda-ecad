@@ -1,36 +1,50 @@
-//! Vias that need not go through the whole board, for boards where those that do leave no room.
+//! Vias that need not go through the whole board, for what has no way with those that do.
 
 use crate::task::{Short, ViaSize};
-use ecad_board::{Board, ViaKind};
+use crate::wishes::ShortVias;
+use ecad_board::{Board, Layer, NetId};
+use ecad_geom::Rect;
 use ecad_rules::Rules;
-use ecad_signal::{Known, Stack};
+use ecad_stackup::short_vias;
 
-/// The least that most factories make with a laser, if the rules say nothing.
-const LASER: ViaSize = ViaSize { width: 250_000.0, drill: 100_000.0 };
+/// The kinds that a router may use and where, for a [`Plan`](crate::wishes::Plan).
+#[derive(Clone, Debug, Default)]
+pub struct Allowed {
+    pub kinds: Vec<Short>,
+    /// Everywhere without a list.
+    pub places: Option<Vec<Rect>>,
+    pub most: Option<usize>,
+}
 
-/// The laser vias that a board can have: from each outside to the next layer. None on boards with two layers, and none
-/// where the insulation is hard or too deep for a laser.
-pub fn laser(board: &Board, rules: &Rules) -> Vec<Short> {
-    /// So much deeper than wide a hole can still be plated well.
-    const DEEP: f64 = 1.0;
-    /// The widest hole, and what the pad has around it.
-    const WIDEST: f64 = 150_000.0;
-    const RING: f64 = 75_000.0;
-    let stack = Stack::of(board);
-    let count = stack.copper.len();
-    if count < 4 {
-        return Vec::new();
+impl Allowed {
+    /// What can be made on this board, its rules allow and a person wants. Also says what is wrong with the wish.
+    pub fn of(board: &Board, rules: &Rules, wish: &ShortVias) -> (Allowed, Vec<String>) {
+        let (places, notes) = wish.places(board);
+        if places.as_ref().is_some_and(Vec::is_empty) {
+            return (Allowed::default(), notes);
+        }
+        let mut copper: Vec<Layer> = board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()).collect();
+        copper.sort_by_key(|l| l.copper_depth());
+        let place = |l: Layer| copper.iter().position(|c| *c == l);
+        let setup = &rules.settings.setup;
+        let kinds = short_vias(board).into_iter().filter_map(|v| {
+            let layers = (place(v.top)?..=place(v.bottom)?).fold(0, |m, l| m | 1 << l);
+            let is_laser = v.kind == ecad_board::ViaKind::Micro;
+            let least = if is_laser { (setup.microvia_diameter, setup.microvia_drill) } else { (setup.via_diameter, setup.hole_size) };
+            // The copper around the hole stays as wide if the hole has to be wider.
+            let drill = v.drill.max(least.1);
+            let width = (v.diameter - v.drill + drill).max(least.0);
+            Some(Short { layers, size: ViaSize { width: width as f64, drill: drill as f64 }, kind: v.kind })
+        });
+        (Allowed { kinds: kinds.collect(), places, most: wish.most }, notes)
     }
-    let setup = &rules.settings.setup;
-    let least = |own: i32, or: f64| if own > 0 { own as f64 } else { or };
-    let one = |i: usize| {
-        let between = &stack.between[i];
-        let deep = between.height() * 1e6 / DEEP;
-        let is_soft = between.flows || stack.known == Known::Assumed;
-        // Whole hundredths of a millimetre.
-        let drill = least(setup.microvia_drill, LASER.drill).max((deep / 1e4).ceil() * 1e4);
-        let width = least(setup.microvia_diameter, LASER.width).max(drill + 2.0 * RING);
-        (is_soft && drill <= WIDEST).then_some(Short { layers: 0b11 << i, size: ViaSize { width, drill }, kind: ViaKind::Micro })
-    };
-    [0, count - 2].into_iter().filter_map(one).collect()
+}
+
+/// What vias that end inside the board brought for a net.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gain {
+    pub net: NetId,
+    pub vias: usize,
+    /// How many of its connections had no way without them. 0 if the net only made room for others.
+    pub connections: u32,
 }

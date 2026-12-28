@@ -864,7 +864,7 @@ impl Task {
             area: Outline::new(&area),
             bounds,
             pairs: Vec::new(),
-            shorts: plan.shorts.clone(),
+            shorts: plan.shorts.kinds.clone(),
             plan,
             cuts,
             quiet: Vec::new(),

@@ -20,7 +20,8 @@
 //! | `ROUTE_LENGTHS` | `no` |
 //! | `ROUTE_SHORT_VIAS` | `no`, or `most 2; at U1 U3; in 10 20 40 50` |
 
-use crate::task::{Short, MOST_WISHED, Task, ViaSize, Wide};
+use crate::short::Allowed;
+use crate::task::{MOST_WISHED, Task, ViaSize, Wide};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Nm, Pt, Rect, Vec2, format_mm, parse_mm};
 use ecad_poly::PolySet;
@@ -86,7 +87,7 @@ pub struct ShortVias {
 }
 
 /// Whether the router lays them yet. The window asks where they may be only then.
-pub const LAYS_SHORT_VIAS: bool = false;
+pub const LAYS_SHORT_VIAS: bool = true;
 
 /// So far from the outline of its pads a via still belongs to a part.
 const NEAR_PART: Nm = 2_000_000;
@@ -410,6 +411,8 @@ impl Wishes {
             }
             pads = Some(found);
         }
+        let (shorts, missing) = Allowed::of(board, rules, &self.short_vias);
+        notes.extend(missing);
         let whole = Plan {
             nets,
             pads,
@@ -426,7 +429,7 @@ impl Wishes {
             // Who routes only a part gets nothing else.
             no_ground_vias: self.no_ground_vias || !self.only.is_empty() || !self.parts.is_empty() || self.area.is_some(),
             is_tight: false,
-            shorts: Vec::new(),
+            shorts,
         };
         let is_wanted = |n: &u32| whole.nets.as_ref().is_none_or(|all| all.contains(n));
         let mut plans = Vec::new();
@@ -464,8 +467,8 @@ pub struct Plan {
     pub no_ground_vias: bool,
     /// Supplies are only planned as wide as they need, as there is little room.
     pub is_tight: bool,
-    /// Vias that need not go through the whole board, if any may be used.
-    pub shorts: Vec<Short>,
+    /// Vias that need not go through the whole board.
+    pub shorts: Allowed,
 }
 
 impl Plan {

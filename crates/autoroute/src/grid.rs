@@ -530,6 +530,14 @@ impl Maps {
                     }
                 }
             }
+            if let Some(places) = task.plan.shorts.places.as_ref().filter(|_| via.is_short) {
+                for i in 0..grid.sheet {
+                    let at = shifted(grid.point(i), via.shift[i]).round();
+                    if !places.iter().any(|r| r.contains(at)) {
+                        via.cells[i] |= BLOCKED;
+                    }
+                }
+            }
             // Solder would flow from small pads into vias.
             for pin in task.pins.iter().filter(|p| p.is_pad) {
                 let bounds = pin.copper.iter().map(|c| c.1.bounds).fold(Rect::EMPTY, Rect::union);

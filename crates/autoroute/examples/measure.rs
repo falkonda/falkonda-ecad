@@ -107,11 +107,7 @@ fn main() {
         }
         let (mut plans, notes) = wishes.plans(&board, &rules);
         wrong.iter().chain(&notes).for_each(|n| eprintln!("{n}"));
-        let mut plan = plans.pop().unwrap();
-        if std::env::var("SHORT").is_ok_and(|s| s == "1") {
-            plan.shorts = ecad_autoroute::short::laser(&board, &rules);
-        }
-        let plan = Arc::new(plan);
+        let plan = Arc::new(plans.pop().unwrap());
         let mut task = Task::planned(&board, &rules, &places, plan.clone());
         if std::env::var("PAIRS").is_ok_and(|p| p == "0") {
             task.pairs.clear();
@@ -135,7 +131,10 @@ fn main() {
             None => route_task(task, &board, &rules, &watch, log),
         };
         add_ground_vias(&board, &rules, &plan, &watch, &mut found);
-        let Outcome { copper: new, open: left, ground_vias, .. } = found;
+        let Outcome { copper: new, open: left, ground_vias, short_vias, .. } = found;
+        for g in &short_vias {
+            eprintln!("{} has {} vias that end inside the board, for {} connections", board.nets[g.net.0 as usize], g.vias, g.connections);
+        }
         if log {
             for o in left.iter().take(10) {
                 eprintln!("open: {} from {} {} to {} {}{}", board.nets[o.net.0 as usize], o.from.x as f64 / 1e6, o.from.y as f64 / 1e6, o.to.x as f64 / 1e6, o.to.y as f64 / 1e6, if o.is_impossible() { ", impossible" } else { "" });
