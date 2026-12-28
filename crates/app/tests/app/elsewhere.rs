@@ -123,3 +123,28 @@ fn a_broken_file_changes_nothing() {
     p.waits_until("it is whole again", |p| parts(p) == 1);
     std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()).unwrap();
 }
+
+#[test]
+fn who_sees_all_goes_on_to_see_all_while_it_grows() {
+    let file = project("view");
+    let mut p = Person::at(Document::open(&file).unwrap());
+    let sees = |p: &Person, x: f64, y: f64| {
+        let [x, y] = p.app.camera.to_screen([x * 1e6, y * 1e6]);
+        x > 0.0 && y > 0.0 && x < p.app.camera.size()[0] && y < p.app.camera.size()[1]
+    };
+    // In steps of the grid: 20, 20 is 25.4 mm.
+    on_page(&file, "add(\"Device:R\",\"R?\",20,20,value=\"10k\")");
+    p.waits_until("the resistor comes", |p| parts(p) == 1);
+    p.wait(1.5);
+    assert!(sees(&p, 25.4, 25.4));
+    // Who looks at one place stays there.
+    let [w, h] = p.app.camera.size();
+    p.app.camera.zoom_now(20.0, [w / 2.0, h / 2.0]);
+    p.wait(1.0);
+    let before = p.app.camera.view();
+    on_page(&file, "add(\"Device:C\",\"C?\",180,120,value=\"1uF\")");
+    p.waits_until("the capacitor comes", |p| parts(p) == 2);
+    p.wait(1.5);
+    assert_eq!(format!("{before:?}"), format!("{:?}", p.app.camera.view()));
+    std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()).unwrap();
+}

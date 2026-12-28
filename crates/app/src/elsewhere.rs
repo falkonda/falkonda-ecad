@@ -266,8 +266,10 @@ impl App {
 
     fn take_from_files(&mut self, on_page: bool, read: Read) {
         let is_shown = self.on_schematic() == on_page;
+        let was_whole = self.shows_whole();
         let Some(doc) = self.half_mut(on_page) else { return };
         let words = ecad_link::said::about(&doc.own_files());
+        let is_ours = words.is_some();
         let says = words.unwrap_or_else(|| "Changed by another program".to_owned());
         doc.take_files(read.new, &says);
         if on_page {
@@ -276,12 +278,13 @@ impl App {
         if is_shown {
             self.copper_is_as_read();
             self.after_change();
+            self.keep_whole(was_whole);
         } else {
             self.changed.all();
             self.unsettle();
             self.retitle();
         }
-        self.list_outside(Outside { on_page, says, nodes: read.nodes });
+        self.list_outside(Outside { on_page, says, nodes: read.nodes, is_ours });
     }
 }
 

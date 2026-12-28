@@ -86,6 +86,8 @@ pub(crate) struct Outside {
     pub on_page: bool,
     pub says: String,
     pub nodes: Vec<(usize, Vec<NodeId>)>,
+    /// Written with a command of ours, as an AI does, and not by another program for boards.
+    pub(crate) is_ours: bool,
 }
 
 /// How a step stands now.
@@ -175,6 +177,8 @@ pub struct Aide {
     count: u64,
     /// The view goes where the AI works.
     pub(crate) follows: bool,
+    /// The view is on its way to where all of the design is seen again.
+    widens: bool,
     /// The view was just moved because of that, and not by the person.
     pub(crate) leads: bool,
     /// Each step waits until the person says that it is fine.
@@ -821,12 +825,14 @@ impl App {
         if let Some(after) = after {
             let before = last.step.filter(|_| replaces);
             let is_shown = self.on_schematic() == on_page;
+            let was_whole = self.shows_whole();
             if let Some(doc) = self.half_mut(on_page) {
                 doc.take_ai(after, replaces, answer.changed);
             }
             self.behind |= on_page;
             if is_shown {
                 self.after_change();
+                self.keep_whole(was_whole);
             } else {
                 self.changed.all();
                 self.unsettle();
@@ -866,12 +872,16 @@ impl App {
     }
 
     /// Puts what another program did among the steps.
-    pub(crate) fn list_outside(&mut self, Outside { on_page, says, nodes }: Outside) {
+    pub(crate) fn list_outside(&mut self, Outside { on_page, says, nodes, is_ours }: Outside) {
         let says = plain(&says);
         let what = self.words_for(on_page, &nodes);
         let Some(mark) = self.half(on_page).and_then(|d| d.versions.mark()) else { return };
         self.aide.count += 1;
         let id = self.aide.count;
+        // The steps and how to follow them are shown once. Who closes them does not want them.
+        if self.aide.steps.is_empty() && is_ours && !self.aide.open && self.beside().is_empty() && !self.is_comparing() && !self.is_at_start() {
+            self.aide_or_not();
+        }
         if !self.aide.open {
             self.tell(format!("{says}: {what}"), false);
         }
@@ -1057,6 +1067,28 @@ impl App {
         if area != Rect::EMPTY && !area.is_empty() && !(self.sees(area) && self.sees_whole(area)) {
             self.zoom_to(area);
         }
+    }
+
+    /// Whether the design is in view as when it was opened, so that nobody looks at a certain place.
+    pub(crate) fn shows_whole(&self) -> bool {
+        let Some(doc) = self.doc.as_ref().filter(|_| !self.in_space()) else { return false };
+        (self.camera.moving() && self.aide.widens) || self.sees_whole(doc.first_view())
+    }
+
+    /// Who saw all of a design goes on to see all of it while it grows. The view only ever becomes
+    /// wider by that, so that it stays calm.
+    pub(crate) fn keep_whole(&mut self, was_whole: bool) {
+        let Some(area) = self.doc.as_ref().map(Document::outline).filter(|_| was_whole && !self.aide.follows) else { return };
+        self.aide.widens = !self.sees_whole(area);
+        if !self.aide.widens {
+            return;
+        }
+        let ([left, top, right, bottom], [w, h]) = (self.insets(), self.camera.size());
+        let corners = [[left, top], [w - right, h - bottom]].map(|p| {
+            let [x, y] = self.camera.to_board(p);
+            ecad_geom::pt(x as i32, y as i32)
+        });
+        self.camera.fly(area.union(Rect::of(corners)), self.insets(), 1.0);
     }
 
     /// The person moved the view, so it no longer goes where the AI works.
