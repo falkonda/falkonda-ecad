@@ -67,7 +67,8 @@ impl Renewal {
     /// new to show.
     pub fn new(source: Source, place: Place, alone: bool, wake: Arc<dyn Fn() + Send + Sync>) -> Renewal {
         place.tidy();
-        let first = place.ready().map_or(Step::Quiet, Step::Ready);
+        // Another program may have been installed here before, and what it fetched is not for this one.
+        let first = place.ready().filter(|r| r.is_of(&source)).map_or(Step::Quiet, Step::Ready);
         let step = Arc::new(Mutex::new(first));
         let alone = Arc::new(AtomicBool::new(alone));
         let (calls, todo) = channel();

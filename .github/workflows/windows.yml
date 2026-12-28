@@ -159,6 +159,20 @@ jobs:
           Wait-For "it opened again" { Get-CimInstance Win32_Process -Filter "Name = 'Falkonda.exe'" | Where-Object { $_.CommandLine -like "*blinker.kicad_pcb*" } }
           Stop-Process -Name Falkonda
           Stop-Process $server.Id
+      - name: Never take the place of the Falkonda with the CAD in it unasked
+        run: |
+          $home_ = "$env:LOCALAPPDATA\Programs\Falkonda"
+          # By this file the setup knows the other one.
+          Set-Content "$home_\cad-exchange.exe" "stands in for it"
+          New-Item -ItemType Directory -Force "$home_\next", "$home_\licences" | Out-Null
+          Set-Content "$home_\next\about.json" "of the other one"
+          $end = Start-Process .\Falkonda-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if (!$end.ExitCode -or !(Test-Path "$home_\cad-exchange.exe") -or !(Test-Path "$home_\next\about.json")) { echo "it did not stop"; exit 1 }
+          $end = Start-Process .\Falkonda-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALONE=1" -Wait -PassThru
+          if ($end.ExitCode) { echo "it did not install"; exit 1 }
+          foreach ($left in "cad-exchange.exe", "licences", "next") { if (Test-Path "$home_\$left") { echo "$left is still there"; exit 1 } }
+          ecad help | Select-Object -First 1
+          if ($LASTEXITCODE) { exit 1 }
       - name: Take it away again
         run: |
           Start-Process "$env:LOCALAPPDATA\Programs\Falkonda\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait

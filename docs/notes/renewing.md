@@ -24,6 +24,10 @@
 - **Trying it without a release:** `cargo run -p ecad-renew --example pretend -- 9.9.9 FILE` plays GitHub and prints an address; start
   the installed program with `ECAD_RENEW_FROM=<address>`. Give it a home of its own (`HOME`, `XDG_DATA_HOME`). For pictures: `ECAD_RENEW_HOME` of the example `shot`.
 - `windows.yml` renews the installed program on a real Windows, by the command and with the window open.
+- **Two programs:** the combined Falkonda (`falkonda/falkonda`) renews itself from its own repository, with a `Source` of its own. On Windows both
+  have the same `AppId` and folder. So `Renewal::new` offers nothing that was fetched from another repository, and the setup of this one asks before it takes the
+  place of the combined one, which it knows by `cad-exchange.exe`. Silently it refuses, unless `/ALONE=1` says so. On Linux they have folders of their own.
+  Until a combined version after 0.3.0 is out, this one stays below 0.3.0: the 0.3.0 on Windows would still offer a higher one that lay there.
 - **Traps:** the names of the files in a release (`ecad-linux.tar.xz`, `Falkonda-Setup.exe`) and what `--install` and the switches of the setup mean
   must stay, as old versions rely on them. Linux adds " (deleted)" to the path of a program that was replaced while it runs. A process
   that is just being started holds the lock for a moment, too.
