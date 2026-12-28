@@ -91,6 +91,10 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
         if read.word.as_ref() == Some(&word) || crate::loose::names_net(&t.text, &board.nets[read.net.0 as usize]) {
             continue;
         }
+        // The plus of a battery is right at a test point of the battery too.
+        if pins.iter().any(|p| p.net == read.net && p.word.as_ref() == Some(&word) && away(p) <= MEANT) {
+            continue;
+        }
         let means = nearest(&mut pins.iter().filter(|p| p.word.as_ref() == Some(&word) && p.net != read.net));
         let means = means.filter(|m| m.0 <= MEANT && m.0 > near + CLEAR).map(|m| [pins[m.1].part, pins[m.1].pad]);
         let is_false = match word.as_str() {

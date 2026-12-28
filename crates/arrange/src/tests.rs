@@ -1297,6 +1297,24 @@ fn a_plus_beside_a_ground_test_point_is_a_mistake() {
 }
 
 #[test]
+fn a_plus_at_a_test_point_of_the_same_battery_is_right() {
+    // The test point is nearer to the plus than the plug of the battery, and a solar plug below has a plus of its own.
+    let part = |name: &str, lib: &str, value: &str, at: &str, pads: &str| format!(
+        r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 -5 0) (layer "F.SilkS")) (property "Value" "{value}" (at 0 0 0) (layer "F.Fab")) {pads})"#);
+    let pad = |number: &str, x: f64, net: &str| format!(r#"(pad "{number}" smd circle (at {x} 0) (size 1.5 1.5) (layers "F.Cu") (net "{net}"))"#);
+    let more = |net: &str| part("TP2", "TestPoint:TestPoint_Pad_D1.5mm", "TestPoint", "4 10", &pad("1", 0.0, net))
+        + &part("J3", "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "SOLAR 5V", "10 15", &(pad("1", -1.0, "SOLAR_IN") + &pad("2", 1.0, "GND")));
+    let strays = |net: &str| {
+        let mut board = sockets(&more(net));
+        with_texts(&mut board, &[("+", "5.5 10")]);
+        signs::strays(&board, &Roles::of(&board)).len()
+    };
+    assert_eq!(strays("+BATT"), 0);
+    // At the ground it is wrong all the same.
+    assert_eq!(strays("GND"), 1);
+}
+
+#[test]
 fn a_plus_is_left_out_sooner_than_at_the_wrong_pin() {
     let mut board = sockets("");
     with_texts(&mut board, &[("+", "9 13"), ("-", "11 13")]);
@@ -1482,17 +1500,19 @@ fn a_crystal_keeps_away_from_the_coil_of_a_converter() {
 
 #[test]
 fn counts_the_names_that_are_lost_or_far_away() {
-    let mut board = board();
-    let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
-    board.edit("Place", |e| best.apply(e)).unwrap();
+    // Parts with room around them, so that the outcome of a search does not matter.
+    let mut board = sockets("");
+    let all = board.footprints.iter().map(|f| f.node).collect();
+    let found = labels::labels(&board, &all);
+    board.edit("Names", |e| labels::apply(&found, e)).unwrap();
     let good = labels::astray(&board, &board);
     assert!(good < 1.0, "{good}");
     let before = board.clone();
     let name = |board: &Board, part: &str| board.footprints.iter().find(|f| f.reference() == part).unwrap().texts.iter().find(|t| t.text == part).unwrap().node;
-    let (u1, y1) = (name(&board, "U1"), name(&board, "Y1"));
-    board.edit("Hide", |e| e.hide_text(y1)).unwrap();
+    let (j1, j2) = (name(&board, "J1"), name(&board, "J2"));
+    board.edit("Hide", |e| e.hide_text(j2)).unwrap();
     assert_eq!(labels::astray(&before, &board), good + 1.0);
-    board.edit("Move", |e| e.translate(&[u1], pt(0, 40 * MM))).unwrap();
+    board.edit("Move", |e| e.translate(&[j1], pt(0, 40 * MM))).unwrap();
     assert_eq!(labels::astray(&before, &board), good + 2.0);
 }
 
