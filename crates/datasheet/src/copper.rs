@@ -79,13 +79,17 @@ pub fn drawn(page: &Page) -> Option<Vec<Rect>> {
 /// Compares the drawing with the footprint made from the sizes. `None` if there is no drawing to
 /// compare with, `Some(None)` if they are alike, or else what differs.
 pub fn differs(o: &Outline, page: &Page) -> Option<Option<String>> {
+    differs_from(o, drawn(page)?)
+}
+
+/// The same with pads that were found in another way.
+pub fn differs_from(o: &Outline, mut drawn: Vec<Rect>) -> Option<Option<String>> {
     let is_turned = o.sizes.contains_key("turned");
     if !matches!(o.form, Form::TwoSides | Form::FourSides | Form::NoLeadTwo | Form::NoLeadFour)
         || is_turned
     {
         return None;
     }
-    let mut drawn = drawn(page)?;
     let answers: Vec<(&str, String)> =
         o.form.fields().iter().map(|f| (f.key, o.answer(f.key))).collect();
     let get = |k: &str| answers.iter().find(|a| a.0 == k).map_or("", |a| a.1.as_str());

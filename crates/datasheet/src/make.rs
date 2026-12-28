@@ -12,6 +12,7 @@ use crate::power;
 use crate::sgmicro;
 use crate::sold::{self, Sold};
 use crate::standard;
+use crate::ti;
 use ecad_package::{Density, Form, Inside, Kind, Made, MadeSymbol, Pin, Symbol, match_pads};
 
 /// A part that was made from a data sheet.
@@ -60,7 +61,8 @@ fn is_rating(word: &str) -> bool {
         let number = w.trim_end_matches(|c: char| c.is_ascii_uppercase());
         !number.is_empty()
             && number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-            && ["A", "V", "W", "MA", "MV", "KV", "MW"].contains(&&w[number.len()..])
+            && ["A", "V", "W", "MA", "MV", "KV", "MW", "SPS", "KSPS", "MSPS", "BPS", "KBPS", "MBPS"]
+                .contains(&&w[number.len()..])
     })
 }
 
@@ -123,6 +125,19 @@ pub fn names(pages: &[Page]) -> Vec<String> {
     orders.retain(|o| !o.product.ends_with("XXX"));
     for n in &mut all {
         *n = product_of(&orders, n);
+    }
+    // The title of a sheet about the LM358B leaves out the LM358, which one can order as well.
+    if ti::is_mine(pages) && !all.is_empty() {
+        let mut more: Vec<&str> = orders.iter().map(|o| o.product.as_str()).collect();
+        more.sort_unstable();
+        more.dedup();
+        for p in more.into_iter().filter(|p| is_name(p)) {
+            let is_new = !all.iter().any(|n| p.starts_with(n.as_str()));
+            if is_new {
+                all.push(p.to_owned());
+            }
+        }
+        return all;
     }
     if orders.is_empty() || all.iter().any(|n| orders.iter().any(|o| o.product.starts_with(n))) {
         return all;
@@ -476,7 +491,14 @@ fn fits(part: &Part, o: &Outline) -> bool {
     let fields = part.pins.iter().filter(|(p, _)| is_field(&p.number)).count();
     (fields * 2 <= count || o.form == Form::Balls)
         && (pins == count || pins + usize::from(is_metal_last(part) && has_tab(o)) == count)
-        && (families.is_empty() || families.iter().any(|f| is_family(f.0, &o.family)))
+        && match &ti::letters_in(&part.title)[..] {
+            // The drawing says for which packages it is.
+            [_, ..] if o.is_of_ti() => {
+                let own = ti::letters_of(&o.code);
+                ti::letters_in(&part.title).iter().any(|l| l == own)
+            }
+            _ => families.is_empty() || families.iter().any(|f| is_family(f.0, &o.family)),
+        }
         && part.sides.is_none_or(|s| {
             let four = matches!(o.form, Form::FourSides | Form::NoLeadFour);
             let rows = o.answer("pins");
@@ -744,8 +766,14 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
             }
             if has_ends && mine.iter().all(|o| o.code.is_some()) && !mine.is_empty() {
                 fitting.retain(|o| mine.iter().any(|m| m.is_in(o)));
-                // Another product of this sheet has these pins.
-                if fitting.is_empty() && !is_named {
+                // Another product of this sheet has these pins. Some sheets name a package that they
+                // do not draw.
+                let own = ti::letters_in(&part.title);
+                let is_ordered = mine.iter().filter_map(|m| m.code.as_deref()).any(|c| {
+                    own.iter().any(|l| l == ti::letters_of(c))
+                        && !sizes.iter().any(|o| o.code == c)
+                });
+                if fitting.is_empty() && !is_named && !is_ordered {
                     continue;
                 }
             }

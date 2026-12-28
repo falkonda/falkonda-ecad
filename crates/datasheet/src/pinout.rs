@@ -430,6 +430,29 @@ pub(crate) fn title(
     {
         return own.text.clone();
     }
+    // A caption below, in up to three lines, where none stands above.
+    // Names of pins can stand upright in between.
+    below = phrases.iter().filter(mine).filter(|p| (y1 + 8.0..y1 + 110.0).contains(&p.base)).collect();
+    below.sort_by(|a, b| a.base.total_cmp(&b.base));
+    let own = below.iter().position(|p| p.text.starts_with("Figure "));
+    if let Some(at) = own.filter(|_| !lines.iter().any(|p| p.text.starts_with("Figure ")))
+        && below[..at].iter().all(|p| p.text.eq_ignore_ascii_case("not to scale"))
+        && below[at].text.len() < 120
+    {
+        let first = below[at];
+        let mut all = vec![first];
+        for p in &below[at + 1..] {
+            let last = all[all.len() - 1];
+            let is_next = (0.5..1.6).contains(&((p.base - last.base) / p.size))
+                && (p.size - first.size).abs() < 0.3
+                && (p.middle().x - first.middle().x).abs() < 40.0;
+            if is_next && all.len() < 3 {
+                all.push(p);
+            }
+        }
+        return text(&all);
+    }
+    below.retain(|p| p.base < y1 + 60.0);
     let is_enough = found.chars().filter(|c| c.is_alphabetic()).count() > 5;
     // `SGM2019 (TOP VIEW)` above and `SOT-23-5/SC70-5` below.
     let lacks = is_enough && crate::outline::family(&found).is_none();

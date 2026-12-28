@@ -337,6 +337,12 @@ pub fn parts(lists: &[PinList], told: &[Told], drawings: &[Pinout]) -> Vec<Part>
         match out.iter_mut().find(is_again) {
             // For another package with the same pins.
             Some(p) if p.package != part.package => {
+                // Texas Instruments: `D Package` and `DDA Package`.
+                for letters in crate::ti::letters_in(&part.title) {
+                    if !crate::ti::letters_in(&p.title).contains(&letters) {
+                        p.title.push_str(&format!(" {letters} Package"));
+                    }
+                }
                 if !p.package.is_empty() && !part.package.is_empty() {
                     p.package = format!("{}/{}", p.package, part.package);
                 }

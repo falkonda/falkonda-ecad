@@ -148,7 +148,7 @@ pub fn orders(pages: &[Page]) -> Vec<Order> {
         return crate::sgmicro::orders(pages);
     }
     if !words().any(is_peak) {
-        return Vec::new();
+        return crate::ti::orders(pages);
     }
     let there: Vec<String> = words().map(|w| label(&w.text)).filter(|w| w.contains('-')).collect();
     let mut out: Vec<Order> = Vec::new();

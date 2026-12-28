@@ -110,6 +110,8 @@ struct Letter {
     size: f64,
     turns: u8,
     has_bar: bool,
+    /// The number in the font, where the file does not say which letter it is.
+    code: Option<u32>,
 }
 
 #[derive(Default)]
@@ -181,7 +183,8 @@ impl Sheet {
     }
 
     fn done(self) -> Page {
-        let Sheet { mut page, letters, .. } = self;
+        let Sheet { mut page, mut letters, .. } = self;
+        page.unknown -= name_letters(&mut letters);
         page.across = joined(page.across);
         page.down = joined(page.down);
         let mut words = words(letters);
@@ -189,6 +192,32 @@ impl Sheet {
         page.words = words.into_iter().map(|w| w.0).collect();
         page
     }
+}
+
+/// Some old sheets have fonts without a list of what each letter is. In the fonts that every
+/// Windows has, the letters stand in the order of ASCII, 29 places further on. Whether it is such a
+/// font follows from the words that come out. Returns how many letters were named.
+fn name_letters(letters: &mut [Letter]) -> usize {
+    let named = |l: &Letter| -> Option<char> {
+        let c = char::from_u32(l.code? + 29)?;
+        (' '..='~').contains(&c).then_some(c)
+    };
+    let all: String = letters.iter().filter_map(named).collect();
+    let all = all.to_uppercase();
+    let usual =
+        ["MILLIMETERS", "PACKAGE", "DIMENSION", "NUMBER", " THE ", "NOTE", "VOLTAGE", "PATTERN"];
+    if usual.iter().filter(|w| all.contains(*w)).count() < 2 {
+        return 0;
+    }
+    let mut count = 0;
+    for l in letters.iter_mut() {
+        if let Some(c) = named(l) {
+            l.text = c.to_string();
+            l.code = None;
+            count += 1;
+        }
+    }
+    count
 }
 
 /// Lines that go on from each other become one.
@@ -430,10 +459,12 @@ impl<'a> Device<'a> for Sheet {
                 Glyph::Outline(g) => g.advance_width(),
                 Glyph::Type3(g) => g.advance_width(),
             };
+            let mut code = None;
             let text = match glyph.as_unicode() {
                 Some(BfString::Char(c)) => plain(&c.to_string()),
                 Some(BfString::String(s)) => plain(&s),
                 None => {
+                    code = Some(glyph.char_code());
                     self.page.unknown += 1;
                     '\u{fffd}'.to_string()
                 }
@@ -456,7 +487,7 @@ impl<'a> Device<'a> for Sheet {
             };
             let size = c.hypot(d) * unit;
             let to = from + wide.map_or(0.5 * size, |w| w as f64 * along);
-            self.letters.push(Letter { text, from, to, base, size, turns, has_bar });
+            self.letters.push(Letter { text, from, to, base, size, turns, has_bar, code });
         }
     }
 

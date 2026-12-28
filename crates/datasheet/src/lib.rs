@@ -21,6 +21,7 @@ pub mod sold;
 mod power;
 pub mod standard;
 pub mod table;
+pub mod ti;
 pub mod truth;
 
 pub use page::{NotAPdf, Page, Rule, Word, read};

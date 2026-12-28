@@ -33,6 +33,14 @@ impl Outline {
         matches!(self.form, Form::NoLeadTwo | Form::NoLeadFour) && !self.sizes.contains_key("pad")
     }
 
+    /// Whether its code is one of Texas Instruments, `RGT16`.
+    pub fn is_of_ti(&self) -> bool {
+        self.title.split(' ').next().is_some_and(|t| {
+            let letters = ti_letters(t);
+            !letters.is_empty() && self.code == format!("{letters}{}", self.pins)
+        })
+    }
+
     /// An answer for the form, such as `3.8..3.9..4 x 4.8..5`.
     pub fn answer(&self, key: &str) -> String {
         if key == "pins" {
@@ -60,6 +68,11 @@ impl Outline {
             .collect();
         all.join(" x ")
     }
+}
+
+/// `RGT` of `RGT0016C`.
+fn ti_letters(code: &str) -> &str {
+    crate::ti::code(code).map_or("", |c| c.0)
 }
 
 /// How many of the pins are at the left and at the top of a part with four sides. A longer side
@@ -128,6 +141,11 @@ pub fn size(name: &str, min: Option<f64>, nominal: Option<f64>, max: Option<f64>
     size.is_real().then_some(size)
 }
 
+/// `D1/E1`
+fn is_two(name: &str) -> bool {
+    name.split_once('/').is_some_and(|(a, b)| (1..3).contains(&a.len()) && a.len() == b.len())
+}
+
 /// The sizes by their letters, if this is a table of sizes.
 pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
     let mut cells: Vec<Vec<String>> =
@@ -167,10 +185,9 @@ pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
     let first = blocks.iter().flat_map(|b| &b.1).map(|(c, _)| *c).min()?;
     let mut out = BTreeMap::new();
     for r in head + 1..t.rows.len() {
-        let Some(name) = (0..first).map(|c| text(r, c)).find(|t| !t.is_empty()) else { continue };
-        if name.len() > 4 {
-            continue;
-        }
+        // Microchip puts words before the letter: `Overall Height`, `A`.
+        let mut names = (0..first).map(|c| text(r, c)).filter(|t| !t.is_empty());
+        let Some(name) = names.find(|t| t.len() < 5 || is_two(t)) else { continue };
         // All limits can stand in one wide cell: `5.90 6.00 6.10`.
         let wide = text(r, block[0].0);
         let values: Vec<f64> = wide.split(' ').filter_map(number).collect();
@@ -183,15 +200,19 @@ pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
         let find = |limit: Limit| {
             let at = block.iter().position(|(_, l)| *l == limit)?;
             let value = if is_wide { values[at] } else { number(&text(r, block[at].0))? };
-            Some(value * unit)
+            // `N` is how many pins there are.
+            Some(if name == "N" { value } else { value * unit })
         };
         // Old and new value in one cell, one of them crossed out: `8.108.26`.
         if block.iter().any(|(c, _)| text(r, *c).split(' ').any(|w| w.matches('.').count() > 1)) {
             continue;
         }
         let (min, nominal, max) = (find(Limit::Min), find(Limit::Nominal), find(Limit::Max));
-        if let Some(size) = size(&name, min, nominal, max) {
-            out.entry(name).or_insert(size);
+        // `D2/E2` is one line for both.
+        for name in name.split('/') {
+            if let Some(size) = size(name, min, nominal, max) {
+                out.entry(name.to_owned()).or_insert(size);
+            }
         }
     }
     (out.len() >= 4).then_some(out)
@@ -541,6 +562,10 @@ pub fn read(pages: &[Page]) -> Vec<Outline> {
         }
         if crate::sgmicro::is_mine(page) {
             out.extend(crate::sgmicro::read(page, i + 1));
+            continue;
+        }
+        if crate::ti::is_outline(page) {
+            out.extend(crate::ti::read(pages, i));
             continue;
         }
         let coded = crate::jeita::read(page, i + 1);
