@@ -1610,6 +1610,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-instead"
+version = "0.1.1"
+dependencies = [
+ "ecad-library",
+ "ecad-schematic",
+ "rayon",
+]
+
+[[package]]
 name = "ecad-intent"
 version = "0.1.1"
 dependencies = [
