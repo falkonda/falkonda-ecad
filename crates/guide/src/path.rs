@@ -356,10 +356,40 @@ fn parts(design: &Design, components: &[Component], board: Option<&Board>) -> St
         step.tips.push(tip);
     } else if let Some(board) = board {
         let other = || other_values(design, board, components, &links);
-        step.tips.extend(behind(board, components, &links).or_else(other));
+        let nets = || behind(board, components, &links);
+        step.tips.extend(gone(design, board, &links).or_else(nets).or_else(other));
     }
     step.settle();
     step
+}
+
+/// Parts that came from the schematic and were deleted there since. Without a word they would be
+/// ordered and fitted all the same.
+fn gone(design: &Design, board: &Board, links: &[ecad_update::Link]) -> Option<Tip> {
+    // Not every sheet could be read.
+    if !design.warnings.is_empty() {
+        return None;
+    }
+    let known: HashSet<_> = links.iter().map(|l| l.footprint).collect();
+    let is_gone = |f: &&ecad_board::Footprint| {
+        !known.contains(&f.node)
+            && !f.has_attribute("board_only")
+            && ecad_update::came_from_schematic(board, f)
+    };
+    let mut names: Vec<&str> = board.footprints.iter().filter(is_gone).map(|f| f.reference()).collect();
+    names.sort_by(|a, b| natural_order(a, b));
+    let (who, them) = match names.as_slice() {
+        [] => return None,
+        [one] => (format!("{one} is"), "it"),
+        [a, b] => (format!("{a} and {b} are"), "them"),
+        [a, rest @ ..] => (format!("{a} and {} others are", rest.len()), "them"),
+    };
+    let says = format!(
+        "{who} on the board, but no longer in the schematic. The factory would still fit {them}. \
+         Updating takes {them} off."
+    );
+    let tip = Tip::new("behind", Level::Problem, "The board is behind the schematic");
+    Some(tip.says(says).lesson("update"))
 }
 
 /// Values that were changed since the board was updated. The list of parts to buy goes by the board, so

@@ -184,8 +184,8 @@ fn is_loose(net: &str) -> bool {
 }
 
 fn rewired(from: &str, to: &str) -> String {
-    let shown = ecad_sexpr::markup::unescape;
-    match (from.is_empty(), to.is_empty()) {
+    let shown = |net| ecad_sexpr::markup::unescape(&crate::facts::connected(net));
+    match (is_loose(from), is_loose(to)) {
         (true, _) => format!("Connect to {}\n{PARTS}", shown(to)),
         (_, true) => format!("Disconnect from {}\n{PARTS}", shown(from)),
         _ => format!("Move from {} to {}\n{PARTS}", shown(from), shown(to)),
@@ -265,6 +265,8 @@ impl App {
         self.number_for_board();
         let own = self.own_parts.clone();
         let Some((board, schematic)) = self.board_and_schematic() else { return };
+        let options = Options::default();
+        let options = schematic.pages.as_ref().map_or(options, |p| options.for_design(&p.design));
         let folder: PathBuf = board.path.parent().map(Path::to_owned).unwrap_or_default();
         let is_new = board.board.footprints.is_empty();
         let components = schematic.components();
@@ -275,7 +277,7 @@ impl App {
             return;
         }
         let Some((board, _)) = self.board_and_schematic() else { return };
-        let (report, options) = (Report::default(), Options::default());
+        let report = Report::default();
         let rows = Vec::new();
         let mut review = Review { report, options, components, variants, libraries, rows };
         match review.look(board) {
@@ -392,8 +394,8 @@ impl App {
         }
         let w = 640.0f32.min(window.w - 24.0);
         let tall: f32 = review.rows.iter().map(Row::height).sum();
-        let list = tall.max(ROW).min((window.h - 318.0).max(ROW));
-        let h = 72.0 + list + 14.0 + 4.0 * 28.0 + 70.0;
+        let list = tall.max(ROW).min((window.h - 346.0).max(ROW));
+        let h = 72.0 + list + 14.0 + 5.0 * 28.0 + 70.0;
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         self.ui.panel(area);
         let mut rest = area.inset(24.0, 18.0);
@@ -443,7 +445,8 @@ impl App {
         let o = &mut review.options;
         for (label, on) in [
             ("Change footprints where the schematic names another one", &mut o.replace_footprints),
-            ("Remove parts that are not in the schematic", &mut o.delete_extra),
+            ("Remove parts that were deleted from the schematic", &mut o.follow),
+            ("Also remove parts that were never in the schematic", &mut o.delete_extra),
             ("Also change locked parts", &mut o.override_locks),
         ] {
             if self.ui.check(label, rest.cut_top(28.0), label, *on) {
@@ -525,5 +528,18 @@ impl App {
         if go {
             self.update_board();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nets_that_nobody_named_are_told_in_plain_words() {
+        let words = |from, to| rewired(from, to).split('\n').next().unwrap().to_owned();
+        assert_eq!(words("Net-(D1-A)", "unconnected-(D1-A-Pad2)"), "Disconnect from D1 pin A");
+        assert_eq!(words("unconnected-(D1-A-Pad2)", "/OUT"), "Connect to OUT");
+        assert_eq!(words("Net-(D1-A)", "Net-(J1-Pin_1)"), "Move from D1 pin A to J1 pin 1");
     }
 }

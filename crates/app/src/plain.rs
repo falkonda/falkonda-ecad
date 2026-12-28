@@ -182,6 +182,8 @@ pub(crate) fn item(name: &str) -> String {
             " without a net".to_owned()
         }
         "<no net>" => String::new(),
+        // Its end is what matters there, and which one it is.
+        net if net.starts_with("unconnected-(") => String::new(),
         net => format!(" {}", connected(net)),
     };
     format!("{what}{net} {after}").trim_end().to_owned()
@@ -194,6 +196,8 @@ fn plain_layer(name: &str) -> String {
         return format!("inner {n}");
     }
     if let Some(mm) = name.strip_suffix(" mm").and_then(|n| n.parse::<f64>().ok()) {
+        // Nobody looks for a track by its thousandths.
+        let mm = if mm >= 0.1 { (mm * 100.0).round() / 100.0 } else { mm };
         return format!("{mm} mm");
     }
     let of_side = [("F.", "the front"), ("B.", "the back")]
