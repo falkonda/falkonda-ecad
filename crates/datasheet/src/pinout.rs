@@ -814,7 +814,15 @@ fn read_rows(page: &Page, number: usize, is_strict: bool) -> Vec<Pinout> {
             let is_own = !runs.iter().any(is_other);
             (first.way == Way::Down && same && level && is_own).then(|| vec![first, right])
         };
-        let Some(sides) = four().or_else(two) else { continue };
+        // Modules have no pins below the antenna.
+        let three = || {
+            let bottom = around_corner(&runs, first)?;
+            let right = around_corner(&runs, bottom)?;
+            let is_level = (right.end().y - first.start().y).abs() < 0.6 * first.step();
+            let same = first.words.len() == right.words.len();
+            (first.way == Way::Down && same && is_level).then(|| vec![first, bottom, right])
+        };
+        let Some(sides) = four().or_else(three).or_else(two) else { continue };
         let mut pins = Vec::new();
         let taken: Vec<&Word> = sides.iter().flat_map(|r| r.words.iter().map(|w| w.1)).collect();
         let phrases = phrases(page, &taken);
@@ -836,6 +844,7 @@ fn read_rows(page: &Page, number: usize, is_strict: bool) -> Vec<Pinout> {
         // In the order of the numbers.
         let counts = match sides.as_slice() {
             [a, b, c, d] => [a, b, c, d].map(|r| r.words.len()),
+            [a, b, c] => [a.words.len(), b.words.len(), c.words.len(), 0],
             _ => [count(Way::Down), 0, count(Way::Up), 0],
         };
         let top = side(Way::Left).map_or(left.start().y, |t| t.start().y.min(left.start().y));

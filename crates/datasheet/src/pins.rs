@@ -274,7 +274,13 @@ fn columns(t: &Table) -> Option<Columns> {
         is_grid || has(h, &PIN) || crate::outline::family(h).is_some()
     };
     let has_port = heads.iter().any(|h| has(h, &PORT));
-    if head > 0 && !heads.iter().any(is_package) {
+    // `Name | No. | Type | Function`
+    let is_plain = |c: usize| {
+        ["NO", "NO.", "#"].contains(&heads[c].trim().to_uppercase().as_str())
+            && heads.iter().any(|h| has(h, &NAME))
+            && share(c).0 > 4
+    };
+    if head > 0 && !heads.iter().any(is_package) && !(0..wide).any(is_plain) {
         return None;
     }
     let numeric: Vec<usize> = (0..wide)
@@ -568,6 +574,15 @@ pub fn lists(tables: &[Table]) -> Vec<PinList> {
         for ((pin, stem), is_bare) in list.pins.iter_mut().zip(stems).zip(bare) {
             if is_bare {
                 pin.name = stem;
+            }
+            // `IO47 c`: a small letter for a note.
+            if let Some((name, note)) = pin.name.rsplit_once(' ')
+                && note.len() == 1
+                && note.bytes().all(|b| b.is_ascii_lowercase())
+                && !name.contains(' ')
+                && !name.contains(|c: char| c.is_ascii_lowercase())
+            {
+                pin.name = name.to_owned();
             }
         }
     }

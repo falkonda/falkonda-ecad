@@ -262,6 +262,12 @@ fn is_family(one: &str, other: &str) -> bool {
 fn families(package: &str) -> Vec<(&'static str, Form)> {
     let mut out: Vec<(&'static str, Form)> = Vec::new();
     for word in package.split([',', ' ', '/', '(', ')']) {
+        // `μMAX` is what Maxim calls it.
+        let word = match word.to_uppercase().as_str() {
+            "SO" => "SOIC",
+            "\u{39c}MAX" => "MSOP",
+            _ => word,
+        };
         if let Some(f) = outline::family(word)
             && !out.contains(&f)
         {

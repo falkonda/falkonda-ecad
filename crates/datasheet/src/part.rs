@@ -58,7 +58,9 @@ pub fn package_of(title: &str) -> String {
     let words: Vec<&str> = title.split_whitespace().collect();
     let is_package = |w: &str| {
         let w = w.to_uppercase();
+        // Maxim: `DIP/SO` and `μMAX`.
         PACKAGES.iter().any(|p| w.contains(p))
+            || w.split('/').any(|w| w == "SO" || w == "\u{39c}MAX")
     };
     let Some(first) = words.iter().position(|w| is_package(w)) else { return String::new() };
     let last = words.iter().rposition(|w| is_package(w)).unwrap_or(first).min(first + 4);
@@ -375,7 +377,15 @@ pub fn parts(lists: &[PinList], told: &[Told], drawings: &[Pinout]) -> Vec<Part>
         {
             package = package_of(&l.heading);
         }
-        let title = d.title.clone();
+        let mut title = d.title.clone();
+        // `MAX488/MAX490` above the numbers in the table tells it better than the top of the page.
+        if let Some(l) = list {
+            let said = crate::make::names_in(&title);
+            let own = crate::make::names_in(&l.heading);
+            if !own.is_empty() && !own.iter().all(|n| said.contains(n) && own.len() == said.len()) {
+                title = format!("{} {package}", l.heading);
+            }
+        }
         // A grid of balls has none at the sides.
         let sides = (d.sides != [0; 4]).then_some(d.sides);
         let part =

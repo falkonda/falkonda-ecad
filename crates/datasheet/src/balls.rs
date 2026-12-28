@@ -155,6 +155,10 @@ pub fn read(page: &Page, number: usize) -> Vec<Pinout> {
             if pins.len() * 5 < rows.at.len() * columns.at.len() {
                 continue;
             }
+            // The frame of a schematic has letters and numbers too, but whole texts between them.
+            if pins.iter().filter(|p| p.1.chars().count() > 40).count() * 5 > pins.len() {
+                continue;
+            }
             areas.push((x0, x1, y0, y1));
             let area = (x0, x1, y0 - across.step().min(30.0), y1 + down.step());
             inside.push(crate::pinout::title(area, &phrases, &pins));
