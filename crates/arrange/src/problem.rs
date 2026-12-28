@@ -958,6 +958,13 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
     let words = crate::signs::rows(board, roles);
     // A board that is drawn already is as large as it is, and a lamp may have to do without its word there.
     let lamps = if is_new { crate::signs::lamps(board, roles) } else { Default::default() };
+    let edge = board.shapes.iter().filter(|s| s.layers.contains(Layer::EDGE)).flat_map(|s| ecad_shape::item::drawing(&s.geometry, 0, false, 50_000));
+    let drawn = edge.map(|s| s.bounds()).fold(Rect::EMPTY, Rect::union);
+    // A card lies over the board and is screwed down there, unless the board is too small for it.
+    let has_room = |r: &Rect| {
+        let ((w, h), (wide, high)) = (r.size(), drawn.size());
+        is_new || w.min(h) <= wide.min(high) && w.max(h) <= wide.max(high)
+    };
     for (f, role) in board.footprints.iter().zip(&roles.parts) {
         let side = if f.side == Layer::B_CU { BACK } else { FRONT };
         let is_fixed = stays[parts.len()];
@@ -977,7 +984,8 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
             let turns = ((if is_over { a + base } else { a - base }) / 90.0).round();
             home.pose = home.pose & 4 | turns.rem_euclid(4.0) as u8;
         }
-        let mut front = facing(f, role.kind).filter(|_| !is_fixed && base == 0.0);
+        let card = unit::card(f, Angle(base)).filter(|r| !is_fixed && has_room(r));
+        let mut front = facing(f, role.kind).filter(|_| !is_fixed && base == 0.0 && card.is_none());
         if let Some(front) = front.as_mut().filter(|_| is_new) {
             // A new board ends below the antenna.
             front.at = front.beyond.take().unwrap_or(front.at);
@@ -995,7 +1003,6 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
             first.bounds[side] = first.bounds[side].union(room);
             first.extent = first.extent.union(room);
         }
-        let card = unit::card(f, Angle(base)).filter(|_| is_new && !is_fixed);
         if let Some(card) = card {
             first.inside.push((side as u8, card));
         }

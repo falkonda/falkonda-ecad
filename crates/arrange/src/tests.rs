@@ -1562,3 +1562,28 @@ fn a_new_board_has_a_long_connector_between_its_holes() {
     let (width, height) = size(1.4);
     assert!(width > 58.0 && height < 18.0, "{width} {height}");
 }
+
+#[test]
+fn a_card_lies_over_the_board_and_not_beside_it() {
+    // The socket of an M.2 card, which is drawn 28 mm deep, on a board with a given edge.
+    let line = |x1: f64, y1: f64, x2: f64, y2: f64| format!(r#"(fp_line (start {x1} {y1}) (end {x2} {y2}) (stroke (width 0.1) (type solid)) (layer "F.SilkS"))"#);
+    let pads: String = (0..20).map(|i| format!(r#"(pad "{i}" smd rect (at {} -5) (size 0.3 1.5) (layers "F.Cu") (net "N{}"))"#, f64::from(i) - 9.5, i % 4)).collect();
+    let socket = format!(r#"(footprint "Own:M.2 M Key socket" (layer "F.Cu") (at 30 30) (property "Reference" "J1" (at 0 0 0) (layer "F.SilkS")) (property "Value" "" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -11 -5.7) (end 11 2.5) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab")) {}{}{} {pads})"#,
+        line(-11.5, 0.0, -11.5, 28.0), line(11.5, 0.0, 11.5, 28.0), line(-11.5, 28.0, 11.5, 28.0));
+    let mut board = Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 60 50) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {socket})"#
+    )).unwrap();
+    for seed in 1..=3 {
+        let options = Options { move_connectors: true, seed, ..Options::default() };
+        let best = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+        board.edit("Place", |e| best.apply(e)).unwrap();
+        let t = board.footprints[0].transform;
+        for (x, y) in [(-11.5, 0.0), (11.5, 28.0)] {
+            let at = t.apply(pt((x * 1e6) as i32, (y * 1e6) as i32));
+            assert!((0..=60 * MM).contains(&at.x) && (0..=50 * MM).contains(&at.y), "{at:?}");
+        }
+        assert!(review::review(&board, Roles::of(&board)).of(review::Habit::Openings).is_none());
+    }
+}
