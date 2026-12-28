@@ -106,6 +106,9 @@ fn a_whole_board_is_made_in_one_go() {
     // The last part gets the footprint that the others of its kind have. So nothing is asked.
     p.waits_until("it is made", |p| !p.doc().is_schematic() && !p.app.is_making_whole());
     assert!(!p.doc().is_schematic() && !p.doc().board.shapes.is_empty());
+    // The guide knows it at the same moment, and does not ask to bring the parts to the board.
+    let step = p.app.guide.path().unwrap().step(ecad_guide::Stage::Parts);
+    assert_eq!(step.state, ecad_guide::State::Done);
     // As the project says, though the board was only just made.
     assert!(p.doc().board.tracks.iter().all(|t| t.width == 700_000));
     let places: Vec<_> = p.doc().board.footprints.iter().map(|f| f.transform.translate).collect();
@@ -332,6 +335,7 @@ fn a_footprint_is_changed_on_the_board_and_the_schematic_follows() {
     assert_eq!(noted(&mut p), 1);
     p.command('z');
     assert_eq!(id(&p).0, "Parts:Small");
+    assert_eq!(noted(&mut p), 0, "the undo is for both");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

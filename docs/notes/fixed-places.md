@@ -18,6 +18,7 @@ is overridden: what can't be kept is an error in the check, with the reason.
 - On the board an edge or a typed place is taken at once: this part is placed anew, the others stay. If there is no room, the panel says so.
 - A hand counts more: a kept part that is moved or turned is kept at its new place, in the same undo step.
 - What the board says is written into the schematic too, and undone with it (`Noted`). Not for a sheet that is used several times, as its parts are at another place each time.
+- The same way (`tell_schematic`, `Said`) go the value, the name, "Fitted" and the footprint of a part if they are changed on the board. Otherwise the next update would take them back.
 - Heights stand under the size of the board (O). The project file keeps them, so there is no undo.
 - The list of mistakes has "Part is not where it is wanted" (put it there, or keep it here) and "Part is too tall".
 

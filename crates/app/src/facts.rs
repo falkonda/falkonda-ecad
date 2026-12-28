@@ -69,6 +69,11 @@ impl Unit {
         if x == y {
             return self.length(x as f64);
         }
+        self.sides(x, y)
+    }
+
+    /// Both sides, also of a square: "36 mm" alone doesn't say that a board is one.
+    pub(crate) fn sides(self, x: Nm, y: Nm) -> String {
         let x = self.length(x as f64);
         let x = x.trim_end_matches(self.name()).trim_end();
         format!("{x} × {}", self.length(y as f64))
@@ -540,6 +545,8 @@ mod tests {
         assert_eq!(Unit::Inch.length(2_540_000.0), "0.1 in");
         assert_eq!(Unit::Millimetre.length(-1.0), "0 mm");
         assert_eq!(Unit::Millimetre.size_of(1_000_000, 500_000), "1 × 0.5 mm");
+        assert_eq!(Unit::Millimetre.size_of(1_000_000, 1_000_000), "1 mm");
+        assert_eq!(Unit::Millimetre.sides(36_000_000, 36_000_000), "36 × 36 mm");
         assert_eq!(degrees(-90.0), "270°");
     }
 }

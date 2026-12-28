@@ -22,8 +22,8 @@ pub struct Source {
     pub repository: &'static str,
     /// How the name of the file for this computer begins and ends.
     pub file: (&'static str, &'static str),
-    /// For a repository that not everybody may read: what shows GitHub who asks. It is asked for
-    /// each time and never kept.
+    /// What shows GitHub who asks, for a repository that not everybody may read. It is used only
+    /// when GitHub refuses without it, and never kept.
     pub key: Option<fn() -> Option<String>>,
 }
 
@@ -65,17 +65,30 @@ fn ask(address: &str, source: &Source, accept: &str) -> Result<ureq::http::Respo
             .build()
             .into()
     });
-    let mut call = AGENT.get(address).header("Accept", accept);
-    // The key is for GitHub alone.
-    if let Some(key) = source.key.filter(|_| elsewhere().is_none()) {
-        let key = key().ok_or("GitHub does not know this computer. Sign in with `gh auth login`")?;
-        // It is not passed on to the server that a file comes from.
-        call = call.header("Authorization", format!("Bearer {key}"));
+    let call = |key: Option<String>| {
+        let mut call = AGENT.get(address).header("Accept", accept);
+        if let Some(key) = key {
+            // It is not passed on to the server that a file comes from.
+            call = call.header("Authorization", format!("Bearer {key}"));
+        }
+        call.call()
+    };
+    let mut answer = call(None);
+    // What is public needs no key. GitHub says "not found" for what is private, and lets those
+    // who show who they are ask more often. The key is for GitHub alone.
+    let refused = matches!(answer, Err(ureq::Error::StatusCode(401 | 403 | 404 | 429)));
+    let key = source.key.filter(|_| refused && elsewhere().is_none()).and_then(|key| key());
+    let signed_in = key.is_some();
+    if signed_in {
+        answer = call(key);
     }
-    call.call().map_err(|e| -> Error {
+    answer.map_err(|e| -> Error {
         match e {
-            ureq::Error::StatusCode(404) if source.key.is_some() => {
+            ureq::Error::StatusCode(404) if signed_in => {
                 "This account on GitHub may not see the versions, or there is none yet".into()
+            }
+            ureq::Error::StatusCode(404) if source.key.is_some() => {
+                "There is no version that everybody may fetch. For others, sign in with `gh auth login`".into()
             }
             ureq::Error::StatusCode(404) => "There is no version to fetch".into(),
             ureq::Error::StatusCode(401) => "GitHub refuses the sign-in of this computer".into(),

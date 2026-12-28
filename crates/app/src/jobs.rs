@@ -54,6 +54,7 @@ const SCHEMATIC: &[Entry] = &[
         "Its capacitors and resistors, with their wires",
     ),
     run(Command::Power, "Place a power symbol", "Ground, 3V3 and other supplies"),
+    run(Command::Feed, "Draw a connector for the power", "For each supply that nothing feeds yet"),
     run(Command::Label, "Name a net", "Wires with the same name belong together"),
     run(Command::Unused, "Mark a pin as unused", "It stays open on purpose"),
     run(

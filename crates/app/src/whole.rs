@@ -109,8 +109,8 @@ pub(crate) fn facts(board: &Board, layers: Option<&str>, unit: crate::facts::Uni
     let size = match ecad_outline::find(board).and_then(|f| f.form).map(|f| f.kind()) {
         Some(Kind::Circle) => format!("Round, {}", unit.length(f64::from(tidy(w)))),
         Some(Kind::Ring) => format!("A ring of {}", unit.length(f64::from(tidy(w)))),
-        Some(Kind::Ell) => format!("An L of {}", unit.size_of(tidy(w), tidy(h))),
-        _ => unit.size_of(tidy(w), tidy(h)),
+        Some(Kind::Ell) => format!("An L of {}", unit.sides(tidy(w), tidy(h))),
+        _ => unit.sides(tidy(w), tidy(h)),
     };
     format!("{size}, {layers}")
 }
@@ -415,6 +415,7 @@ impl App {
         self.whole.made.push((version, again));
         self.agree_on_variant();
         self.after_change();
+        self.look_at_once();
         if on_board {
             self.run(Command::Fit);
         }

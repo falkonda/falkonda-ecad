@@ -3,8 +3,8 @@
 
 use crate::doubts::CURVES;
 use ecad_board::{Board, EditError, Layer, LayerSet};
-use ecad_edit::values::{point, set_point};
-use ecad_geom::{Geometry, Nm, Pt};
+use ecad_edit::values::{point, set_point, set_value};
+use ecad_geom::{Chain, Geometry, Nm, Pt, format_mm};
 use ecad_poly::{Corners, PolySet};
 use ecad_sexpr::NodeId;
 use ecad_shape::closed::board_area;
@@ -12,6 +12,8 @@ use std::collections::HashSet;
 
 /// Between the end of a line and the edge.
 const GAP: Nm = 50_000;
+/// A shape of which less is left says nothing any more.
+const LEAST: f64 = 0.25;
 /// Lines are looked at in steps of this.
 const STEP: f64 = 50_000.0;
 
@@ -60,7 +62,23 @@ fn inside([area, wide]: &[PolySet; 2], [a, b]: [Pt; 2]) -> Option<Option<[f64; 2
     Some(best.filter(|[from, to]| (to - from) * a.distance(b) >= STEP))
 }
 
-/// Ends the printed lines of these parts before the edge of the board. Says how many it changed.
+/// What stays of a filled shape that comes too near to the edge, or `None` if all of it does. Empty if hardly
+/// anything is left.
+fn cut([area, wide]: &[PolySet; 2], shape: &Chain) -> Option<Vec<Pt>> {
+    let mut whole = PolySet::new();
+    whole.push(shape.flat(f64::from(CURVES)));
+    let (mut left, mut near) = (whole.clone(), whole.clone());
+    left.intersect(area);
+    near.intersect(wide);
+    if near.is_empty() || left.area() > whole.area() * 0.999 {
+        return None;
+    }
+    let size = |r: &[Pt]| ecad_poly::ring_area(r).abs();
+    let largest = left.rings().max_by(|a, b| size(a).total_cmp(&size(b)));
+    Some(largest.filter(|r| size(r) > whole.area() * LEAST).map_or(Vec::new(), |r| r.to_vec()))
+}
+
+/// Ends the printed lines and shapes of these parts before the edge of the board. Says how many it changed.
 pub fn trim_print(board: &mut Board, parts: &HashSet<NodeId>) -> Result<usize, EditError> {
     let closed = board_area(board, CURVES);
     if !closed.is_good {
@@ -70,9 +88,12 @@ pub fn trim_print(board: &mut Board, parts: &HashSet<NodeId>) -> Result<usize, E
     let printed = LayerSet::of(&[Layer::F_SILK, Layer::B_SILK]);
     let mut areas: Vec<(Nm, [PolySet; 2])> = Vec::new();
     let mut cuts: Vec<(NodeId, Option<[f64; 2]>)> = Vec::new();
+    let mut shapes: Vec<(NodeId, Vec<Pt>)> = Vec::new();
     for f in board.footprints.iter().filter(|f| parts.contains(&f.node) && !f.locked) {
         for s in f.shapes.iter().filter(|s| !(s.layers & printed).is_empty()) {
-            let Geometry::Line(a, b) = s.geometry else { continue };
+            if !matches!(s.geometry, Geometry::Line(..) | Geometry::Polygon(_)) {
+                continue;
+            }
             let margin = (s.width + edge.unwrap_or(0)) / 2 + GAP;
             let area = match areas.iter().position(|a| a.0 == margin) {
                 Some(i) => &areas[i].1,
@@ -86,10 +107,17 @@ pub fn trim_print(board: &mut Board, parts: &HashSet<NodeId>) -> Result<usize, E
                     &areas[areas.len() - 1].1
                 }
             };
-            cuts.extend(inside(area, [a, b]).map(|to| (s.node, to)));
+            match &s.geometry {
+                Geometry::Line(a, b) => cuts.extend(inside(area, [*a, *b]).map(|to| (s.node, to))),
+                Geometry::Polygon(chain) => {
+                    let own = |ring: Vec<Pt>| ring.into_iter().map(|p| f.transform.invert(p)).collect();
+                    shapes.extend(cut(area, chain).map(|ring| (s.node, own(ring))));
+                }
+                _ => {}
+            }
         }
     }
-    if cuts.is_empty() {
+    if cuts.is_empty() && shapes.is_empty() {
         return Ok(0);
     }
     board.edit("Cut print at the edge", |e| {
@@ -105,9 +133,20 @@ pub fn trim_print(board: &mut Board, parts: &HashSet<NodeId>) -> Result<usize, E
                 set_point(doc, end, along(a, b, to));
             })?;
         }
+        for (node, ring) in &shapes {
+            if ring.is_empty() {
+                e.delete(&[*node])?;
+                continue;
+            }
+            let points: Vec<String> =
+                ring.iter().map(|p| format!("(xy {} {})", format_mm(p.x), format_mm(p.y))).collect();
+            let mut done = Ok(());
+            e.change(*node, |doc| done = set_value(doc, *node, "pts", &points.join(" ")))?;
+            done?;
+        }
         Ok(())
     })?;
-    Ok(cuts.len())
+    Ok(cuts.len() + shapes.len())
 }
 
 #[cfg(test)]
@@ -138,6 +177,36 @@ mod tests {
         let Geometry::Line(a, b) = after[1] else { panic!() };
         assert_eq!((a.x, a.y, b.x), (11_000_000, 12_000_000, 11_000_000));
         assert!((150_000..170_000).contains(&b.y), "{b:?}");
+        assert_eq!(trim_print(&mut board, &all).unwrap(), 0);
+    }
+
+    /// Such as the triangle at the first pin of a radio module that hangs over the edge.
+    #[test]
+    fn filled_shapes_end_there_too() {
+        let shape = |x: f64, y: f64| {
+            let y2 = y + 1.0;
+            let x2 = x + 1.0;
+            format!(r#"(fp_poly (pts (xy {x} {y}) (xy {x2} {y}) (xy {x2} {y2}) (xy {x} {y2})) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))"#)
+        };
+        // Half in, hardly in, all in, and far out.
+        let shapes = shape(-10.5, 0.0) + &shape(-10.8, 3.0) + &shape(0.0, 0.0) + &shape(-20.0, 0.0);
+        let text = format!(
+            r#"(kicad_pcb (version 20260206) (generator "test") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+            (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))
+            (footprint "C:C" (layer "F.Cu") (at 10 10) (property "Reference" "U1" (at 0 0) (layer "F.Fab")) {shapes}))"#
+        );
+        let mut board = Board::parse(text).unwrap();
+        let all = board.footprints.iter().map(|f| f.node).collect();
+        assert_eq!(trim_print(&mut board, &all).unwrap(), 2);
+        let left: Vec<Nm> = board.footprints[0]
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.geometry {
+                Geometry::Polygon(c) => c.flat(1000.0).iter().map(|p| p.x).min(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(left, [150_000, 10_000_000, -10_000_000]);
         assert_eq!(trim_print(&mut board, &all).unwrap(), 0);
     }
 }

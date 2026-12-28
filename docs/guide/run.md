@@ -1,6 +1,6 @@
 # Run your board
 
-![The weather station running](../pictures/board-running.webp)
+![The weather station running](../pictures/station-runs.webp)
 
 **Switch the board on and try it out** (`F11`). Press its buttons, turn its knobs, pull its plug, and watch its lamps
 and displays. Sliders set what its sensors feel. There is nothing to set up.
@@ -36,7 +36,7 @@ It also lists all that you can press, plug in or set, such as `set U3.Temperatur
 
 ## Power and heat
 
-![The board in the colours of its warmth](../pictures/heat-map.webp)
+![The board in the colours of its warmth](../pictures/power-and-heat.webp)
 
 **Power and heat** (`F10`) shows how warm each chip gets, where voltage is lost, and what happens in the first
 microseconds after you plug it in. As a command: `ecad simulate board.kicad_pcb`.

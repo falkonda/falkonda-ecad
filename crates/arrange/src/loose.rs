@@ -588,7 +588,10 @@ impl Label {
             false => {
                 let normal = [(false, false, 0.0), (true, false, TURNED)];
                 let small = [(false, true, SMALLER), (true, true, SMALLER + TURNED)];
-                if small_is(&self.piece, times) { normal.into_iter().chain(small).collect() } else { normal.to_vec() }
+                let all = if small_is(&self.piece, times) { normal.into_iter().chain(small).collect() } else { normal.to_vec() };
+                // A minus that stands upright reads as a one.
+                let is_sign = self.piece.text.as_ref().is_some_and(|t| is_sign(&t.text));
+                all.into_iter().filter(|s| !(s.0 && is_sign)).collect()
             }
         };
         let near: Vec<(Rect, f64)> = {
