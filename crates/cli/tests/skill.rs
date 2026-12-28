@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SKILL: &str = include_str!("../../../.claude/skills/ecad/SKILL.md");
+const SKILL: &str = include_str!("../../../.agents/skills/ecad/SKILL.md");
 
 struct Folder(PathBuf);
 

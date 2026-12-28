@@ -1,6 +1,6 @@
 ---
 name: ecad
-description: Make, change, check and simulate circuit boards without a window, using the `ecad` command and its scripts. Use for any request to design a PCB or schematic, or to place, route, review or simulate a KiCad project.
+description: Use when somebody wants a circuit board (PCB) or a schematic designed, changed, placed, routed, checked, simulated or made ready for a factory (Gerber), or asks about a KiCad file (.kicad_sch, .kicad_pcb, .kicad_pro) or a design from Altium, Eagle, OrCAD, Allegro, PADS or EasyEDA. Works without a window through the command `ecad` of Falkonda.
 ---
 
 # Boards without a window
@@ -9,7 +9,8 @@ description: Make, change, check and simulate circuit boards without a window, u
 symbols and footprints of KiCad inside. `ecad help` lists every command and option; where it differs
 from this page, it is right.
 
-**Get it:** `command -v ecad`. The download of the app for Linux brings it as `~/.local/bin/ecad`. If it is missing, build it with Rust (about 10 minutes):
+**Get it:** `command -v ecad`. [Falkonda](https://github.com/falkonda/falkonda/releases/latest) brings it, on Linux as
+`~/.local/bin/ecad`. `ecad skill` prints this page as it fits that version. If it is missing, build it with Rust (about 10 minutes):
 
 ```sh
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
@@ -206,6 +207,15 @@ lasts from the data sheets.
 also if something is unfinished: then it says `Not finished` and ends with an error. Don't hand those over
 as done. It also names parts without an order number: set them in the schematic with
 `part("U1").set("MPN","...")`, then `update --write`. Only numbers that you know, never made up ones; name the rest.
+
+`ecad factory X.kicad_pcb` says which factories can make the board and what costs extra, `ecad drawing X.kicad_pcb drawing.pdf`
+draws sizes and assembly for them, and `ecad parts buy X.kicad_sch` adds up what the parts cost
+and what is missing. With `--ask` it asks shops over the internet: ask the person first.
+
+## A case around it
+
+`ecad step X.kicad_pcb X.step` gives the board with its parts to other CAD programs. Falkonda itself makes a case that fits,
+with openings for the plugs and a lid: `falkonda skill` tells how, if that command is there.
 
 ## Hand over
 
