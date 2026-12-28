@@ -35,6 +35,9 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
         std::fs::write(Path::new(folder).join(&file), map)?;
         println!("{file}");
     }
+    if let Some(says) = ecad_stackup::Pressing::of(&board).says() {
+        println!("{says}");
+    }
     let doubts = ecad_finish::doubts(&board, false);
     tell(&doubts);
     if variant.is_none() {

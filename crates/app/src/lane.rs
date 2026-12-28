@@ -323,7 +323,9 @@ impl Hand<'_> {
             Ask::Via if self.router.is_placing_via() => self.router.remove_via(),
             Ask::Via => {
                 let front = self.router.layer() == Some(Layer::F_CU);
-                self.router.add_via(if front { Layer::B_CU } else { Layer::F_CU });
+                let other = if front { Layer::B_CU } else { Layer::F_CU };
+                let next = self.router.layer().filter(|_| self.wish.short_vias).and_then(|l| self.router.next_for_tracks(l));
+                self.router.add_via(next.unwrap_or(other));
             }
             Ask::Layer(l) => self.router.set_layer(l),
             Ask::Flip => self.router.flip(),
