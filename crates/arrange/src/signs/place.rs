@@ -53,6 +53,9 @@ pub struct Printed {
     pub no_room: Vec<NodeId>,
     /// Parts that cover the words at their pins once they are there.
     pub covered: Vec<NodeId>,
+    /// How many parts have no word at all, as none found a place. A plus or a minus that is missing counts twice,
+    /// as something breaks without it. A row of 40 pins counts once, as nobody misses each of its words.
+    pub lost: usize,
 }
 
 /// A word that is on the board already, but has no place yet.
@@ -430,6 +433,12 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         e.delete(&[extra])?;
     }
     out.texts = new.iter().map(|n| n.1).filter(|n| placed.contains(n)).collect();
+    let is_there = |i: usize, is_pin: bool| new.iter().any(|(n, text, pad)| *n == i && pad.is_some() == is_pin && placed.contains(text));
+    let signs_lost = |i: usize| 2 * new.iter().filter(|(n, text, pad)| *n == i && pad.is_some() && !placed.contains(text)).count();
+    out.lost = (0..signs.len()).map(|i| match signs[i].is_polar {
+        true => signs_lost(i),
+        false => usize::from(!is_there(i, true) && !is_there(i, false)),
+    }).sum();
     Ok(out)
 }
 

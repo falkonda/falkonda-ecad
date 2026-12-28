@@ -10,7 +10,8 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 | `same-name` | error | Two parts with one name | none, it is the schematic's |
 | `mark-at-wrong-pin` | error | `+`, `-`, `K`, `A`, the bar of a diode or the dot of a chip at the other end | none, look at the datasheet |
 | `word-at-wrong-pin` | error for + and -, else tip | A loose text that is read for another pin than it means: `+` at a ground test point, `5V` at one with 3.3 V | Moves it to its pin, or takes it away |
-| `no-words` | tip | Connectors and buttons at which nothing is printed | Prints + and -, BAT, GND, TX, RESET and so on |
+| `half-marked` | tip | A connector with a plus and no minus, or the other way round (`signs::half_marked`) | Prints the missing sign |
+| `no-words` | tip | Connectors, buttons and LEDs at which nothing is printed | Prints + and -, BAT, GND, TX, RESET and so on |
 | `name-beside-other` | tip | A name nearer to another part with the same letters than to its own | Moves it with `ecad_arrange`'s names |
 | `no-name` | tip | Parts without a printed name, on boards where most have one | none |
 
@@ -34,7 +35,7 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 
 ## Names of parts (`crates/arrange/src/labels.rs`)
 - All names are placed together: each has up to 160 places (`choices`), and a search (`choose`) finds the best set, first with chance and then without. One after the other, the last ones ended up far away. 920 names on 15 boards of professionals, placed again: farther than 2 mm 29 before and 15 now, than 4 mm 17 and 6, nearer to another part with the same letters 44 and 12. The people who made them: 16, 0 and 30. It takes 0.1 s for a board.
-- When a new board is made smaller, each name that is hidden, far from its part or under another part, where the body covers it once the board is built, counts like 2 % more area (`astray`, and `NAMES` in `trial.rs`). Five new boards from their schematics, 275 names: under another part 25 before and 3 now, farther than 4 mm 9 and 5, nearer to another part with the same letters 20 and 16. A part that itself lies under a module on pins has its name there too (`lies_in`). Words at pins and lamps come later and are not counted.
+- When a new board is made smaller, each name that is hidden, far from its part or under another part, where the body covers it once the board is built, counts like 2 % more area (`astray`, and `NAMES` in `trial.rs`). Five new boards from their schematics, 275 names: under another part 25 before and 3 now, farther than 4 mm 9 and 5, nearer to another part with the same letters 20 and 16. A part that itself lies under a module on pins has its name there too (`lies_in`). So does a part without any word, and a missing plus or minus twice: the words are printed on a copy of each finished layout to see that (`printed` in `trial.rs`, `Printed.lost`).
 
 ## How to check
 - `cargo run --release -p ecad-arrange --example name_places -- BOARDS` measures how far names are from their parts (`KEEP=1` as they are, `TELL=1` lists the bad ones).

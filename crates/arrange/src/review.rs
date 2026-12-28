@@ -149,7 +149,7 @@ fn limits(kind: BondKind) -> Option<(f64, f64)> {
         BondKind::ClockLoad => (4.0, 12.0),
         BondKind::Sensitive => (5.0, 15.0),
         BondKind::Filter => (8.0, 25.0),
-        BondKind::Protection => (8.0, 25.0),
+        BondKind::Protection => (5.0, 20.0),
         // Works from anywhere on its supply.
         BondKind::Bulk => return None,
     })

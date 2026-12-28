@@ -8,7 +8,7 @@
 mod check;
 mod place;
 
-pub use check::{Stray, straighten, strays};
+pub use check::{Stray, half_marked, straighten, strays};
 pub use place::{Printed, print};
 
 use crate::labels::letters;

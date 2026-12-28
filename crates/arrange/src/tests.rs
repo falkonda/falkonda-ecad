@@ -1253,6 +1253,22 @@ fn a_new_board_says_what_to_connect_where() {
 }
 
 #[test]
+fn a_plus_without_its_minus_is_seen_and_completed() {
+    let mut board = sockets("");
+    assert_eq!(signs::half_marked(&board, &Roles::of(&board)), []);
+    print_words(&mut board);
+    let roles = Roles::of(&board);
+    assert_eq!(signs::half_marked(&board, &roles), []);
+    let minus = board.texts.iter().find(|t| t.text == "-").unwrap().node;
+    board.edit("Delete", |e| e.delete(&[minus])).unwrap();
+    let found = signs::half_marked(&board, &roles);
+    assert_eq!(found.iter().map(|s| (s.part, s.pins[0].1.as_str())).collect::<Vec<_>>(), [(node(&board, "J1"), "-")]);
+    board.edit("Words", |e| signs::print(e, &roles, &found).map(|_| ())).unwrap();
+    assert_eq!(signs::half_marked(&board, &roles), []);
+    assert!(from_text(&board, "-", "J1", "2") < from_text(&board, "-", "J1", "1"));
+}
+
+#[test]
 fn nothing_is_printed_where_the_schematic_says_nothing() {
     let named = sockets("").doc.write(Default::default());
     let plain = named.replace("+BATT", "Net-(J1-Pin_1)").replace("BAT_N", "Net-(J1-Pin_2)").replace("18650 Li-ion", "Conn_01x02");
@@ -1501,4 +1517,28 @@ fn a_name_does_not_hide_under_another_part() {
     let (node, by) = (r1.node, pt(10 * MM, 10 * MM) - r1.position);
     board.edit("Move", |e| e.translate(&[node], by)).unwrap();
     assert_eq!(labels::astray(&before, &board), 1.0);
+}
+
+#[test]
+fn a_new_board_has_a_long_connector_between_its_holes() {
+    let pads: String = (0..20).map(|i| format!(r#"(pad "{}" thru_hole circle (at {} 0) (size 1.7 1.7) (drill 1) (layers "*.Cu" "*.Mask") (net "S{}"))"#, i + 1, i as f64 * 2.54 - 24.13, i + 1)).collect();
+    let header = format!(
+        r#"(footprint "Connector_PinHeader_2.54mm:PinHeader_1x20" (layer "F.Cu") (at -20 5) (property "Reference" "J1" (at 0 0) (layer "F.Fab")) (property "Value" "x" (at 0 0) (layer "F.Fab"))
+        (fp_rect (start -25.9 -1.8) (end 25.9 1.8) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")) {pads})"#);
+    let hole = |i: usize| format!(
+        r#"(footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at -20 5) (property "Reference" "H{i}" (at 0 0) (layer "F.Fab")) (property "Value" "" (at 0 0) (layer "F.Fab"))
+        (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu" "*.Mask")))"#);
+    let more: String = (1..=4).map(hole).collect::<String>() + &header;
+    let size = |aspect: f64| {
+        let options = Options { count: 1, effort: 0.5, aspect, area: Some(900.0), ..Options::default() };
+        let board = heap((0.0, 0.0), false, 40, &more);
+        let found = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+        assert!(found.no_room.is_empty());
+        let (w, h) = found.outline.unwrap().size();
+        (w as f64 / 1e6, h as f64 / 1e6)
+    };
+    // The connector is 51.8 mm long, and the holes at both sides of it 3.2 mm each. A board that has to be longer
+    // than asked for is lower instead: 25 mm would be usual for this area.
+    let (width, height) = size(1.4);
+    assert!(width > 58.0 && height < 18.0, "{width} {height}");
 }

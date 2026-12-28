@@ -22,7 +22,8 @@ pub struct Trial {
     placed: Board,
     /// How many connections are not as long as the rules want them, also after shapes were laid for them.
     uneven: usize,
-    /// How many names of parts have no good place, see [`crate::labels::astray`].
+    /// How many names of parts and words at connectors, buttons and lamps have no good place on a new board, see
+    /// [`printed`].
     astray: f64,
     /// Points out of 10 for the places, see [`crate::review`].
     points: f64,
@@ -150,9 +151,12 @@ pub fn place_and_route_from(
     // The area of a smaller board to try, and how often that went wrong since the last success.
     let (mut less, mut misses, mut failed) = (None, 0, Vec::new());
     let mut spills = options.spills;
+    // Which proportions are tried. What fits depends on the parts, such as one long connector.
+    let mut shape = 0;
+    let aspects = [options.aspect, ASPECTS[2], ASPECTS[1]];
     for round in 0..if count > MANY { 1 } else { ROUNDS + SMALLER_ROUNDS } {
         let count = if count > MANY { 1 } else { options.count };
-        let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), spills, ..options.clone() };
+        let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), spills, aspect: aspects[shape % aspects.len()], ..options.clone() };
         watch.begin(if less.is_some() { "trying a smaller board" } else { "placing the parts" });
         let search = || arrange(board, roles.clone(), &options, &|_| !watch.is_stopped());
         let layouts = if first.is_empty() { compute.pool.install(search) } else { std::mem::take(&mut first) };
@@ -171,7 +175,7 @@ pub fn place_and_route_from(
             // Something else than the parts may decide how large it is.
             let is_smaller = layouts.iter().any(|l| area(l) <= 0.97 * area(&all[0].proposal));
             let mut found = match is_smaller && new <= old {
-                true => try_soon(board, layouts, Some(Race::new(HARDER.saturating_mul(all[0].steps))), compute, watch, prepare)?,
+                true => try_soon(board, Some(roles), layouts, Some(Race::new(HARDER.saturating_mul(all[0].steps))), compute, watch, prepare)?,
                 false => Vec::new(),
             };
             if is_complete(&found) && found[0].worth() <= all[0].worth() {
@@ -181,10 +185,11 @@ pub fn place_and_route_from(
             } else {
                 is_other = false;
                 misses += 1;
+                shape += 1;
                 failed.extend(less);
             }
         } else {
-            all.extend(try_soon(board, layouts, Some(Race::new(u64::MAX)), compute, watch, prepare)?);
+            all.extend(try_soon(board, Some(roles), layouts, Some(Race::new(u64::MAX)), compute, watch, prepare)?);
             best_first(&mut all);
         }
         if watch.is_stopped() {
@@ -266,7 +271,7 @@ pub fn smallest(
         layouts.retain(|l| l.no_room.is_empty() && l.outline.is_some() && area(l) <= most);
         let mut found = match layouts.is_empty() {
             true => Vec::new(),
-            false => try_soon(board, layouts, Some(Race::new(best.as_ref().map_or(u64::MAX, |b| HARDER.saturating_mul(b.steps)))), compute, watch, prepare)?,
+            false => try_soon(board, Some(roles), layouts, Some(Race::new(best.as_ref().map_or(u64::MAX, |b| HARDER.saturating_mul(b.steps)))), compute, watch, prepare)?,
         };
         found.retain(Trial::is_good);
         found.sort_by(|a, b| area(&a.proposal).total_cmp(&area(&b.proposal)));
@@ -295,14 +300,15 @@ pub fn try_out(board: &Board, layouts: Vec<Proposal>, compute: &Compute, watch: 
 pub fn try_out_with(
     board: &Board, layouts: Vec<Proposal>, compute: &Compute, watch: &Watch, prepare: Prepare,
 ) -> Result<Vec<Trial>, EditError> {
-    let mut all = try_soon(board, layouts, None, compute, watch, prepare)?;
+    let mut all = try_soon(board, None, layouts, None, compute, watch, prepare)?;
     take_time(&mut all, compute, watch)?;
     Ok(all)
 }
 
+/// `roles` are those that the layouts were made with, as a schematic says more than the board alone.
 /// With a race, layouts that are much harder to route than another one are left out.
 fn try_soon(
-    board: &Board, layouts: Vec<Proposal>, race: Option<Race>, compute: &Compute, watch: &Watch, prepare: Prepare,
+    board: &Board, roles: Option<&Roles>, layouts: Vec<Proposal>, race: Option<Race>, compute: &Compute, watch: &Watch, prepare: Prepare,
 ) -> Result<Vec<Trial>, EditError> {
     watch.begin("laying tracks");
     let one = |proposal: Proposal| {
@@ -317,8 +323,9 @@ fn try_soon(
         let own = race.as_ref().map_or_else(|| watch.part(), |r| r.part(watch));
         let routed = route_soon(&placed, &rules, &only_ways(&placed), compute, &own);
         let uneven = with_lengths(&placed, &routed)?.1;
-        let astray = crate::labels::astray(board, &placed);
-        let points = crate::review::review(&placed, Roles::of(&placed)).points();
+        let roles = roles.cloned().unwrap_or_else(|| Roles::of(&placed));
+        let astray = if area(&proposal) > 0.0 { printed(board, &placed, &roles)? } else { 0.0 };
+        let points = crate::review::review(&placed, roles).points();
         let trial = Trial { proposal, routed, placed, uneven, astray, points, steps: own.steps() };
         if let Some(race) = race.as_ref().filter(|_| trial.is_good()) {
             race.others_may(SLOWER.saturating_mul(trial.steps));
@@ -333,6 +340,19 @@ fn try_soon(
     }
     best_first(&mut all);
     Ok(all)
+}
+
+/// How much of what is printed on a new board has no good place once the words are there, which push some names
+/// away. A part without its name or word counts as one.
+fn printed(before: &Board, placed: &Board, roles: &Roles) -> Result<f64, EditError> {
+    let mut board = placed.clone();
+    let words = crate::signs::signs(&board, roles);
+    let mut lost = 0;
+    board.edit("Print words", |e| {
+        lost = crate::signs::print(e, roles, &words)?.lost;
+        Ok(())
+    })?;
+    Ok(crate::labels::astray(before, &board) + lost as f64)
 }
 
 /// Vias between ground areas tell nothing about a layout. They come at the end.
