@@ -242,6 +242,20 @@ fn off_words(f: &Finding) -> Option<String> {
     })
 }
 
+/// The pins of newer power symbols have no name, so a report would not say which supply it is.
+fn with_supply(design: &Design, name: &str) -> String {
+    let supply = || {
+        let (before, kind) = name.strip_prefix("Symbol ")?.split_once(" [")?;
+        let reference = before.split(' ').next().filter(|r| r.starts_with('#'))?;
+        if kind.matches(", ").count() != 1 {
+            return None;
+        }
+        let part = design.parts.iter().find(|p| p.reference == reference)?;
+        Some(format!("Symbol {before} [{}, {kind}", part.value))
+    };
+    supply().unwrap_or_else(|| name.to_owned())
+}
+
 /// The line that a finding has in the list: what it is about.
 fn name_of(f: &Finding) -> String {
     let names: Vec<String> = f.items.iter().map(|n| plain::item(&n.name)).collect();
@@ -301,7 +315,12 @@ impl Looked {
         let settings = Settings::of(design);
         let mut found = ecad_erc::check(design, &settings, None);
         found.retain(|f| f.severity != Severity::Ignore);
-        let found = found.into_iter().map(|f| {
+        // The check asks for a mark where power comes in. A connector says as much.
+        let comes_in = ecad_guide::pins_with_a_source(design, nets);
+        let is_clear = |i: &Involved| i.sheet.is_some_and(|s| comes_in.contains(&(s, i.at)));
+        found.retain(|f| f.kind != OnPage::PowerPinNotDriven || !f.items.iter().any(is_clear));
+        let found = found.into_iter().map(|mut f| {
+            f.items.iter_mut().for_each(|i| i.name = with_supply(design, &i.name));
             let kind = Kind::Page(f.kind);
             renamed(f, kind)
         });
@@ -441,8 +460,8 @@ fn remedy(kind: Kind) -> Option<&'static str> {
             "This input gets no signal. Join it to an output, or to a supply through a resistor."
         }
         OnPage::PowerPinNotDriven => {
-            "Nothing says where this supply comes from. Place the power symbol PWR_FLAG where power \
-             enters the board, such as at a connector."
+            "No connector, battery or regulator is on this supply. Join it to one, or place the power symbol \
+             PWR_FLAG where its power comes in."
         }
         OnPage::PinToPin => "Two pins of these types work against each other on one net.",
         OnPage::HierLabelMismatch => {

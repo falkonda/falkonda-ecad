@@ -4,7 +4,7 @@ use crate::tip::{Basis, Fix, Level, Mark, Tip};
 use ecad_geom::{Pt, Rect, format_mm, pt};
 use ecad_roles::NetKind;
 use ecad_schematic::{Component, Design, Item, Net, Nets, Node, Part, PinKind, Power, unescape};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// More tips of one kind than this say the same thing over and over.
 const MOST: usize = 200;
@@ -258,6 +258,35 @@ pub fn unfed_pins(design: &Design, nets: &Nets) -> Vec<(usize, Pt)> {
     let tips = nets.all.iter().filter_map(|n| unfed(n, nets, &places));
     let open = nets.all.iter().filter_map(is_open_pin).filter(|n| to_feed(n, nets, &places));
     tips.chain(open.map(|n| open_pin(n, &places))).filter_map(|t| t.sheet.zip(t.at)).collect()
+}
+
+/// The pins on nets that power comes in on, by sheet and place: those with a connector or a battery, also
+/// behind a fuse, a coil or a switch. The electrical check asks for a mark there, though anybody sees it.
+pub fn pins_with_a_source(design: &Design, nets: &Nets) -> HashSet<(usize, Pt)> {
+    let is = |n: &Node, stems: &[&str]| stems.iter().any(|s| is_stem(&n.reference, s));
+    let mut from: HashSet<usize> = HashSet::new();
+    let mut new: Vec<usize> = Vec::new();
+    let mut through: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, net) in nets.all.iter().enumerate() {
+        if net.nodes.iter().any(|n| !n.no_connect && is(n, &["J", "P", "CN", "BT"])) {
+            new.push(i);
+        }
+        for n in net.nodes.iter().filter(|n| is(n, &["F", "FB", "L", "SW"])) {
+            through.entry(&n.reference).or_default().push(i);
+        }
+    }
+    while let Some(i) = new.pop() {
+        if from.insert(i) {
+            let parts = nets.all[i].nodes.iter().filter_map(|n| through.get(n.reference.as_str()));
+            new.extend(parts.flatten());
+        }
+    }
+    let pins = from.into_iter().flat_map(|i| &nets.all[i].items).filter_map(|(sheet, item)| {
+        let Item::Pin { part, pin } = *item else { return None };
+        let mut pins = design.pins(&design.parts[part as usize]).into_iter();
+        Some((*sheet, pins.find(|p| p.index == pin as usize)?.at))
+    });
+    pins.collect()
 }
 
 /// Parts of several symbols, such as an amplifier, whose power pins are one that is not on any page. Nothing on

@@ -121,6 +121,15 @@ fn a_supply_that_nothing_feeds_gets_a_connector() {
     p.clicks(76.2, 76.2);
     p.app.run(Command::Around);
     p.waits_for_the_helper();
+    let asks = |p: &mut Person| {
+        p.hears_of_mistakes();
+        let found = p.app.checks.found().unwrap();
+        found.iter().filter(|f| format!("{:?}", f.kind).contains("PowerPinNotDriven")).count()
+    };
+    assert!(asks(&mut p) > 0);
+    let names = p.app.checks.found().unwrap().iter().flat_map(|f| f.items.clone());
+    let names: Vec<String> = names.map(|i| i.name).filter(|n| n.starts_with("Symbol #")).collect();
+    assert!(names.iter().all(|n| n.contains("[GND, ") || n.contains("[VCC, ") || n.contains("[+")), "{names:?}");
     p.app.run(Command::Feed);
     p.waits_for_the_helper();
     let to = |p: &Person, chip| ["1", "2"].iter().any(|n| p.joined(("J1", n), (chip, "1")));
@@ -130,6 +139,8 @@ fn a_supply_that_nothing_feeds_gets_a_connector() {
     p.app.run(Command::Feed);
     p.waits_for_the_helper();
     assert_eq!(p.parts().len(), count, "it is fed now");
+    // What the app has drawn itself is no mistake.
+    assert_eq!(asks(&mut p), 0);
 }
 
 #[test]

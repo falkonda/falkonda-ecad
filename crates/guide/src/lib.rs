@@ -18,7 +18,7 @@ pub use course::{Ask, Course, Do, Gap, Goal, Task, course, courses};
 pub use figure::{Figure, Mark as Drawn, Pencil, Side};
 pub use lesson::{Block, Lesson, lesson, lessons};
 pub use on_board::is_outside;
-pub use on_page::{is_open_pin, unfed_pins};
+pub use on_page::{is_open_pin, pins_with_a_source, unfed_pins};
 pub use path::{Act, Next, Path, Stage, State, Step};
 pub use room::{TooSmall, common_size, too_small};
 pub use tip::{Basis, Change, Fix, Level, Mark, Shape, Tip};
