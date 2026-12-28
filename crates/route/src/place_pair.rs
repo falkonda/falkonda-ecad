@@ -397,7 +397,7 @@ impl PairPlacer {
             tidy(world, self.node, &mut self.trace);
             return true;
         }
-        if self.is_clear(world, &self.trace, kinds) {
+        if !self.is_guided() && self.is_clear(world, &self.trace, kinds) {
             tidy(world, self.node, &mut self.trace);
             return true;
         }
@@ -421,7 +421,7 @@ impl PairPlacer {
             let is_own = a.net() == b.net() && a.net() == self.nets[P];
             is_own.then(|| world.clearance(a, &other, &Search::default()))
         };
-        find(&Wide { world, node: self.node, filter: &counts, clearance: &clearance, pair })
+        find(&Wide { world, node: self.node, filter: &counts, clearance: &clearance, pair, guide: self.settings.guide.as_deref() })
     }
 
     fn walk_wide(&mut self, world: &World, kinds: Kinds) -> Option<Pair> {
@@ -729,6 +729,10 @@ impl Legs for PairPlacer {
 }
 
 impl Lay for PairPlacer {
+    fn is_guided(&self) -> bool {
+        self.settings.guide.is_some()
+    }
+
     fn is_pair(&self) -> bool {
         true
     }

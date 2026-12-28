@@ -53,9 +53,11 @@ impl Placer {
     pub fn find_way(&mut self, world: &mut World, to: Pt, target: Option<ItemId>) -> bool {
         self.rest(world);
         let (rest, since) = (self.clone(), world.next_node());
-        self.go_to(world, to, target);
-        if self.ends().1 == to {
-            return true;
+        if self.settings.guide.is_none() {
+            self.go_to(world, to, target);
+            if self.ends().1 == to {
+                return true;
+            }
         }
         let port = |at| [Port { at, dir: Dir::NONE, cost: 0 }];
         let (from, into) = (port(rest.ends().0), port(to));
@@ -125,13 +127,22 @@ impl Placer {
         let node = self.current();
         let line = Line { via: None, ..self.trace() };
         let search = Search { limit: None, ..Search::any(kinds) };
-        let places = from.iter().chain(into).map(|p| p.at);
+        let guide = self.settings.guide.as_deref();
+        let drawn = guide.map_or(&[][..], |g| g.points()).iter().copied();
+        let places = from.iter().chain(into).map(|p| p.at).chain(drawn);
         let margin = margin.max(8 * line.width);
         let fineness = Fineness { finest: line.width / FINE, most, margin, run: line.width / 2 };
-        let maze = Maze::new(world, node, search, &line, places, fineness);
+        let mut maze = Maze::new(world, node, search, &line, places, fineness);
+        if let Some(guide) = guide {
+            maze.follow(guide);
+        }
         let path = maze.find(from, into, to)?;
         let end = path.end?;
         let mut way = line.along(path.chain);
+        if guide.is_some() {
+            // Shorter is not what was asked for.
+            return Some((path.start, end, way.chain));
+        }
         let effort = Effort { merge: true, ..Effort::default() };
         let counts = |_: ItemId, t: &Thing| t.kind().any_of(kinds);
         let mut optimizer = Optimizer::new(world, node, effort);

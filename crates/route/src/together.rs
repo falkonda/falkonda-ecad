@@ -5,6 +5,7 @@
 //! it does not matter which one comes first. Routers for chips call this negotiation.
 
 use crate::chain::Chain;
+use crate::guide::Guide;
 use crate::item::Kinds;
 use crate::line::Line;
 use crate::maze::{Fineness, Links, Maze, Port};
@@ -23,6 +24,8 @@ pub struct Together<'a> {
     pub pitch: Nm,
     /// When to give up.
     pub until: Instant,
+    /// What a person has drawn, to go along it.
+    pub guide: Option<&'a Guide>,
 }
 
 /// A way of one line: which of its starts and ends it connects.
@@ -45,10 +48,11 @@ impl Together<'_> {
         /// How many steps a side of the grid may have.
         const MOST: Nm = 400;
         let width = self.lines[0].width;
-        let all: Vec<Pt> = ports.iter().flatten().flatten().map(|p| p.at).collect();
+        let drawn = self.guide.map_or(&[][..], |g| g.points()).iter().copied();
+        let all: Vec<Pt> = ports.iter().flatten().flatten().map(|p| p.at).chain(drawn).collect();
         let fineness = Fineness {
             finest: self.pitch / Together::FINE,
-            most: MOST,
+            most: if self.guide.is_some() { 2 * MOST } else { MOST },
             margin: 6 * self.pitch,
             run: width / 2,
         };
@@ -62,6 +66,11 @@ impl Together<'_> {
         let size = mazes[0].size();
         let step = i64::from(mazes[0].step());
         let reach = self.pitch - 20;
+        let wide = self.pitch * self.lines.len() as Nm;
+        let guide = self.guide.map(|g| {
+            let [_, all] = g.for_width(wide).extra(mazes[0].squares());
+            all
+        });
 
         let mut ways: Vec<Option<Tie>> = vec![None; ports.len()];
         let mut near: Vec<Vec<usize>> = vec![Vec::new(); ports.len()];
@@ -91,6 +100,9 @@ impl Together<'_> {
                             (_, true) => u32::MAX,
                             _ => t.saturating_mul(price).saturating_add(h).min(MOST_EXTRA),
                         };
+                    }
+                    if let Some(guide) = &guide {
+                        extra.iter_mut().zip(guide).for_each(|(e, &g)| *e = e.saturating_add(g));
                     }
                     mazes[i].set_extra(&extra);
                     let to = ports[i][1].first()?.at;

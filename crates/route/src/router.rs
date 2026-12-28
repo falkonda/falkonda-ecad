@@ -2,7 +2,7 @@
 //! Runs one drag or one new track at a time on a board.
 
 use crate::bundle::Bundle;
-use crate::carry::{Carry, Pose};
+use crate::carry::{Carry, Missing, Pose};
 use crate::changes::Changes;
 use crate::drag::{Drag, Dragger, Moved};
 use crate::joints::place_of;
@@ -334,11 +334,13 @@ impl<'a> Router<'a> {
                 }
             });
             match anchors {
-                [Some(a), Some(b)] => all.push((a.0, a.1, [a.2, b.2])),
+                [Some(a), Some(b)] => {
+                    all.push(Missing { net: a.0, near: a.1, ends: [a.2, b.2], width: None });
+                }
                 _ => unknown.push(i),
             }
         }
-        carry.join(&mut self.world, &all, patience);
+        carry.join(&mut self.world, &all, None, patience);
         unknown
     }
 
