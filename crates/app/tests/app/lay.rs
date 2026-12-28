@@ -149,6 +149,32 @@ fn a_board_with_tracks_stays_until_another_is_picked() {
     assert_eq!(text(&p), mine);
 }
 
+/// A part that came from the schematic later still stands beside the board. That one is nothing to stay
+/// with, and if it is too small for all, one that is large enough takes its place.
+#[test]
+fn a_board_that_lacks_a_part_gives_way() {
+    use ecad_app::document::Document;
+    let edge = r#"(gr_rect (start 7.6 28.8) (end 12.4 31.2) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))"#;
+    let track = r#"(segment (start 9 30) (end 10 30) (width 0.2) (layer "B.Cu") (net "A") (uuid "00000000-0000-0000-0000-000000000001"))"#;
+    let text = format!("{}{edge}{track})", &PAIR[..PAIR.len() - 1]);
+    let board = ecad_board::Board::parse(&text).unwrap();
+    let mut p = Person::at(Document::new("small.kicad_pcb".into(), board));
+    p.app.run(Command::Arrange);
+    p.waits_until("all is known", |p| p.app.layouts_wait() == Some((false, true)));
+    let area = ecad_shape::closed::board_area(&p.doc().board, 10_000).area;
+    let pads = p.doc().board.footprints.iter().flat_map(|f| &f.pads);
+    assert!(pads.into_iter().all(|q| area.contains(q.position)), "{:?}", p.app.layout_words());
+    assert!(area.bounds().size().1 > 2_400_000, "{:?}", p.app.layout_words());
+
+    // The old one is one click away, and in view.
+    p.command('z');
+    p.wait(2.0);
+    assert_eq!(p.app.layouts_wait(), Some((true, true)));
+    let at = p.app.camera.to_screen([10e6, 30e6]);
+    let [w, h] = p.app.camera.size();
+    assert!(at[0] > 0.0 && at[0] < w && at[1] > 0.0 && at[1] < h, "{at:?}");
+}
+
 /// The first layouts are there soon, and smaller ones follow. What somebody picks meanwhile stays.
 #[test]
 fn a_new_board_gets_smaller_while_one_looks() {

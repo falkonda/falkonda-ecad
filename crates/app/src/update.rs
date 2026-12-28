@@ -112,6 +112,8 @@ fn rows(report: &Report) -> Vec<Row> {
         .filter(|c| matches!(c.what, Added { .. }))
         .map(|c| c.reference.as_str())
         .collect();
+    let is_other = |c: &&Change| matches!(c.what, Replaced { .. });
+    let other: BTreeSet<&str> = report.changes.iter().filter(is_other).map(|c| c.reference.as_str()).collect();
     let mut folds = Folds::default();
     for change in &report.changes {
         let r = &change.reference;
@@ -124,7 +126,16 @@ fn rows(report: &Report) -> Vec<Row> {
         match &change.what {
             Added { .. } => fold(0, r.clone()),
             Removed => fold(1, r.clone()),
-            Replaced { .. } => fold(2, r.clone()),
+            Replaced { from, to } => {
+                // The library is only worth a word if it is the difference.
+                let short = |s: &str| s.rsplit(':').next().unwrap_or(s).to_owned();
+                let (old, new) = match (short(from), short(to)) {
+                    (a, b) if a == b => (from.clone(), to.clone()),
+                    both => both,
+                };
+                let what = format!("Another footprint for {PARTS}\n{new} instead of {old}");
+                folds.add(Weight::Change, 2, what, r.clone());
+            }
             // A value or a number of its own for each.
             Reference { .. } => folds.add(Weight::Change, 3, change.to_string(), String::new()),
             Value { .. } => fold(4, r.clone()),
@@ -155,6 +166,8 @@ fn rows(report: &Report) -> Vec<Row> {
             Rewired { item, from, to } => {
                 folds.add(Weight::Change, 6, rewired(from, to), format!("a {item}"));
             }
+            // It has these from the schematic, as a new one has.
+            _ if other.contains(r.as_str()) => {}
             _ => {
                 let what = format!("Bring fields and links to symbols up to date: {PARTS}");
                 folds.add(Weight::Change, 8, what, r.clone());
@@ -184,8 +197,8 @@ fn is_loose(net: &str) -> bool {
 }
 
 fn rewired(from: &str, to: &str) -> String {
-    let shown = ecad_sexpr::markup::unescape;
-    match (from.is_empty(), to.is_empty()) {
+    let shown = |net| ecad_sexpr::markup::unescape(&crate::facts::connected(net));
+    match (is_loose(from), is_loose(to)) {
         (true, _) => format!("Connect to {}\n{PARTS}", shown(to)),
         (_, true) => format!("Disconnect from {}\n{PARTS}", shown(from)),
         _ => format!("Move from {} to {}\n{PARTS}", shown(from), shown(to)),
@@ -265,6 +278,8 @@ impl App {
         self.number_for_board();
         let own = self.own_parts.clone();
         let Some((board, schematic)) = self.board_and_schematic() else { return };
+        let options = Options::default();
+        let options = schematic.pages.as_ref().map_or(options, |p| options.for_design(&p.design));
         let folder: PathBuf = board.path.parent().map(Path::to_owned).unwrap_or_default();
         let is_new = board.board.footprints.is_empty();
         let components = schematic.components();
@@ -275,7 +290,7 @@ impl App {
             return;
         }
         let Some((board, _)) = self.board_and_schematic() else { return };
-        let (report, options) = (Report::default(), Options::default());
+        let report = Report::default();
         let rows = Vec::new();
         let mut review = Review { report, options, components, variants, libraries, rows };
         match review.look(board) {
@@ -359,21 +374,22 @@ impl App {
         if is_new {
             self.choose_layers_for_new();
         }
-        if self.has_selection() {
-            self.zoom_to_selection();
+        if let Some(doc) = self.doc.as_ref().filter(|d| !d.selection.is_empty()) {
+            // With the board beside them, which is where they have to go.
+            self.zoom_to(doc.outline().union(doc.bounds_of(&doc.selection)));
         }
         let undo = self.keys_for(Command::Undo);
+        let arrange = self.keys_for(Command::Arrange);
         let words = match report.added.len() {
             0 => match &rows(&report)[..] {
                 [] => "The board is up to date".to_owned(),
-                [one] => format!("{}. {undo} takes it back", one.text),
+                // Where it needs a second line, the first one alone says too little.
+                [one] if one.detail.is_empty() => format!("{}. {undo} takes it back", one.text),
+                [_] => format!("1 change came over. {undo} takes it back"),
                 all => format!("{} changes came over. {undo} takes them back", all.len()),
             },
-            1 => "The new part is selected. M picks it up".to_owned(),
-            n => {
-                let keys = self.keys_for(Command::Arrange);
-                format!("The {n} new parts are selected. {keys} finds places for them")
-            }
+            1 => format!("The new part is selected. {arrange} finds a place for it, M picks it up"),
+            n => format!("The {n} new parts are selected. {arrange} finds places for them"),
         };
         self.tell(words, false);
     }
@@ -392,8 +408,8 @@ impl App {
         }
         let w = 640.0f32.min(window.w - 24.0);
         let tall: f32 = review.rows.iter().map(Row::height).sum();
-        let list = tall.max(ROW).min((window.h - 318.0).max(ROW));
-        let h = 72.0 + list + 14.0 + 4.0 * 28.0 + 70.0;
+        let list = tall.max(ROW).min((window.h - 346.0).max(ROW));
+        let h = 72.0 + list + 14.0 + 5.0 * 28.0 + 70.0;
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         self.ui.panel(area);
         let mut rest = area.inset(24.0, 18.0);
@@ -443,7 +459,8 @@ impl App {
         let o = &mut review.options;
         for (label, on) in [
             ("Change footprints where the schematic names another one", &mut o.replace_footprints),
-            ("Remove parts that are not in the schematic", &mut o.delete_extra),
+            ("Remove parts that were deleted from the schematic", &mut o.follow),
+            ("Also remove parts that were never in the schematic", &mut o.delete_extra),
             ("Also change locked parts", &mut o.override_locks),
         ] {
             if self.ui.check(label, rest.cut_top(28.0), label, *on) {
@@ -525,5 +542,18 @@ impl App {
         if go {
             self.update_board();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nets_that_nobody_named_are_told_in_plain_words() {
+        let words = |from, to| rewired(from, to).split('\n').next().unwrap().to_owned();
+        assert_eq!(words("Net-(D1-A)", "unconnected-(D1-A-Pad2)"), "Disconnect from D1 pin A");
+        assert_eq!(words("unconnected-(D1-A-Pad2)", "/OUT"), "Connect to OUT");
+        assert_eq!(words("Net-(D1-A)", "Net-(J1-Pin_1)"), "Move from D1 pin A to J1 pin 1");
     }
 }

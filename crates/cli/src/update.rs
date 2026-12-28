@@ -12,6 +12,7 @@ pub fn run(schematic: &str, board: &str, words: &[&str]) -> crate::Outcome {
     for &word in words {
         match word {
             "--write" => write = true,
+            "--as-kicad" => options.follow = false,
             "--by-reference" => options.by_reference = true,
             "--keep-footprints" => options.replace_footprints = false,
             "--delete-extra" => options.delete_extra = true,
@@ -25,6 +26,7 @@ pub fn run(schematic: &str, board: &str, words: &[&str]) -> crate::Outcome {
     let mut board = if new { Board::open_as(path, BLANK)? } else { Board::open(path)? };
     let libraries = Libraries::for_project(path.parent().unwrap_or(Path::new("")));
     libraries.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
+    let options = options.for_design(&design);
     let components = design.components(&Nets::new(&design), Audience::Board);
     let variants = design.variants();
     let start = Instant::now();
