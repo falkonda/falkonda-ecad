@@ -9,6 +9,7 @@ Falkonda for circuit boards has learned a lot since 0.1.1. The main app is now [
 - **Smaller boards with parts on both sides** are offered beside the usual ones.
 - **Rules of a board set by hand:** widths, gaps, vias and net classes, with the limits of four factories.
 - **Power connected, unused pins marked** and what a chip needs drawn, in one click each.
+- **Parts to buy:** what a design costs and who has the parts, from a shop's price list or with your own key for Farnell and TME.
 - **Simulation** tells which parts are beyond their limits, and how far each voltage can be off.
 
 **Better**
