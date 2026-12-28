@@ -4,7 +4,7 @@
 
 mod curve;
 mod cut;
-mod file;
+pub(crate) mod file;
 mod knots;
 mod placement;
 mod plain;

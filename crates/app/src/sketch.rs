@@ -51,6 +51,7 @@ impl Tool {
                 | Polygon
                 | Outline
                 | Zone
+                | ViaArea
                 | BoardText
         )
     }
@@ -72,6 +73,7 @@ impl Tool {
             Tool::Polygon => "Draw a filled shape",
             Tool::Outline => "Draw the board's outline",
             Tool::Zone => "Fill an area with copper",
+            Tool::ViaArea => "Allow short vias here",
             Tool::BoardText => "Write a text",
             _ => "Draw a line",
         }
@@ -110,7 +112,7 @@ fn items(tool: Tool, corners: &[Pt], layer: Layer, priority: u32) -> Vec<String>
     let points = || all.iter().map(|p| format!("(xy {})", xy(*p))).collect::<Vec<_>>().join(" ");
     match (tool, all.as_slice()) {
         (_, [] | [_]) => Vec::new(),
-        (Tool::Rectangle, &[a, b]) if a.x != b.x && a.y != b.y => {
+        (Tool::Rectangle | Tool::ViaArea, &[a, b]) if a.x != b.x && a.y != b.y => {
             vec![format!("(gr_rect (start {}) (end {}) {}", xy(a), xy(b), end("(fill none)"))]
         }
         (Tool::Circle, &[a, b]) => {
@@ -242,7 +244,7 @@ impl Sketch {
         let far = |a: Pt, b: Pt| (b.x as f64 - a.x as f64).hypot(b.y as f64 - a.y as f64);
         Some(match tool {
             Tool::Outline => self.shape_size(unit)?,
-            Tool::Rectangle => {
+            Tool::Rectangle | Tool::ViaArea => {
                 let side = |a: i32, b: i32| unit.length((a as f64 - b as f64).abs());
                 format!("{} × {}", side(at.x, first.x), side(at.y, first.y))
             }
@@ -495,6 +497,11 @@ impl App {
             return self.take_shape();
         }
         let (tool, layer, net) = (d.tool, s.layer, s.net.clone());
+        if tool == Tool::ViaArea {
+            let area = Rect::of(s.corners.iter().copied());
+            self.drop_tool();
+            return self.allow_short_vias_in(area);
+        }
         let few = matches!(tool, Tool::Polygon | Tool::Zone) && s.corners.len() < 3;
         let (priority, raised) = match tool {
             Tool::Zone if !few => priorities(doc, &s.corners, layer),
@@ -629,12 +636,13 @@ impl App {
             (Tool::Arc, true) if s.corners.len() == 1 => "Click where it ends",
             (Tool::Arc, true) => "Click where it goes through",
             (Tool::Rectangle, false) => "Rectangle   Click on a corner",
+            (Tool::ViaArea, false) => "Where vias may end inside the board   Click on a corner of the area",
             (Tool::Circle, false) => "Circle   Click on the middle",
             (Tool::Circle, true) => "Click on its edge",
             (Tool::Polygon, false) => "Filled shape   Click on the first corner",
             (Tool::Polygon | Tool::Zone, true) => "Click for a corner, double click ends",
             (Tool::Outline, false) => "Board edge   Type its size, or pull it open",
-            (Tool::Rectangle | Tool::Outline, true) => {
+            (Tool::Rectangle | Tool::Outline | Tool::ViaArea, true) => {
                 "Click on the corner across, Shift for a square"
             }
             (Tool::BoardText, false) => "Text   Click where it goes",
@@ -649,7 +657,8 @@ impl App {
             Tool::Zone => format!(" for {}", crate::facts::connected(&ecad_schematic::unescape(&s.net))),
             _ => String::new(),
         };
-        Some(format!("{size}{what}   On {layer}{net}"))
+        let on = if d.tool == Tool::ViaArea { String::new() } else { format!("   On {layer}{net}") };
+        Some(format!("{size}{what}{on}"))
     }
 }
 
@@ -660,7 +669,7 @@ fn straight(from: Pt, to: Pt, tool: Tool) -> Pt {
     let (w, h) = (dx.abs(), dy.abs());
     let long = w.max(h);
     let along = |d: i64| (if d < 0 { -long } else { long }) as i32;
-    let square = matches!(tool, Tool::Rectangle | Tool::Outline);
+    let square = matches!(tool, Tool::Rectangle | Tool::Outline | Tool::ViaArea);
     if square || 2 * w.min(h) > long {
         from + pt(along(dx), along(dy))
     } else if w > h {

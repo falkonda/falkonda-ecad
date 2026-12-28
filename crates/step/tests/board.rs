@@ -1,0 +1,99 @@
+use ecad_board::Board;
+use ecad_library::Places;
+use ecad_solid::Fineness;
+use ecad_space::{Finder, Shelf, Space};
+use ecad_step::{Options, Written, write};
+
+/// 40 by 20 mm with rounded corners, a round opening, a slot of a pad and a via.
+const BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "x")
+  (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  SETUP
+  (net 0 "")
+  (gr_line (start 102 100) (end 138 100) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+  (gr_arc (start 138 100) (mid 139.414214 100.585786) (end 140 102) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+  (gr_line (start 140 102) (end 140 120) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+  (gr_line (start 140 120) (end 100 120) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+  (gr_line (start 100 120) (end 100 102) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+  (gr_arc (start 100 102) (mid 100.585786 100.585786) (end 102 100) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+  (gr_circle (center 110 110) (end 113 110) (stroke (width 0.1) (type solid)) (fill none) (layer "Edge.Cuts"))
+  (footprint "Resistor_SMD:R_0805_2012Metric" (layer "F.Cu") (at 125 105 90)
+    (property "Reference" "R1" (at 0 0) (layer "F.Fab")) (property "Value" "10 kΩ" (at 0 0) (layer "F.Fab"))
+    (pad "1" smd rect (at -1 0 90) (size 1 1.4) (layers "F.Cu"))
+    (pad "2" smd rect (at 1 0 90) (size 1 1.4) (layers "F.Cu"))
+    (model "${KICAD9_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0805_2012Metric.step"
+      (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))))
+  (footprint "x:Slot" (layer "B.Cu") (at 130 115)
+    (property "Reference" "J1" (at 0 0) (layer "B.Fab"))
+    (pad "1" thru_hole oval (at 0 0) (size 5 3) (drill oval 3 1) (layers "*.Cu")))
+  (via (at 120 115) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 0)))"#;
+
+fn board(setup: &str) -> Board {
+    Board::parse(BOARD.replace("SETUP", setup)).unwrap()
+}
+
+fn written(board: &Board, o: Options) -> (Written, Space) {
+    let mut finder = Finder::new(Places::default());
+    let space = Space::new(board, &mut finder);
+    let mut shelf = Shelf::new(None, ecad_compute::Compute::new(Default::default()), || {});
+    shelf.fetch(board, &space);
+    shelf.finish();
+    (write(board, &space, &shelf, "a", "2026-12-28T10:00:00", o), space)
+}
+
+fn count(text: &str, what: &str) -> usize {
+    text.matches(what).count()
+}
+
+/// Volume by the triangles that the kernel cuts it into. Which side is outside is told by the normals.
+fn volume(solid: &ecad_solid::Solid) -> f64 {
+    let mut sum = 0.0;
+    for p in &solid.pieces {
+        for t in &p.triangles {
+            let [a, b, c] = t.map(|i| p.points[i as usize].map(f64::from));
+            let (u, v) = ([0, 1, 2].map(|i| b[i] - a[i]), [0, 1, 2].map(|i| c[i] - a[i]));
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+            sum += dot(a, n) * dot(n, p.normals[t[0] as usize].map(f64::from)).signum();
+        }
+    }
+    sum / 6.0
+}
+
+#[test]
+fn the_board_is_exact() {
+    let board = board("");
+    let (w, _) = written(&board, Options { parts: false, ..Options::default() });
+    assert!(w.has_outline && !w.from_origin && w.parts == 0);
+    // Two corners, the opening, and the two ends of the slot. The via is left out.
+    assert_eq!(count(&w.text, "=CYLINDRICAL_SURFACE("), 5);
+    // Above, below, four sides and two of the slot.
+    assert_eq!(count(&w.text, "=PLANE("), 8);
+    let solid = ecad_solid::read("a.step", w.text.as_bytes(), Fineness { distance: 0.001, angle: 0.05 }).unwrap();
+    assert!(solid.warnings.is_empty(), "{:?}", solid.warnings);
+    assert_eq!(solid.bounds(), Some([[-20.0, -10.0, -0.8], [20.0, 10.0, 0.8]]));
+    let pi = std::f64::consts::PI;
+    let area = 800.0 - 2.0 * (4.0 - pi) - 9.0 * pi - (2.0 + pi / 4.0);
+    assert!((volume(&solid) / 1.6 - area).abs() < 0.05, "{} {area}", volume(&solid) / 1.6);
+
+    let (w, _) = written(&board, Options { parts: false, vias: true, ..Options::default() });
+    assert_eq!(count(&w.text, "=CYLINDRICAL_SURFACE("), 6);
+}
+
+#[test]
+fn parts_stand_where_they_belong() {
+    let board = board("(setup (aux_axis_origin 100 120))");
+    let (w, space) = written(&board, Options::default());
+    assert!(w.from_origin && w.parts >= 1, "{:?}", w.says());
+    assert!(w.text.contains("'R1 10 k\\X2\\03A9\\X0\\'"));
+    let solid = ecad_solid::read("a.step", w.text.as_bytes(), Fineness::default()).unwrap();
+    assert!(solid.warnings.is_empty(), "{:?}", solid.warnings);
+    let [min, max] = solid.bounds().unwrap();
+    assert_eq!([min[0], min[1], max[0], max[1]], [0.0, 0.0, 40.0, 20.0]);
+    // The resistor stands on the board, turned by a quarter.
+    let above: Vec<[f32; 3]> = solid.pieces.iter().flat_map(|p| &p.points).filter(|p| p[2] > 0.85 && p[0] < 28.0).copied().collect();
+    let reach = |k: usize| above.iter().map(|p| p[k]).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
+    let ((x0, x1), (y0, y1)) = (reach(0), reach(1));
+    assert!((x0 + x1 - 50.0).abs() < 0.1 && (y0 + y1 - 30.0).abs() < 0.1, "{x0} {x1} {y0} {y1}");
+    assert!(y1 - y0 > 1.8 && x1 - x0 < 1.6 && max[2] < 0.8 + space.stack.thickness);
+}

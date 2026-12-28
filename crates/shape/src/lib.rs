@@ -22,7 +22,7 @@ pub use line::{Round, crossing, nearest_points, nearest_to, side_by_side};
 pub use machining::Machining;
 pub use places::Places;
 pub use push::push_off_line;
-pub use stack::{Level, Stack};
+pub use stack::{Level, MOST_FOR_LASER, Stack};
 pub use tree::Tree;
 
 use ecad_geom::{Angle, Nm, Pt, Rect, pt};
