@@ -352,7 +352,9 @@ fn printed(before: &Board, placed: &Board, roles: &Roles) -> Result<f64, EditErr
         lost = crate::signs::print(e, roles, &words)?.lost;
         Ok(())
     })?;
-    Ok(crate::labels::astray(before, &board) + lost as f64)
+    // A plus at the wrong pin is worse than none.
+    let wrong = crate::signs::strays(&board, roles).iter().filter(|s| s.is_sign).count();
+    Ok(crate::labels::astray(before, &board) + (lost + 5 * wrong) as f64)
 }
 
 /// Vias between ground areas tell nothing about a layout. They come at the end.
