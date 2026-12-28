@@ -20,6 +20,30 @@ Sensor:BME280	3-in-1 sensor, humidity, pressure, temperature, I2C and SPI interf
 
 Compare a new part with its data sheet before you order. `ecad parts read SHEET.pdf --look` lists what to look at.
 
+## Buy the parts
+
+*Make → Parts to buy* lists every part with what it costs and who has it, for as many boards as you like.
+
+1. **Order numbers.** A shop needs the number of the maker, such as `RC0603FR-0710KL`. *Fill in order numbers*
+   gives one to all plain resistors and capacitors. For other parts, the buttons beside *Look at* search the
+   shops; copy the number into *Order number*. All of them go into your schematic.
+2. **Prices**, in one of two ways:
+   - *Save the list*, upload it at DigiKey, Mouser, LCSC or any other shop, and drop the file that you get there on
+     the window. No account is needed in Falkonda.
+   - *Connect a shop*: Farnell (with Newark and element14) and TME answer with a free key of your own. Then *Ask
+     the shops* is enough. Only order numbers are sent, and only when you press it. The key stays on your computer.
+3. **At home**: say how many you have, and only the rest is bought.
+
+Falkonda takes the cheapest offer that has enough in stock. Click another one to take that, or choose *All from*
+one shop to pay shipping once. Everything works without a network, with the prices that came last.
+
+```text
+$ ecad parts buy board.kicad_sch --boards 5 --fill --list order.csv
+$ ecad parts buy board.kicad_sch --boards 5 --prices from-the-shop.xlsx
+```
+
+Prices change, and what fits on paper may be sold out: look at the cart before you pay.
+
 ## Share your own
 
 *Schematic → Your parts and packs* loads packs of others and makes one of yours. Your projects keep a copy of the

@@ -20,6 +20,7 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad live BOARD STEP...` | run the board |
 | `ecad draw FILE PICTURE.png` | a picture of a board or a page |
 | `ecad fab BOARD FOLDER` | files for the factory |
+| `ecad parts buy SCHEMATIC` | what the parts cost and who has them, and a list to order by |
 | `ecad notices` | whose work is in Falkonda, and the licences |
 
 Many commands take `--try`, which changes nothing and only tells you what would happen.
