@@ -72,6 +72,10 @@ next layer* in the panel beside the track. Falkonda takes a laser or a drilled h
 more. The page with the files for the board house says how often the board has to be pressed for it, and which holes
 nobody could make.
 
+The autorouter takes such vias by itself, but only for connections that have no room for one through the whole board. It
+then says how many there are, for which connections, and what the board house has to do for them. *What I want of the
+tracks* has the choice: never, at most so many, only at some parts, or only in an area.
+
 ## Why is it like this?
 
 ![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-it-is-there.webp)
