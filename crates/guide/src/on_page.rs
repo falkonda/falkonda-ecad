@@ -182,11 +182,16 @@ fn unfed(net: &Net, nets: &Nets, places: &Places) -> Option<Tip> {
         // It is not used, or an open pin, which says more.
         return None;
     }
+    // Of several supply pins on top of each other, symbols say that all but the first are passive.
+    let is_twin = |n: &Node| {
+        let is_same = |t: &Node| t.kind == PinKind::PowerIn && t.reference == n.reference && t.name == n.name;
+        n.kind == PinKind::Passive && net.nodes.iter().any(is_same)
+    };
     // Anything but a capacitor or resistor may bring power in: a connector, a battery, a coil.
     let is_kind = |n: &Node, stem| is_stem(&n.reference, stem);
     let gives = |n: &Node| {
         let only_helps = is_kind(n, "C") || is_kind(n, "R");
-        n.kind == PinKind::PowerOut || (n.kind != PinKind::PowerIn && !only_helps)
+        n.kind == PinKind::PowerOut || (n.kind != PinKind::PowerIn && !only_helps && !is_twin(n))
     };
     if places.is_flagged(net) || net.nodes.iter().any(gives) {
         return None;
@@ -314,18 +319,19 @@ fn unnamed(design: &Design) -> Vec<Tip> {
 /// Resistors and the like that nobody has given a value. Nobody can buy them, so the page is not done.
 fn without_value(design: &Design) -> Vec<Tip> {
     let lacks = |part: &&ecad_schematic::Part| {
-        let known = [("R", "resistor"), ("C", "capacitor"), ("L", "inductor")];
+        let known = ["R", "C", "L", "Y"];
         let symbol = design.symbol(part);
         let name = symbol.lib_id.rsplit(':').next().unwrap_or("");
-        let is_kind = known.iter().any(|(stem, _)| is_stem(&part.reference, stem));
+        let is_kind = known.iter().any(|stem| is_stem(&part.reference, stem));
         let value = part.value.trim();
         let is_power = design.page(part.sheet).lib(symbol).is_some_and(|l| l.power != Power::No);
-        is_kind && !is_power && !symbol.dnp && (value.is_empty() || value == "~" || value == name)
+        is_kind && !is_power && !symbol.dnp && (value.is_empty() || ["~", "?"].contains(&value) || value == name)
     };
     let tip = |part: &ecad_schematic::Part| {
         let example = match part.reference.as_bytes().first() {
             Some(b'C') => "100n",
             Some(b'L') => "10u",
+            Some(b'Y') => "16M",
             _ => "10k",
         };
         let says = format!("Select it and press V to type one, such as {example}.");

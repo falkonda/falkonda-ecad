@@ -309,6 +309,10 @@ fn power_may_come_through_a_resistor_or_from_outside() {
     // A line of a plug that is only pulled up feeds nobody.
     assert!(!feeds(&with(&[&jack, &to_jack])));
     assert!(feeds(&with(&[&flag])));
+    // A second pin on top of the first, which symbols call passive, brings nothing in either.
+    let mut twins = base.clone();
+    twins[0] = part("Test:Pad", "U1", "guard", (110.0, 50.0), "");
+    assert!(!feeds(&twins));
 }
 
 /// Chips have their ground on several pins that lie on each other. Joined to each other alone, they are open.

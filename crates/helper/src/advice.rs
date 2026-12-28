@@ -153,6 +153,10 @@ fn whole_crystals(view: &View, all: &mut [Suggestion]) {
     }
     for s in all.iter_mut() {
         if let Some(key) = set(s) {
+            if s.kind == Kind::Crystal && s.value.is_none() {
+                let chip = &view.chips[s.chip];
+                s.value = crate::rules::usual_clock(&chip.name, &chip.pins[s.pin].name);
+            }
             s.sure = sets[&key].0 / sets[&key].1;
             if s.kind == Kind::Capacitor {
                 s.value = loads[&key].1;
@@ -163,8 +167,10 @@ fn whole_crystals(view: &View, all: &mut [Suggestion]) {
 
 /// A chip whose supply has no capacitor at all wants one, whatever the designs did that were counted: they may
 /// have drawn it on another page, or left it out.
-fn bare_supplies(view: &View, all: &mut [Suggestion]) {
+fn bare_supplies(view: &View, all: &mut Vec<Suggestion>) {
     const SURE: f64 = 0.6;
+    /// Large processors stand on many pins that share one.
+    const MOST_AT: usize = 8;
     let mut fed = HashSet::new();
     for s in view.supports.iter().filter(|s| s.kind == Kind::Capacitor) {
         fed.extend(s.nets);
@@ -184,11 +190,24 @@ fn bare_supplies(view: &View, all: &mut [Suggestion]) {
             }
         }
     }
-    for i in first.into_values() {
+    let mut more: Vec<Suggestion> = Vec::new();
+    for ((c, net), i) in first {
         let s = &mut all[i];
         s.sure = s.sure.max(SURE);
         s.value = s.value.or(Some(1e-7));
+        // A processor wants one at each of its supply pins.
+        let (chip, own) = (&view.chips[c], all[i].clone());
+        if chip.library.starts_with("MCU_") {
+            let is_like = |s: &&Suggestion| {
+                let is_there = s.chip == c && chip.pins[s.pin].net == Some(net) && s.sure >= LIKELY;
+                is_there && s.kind == Kind::Capacitor && s.far == Far::Ground && !is_large(s.value)
+            };
+            let pins = chip.pins.iter().filter(|p| p.net == Some(net)).count().min(MOST_AT);
+            let there = all.iter().filter(is_like).count();
+            more.extend(std::iter::repeat_n(own, pins.saturating_sub(there)));
+        }
     }
+    all.extend(more);
 }
 
 /// What is on the page already, so that it is not offered.

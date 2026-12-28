@@ -1269,6 +1269,22 @@ fn a_plus_without_its_minus_is_seen_and_completed() {
 }
 
 #[test]
+fn a_plus_and_a_minus_stand_upright_at_their_pins_and_not_under_a_part() {
+    // A large chip right beside the battery.
+    let near = r#"(footprint "Package_SO:SOIC-8" (layer "F.Cu") (at 17 10) (property "Reference" "U9" (at 0 0 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+        (fp_rect (start -3.5 -9) (end 3.5 9) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+        (pad "1" smd rect (at -3 -8) (size 1 1) (layers "F.Cu") (net "GND")))"#;
+    let mut board = sockets(near);
+    print_words(&mut board);
+    for (word, pin) in [("+", "1"), ("-", "2")] {
+        let t = board.texts.iter().find(|t| t.text == word).unwrap();
+        assert!(!(13.5e6..20.5e6).contains(&f64::from(t.position.x)), "{word} is under the chip");
+        assert_eq!(t.angle.0.rem_euclid(180.0), 0.0);
+        assert!(from_text(&board, word, "J1", pin) < 4.5);
+    }
+}
+
+#[test]
 fn nothing_is_printed_where_the_schematic_says_nothing() {
     let named = sockets("").doc.write(Default::default());
     let plain = named.replace("+BATT", "Net-(J1-Pin_1)").replace("BAT_N", "Net-(J1-Pin_2)").replace("18650 Li-ion", "Conn_01x02");

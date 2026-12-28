@@ -198,3 +198,21 @@ fn pins_that_are_still_open_get_power_too() {
     let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
     assert!(has("J1.1", "U1.1") && has("J1.2", "U1.8") && !has("J1.1", "J1.2"), "{now:?}");
 }
+
+#[test]
+fn a_processor_has_one_supply_with_a_capacitor_at_each_pin() {
+    let pins = [("power_in", "VCC"), ("power_in", "AVCC"), ("input", "XTAL1"), ("output", "XTAL2"), ("power_in", "GND")];
+    let plain = with_chip("ATMEGA9000", "", &pins);
+    let text = plain.pages[0].1.doc.write(Default::default()).replace("\"T:", "\"MCU_T:");
+    let mut d = Design::new(Path::new("t.kicad_sch"), Page::parse(text).unwrap());
+    let all = missing(&d);
+    let small = all.iter().filter(|a| a.kind == Kind::Capacitor && a.name.ends_with("VCC") && a.value < Some(1e-6));
+    assert_eq!(small.map(|a| a.count).sum::<usize>(), 2, "{all:?}");
+    let crystal = all.iter().find(|a| a.kind == Kind::Crystal);
+    assert!(crystal.is_none_or(|a| a.value == Some(16e6)), "{all:?}");
+    add(&mut d, &all).unwrap();
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(has("U1.1", "U1.2") && !has("U1.1", "U1.5"), "{now:?}");
+    assert!(!missing(&d).iter().any(|a| a.kind == Kind::Capacitor && a.name.ends_with("VCC")), "asked once");
+}

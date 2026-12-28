@@ -3,7 +3,7 @@
 
 use crate::advice::{Advice, End, text_of};
 use crate::room::{Room, STEP, Shape, on};
-use crate::view::{Kind, View};
+use crate::view::{Kind, Pin, View};
 use ecad_edit::EditError;
 use ecad_geom::{Nm, Pt, Rect, format_mm, pt};
 use ecad_library::pack;
@@ -169,8 +169,15 @@ impl<'a> Drawer<'a> {
             return tip.clone();
         }
         let part = &self.design.parts[at.part];
-        let pin = self.design.pins(part).find(|p| p.index == at.index);
-        let pin = pin.map_or(String::new(), |p| crate::rules::short(p.name));
+        let chip = self.view.chips.iter().find(|c| c.units.contains(&at.part));
+        let is_new = at.group.is_some_and(|g| g >= self.nets.all.len());
+        let of_group = chip.filter(|_| is_new).and_then(|c| {
+            let is_main = |p: &&Pin| p.net == at.group && c.main_supply(p).is_none();
+            c.pins.iter().find(is_main)
+        });
+        let own = self.design.pins(part).find(|p| p.index == at.index);
+        let pin = of_group.map(|p| p.name.as_str()).or(own.map(|p| p.name));
+        let pin = pin.map_or(String::new(), crate::rules::short);
         let clean: String = pin
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() || "+-".contains(c) { c } else { '_' })
@@ -185,8 +192,6 @@ impl<'a> Drawer<'a> {
             .find(|n| !taken(n));
         let label = label.unwrap_or(base);
         // All pins of a supply that is not connected yet get the label.
-        let chip = self.view.chips.iter().find(|c| c.units.contains(&at.part));
-        let is_new = at.group.is_some_and(|g| g >= self.nets.all.len());
         let mates: Vec<String> = chip.filter(|_| is_new).map_or(Vec::new(), |c| {
             c.pins.iter().filter(|p| p.net == at.group).map(|p| p.number.clone()).collect()
         });

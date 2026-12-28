@@ -100,6 +100,16 @@ fn clock(chip: &str, name: &str) -> Option<(String, bool)> {
     None
 }
 
+/// The crystal that most boards with this processor have, as its maker's own ones do.
+pub(crate) fn usual_clock(chip: &str, pin: &str) -> Option<f64> {
+    let pin = pin.to_uppercase();
+    if ["PC14", "PC15", "32"].iter().any(|n| pin.contains(n)) {
+        return Some(32768.0);
+    }
+    let all = [("STM32", 8e6), ("ATMEGA", 16e6), ("ATTINY", 16e6), ("RP2040", 12e6), ("RP2350", 12e6), ("ESP32", 40e6), ("ESP8266", 26e6), ("NRF52", 32e6)];
+    all.iter().find(|c| chip.starts_with(c.0)).map(|c| c.1)
+}
+
 /// The other pin of a crystal.
 pub fn clock_mate(chip: &Chip, pin: &Pin) -> Option<usize> {
     let own = clock(&chip.name, &pin.name)?;

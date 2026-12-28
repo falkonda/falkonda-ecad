@@ -61,6 +61,8 @@ pub struct Chip {
     pub reference: String,
     /// The name of its symbol, in capitals.
     pub name: String,
+    /// The library that its symbol is from.
+    pub library: String,
     /// Its first unit, a place in `Design::parts`, and all of them.
     pub part: usize,
     pub units: Vec<usize>,
@@ -110,6 +112,21 @@ impl Kind {
             Kind::Led => "LED",
             Kind::Crystal => "crystal",
         }
+    }
+}
+
+impl Chip {
+    /// The pin whose supply another supply pin of a processor has to share, as its maker asks: that of the analog
+    /// part the one of the rest, and that for a battery too as long as there is none.
+    pub fn main_supply(&self, pin: &Pin) -> Option<&Pin> {
+        let mains: &[&str] = match pin.name.as_str() {
+            "AVCC" => &["VCC", "DVCC"],
+            "AVDD" | "VDDA" => &["VDD"],
+            "VBAT" if self.library.starts_with("MCU_ST_") => &["VDD"],
+            _ => return None,
+        };
+        let is_main = |p: &&Pin| mains.contains(&p.name.as_str());
+        self.pins.iter().find(is_main).filter(|_| self.library.starts_with("MCU_"))
     }
 }
 
@@ -184,20 +201,27 @@ impl View {
                 .filter(|p| matches!(p.kind, PinKind::PowerIn | PinKind::PowerOut))
                 .map(|p| p.name.clone())
                 .collect();
+            let is_loose = |pin: &Pin| {
+                pin.net.is_none_or(|n| {
+                    n < on.len() && on[n].len() <= 1 && others[n] == 0 && self.names[n].is_empty()
+                })
+            };
+            // Before any of them gets its net.
+            let mains: Vec<Option<String>> = (self.chips[c].pins.iter())
+                .map(|p| self.chips[c].main_supply(p).filter(|m| is_loose(m)).map(|m| m.name.clone()))
+                .collect();
+            let loose: Vec<bool> = self.chips[c].pins.iter().map(is_loose).collect();
             let mut own: BTreeMap<String, usize> = BTreeMap::new();
             for p in 0..self.chips[c].pins.len() {
                 let pin = &self.chips[c].pins[p];
-                let is_loose = pin.net.is_none_or(|n| {
-                    n < on.len() && on[n].len() <= 1 && others[n] == 0 && self.names[n].is_empty()
-                });
                 let takes = matches!(pin.kind, PinKind::PowerIn | PinKind::PowerOut)
                     || (pin.kind == PinKind::Passive && stacked.contains(&pin.name));
-                if !is_loose || pin.crossed || !takes {
+                if !loose[p] || pin.crossed || !takes {
                     continue;
                 }
                 let kind = if pin.is_ground() { NetKind::Ground } else { NetKind::Supply };
                 let next = self.kinds.len();
-                let net = *own.entry(crate::around::plain(&pin.name)).or_insert(next);
+                let net = *own.entry(crate::around::plain(mains[p].as_ref().unwrap_or(&pin.name))).or_insert(next);
                 if net == next {
                     self.kinds.push(kind);
                     self.names.push(String::new());
@@ -280,6 +304,7 @@ impl View {
             self.chips.push(Chip {
                 reference,
                 name,
+                library: symbol.lib_id.split(':').next().unwrap_or("").to_owned(),
                 part: units[0],
                 units: units.to_vec(),
                 pins,
