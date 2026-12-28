@@ -307,13 +307,6 @@ impl Trial<'_> {
     }
 }
 
-/// The pairs without any link that could be made if there were no other nets.
-fn without_way(router: &mut Router<'_>, links: &[Link]) -> BTreeSet<usize> {
-    let found = router.can_connect(&links.iter().map(|l| l.net).collect::<Vec<_>>());
-    let good: BTreeSet<usize> = links.iter().filter(|l| found.contains(&l.net)).map(|l| l.pair).collect();
-    links.iter().map(|l| l.pair).filter(|p| !good.contains(p)).collect()
-}
-
 /// Finds out which connections cannot be made only because of rules for areas or wide gaps.
 fn find_reasons(task: &Task, open: &mut [Open], watch: &Watch) {
     let is_ruled = |o: &Open| o.why == Why::NoRoom && task.has_rules_for_areas(o.net.0);
@@ -360,32 +353,30 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
     if links.is_empty() {
         return Err(Box::new(whole));
     }
-    let (mut thinner, mut apart) = (again(), again());
+    let mut apart = again();
     // The same grid for all, so that ways can stay.
     let mut router = Router::new(&task, whole.grid_step(), watch);
     (router.log, router.effort) = (log, effort.clone());
     let nets = |links: &[Link]| links.iter().map(|l| l.net).collect::<Vec<u32>>();
-    // Lines that only start side by side where there is no room for both are planned one by one, or nobody knows
-    // that they need room, too.
-    let lost = without_way(&mut router, &links);
+    // Where there is no place for both lines side by side, each is planned by itself, or nobody knows that they
+    // need room, too.
+    let without = router.plan(&nets(&links));
+    // A pair with another link that works stays one.
+    let pairs = |is_without: bool| links.iter().filter(|l| without.contains(&l.net) == is_without).map(|l| l.pair).collect::<BTreeSet<usize>>();
+    let lost: Vec<usize> = pairs(true).difference(&pairs(false)).copied().collect();
     if !lost.is_empty() {
-        for (&p, t) in lost.iter().flat_map(|p| [0, 1, 2].map(|t| (p, t))) {
-            [&mut thinner, &mut apart, &mut slim][t].pairs[p].slim();
+        router.say(|| format!("{} of {} pairs have no way at all", lost.len(), router.task.pairs.len()));
+        for p in lost {
+            (apart.pairs[p].is_apart, slim.pairs[p].is_apart) = (true, true);
         }
-        links = thinner.join_pairs();
-        router = Router::after(&router, &thinner, watch);
-        let lost = without_way(&mut router, &links);
-        if !lost.is_empty() {
-            router.say(|| format!("{} of {} pairs have no way at all", lost.len(), router.task.pairs.len()));
-            lost.iter().for_each(|&p| [&mut apart, &mut slim].into_iter().for_each(|t| t.pairs[p].is_apart = true));
-            links = apart.join_pairs();
-            if links.is_empty() {
-                return Err(Box::new(whole));
-            }
-            router = Router::after(&router, &apart, watch);
+        links = apart.join_pairs();
+        if links.is_empty() {
+            return Err(Box::new(whole));
         }
+        router = Router::after(&router, &apart, watch);
+        router.plan(&nets(&links));
     }
-    router.plan(&nets(&links));
+    router.go_on_planning(&nets(&links));
     // Some may have more room with thinner lines.
     let lost: BTreeSet<usize> = links.iter().filter(|l| router.missing_of(l.net) > 0).map(|l| l.pair).collect();
     let has_link = |p: &usize| links.iter().any(|l| l.pair == *p);

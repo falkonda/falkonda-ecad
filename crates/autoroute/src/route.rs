@@ -405,13 +405,20 @@ impl<'a> Router<'a> {
     }
 
     /// Finds ways for the pairs, and for all others only as far as it shows where there is room.
-    pub fn plan(&mut self, links: &[u32]) {
+    /// Gives the links that cannot be made even if there were no others. [`Router::go_on_planning`] does the rest.
+    pub fn plan(&mut self, links: &[u32]) -> Vec<u32> {
         self.ease_vias();
         self.is_planning = true;
         let nets = self.nets();
         self.wanted = nets.iter().map(|&n| self.connections(n)).sum();
         self.watch.set(0, self.wanted);
         self.route(&nets.iter().map(|&n| (n, Vec::new())).collect::<Vec<_>>());
+        links.iter().copied().filter(|&n| self.routes[n as usize].hopeless() > 0).collect()
+    }
+
+    /// Moves the ways of a plan until none are in the way of others.
+    pub fn go_on_planning(&mut self, links: &[u32]) {
+        let nets = self.nets();
         self.negotiate(&nets, 30);
         self.settle_plan(&nets, links);
     }
