@@ -63,6 +63,9 @@ enum News {
     Tried(Shop, Result<(), String>),
 }
 
+/// A part to buy for tests: what it is, how many, and at which shop for how much.
+pub type ToBuy = (String, u64, Option<(String, f64)>);
+
 /// The page while it is open.
 pub(crate) struct Buying {
     needs: Vec<Need>,
@@ -246,7 +249,7 @@ impl Buying {
     fn wishes(&mut self, ui: &mut Ui, mut row: Area, can_change: bool, pressed: &mut Option<Pressed>) {
         let known = self.needs.iter().filter(|n| n.suggestion().is_some()).count();
         if known > 0 && can_change {
-            let label = if known == 1 { "Fill in 1 number".to_owned() } else { format!("Fill in {known} numbers") };
+            let label = if known == 1 { "Fill in 1 order number".to_owned() } else { format!("Fill in {known} order numbers") };
             let w = ui.width(&label, text(theme::BODY, theme::TEXT).medium()) + 28.0;
             if ui.side_button("fill numbers", row.cut_right(w), &label) {
                 *pressed = Some(Pressed::Fill);
@@ -661,7 +664,7 @@ impl App {
     }
 
     /// The parts to buy as the page shows them: what it is, how many, and where it costs how much.
-    pub fn shown_parts_to_buy(&self) -> Option<Vec<(String, u64, Option<(String, f64)>)>> {
+    pub fn shown_parts_to_buy(&self) -> Option<Vec<ToBuy>> {
         let b = self.buying.as_ref()?;
         let one = |(need, line): (&Need, &Choice)| {
             let best = line.best().map(|(o, b)| (o.shop.name().to_owned(), b.sum));
@@ -846,7 +849,7 @@ impl App {
         let w = WIDE.min(window.w - 24.0);
         let most = window.h - 24.0;
         let has_prices = !b.plan.sums.is_empty() || b.plan.lines.iter().any(|l| !l.offers.is_empty());
-        let intro = if has_prices || b.needs.is_empty() { 0.0 } else { 56.0 };
+        let intro = if has_prices || b.needs.is_empty() { 0.0 } else if w >= WIDE { 34.0 } else { 52.0 };
         let trouble = b.trouble.join(". ");
         let warn = if trouble.is_empty() { 0.0 } else { 28.0 };
         let list = b.needs.len().max(1) as f32 * (theme::ROW + 4.0);

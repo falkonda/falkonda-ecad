@@ -181,8 +181,8 @@ mod tests {
 
     #[test]
     fn keys_are_not_told() {
-        let mut all = Accounts::default();
-        all.farnell = Some(Farnell { key: "topsecret".into(), store: "in.element14.com".into() });
+        let farnell = Farnell { key: "topsecret".into(), store: "in.element14.com".into() };
+        let all = Accounts { farnell: Some(farnell), ..Accounts::default() };
         assert!(!format!("{all:?}").contains("topsecret"));
         assert_eq!(all.shops(), [Shop::Farnell]);
     }

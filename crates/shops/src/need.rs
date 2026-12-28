@@ -214,7 +214,12 @@ fn package(id: &str) -> String {
 pub fn needs_of_design(design: &Design) -> Vec<Need> {
     let all = design.components(&Nets::new(design), Audience::PartsList);
     let bought = all.iter().filter(|c| c.in_bom && !c.dnp && !c.reference.starts_with('#'));
-    collect(bought.map(|c| One {
+    // Logos, holes and strips of tape have no pins. Only a screw or heat sink with a number is bought.
+    let is_part = |c: &&ecad_schematic::Component| {
+        !c.terminals.is_empty()
+            || c.fields.iter().any(|(n, v)| matches!(says(n), Some(Says::Number | Says::Order(_))) && !matches!(v.trim(), "" | "~" | "-"))
+    };
+    collect(bought.filter(is_part).map(|c| One {
         reference: c.reference.clone(),
         value: c.value.clone(),
         package: package(&c.footprint),
