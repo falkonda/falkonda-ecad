@@ -192,7 +192,7 @@ fn a_new_board_gets_smaller_while_one_looks() {
                 r#"(footprint "R:R" (layer "F.Cu") (at {} 30) (property "Reference" "R{i}" (at 0 0) (layer "F.SilkS"))
                 (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net "N{i}")) (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net "N{}")))"#,
                 10 * i,
-                (i * 7 + 1) % 40
+                (i + 1) % 40
             )
         })
         .collect();
