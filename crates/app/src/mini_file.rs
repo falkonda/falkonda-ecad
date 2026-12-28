@@ -100,6 +100,8 @@ fn keep(folder: &Path, file: &Path, bytes: &[u8]) -> std::io::Result<()> {
 fn write(mini: &Mini, stamp: &Stamp) -> Vec<u8> {
     let mut to = [&FIRST[..], stamp].concat();
     to.extend(mini.size.iter().flat_map(|v| v.to_le_bytes()));
+    let [x, y] = mini.middle;
+    to.extend([x, y, mini.long].iter().flat_map(|v| v.to_le_bytes()));
     for s in &mini.strokes {
         let kind = KINDS.iter().position(|k| *k == s.what).unwrap_or(0) as u8;
         let numbers = [s.center[0], s.center[1], s.along[0], s.along[1], s.across];
@@ -114,6 +116,8 @@ fn read(bytes: &[u8], stamp: &Stamp) -> Option<Mini> {
     let rest = bytes.strip_prefix(FIRST)?.strip_prefix(stamp)?;
     let number = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
     let (size, rest) = rest.split_at_checked(8)?;
+    let (place, rest) = rest.split_at_checked(24)?;
+    let place = |i: usize| Some(f64::from_le_bytes(place[8 * i..][..8].try_into().ok()?));
     if rest.len() % STROKE != 0 {
         return None;
     }
@@ -127,7 +131,8 @@ fn read(bytes: &[u8], stamp: &Stamp) -> Option<Mini> {
         })
     });
     let strokes = strokes.collect::<Option<_>>()?;
-    Some(Mini { size: [number(size), number(&size[4..])], strokes })
+    let size = [number(size), number(&size[4..])];
+    Some(Mini { size, middle: [place(0)?, place(1)?], long: place(2)?, strokes })
 }
 
 #[cfg(test)]
