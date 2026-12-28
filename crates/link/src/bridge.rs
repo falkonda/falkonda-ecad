@@ -21,7 +21,7 @@ const LARGEST: u64 = 64 << 20;
 const PATIENCE: Duration = Duration::from_secs(5);
 
 const NOBODY: &str = "no design is open to you in Falkonda\n  fix: ask the person to open their design in Falkonda \
-and to press 'Let an AI in' there. It is in the list More, under 'Work with an AI'. Then try again";
+and to press the star at the top right there, then 'Let an AI in'. Then try again";
 
 /// A door as its file tells of it.
 #[derive(Clone, PartialEq, Debug)]
@@ -228,7 +228,7 @@ impl Tools for Bridge {
             tool("undo", "Takes back your last step, if nobody changed the design since.", json!({"design": design}), json!([])),
             tool(
                 "picture",
-                "A picture of the design as it is now: all of it, or the part around x and y. It does not move what the person sees.",
+                "A picture of the design as it is now: all of it, or what lies around x and y. It does not move what the person sees.",
                 json!({
                     "on": on,
                     "sheet": string("only for a schematic: the name of the sheet, the top one without it"),
@@ -236,6 +236,8 @@ impl Tools for Bridge {
                     "y": number("the middle, as in scripts"),
                     "width": number("how much to show from left to right: mm on a board, steps of the grid on a schematic"),
                     "back": {"type": "boolean", "description": "only for a board: seen from the back"},
+                    "from": {"type": "string", "enum": ["corner", "top", "bottom", "front", "back", "left", "right"],
+                        "description": "only for a part, which is always shown whole: from where it is seen, from a corner without it"},
                     "design": design,
                 }),
                 json!(["on"]),
