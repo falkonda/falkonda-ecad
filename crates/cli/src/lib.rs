@@ -109,6 +109,10 @@ ecad: tools for KiCad boards and schematics
       --table FILE.csv          save how all supplies come up when the board is plugged in, and what
                                 happens to them when all chips take their most at once
       --all  --netlist          list every part and its model; write the netlist for SPICE
+  ecad first BOARD              the first switch-on of the real board: what to look at, where to measure, what
+                                it should be, and what is probably broken if it is not
+      +5V=5.02 +3V3=1.1         what your meter showed: names the likely causes, and where to measure next
+      --supply VIN=12           a voltage that you know better
       --netlist --over-time     that of the board when it is plugged in
   ecad live BOARD STEP...       run the board as if it lay on the table: which lights shine, what swings
       press SW1  release SW1    a button; on SW2 and off SW2 for a switch

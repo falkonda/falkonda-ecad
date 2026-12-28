@@ -69,6 +69,8 @@ pub struct First {
 const TOUCH: f64 = 60.0;
 /// So many supplies and signals are measured.
 const MOST: usize = 14;
+/// So many signals are measured on every board, if it has them.
+const FEW: usize = 4;
 /// Warmer parts than this are named, in °C.
 const WARM: f64 = 50.0;
 
@@ -298,6 +300,16 @@ impl Bench<'_> {
         let mut seen = BTreeSet::new();
         signals.retain(|n| seen.insert(*n) && !supplies.contains(n) && reach.tips(*n).is_some());
         signals.truncate(MOST / 2);
+        // A small board has room for what only plain parts make, such as the middle of two resistors.
+        let is_plain = |n: NetId| {
+            let own = view.on(n);
+            let kinds = || own.iter().filter(|r| !view.is_absent(r.part)).map(|r| view.part_kind(r.part));
+            kinds().count() > 1 && kinds().any(|k| k == Kind::Resistor) && kinds().all(|k| matches!(k, Kind::Resistor | Kind::Capacitor | Kind::Led | Kind::Diode))
+        };
+        let is_new = |n: &NetId| !seen.contains(n) && !supplies.contains(n) && volts(*n).abs() > 0.3 && !supplies.iter().any(|s| (volts(*s) - volts(*n)).abs() < 0.1);
+        let room = FEW.saturating_sub(signals.len());
+        let plain: Vec<NetId> = (1..self.board.nets.len() as u32).map(NetId).filter(|n| is_new(n) && is_plain(*n) && reach.tips(*n).is_some()).take(room).collect();
+        signals.extend(&plain);
 
         let mut wanted: Vec<NetId> = supplies.iter().chain(&signals).copied().collect();
         wanted.dedup();
@@ -306,6 +318,10 @@ impl Bench<'_> {
             // What isn't listed is off by less than can be told, or nobody looks at it.
             let own = runs.spreads.nets.iter().find(|s| s.net.0 as usize == n);
             *off = own.map_or(0.03 * state.volts[n].abs(), |s| s.likely);
+        }
+        for n in &plain {
+            // Lights and cheap resistors differ a lot.
+            off[n.0 as usize] = 0.1 * volts(*n).abs();
         }
         // Without a program a chip takes another current, and what diodes and long tracks lose changes by it.
         for n in &wanted {

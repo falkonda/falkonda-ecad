@@ -163,6 +163,9 @@ ecad live X.kicad_pcb press SW1 wait 0.5           # runs the board: buttons, kn
 ecad live X.kicad_pcb --watch OUT --table out.csv wait 3
 ```
 
+When the real board is there, `ecad first X.kicad_pcb` says step by step where to measure and what it should be, and
+`ecad first X.kicad_pcb +5V=5.02 +3V3=1.1` what is probably broken. It is a simulation, no proof: never call a board safe because of it.
+
 What a part takes is guessed by its size where nobody knows it. Its field `Load` tells it: `2A`, `5W`, `1A 3A`
 (normally and at most), or `+1V0=3A +1V8=1A` for each supply. On a transistor `2.6W` is its
 heat, on a connector `+5V=2A` is what hangs on it.

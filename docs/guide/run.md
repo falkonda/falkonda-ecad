@@ -51,6 +51,21 @@ the cause. If a supply can get too high for a chip, it says so. Write `10k 0.1%`
 It lists the values that nobody has checked against a data sheet. Give it the ones you know:
 `--supply VIN=12`, `--load +3V3=0.5`.
 
+## First switch-on
+
+Your real board is here. **First switch-on** (`Shift F10`, or in the list of *Make*) takes you through it: what to look at, what to
+measure without power, how to give it power with little current, then each voltage in the order in which it comes up.
+
+![First switch-on: a wrong voltage and its likely causes](../pictures/first-switch-on.webp)
+
+Both tips of your meter are marked on the board. Type what you read. If it is wrong, Falkonda names the parts that would
+cause just that, the likeliest first, and where to measure next to tell them apart. A click on one shows where it is.
+
+As a command, `ecad first board.kicad_pcb` prints all steps, and `ecad first board.kicad_pcb +5V=5.02 +3V3=0` names the causes.
+
+It breaks each part once in the simulation and compares. So it knows single mistakes, not two at once, and it can be wrong. On a
+board with mains it ends before the power: that is work for somebody who is trained.
+
 ## Antennas
 
 The **network analyzer** (`F12`) measures antennas made of copper, coils for NFC and fast lines, and finds the small

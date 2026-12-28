@@ -365,10 +365,12 @@ pub fn three(value: f64) -> String {
         _ => 2,
     };
     let text = format!("{value:.places$}");
+    // Nothing has no sign.
+    let text = if value.abs() < 0.005 { text.trim_start_matches('-') } else { text.as_str() };
     if text.contains('.') {
         text.trim_end_matches('0').trim_end_matches('.').to_owned()
     } else {
-        text
+        text.to_owned()
     }
 }
 

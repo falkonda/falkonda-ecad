@@ -82,7 +82,20 @@ impl SwitchOn {
         self.open && self.typing.is_some()
     }
 
-    /// The name of the net that is measured now.
+    /// The step that is shown.
+    pub fn now(&self) -> Option<&ecad_bench::Step> {
+        match self.page {
+            Page::Cautions => None,
+            Page::Step(i) | Page::Between(_, i) => self.first.as_ref()?.steps.get(i),
+        }
+    }
+
+    /// What was read at a net.
+    pub fn read_at(&self, net: &str) -> Option<f64> {
+        self.read.iter().find(|r| r.0 == net).map(|r| r.1)
+    }
+
+    /// The net that is measured now.
     pub fn measures(&self) -> Option<NetId> {
         match self.page {
             Page::Cautions => None,

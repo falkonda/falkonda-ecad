@@ -45,7 +45,7 @@ Not proven: none of the four mentions them where we looked.
 
 | | Idea | Why |
 | --- | --- | --- |
-| A | **First switch-on, step by step.** When the real board arrives: measure here, it should say 3.3 V. If it doesn't, the likely cause and the next place to measure | The simulation knows each voltage already. Today this is a day with a meter and the schematic |
+| Done | **First switch-on, step by step** (`ecad first`, Shift F10). When the real board arrives: measure here, it should say 3.3 V. If it doesn't, the likely cause and the next place to measure | The simulation knows each voltage already. Today this is a day with a meter and the schematic |
 | B | **Pins chosen by the board.** The free pins of a processor are given out so that the tracks get short, and the program gets a file with the new pins | Everybody does this by hand, over and over. We have board, chip and program in one place |
 | C | **What makes this board dear.** Each reason in one list, with the change that removes it: "four vias of 0.2 mm; at 0.3 mm they cost nothing" | Prices are only seen at the end, when changes hurt |
 | D | **Broken on purpose.** Each part open, shorted or turned round once, in simulation: what dies, and would the test find it? | Safety reviews ask for this list, and people write it by hand |

@@ -58,6 +58,8 @@ Goal: any normal board gives a useful result without setup, and later with every
 - Ripple is told without the spikes of each switching (two poles at 10 MHz).
 - Beads are often drawn as coils. Their names tell (`known::bead`), or else they become a guessed 10 µH. Radio modules have capacitors inside (`known::is_module`).
 
+- First switch-on (`first.rs`, `fault.rs`; window `crates/app/src/switch_on.rs`, command `ecad first`): `Bench::first` gives the steps, `Cases` the voltages of every supply and signal with each part broken once (open, shorted, ten times too much or too little, swapped, turned round, a chip that makes nothing, a net joined to ground). `Cases::judge` takes what was read, keeps the faults that explain all of it, and picks the net that tells them apart best. At most 600 faults (300 on boards with more than 700 elements), the rest is counted (`left_out`). Where nothing fits, `First::otherwise` says what to do. Boards with mains stop before the power, always. Inputs with less than a tenth of the largest power are simulated as unplugged and named in the cautions. Checked by `tests/firsts.rs` with boards that are really built wrong, and by eye on the 20 demo boards; never yet with a real board and a real meter. A net that floats when its chip is dead shows a voltage that a real one may not have.
+
 ## Where things are
 - `ecad-copper`: `mesh.rs` makes squares over all copper of a net on a layer (tracks, pads, areas as one shape, so overlaps count once), small at edges and large inside. Sides that an edge cuts count in part, which keeps slanted tracks right. `net.rs` joins the layers by vias and pads, which have one voltage each. `solve.rs` is a multigrid solver: 1 million squares in about 2 s.
 - `bench/src/copper.rs` puts both together: circuit, copper, circuit again, until the currents stay the same.
@@ -92,7 +94,7 @@ Goal: any normal board gives a useful result without setup, and later with every
 
 ## Next
 1. More chips from their data sheets, see [devices](devices.md), and more processors.
-2. Tolerances, temperature, crosstalk, static discharge, radio noise, each checked against known results.
+2. Temperature, crosstalk, static discharge, radio noise, each checked against known results.
 3. More speed: the window simulates again after each change. Only what a change touches could be made anew, and the first of the rounds needn't be so exact.
 
 `ecad-advice` still has its own web of resistors (`copper.rs`, `flow.rs`), without areas, and could use `ecad-copper`.
