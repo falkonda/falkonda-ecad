@@ -43,12 +43,16 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `step` | Writes the board with its parts as a STEP file |
 | `drawing` | Drawings of a board for the board house and for assembly, as a PDF |
 | `exchange` | The whole board in one file for a factory: IPC-2581 and ODB++ |
+| `pins` | Chooses the pins of a processor so that its tracks get short, changes the schematic, and writes the pins for the program |
+| `panel` | Several copies of a board on one sheet: grooves or bridges, strips, marks and holes for the machine |
 | `render3d` | Draws the board in 3D on the graphics card, with shadows; says what the pointer meets |
 | `blocks` | Turns parts of a schematic into a block with pins, uses blocks again, and keeps them for other projects in KiCad's own form. Has ready blocks with calculated values: a USB-C input and supplies |
 | `library` | All symbols and footprints of the KiCad libraries in one small file inside the program, a search that understands order numbers and typing mistakes, and the libraries of a project |
 | `package` | Footprints from the dimensions of a package and symbols from a pasted table of pins, as datasheets give them |
 | `parts` | The parts of the user: takes over downloaded zips and KiCad files, new and old, and keeps symbol, footprint and 3D model together |
 | `shops` | What a design needs, who has it and for how much: reads the lists of shops (CSV and Excel), asks Farnell and TME with the user's own free key, knows what is at home, and writes a list to order by |
+| `draft` | Changes symbols by hand: pins, shapes and texts, with undo, and says what would not work. What it doesn't understand in a file stays as it is |
+| `collection` | Parts that many people add to, as in falkonda/parts: checks them for mistakes, shows their pins as a table, makes the pack that Falkonda reads, and gets an own part ready for it |
 | `instead` | Parts that can stand in for another one: same pins, package and function, with what is worse about them |
 | `spice` | SPICE netlists and model libraries, read as ngspice reads them |
 | `simulate` | the circuit of a schematic with the models of its parts: as a SPICE netlist, or simulated, with signals such as `P(U1)` and measurements |

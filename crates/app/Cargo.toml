@@ -52,8 +52,12 @@ ecad-outline.workspace = true
 ecad-poly.workspace = true
 ecad-project.workspace = true
 ecad-package.workspace = true
+ecad-panel.workspace = true
+ecad-pins.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true
+ecad-collection.workspace = true
+ecad-draft.workspace = true
 ecad-instead.workspace = true
 ecad-shops = { workspace = true, features = ["net"] }
 ecad-player.workspace = true
