@@ -290,6 +290,8 @@ struct Look<'q> {
     rows: usize,
     steps: &'q [Steps],
     vias: &'q [f32],
+    /// What vias cost this net, compared with others.
+    via_share: f32,
 }
 
 impl<'q> Look<'q> {
@@ -297,7 +299,7 @@ impl<'q> Look<'q> {
         let Window { x0, y0, x1, y1 } = q.window;
         let (left, top) = (x0 / SQUARE, y0 / SQUARE);
         let (columns, rows) = ((x1 - 1) / SQUARE + 1 - left, (y1 - 1) / SQUARE + 1 - top);
-        Look { q, left, top, columns, rows, steps: q.prices.steps_of(q.net), vias: q.prices.vias_of(q.class) }
+        Look { q, left, top, columns, rows, steps: q.prices.steps_of(q.net), vias: q.prices.vias_of(q.class), via_share: q.costs.via / q.prices.usual_via() }
     }
 
     /// The place in the whole grid of a square of the window. Both count through the layers.
@@ -323,10 +325,10 @@ impl<'q> Look<'q> {
     fn via(&self, i: usize) -> f32 {
         let Query { own, maps, .. } = self.q;
         if !own.is_special(true, i) {
-            return self.vias[i];
+            return self.via_share * self.vias[i];
         }
         let [usual, small] = maps.via_of[self.q.class];
         let rough = |slot: usize, map: u16| own.in_square(slot, i, &maps.vias[map as usize].rough);
-        self.q.prices.via_with([rough(2, usual), rough(3, small)], i)
+        self.via_share * self.q.prices.via_with([rough(2, usual), rough(3, small)], i)
     }
 }
