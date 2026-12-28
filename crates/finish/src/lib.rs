@@ -25,6 +25,7 @@ pub use facts::{Facts, Warmth};
 pub use files::{Output, files};
 pub use ground::add_ground;
 pub use layers::stacks;
+pub use making::extra_for_back;
 pub use layouts::{Aim, Allowed, Ask, Layout, aims, layouts};
 pub use fine::{keep_sizes, sizes_beside};
 pub use ready::{Ready, is_open, marked, ready, with_open_edge};

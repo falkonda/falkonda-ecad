@@ -60,6 +60,11 @@ impl Trial {
         }
     }
 
+    /// How many parts it puts on the back, which are soldered in a second run.
+    pub fn to_back(&self) -> usize {
+        self.proposal.to_back(&self.placed)
+    }
+
     /// The board with the parts in their places.
     pub fn placed(&self) -> &Board {
         &self.placed
@@ -112,6 +117,17 @@ const SLOWER: u64 = 2;
 /// The same for smaller boards, compared with the best one so far. They are harder to route.
 const HARDER: u64 = 4;
 
+/// A board with parts on both sides costs more to solder, so it has to be this small compared with one that has
+/// them on the front.
+const WITH_BACK: f64 = 0.85;
+/// The first one that is tried.
+const FIRST_WITH_BACK: f64 = 0.75;
+
+/// Whether the search tries smaller boards for these parts. With more of them that takes too long.
+pub fn is_shrunk(board: &Board) -> bool {
+    board.footprints.len() <= SHRINKS
+}
+
 /// The area of a new board, and nothing for one that is given.
 fn area(p: &Proposal) -> f64 {
     p.outline.map_or(0.0, |o| o.area())
@@ -140,8 +156,17 @@ pub fn place_and_route_with(
 /// the best ones whenever there are others than before and the search goes on.
 #[allow(clippy::too_many_arguments)]
 pub fn place_and_route_from(
-    board: &Board, roles: &Roles, options: &Options, mut first: Vec<Proposal>, compute: &Compute, watch: &Watch, prepare: Prepare,
+    board: &Board, roles: &Roles, options: &Options, first: Vec<Proposal>, compute: &Compute, watch: &Watch, prepare: Prepare,
     better: &mut dyn FnMut(&[Trial]),
+) -> Result<Vec<Trial>, EditError> {
+    search_on(board, roles, options, first, compute, watch, prepare, better, 0)
+}
+
+/// The same, after so many tries of a search before.
+#[allow(clippy::too_many_arguments)]
+fn search_on(
+    board: &Board, roles: &Roles, options: &Options, mut first: Vec<Proposal>, compute: &Compute, watch: &Watch, prepare: Prepare,
+    better: &mut dyn FnMut(&[Trial]), before: u32,
 ) -> Result<Vec<Trial>, EditError> {
     let most = options.count.max(1);
     let count = board.footprints.len();
@@ -155,8 +180,13 @@ pub fn place_and_route_from(
     let mut shape = 0;
     let aspects = [options.aspect, ASPECTS[2], ASPECTS[1]];
     let rounds = if count > MANY { 1 } else { ROUNDS + SMALLER_ROUNDS };
+    // One with parts on both sides may follow.
+    let follows = options.offers_back && !options.both_sides && is_shrunk(board);
+    let most_tries = before + rounds as u32 * (1 + follows as u32);
+    let mut tried = before;
     for round in 0..rounds {
-        watch.begin_try(round as u32 + 1, rounds as u32);
+        tried += 1;
+        watch.begin_try(tried, most_tries);
         let count = if count > MANY { 1 } else { options.count };
         let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), spills, aspect: aspects[shape % aspects.len()], ..options.clone() };
         watch.begin(if less.is_some() { "trying a smaller board" } else { "placing the parts" });
@@ -199,7 +229,7 @@ pub fn place_and_route_from(
         }
         match is_complete(&all) {
             // A board that is to stay cool keeps its room.
-            true if is_new && options.warmth <= 1.0 && board.footprints.len() <= SHRINKS && room <= wanted => {
+            true if is_new && options.warmth <= 1.0 && is_shrunk(board) && room <= wanted => {
                 let next = |part: &f64| area(&all[0].proposal) * part;
                 // What was too small twice need not be tried again.
                 let is_open = |m: &usize| failed.iter().filter(|&&f| f >= next(&MISSES[*m])).count() < 2;
@@ -221,6 +251,17 @@ pub fn place_and_route_from(
     }
     take_time(&mut all, compute, watch)?;
     all.truncate(most);
+    let is_small = all.first().is_some_and(|t| t.is_good() && t.proposal.outline.is_some() && t.to_back() == 0);
+    if follows && is_small && !watch.is_stopped() {
+        let front = area(&all[0].proposal);
+        let options = Options { both_sides: true, offers_back: false, area: Some(FIRST_WITH_BACK * front), ..options.clone() };
+        // One is enough to choose from.
+        let best = |found: &[Trial]| found.iter().find(|t| t.is_good() && t.to_back() > 0 && area(&t.proposal) <= WITH_BACK * front).cloned();
+        let with = |found: &[Trial]| all.iter().cloned().chain(best(found)).collect::<Vec<Trial>>();
+        let mut shown = |found: &[Trial]| if best(found).is_some() { better(&with(found)) };
+        let found = search_on(board, roles, &options, Vec::new(), compute, watch, prepare, &mut shown, tried)?;
+        all = with(&found);
+    }
     Ok(all)
 }
 
