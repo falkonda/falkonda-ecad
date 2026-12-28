@@ -19,7 +19,7 @@ const FIELD: usize = 40;
 
 /// What it costs if a part with a weak signal touches the coil of a converter that is not its own. It falls to
 /// nothing over so many millimetres, on both sides of the board, as the field goes through it.
-const LOUD: f64 = 12.0;
+const LOUD: f64 = 48.0;
 const QUIET: f64 = 5.5;
 
 /// Two parts that can be on different sides, and pads of theirs that keep vias from having room.
