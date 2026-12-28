@@ -130,6 +130,17 @@ fn moves(times: &[f64], volts: &[f64]) -> (f64, f64, Option<f64>) {
     (least, most, rate)
 }
 
+fn paced(rate: f64) -> String {
+    if rate < 1000.0 { format!("{} Hz", three(rate)) } else { hertz(rate) }
+}
+
+/// What a voltage did during the steps, if it moved.
+fn before_that(times: &[f64], all: &[f64]) -> Option<String> {
+    let (least, most, rate) = moves(times, all);
+    let pace = rate.map_or(String::new(), |r| format!(", {}", paced(r)));
+    (most - least > 0.05).then(|| format!("before that {} to {}{pace}", volts(least), volts(most)))
+}
+
 fn write(file: &str, names: &[&str], trace: &Trace) -> std::io::Result<()> {
     let mut text = "seconds".to_owned();
     names.iter().for_each(|n| text += &format!(",{n}"));
@@ -562,12 +573,15 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         }
         let name = board.nets[net.0 as usize].clone();
         rows.push(match (is_moving, rate) {
-            (false, _) => vec![name, volts(v.last().copied().unwrap_or(0.0))],
-            (true, None) => vec![name, format!("{} to {}", volts(least), volts(most))],
-            (true, Some(rate)) => {
-                let rate = if rate < 1000.0 { format!("{} Hz", three(rate)) } else { hertz(rate) };
-                vec![name, format!("{} to {}", volts(least), volts(most)), rate]
+            (false, _) => {
+                let mut row = vec![name, volts(v.last().copied().unwrap_or(0.0))];
+                // What is slow stands still in the last moment, such as a lamp that blinks once a second.
+                let before = nets.iter().position(|n| n == net).and_then(|i| seen.volts.get(i));
+                row.extend(before.and_then(|v| before_that(&seen.times, v)));
+                row
             }
+            (true, None) => vec![name, format!("{} to {}", volts(least), volts(most))],
+            (true, Some(rate)) => vec![name, format!("{} to {}", volts(least), volts(most)), paced(rate)],
         });
     }
     table(&rows);
@@ -700,4 +714,18 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         write(file, &watched, &seen)?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lamp that blinks once a second is dark in the last moment, and still did blink.
+    #[test]
+    fn a_slow_signal_is_told_with_what_it_did_before() {
+        let times: Vec<f64> = (0..300).map(|i| f64::from(i) / 100.0).collect();
+        let blinks: Vec<f64> = times.iter().map(|t| if t % 1.0 > 0.5 { 3.6 } else { 0.0 }).collect();
+        assert_eq!(before_that(&times, &blinks).unwrap(), "before that 0 mV to 3.6 V, 1 Hz");
+        assert_eq!(before_that(&times, &vec![3.3; 300]), None);
+    }
 }

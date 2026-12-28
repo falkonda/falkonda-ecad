@@ -10,7 +10,7 @@ and displays. Sliders set what its sensors feel. There is nothing to set up.
 An ATmega328P, STM32F103, RP2040 or ESP32-C6 runs the file that you would flash: `.hex`, `.elf`, `.bin` or `.uf2`, and
 `main.py` on an RP2040 or ESP32-C6. Falkonda takes the newest one near the board, or choose one under *Program*.
 
-- **What it prints** stands below the program, and you can type to its serial port.
+- What it prints stands below the program, and you can type to its serial port.
 - **Wi-Fi** of the ESP32-C6 needs no setup: your program joins, and you open the web page of the board in your browser. The
   internet stays closed until you allow it.
 

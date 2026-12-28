@@ -59,7 +59,7 @@ Falkonda's own.
 | `Shift T` | tidy up the page |
 | `Shift P`, `Shift U` | choose a footprint, the usual ones for all |
 | `Shift V` | variants |
-| `PgUp`, `PgDn` | sheet before, sheet after |
+| `Page Up`, `Page Down` | sheet before, sheet after |
 
 ## Board
 
@@ -81,6 +81,6 @@ Falkonda's own.
 | `Shift F` | turn the board over |
 | `N` | select the whole net |
 | `1`, `2`, `3`, `4` | front, back, copper, usual layers |
-| `PgUp`, `PgDn` | work on the front, on the back |
+| `Page Up`, `Page Down` | work on the front, on the back |
 | `Alt 3` | the board in 3D |
 | `D`, `S`, `C`, `G`, `Shift D` | line, rectangle, circle, polygon, arc |

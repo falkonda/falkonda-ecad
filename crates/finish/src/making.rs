@@ -10,7 +10,7 @@ use ecad_geom::{MM, Nm};
 /// Setting up the machines and the stencils, for parts on one side and on both, in dollars.
 const SETUP: [f64; 2] = [8.18 + 1.53, 51.12 + 16.42];
 /// Boards up to this size have a special price.
-const SPECIAL: f64 = 102.0;
+pub(crate) const SPECIAL: f64 = 102.0;
 /// Smaller holes cost extra.
 const HOLE: Nm = 300_000;
 /// The maker gives no single number for these. They only put the boards in an order.

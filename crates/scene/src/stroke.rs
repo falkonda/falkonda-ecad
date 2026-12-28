@@ -28,7 +28,7 @@ pub(crate) struct Look {
 }
 
 /// A drawing as a chain of points, and whether it is closed.
-pub(crate) fn path(g: &Geometry) -> (Vec<Pt>, bool) {
+pub fn path(g: &Geometry) -> (Vec<Pt>, bool) {
     match g {
         Geometry::Line(a, b) => (vec![*a, *b], false),
         Geometry::Rect { a, b, radius, angle } => (rect(*a, *b, *radius, *angle), true),
