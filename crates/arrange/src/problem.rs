@@ -261,7 +261,7 @@ const CROWDED: f64 = 0.55;
 const CROWDED_AT_CHIPS: f64 = 0.65;
 /// If they cover more than this of a side, there is no room for all of them there, and they go to both.
 const FULL: f64 = 0.75;
-/// Only parts smaller than this, in mm², go to the other side: the board is soldered twice, and what is there
+/// Only parts smaller than this, in mm², go to the back: the board is soldered twice, and what is there
 /// hangs upside down the second time. People keep the large chips on one side too.
 const LIGHT: f64 = 25.0;
 
@@ -744,10 +744,10 @@ impl Problem {
             }
             could_spill = is_full && !options.spills && covered(&parts) < 1.0;
             if is_full && !could_spill {
-                let may = |p: &&mut Part| !p.is_fixed && p.may_flip() && p.area < LIGHT && !matches!(p.kind, Kind::Connector | Kind::Switch | Kind::Battery | Kind::TestPoint | Kind::Led);
-                parts.iter_mut().filter(may).for_each(|p| p.flip = Some(FLIPPED));
+                parts.iter_mut().filter(|p| !p.is_fixed && p.may_flip()).for_each(|p| p.flip = Some(FLIPPED));
             }
         }
+        front_only(board, &roles, &mut parts);
         if options.only.is_none() {
             join_units(board, &mut parts, has_no_outline);
         }
@@ -1058,6 +1058,23 @@ const UNDER_CHIP: f64 = 1.0;
 /// Chips with a field of at least so many pins get capacitors under them. If the board has parts on both
 /// sides anyway, smaller ones do too.
 const FIELD: [usize; 2] = [100, 40];
+
+/// Keeps parts on the front that engineers do not put on the back either. Of 40 finished boards 27 have parts on
+/// both sides: small ones for soldering in an oven, seldom lamps, never buttons. Whoever turns a board around does
+/// not find these, and what is heavy or has wires has to be soldered on its own there. Parts of a converter or a
+/// clock stay on the side of their chip, as vias between them would make its loop larger.
+fn front_only(board: &Board, roles: &Roles, parts: &mut [Part]) {
+    let is_near_chip = |k: BondKind| matches!(k, BondKind::HotLoop | BondKind::Switching | BondKind::Clock | BondKind::ClockLoad);
+    let bound: HashSet<u32> = roles.bonds.iter().filter(|b| is_near_chip(b.kind)).flat_map(|b| [b.from.part, b.to.part]).collect();
+    for (i, p) in parts.iter_mut().enumerate().filter(|(_, p)| p.flip.is_some() && p.stands_on() == FRONT) {
+        use Kind::*;
+        let has_wires = board.footprints[i].pads.iter().any(|p| p.drill.is_some());
+        let is_for_people = matches!(p.kind, Connector | Switch | Battery | TestPoint | Led | Relay | Transformer | Jumper);
+        if has_wires || is_for_people || p.area >= LIGHT || bound.contains(&(i as u32)) {
+            p.flip = None;
+        }
+    }
+}
 
 /// Lets capacitors go to the other side of the board, right under the chips that they steady, if the
 /// pins of those lie in a field. Around such a chip they are far from the pins in its middle, and in the

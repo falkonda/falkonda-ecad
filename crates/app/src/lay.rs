@@ -12,7 +12,7 @@ use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
 use ecad_arrange::review::{Review, review};
 use ecad_arrange::{
-    Form, Options, Proposal, arrange, old_tracks, place_and_route_from, try_out_with,
+    Form, Options, Proposal, arrange, is_shrunk, old_tracks, place_and_route_from, try_out_with,
 };
 use ecad_board::{Board, EditError, Layer, NetId, Track};
 use ecad_compute::Compute;
@@ -66,6 +66,8 @@ struct Layout {
     lost: (f64, usize),
     /// Nothing moves for it.
     is_as_before: bool,
+    /// How many parts it puts on the back.
+    to_back: usize,
     /// It leaves the edge that the board had.
     has_new_edge: bool,
 }
@@ -181,6 +183,10 @@ struct Choice {
     /// Those that are, though others are there.
     on_others: Vec<String>,
     chosen: usize,
+    /// Those with parts on the back are not shown.
+    front_only: bool,
+    /// The search has come to its end.
+    is_searched: bool,
     /// Somebody chose it, so it stays the chosen one.
     is_picked: bool,
     /// Whether the board has the tracks as well. That is what routing is for, not placing.
@@ -220,7 +226,9 @@ impl Choice {
         let own = self.own.as_ref().and_then(|o| o.doubts.as_ref());
         let own_is_whole = own.is_some_and(|d| d.iter().all(|d| d.about != About::Connections));
         let l = &self.all[i];
-        !(self.own.is_some() && l.is_as_before)
+        let is_two_sided = |l: &Layout| l.to_back > 0;
+        !(self.front_only && is_two_sided(l) && !self.all.iter().all(is_two_sided))
+            && !(self.own.is_some() && l.is_as_before)
             && !(is_open(l) && (own_is_whole || self.all.iter().any(is_whole)))
     }
 
@@ -242,6 +250,11 @@ impl Choice {
             return vec![None; all.len()];
         }
         strengths(&all, if self.trial.is_some() { "Best so far" } else { "Best" })
+    }
+
+    /// Whether some layout has parts on the back.
+    fn has_back(&self) -> bool {
+        self.all.iter().any(|l| l.to_back > 0)
     }
 
     /// Whether nothing better was found than the board as it was.
@@ -406,6 +419,7 @@ fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Lay
     let is_as_before = proposal.outline.is_none() && places(was) == places(&placed.board);
     let size = size_of(&placed.board);
     let review = review(&placed.board, own.ready.roles.clone());
+    let to_back = proposal.to_back(&placed.board);
     Ok(Layout {
         size,
         look: look_of(&placed.board),
@@ -416,6 +430,7 @@ fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Lay
         doubts: None,
         lost,
         is_as_before,
+        to_back,
         has_new_edge: own.was.is_some(),
     })
 }
@@ -793,7 +808,7 @@ impl App {
                         return wake();
                     }
                 };
-                let options = Options { only, seed, ..Options::default() };
+                let options = Options { only, seed, offers_back: is_new, ..Options::default() };
                 let made = compute.pool.install(|| work(&own, &options, &watch));
                 let all = made.iter().flatten().map(|l| l.proposal.clone());
                 let all: Vec<Proposal> = all.collect();
@@ -922,6 +937,8 @@ impl App {
                     on_others: Vec::new(),
                     chosen: 0,
                     is_picked: false,
+                    front_only: false,
+                    is_searched: false,
                     with_tracks: false,
                     trial,
                     checks,
@@ -964,6 +981,7 @@ impl App {
         let (all, has_new_edge) = match tried {
             Ok(found) if found.goes_on => (found.all, found.has_new_edge),
             Ok(found) => {
+                choice.is_searched = true;
                 choice.trial = None;
                 if found.all.is_empty() {
                     let routes = std::mem::take(&mut choice.then_routes);
@@ -1076,6 +1094,18 @@ impl App {
         }
     }
 
+    /// Shows only layouts with all parts on the front, or those with some on the back too.
+    pub fn show_front_only(&mut self, front_only: bool) {
+        let Some(choice) = &mut self.layouts.choice else { return };
+        choice.front_only = front_only;
+        if front_only && !choice.is_own() && choice.all[choice.chosen].to_back > 0 {
+            let first = (0..choice.all.len()).find(|&i| choice.all[i].to_back == 0 && choice.is_offered(i));
+            if let Some(i) = first {
+                self.choose_layout(i);
+            }
+        }
+    }
+
     /// Goes back to the board as it was, with the layouts still there to choose from.
     pub fn keep_own_layout(&mut self) {
         let is_other = |c: &mut Choice| c.own.is_some() && !c.is_own();
@@ -1122,7 +1152,11 @@ impl App {
                 r.map(|r| format!(", {} open, {:.0} mm, {} vias", r.open, r.length, r.vias));
             let wrong = l.doubts.iter().flatten().map(|d| d.text.as_str()).collect::<Vec<_>>();
             let [w, h] = l.size;
-            format!("{w:.0} × {h:.0} mm{} [{}]", tracks.unwrap_or_default(), wrong.join("; "))
+            let back = match l.to_back {
+                0 => String::new(),
+                n => format!(", {n} on the back"),
+            };
+            format!("{w:.0} × {h:.0} mm{}{back} [{}]", tracks.unwrap_or_default(), wrong.join("; "))
         };
         self.layouts.choice.iter().flat_map(|c| &c.all).map(word).collect()
     }
@@ -1225,7 +1259,26 @@ impl App {
                 self.ui.text(rest.cut_top(STEP), Side::Left, &line, quiet);
             }
         }
+        if !is_own && l.to_back > 0 {
+            let words = format!(
+                "{} on the back. Soldering both sides costs about {:.0} dollars more for an order.",
+                count(l.to_back, "part is", "parts are"),
+                ecad_finish::extra_for_back(),
+            );
+            for line in self.ui.wrapped(&words, rest.w, 3, quiet) {
+                self.ui.text(rest.cut_top(STEP), Side::Left, &line, quiet);
+            }
+        }
         rest.cut_top(8.0);
+        let mut front_only = None;
+        // From the beginning, as nothing that is found later may move a button.
+        let offers_back = self.layouts.is_all && is_shrunk(choice.board());
+        if offers_back {
+            let kinds = [("Parts on both sides".to_owned(), false), ("Top only".to_owned(), true)];
+            let row = rest.cut_top(32.0);
+            front_only = self.ui.one_of("sides", row, &kinds, choice.front_only);
+            rest.cut_top(8.0);
+        }
         if let Some(trial) = &choice.trial {
             let (done, total) = trial.watch.progress();
             let mut row = rest.cut_top(20.0);
@@ -1300,8 +1353,9 @@ impl App {
                     ui.text(head, Side::Left, words, quiet);
                     y += 34.0;
                 }
-                let row = Area::new(at.x, y, at.w, PICTURE);
-                y += PICTURE;
+                let height = PICTURE + if l.to_back > 0 { STEP } else { 0.0 };
+                let row = Area::new(at.x, y, at.w, height);
+                y += height;
                 let made = l.routed.as_ref().map_or(&l.placed, |r| &r.made);
                 let is_chosen = !is_own && i == choice.chosen;
                 let (clicked, mut inner) = field(ui, id(("layout", i)), row, is_chosen, &made.mini);
@@ -1331,12 +1385,24 @@ impl App {
                     let track = format!("About {:.0} mm of track", l.proposal.report.length);
                     ui.text(inner.cut_top(STEP), Side::Left, &track, quiet);
                 }
+                if l.to_back > 0 {
+                    let words = format!("{} on the back", count(l.to_back, "part", "parts"));
+                    ui.text(inner.cut_top(STEP), Side::Left, &words, quiet);
+                }
                 let bad = l.proposal.no_room.len();
                 if bad > 0 {
                     let words = format!("{bad} without room");
                     ui.text(inner.cut_top(STEP), Side::Left, &words, warning);
                 } else {
                     verdict(ui, inner, &l.doubts);
+                }
+            }
+            if offers_back && choice.is_searched && !choice.front_only && !choice.has_back() {
+                let words = "Parts on the back would not make it clearly smaller.";
+                for line in ui.wrapped(words, at.w - 2.0 * theme::PADDING, 3, quiet) {
+                    let row = Area::new(at.x, y, at.w, STEP).inset(theme::PADDING, 0.0);
+                    ui.text(row, Side::Left, &line, quiet);
+                    y += STEP;
                 }
             }
             // What an engineer would say who looks over it.
@@ -1401,6 +1467,8 @@ impl App {
             self.layouts.choice = None;
         } else if keep {
             self.keep_own_layout();
+        } else if let Some(front_only) = front_only {
+            self.show_front_only(front_only);
         } else if route {
             self.run(Command::Route);
         } else if switch {

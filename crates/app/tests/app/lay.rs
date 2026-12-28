@@ -2,6 +2,7 @@
 
 use crate::person::Person;
 use ecad_app::app::Command;
+use ecad_board::Layer;
 use ecad_guide::{Stage, State};
 use std::time::Duration;
 
@@ -206,6 +207,18 @@ fn a_new_board_gets_smaller_while_one_looks() {
     let first = area(&p);
     p.waits_until("all is known", |p| p.app.layouts_wait() == Some((false, true)));
     assert!(area(&p) < 0.9 * first, "{first} {}", area(&p));
+    // One with parts on the back is smaller still. It is there to pick, and goes away with "Top only".
+    let on_back = |p: &Person| p.doc().board.footprints.iter().filter(|f| f.side == Layer::B_CU).count();
+    let words = p.app.layout_words();
+    let small = words.iter().position(|w| w.contains("on the back")).expect("one with parts on the back");
+    assert!(small > 0 && on_back(&p) == 0, "{words:?}");
+    let front = area(&p);
+    p.app.choose_layout(small);
+    p.wait(0.3);
+    assert!(on_back(&p) > 0 && area(&p) <= 0.86 * front, "{front} {}", area(&p));
+    p.app.show_front_only(true);
+    p.wait(0.3);
+    assert!(on_back(&p) == 0 && p.app.place_of_layout(small).is_none());
 
     let mut p = new();
     p.app.choose_layout(1);

@@ -60,6 +60,11 @@ impl Trial {
         }
     }
 
+    /// How many parts it puts on the back, which are soldered in a second run.
+    pub fn to_back(&self) -> usize {
+        self.proposal.to_back(&self.placed)
+    }
+
     /// The board with the parts in their places.
     pub fn placed(&self) -> &Board {
         &self.placed
@@ -111,6 +116,17 @@ const MISSES: [f64; 4] = [0.75, SMALLER, SMALLER, 0.93];
 const SLOWER: u64 = 2;
 /// The same for smaller boards, compared with the best one so far. They are harder to route.
 const HARDER: u64 = 4;
+
+/// A board with parts on both sides costs more to solder, so it has to be this small compared with one that has
+/// them on the front.
+const WITH_BACK: f64 = 0.85;
+/// The first one that is tried.
+const FIRST_WITH_BACK: f64 = 0.75;
+
+/// Whether the search tries smaller boards for these parts. With more of them that takes too long.
+pub fn is_shrunk(board: &Board) -> bool {
+    board.footprints.len() <= SHRINKS
+}
 
 /// The area of a new board, and nothing for one that is given.
 fn area(p: &Proposal) -> f64 {
@@ -197,7 +213,7 @@ pub fn place_and_route_from(
         }
         match is_complete(&all) {
             // A board that is to stay cool keeps its room.
-            true if is_new && options.warmth <= 1.0 && board.footprints.len() <= SHRINKS && room <= wanted => {
+            true if is_new && options.warmth <= 1.0 && is_shrunk(board) && room <= wanted => {
                 let next = |part: &f64| area(&all[0].proposal) * part;
                 // What was too small twice need not be tried again.
                 let is_open = |m: &usize| failed.iter().filter(|&&f| f >= next(&MISSES[*m])).count() < 2;
@@ -219,6 +235,17 @@ pub fn place_and_route_from(
     }
     take_time(&mut all, compute, watch)?;
     all.truncate(most);
+    let is_small = all.first().is_some_and(|t| t.is_good() && t.proposal.outline.is_some() && t.to_back() == 0) && is_shrunk(board);
+    if options.offers_back && !options.both_sides && is_small && !watch.is_stopped() {
+        let front = area(&all[0].proposal);
+        let options = Options { both_sides: true, offers_back: false, area: Some(FIRST_WITH_BACK * front), ..options.clone() };
+        // One is enough to choose from.
+        let best = |found: &[Trial]| found.iter().find(|t| t.is_good() && t.to_back() > 0 && area(&t.proposal) <= WITH_BACK * front).cloned();
+        let with = |found: &[Trial]| all.iter().cloned().chain(best(found)).collect::<Vec<Trial>>();
+        let mut shown = |found: &[Trial]| if best(found).is_some() { better(&with(found)) };
+        let found = place_and_route_from(board, roles, &options, Vec::new(), compute, watch, prepare, &mut shown)?;
+        all = with(&found);
+    }
     Ok(all)
 }
 
