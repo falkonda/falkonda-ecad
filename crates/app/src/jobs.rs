@@ -213,6 +213,7 @@ const MORE: [(&str, &[Command]); 5] = [
             Command::Start,
             Command::Save,
             Command::Earlier,
+            Command::Differs,
             Command::Reload,
             Command::Bring,
             Command::Script,

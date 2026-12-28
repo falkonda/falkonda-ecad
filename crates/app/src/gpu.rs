@@ -41,12 +41,16 @@ pub enum Part {
     Board,
     Selection,
     Hover,
+    /// What was there before, when two states are compared.
+    Gone,
+    /// What is new then.
+    Fresh,
     /// Something else, shown in a window of the interface.
     Sample,
 }
 
 /// Those that belong to the board.
-const PARTS: usize = 5;
+const PARTS: usize = 7;
 
 /// Where and how [`Part::Sample`] is shown.
 pub struct Sample {
@@ -354,7 +358,7 @@ impl Stage {
         let lit = View { thinnest: frame.view.thinnest * 1.35, ..frame.view };
         let moved = View { center, ..lit };
         for (i, (paints, opacity)) in frame.parts.iter().enumerate() {
-            let view = [&frame.view, &frame.view, &frame.view, &moved, &lit][i];
+            let view = [&frame.view, &frame.view, &frame.view, &moved, &lit, &lit, &lit][i];
             blurred |= self.update(i, view, paints, *opacity);
         }
         if let Some(s) = &frame.sample {

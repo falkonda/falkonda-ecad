@@ -138,6 +138,8 @@ pub enum Request {
     NameOrder(String),
     /// Wants a table of parts, as `Event::File`.
     ChooseTable,
+    /// Wants another board or schematic to compare with, as `Event::File`.
+    ChooseOther,
     /// Wants a file for the table of parts, as `Event::SaveTable`. With a name to start with.
     NameTable(String),
     /// `App::scripts` is to be written down.
@@ -302,6 +304,7 @@ commands! {
     About "About Falkonda" "",
     Newer "Look for a new version" "",
     Earlier "Go back to an earlier version" "",
+    Differs "What has changed" "",
 }
 
 impl Command {
@@ -358,7 +361,7 @@ impl Command {
             matches!(
                 self,
                 New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
-            ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
+            ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Differs | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
@@ -574,6 +577,7 @@ pub struct App {
     pub(crate) signals: Signals,
     pub(crate) wanted: Wanted,
     pub(crate) ruled: Ruled,
+    pub(crate) differs: crate::differs::Differs,
     pub(crate) jobs: Jobs,
     pub live: Live,
     pub(crate) numbering: Option<Numbering>,
@@ -737,6 +741,7 @@ impl App {
             signals: Signals::default(),
             wanted: Wanted::default(),
             ruled: Ruled::default(),
+            differs: Default::default(),
             jobs: Jobs::default(),
             live: Live::default(),
             numbering: None,
@@ -945,6 +950,7 @@ impl App {
         self.forget_signals();
         self.forget_wanted();
         self.forget_ruled();
+        self.forget_differs();
         self.forget_live();
         self.saving = None;
         self.auto = Auto::default();
@@ -1281,6 +1287,7 @@ impl App {
             Command::Newer if self.inside => self.requests.push(Request::Newer),
             Command::Newer => self.open_newer(),
             Command::Earlier => self.open_earlier(),
+            Command::Differs => self.differs_or_not(),
             Command::Look => self.look_or_not(),
             Command::Switch => self.switch(),
             Command::Update => {
@@ -1538,6 +1545,7 @@ impl App {
         self.look_around();
         self.look_at_checks();
         self.look_at_repairs();
+        self.look_at_differs();
         self.look_at_power();
         self.look_at_analyzer();
         self.look_at_signals();
@@ -1560,6 +1568,7 @@ impl App {
                 self.ui.input.pointer = None;
             }
             Event::Press(b) => {
+                self.asks_no_more();
                 self.follow_mouse();
                 self.ui.input.pressed = Some(b);
             }
@@ -1644,7 +1653,7 @@ impl App {
             Event::FileOver(over) => self.file_over = over,
             Event::File(path) => {
                 self.file_over = false;
-                if self.take_table(&path) || self.take_shop_list(&path) {
+                if self.take_table(&path) || self.take_other(&path) || self.take_shop_list(&path) {
                     return;
                 }
                 if ecad_bench::is_program(&path) {
@@ -2388,7 +2397,7 @@ impl App {
     pub fn draw(&mut self, stage: &mut Stage, output: &wgpu::TextureView) -> bool {
         self.wear();
         let changed = std::mem::take(&mut self.changed);
-        let mut parts: [(Vec<Paint>, f32); 5] = Default::default();
+        let mut parts: [(Vec<Paint>, f32); 7] = Default::default();
         if let Some(c) = self.chooser.as_mut().filter(|c| c.fresh) {
             c.fresh = false;
             stage.set(Part::Sample, c.sample().map(|s| &s.scene));
@@ -2442,6 +2451,11 @@ impl App {
                 let pushed = self.ghost().and_then(|g| g.pushed);
                 stage.set(Part::Hover, pushed.or(shown.as_ref()));
             }
+            if changed.selection {
+                let [gone, fresh] = self.lit_differs();
+                stage.set(Part::Gone, gone);
+                stage.set(Part::Fresh, fresh);
+            }
             let mut paints = self.paints();
             let has_map = self.shows_map();
             if has_map {
@@ -2483,13 +2497,20 @@ impl App {
             let moves = self.moving.is_some() || self.ghost().is_some_and(|g| g.is_on);
             let hovered = if moves { lit(0.4, 0.9) } else { lit(0.7, 0.55) };
             let is_live = self.shows_live();
-            let board = if focused {
+            let differs = self.lights_differs();
+            let board = if focused || differs {
                 DIMMED
             } else if is_live {
                 DUSK
             } else {
                 1.0
             };
+            let back = if doc.is_schematic() { theme::PAGE } else { theme::BOARD };
+            let one = |color: [f32; 4]| -> Vec<Paint> {
+                if differs { paints.iter().map(|p| crate::differs::paint(p, color)).collect() } else { Vec::new() }
+            };
+            let [gone, fresh] = crate::differs::colors(back).map(one);
+            let [over_gone, over_fresh] = if differs { self.differs_opacity() } else { [0.0; 2] };
             let body = theme::look().body.filter(|_| !doc.is_schematic());
             let body = body.map(|c| Paint::new(crate::body::BODY, c)).into_iter().collect();
             parts = [
@@ -2498,6 +2519,8 @@ impl App {
                 (paints, board),
                 (selected, if doc.has_zone() { 0.28 } else { 1.0 }),
                 (hovered, 1.0),
+                (gone, over_gone),
+                (fresh, over_fresh),
             ];
         }
         let was_in_space = self.in_space();

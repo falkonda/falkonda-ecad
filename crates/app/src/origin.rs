@@ -435,6 +435,8 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Preferences, &[], &["Options", "Settings"]),
     (Command::About, &[], &["Version", "License", "Credits"]),
     (Command::Newer, &[], &["Update the app", "Upgrade", "What is new", "Go back to the version before", "Release notes"]),
+    (Command::Differs, &[], &["Diff", "Compare two versions", "Compare with a file", "Changes since", "Revisions", "Git"]),
+    (Command::Differs, &[Altium], &["Show differences", "Show physical differences", "Project history"]),
     (Command::Earlier, &[], &["Backups", "History", "Restore", "Revert", "Undo a save"]),
     (Command::Earlier, &[KiCad], &["Local History"]),
     (Command::Earlier, &[Altium], &["Storage Manager"]),

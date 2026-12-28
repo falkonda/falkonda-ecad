@@ -16,6 +16,7 @@ mod clip;
 mod colors;
 mod draw_part;
 mod drawing;
+mod differs;
 mod earlier;
 mod even;
 mod fanout;

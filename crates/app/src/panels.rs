@@ -137,6 +137,7 @@ impl App {
             self.show_signals(rooms.checks);
             self.show_wanted(rooms.checks);
             self.show_ruled(rooms.checks);
+            self.show_differs(rooms.checks);
         }
         if !self.is_at_start() {
             let rooms = self.rooms(window);

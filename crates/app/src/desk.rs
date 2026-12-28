@@ -330,6 +330,10 @@ impl Desk {
                     let dialog = rfd::AsyncFileDialog::new().set_title("A table of parts");
                     self.ask(dialog.add_filter("Tables", &["csv", "tsv", "CSV", "TSV"]), None);
                 }
+                Request::ChooseOther => {
+                    let dialog = rfd::AsyncFileDialog::new().set_title("The design to compare with");
+                    self.ask(dialog.add_filter("Boards and schematics", &["kicad_pcb", "kicad_sch"]), None);
+                }
                 Request::NameTable(name) => {
                     let dialog = rfd::AsyncFileDialog::new().set_title("Save the table of parts");
                     let dialog = dialog.set_file_name(format!("{name}-parts.csv"));

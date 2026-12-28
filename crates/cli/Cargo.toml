@@ -61,6 +61,7 @@ ecad-project.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true
 ecad-collection.workspace = true
+ecad-diff.workspace = true
 ecad-draft.workspace = true
 ecad-instead.workspace = true
 ecad-shops = { workspace = true, features = ["net"] }
@@ -76,6 +77,7 @@ ecad-simulate.workspace = true
 ecad-space.workspace = true
 ecad-step.workspace = true
 ecad-library = { workspace = true, features = ["net"] }
+ecad-merge.workspace = true
 ecad-mend.workspace = true
 ecad-migrate.workspace = true
 ecad-trace.workspace = true

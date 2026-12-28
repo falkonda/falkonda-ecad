@@ -94,7 +94,7 @@ const NEAR: i32 = 3_000_000;
 
 /// What a list belongs to. Each change makes another one.
 #[derive(Default)]
-enum Seen {
+pub(crate) enum Seen {
     #[default]
     Nothing,
     Page(Weak<Nets>),
@@ -107,7 +107,7 @@ fn is_same<T>(seen: &Weak<T>, now: &Arc<T>) -> bool {
 }
 
 impl Seen {
-    fn of(doc: &Document, other: Option<&Document>) -> Seen {
+    pub(crate) fn of(doc: &Document, other: Option<&Document>) -> Seen {
         match &doc.pages {
             Some(p) => Seen::Page(Arc::downgrade(&p.nets)),
             None => {
@@ -117,7 +117,7 @@ impl Seen {
         }
     }
 
-    fn is(&self, doc: &Document, other: Option<&Document>) -> bool {
+    pub(crate) fn is(&self, doc: &Document, other: Option<&Document>) -> bool {
         match (self, &doc.pages) {
             (Seen::Page(seen), Some(p)) => is_same(seen, &p.nets),
             (Seen::Board(seen, nets), None) => {

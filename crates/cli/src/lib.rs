@@ -12,6 +12,7 @@ mod coil;
 mod drag;
 mod drawing;
 mod exchange;
+mod diff;
 mod draw;
 mod earlier;
 mod drc;
@@ -38,6 +39,7 @@ mod join;
 mod judge;
 mod layers;
 mod layouts;
+mod merge;
 mod mistakes;
 mod netlist;
 mod new;
@@ -375,6 +377,16 @@ ecad: tools for KiCad boards and schematics
   ecad mask BOARD COLOR [-o FILE]
                                 the colour of the solder mask: green, red, yellow, blue, white,
                                 black, purple, or your own as #RRGGBB
+  ecad diff OLD NEW             what is different between two boards or two schematics, in words
+  ecad diff FILE                what is different since the last commit of git, or else since the last save
+      --git v1.0                since this commit, tag or branch
+      --back 3                  since the third of the earlier versions (ecad earlier)
+      --all                     also what only looks different, such as a part that moved on its page
+      --json                    for other programs
+  ecad merge BEFORE MINE THEIRS puts what two people changed into MINE, and says where they disagree
+      -o FILE                   into this file instead
+      --theirs                  where both changed the same, take theirs
+  ecad merge --git              from now on git merges boards and schematics of this repository like this
   ecad earlier FILE             the versions from before a board or a schematic was saved over
   ecad earlier FILE --back N    go back to one of them; the one of now is kept too
   ecad upgrade                  put the newest version of Falkonda in place of this one
@@ -563,6 +575,8 @@ pub fn run() -> ExitCode {
         ["judge", options @ ..] => judge::run(options),
         ["mask", board, color, options @ ..] => mask::run(board, color, options),
         ["repair", board, options @ ..] => repair::run(board, options),
+        ["diff", file, options @ ..] => diff::run(file, options),
+        ["merge", options @ ..] => merge::run(options),
         ["earlier", file, options @ ..] => earlier::run(file, options),
         ["upgrade", options @ ..] => upgrade::run(options),
         ["route", words @ ..] if !words.is_empty() => route::run(words),

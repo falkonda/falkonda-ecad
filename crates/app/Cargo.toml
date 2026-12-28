@@ -58,6 +58,7 @@ ecad-pins.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true
 ecad-collection.workspace = true
+ecad-diff.workspace = true
 ecad-draft.workspace = true
 ecad-instead.workspace = true
 ecad-shops = { workspace = true, features = ["net"] }

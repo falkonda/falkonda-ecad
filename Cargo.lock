@@ -978,6 +978,7 @@ dependencies = [
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-diff",
  "ecad-draft",
  "ecad-drc",
  "ecad-earlier",
@@ -1236,6 +1237,7 @@ dependencies = [
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-diff",
  "ecad-draft",
  "ecad-drawing",
  "ecad-drc",
@@ -1256,6 +1258,7 @@ dependencies = [
  "ecad-isolation",
  "ecad-library",
  "ecad-mend",
+ "ecad-merge",
  "ecad-migrate",
  "ecad-neat",
  "ecad-noise",
@@ -1384,6 +1387,20 @@ dependencies = [
  "hayro-interpret",
  "hayro-syntax",
  "kurbo",
+]
+
+[[package]]
+name = "ecad-diff"
+version = "0.1.1"
+dependencies = [
+ "dunce",
+ "ecad-board",
+ "ecad-geom",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "ecad-shape",
+ "ecad-table",
+ "serde_json",
 ]
 
 [[package]]
@@ -1793,6 +1810,14 @@ dependencies = [
  "ecad-rules",
  "ecad-sexpr",
  "ecad-shape",
+]
+
+[[package]]
+name = "ecad-merge"
+version = "0.1.1"
+dependencies = [
+ "ecad-sexpr",
+ "serde_json",
 ]
 
 [[package]]
