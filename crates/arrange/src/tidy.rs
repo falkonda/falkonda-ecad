@@ -14,20 +14,27 @@ const NEAR: f64 = 1.5;
 const SAME: Nm = 1_000;
 /// What a pair in line is worth in track, compared with the size of a typical part.
 const WORTH: f64 = 0.8;
+/// The same for each small part that is in line with at least one other. A part in line with none looks untidy,
+/// and a second line makes up for little of that.
+const FIRST: f64 = 0.8;
 const OVERLAP: f64 = 1e5;
 
 struct Lines {
     near: Nm,
     /// In millimetres of track.
     worth: f64,
+    first: f64,
+    /// Resistors, capacitors and the like with two pins, which count for `first`.
+    is_small: Vec<bool>,
 }
 
 impl Lines {
     fn new(problem: &Problem) -> Lines {
         let mut sizes: Vec<f64> = problem.parts.iter().filter(|p| !p.is_fixed).map(|p| p.area.sqrt()).collect();
         sizes.sort_unstable_by(f64::total_cmp);
+        let is_small = problem.parts.iter().map(|p| p.kind.is_passive() && p.pads.len() == 2).collect();
         let typical = sizes.get(sizes.len() / 2).copied().unwrap_or(1.0).clamp(0.5, 10.0);
-        Lines { near: (typical * NEAR * 1e6) as Nm, worth: typical * WORTH }
+        Lines { near: (typical * NEAR * 1e6) as Nm, worth: typical * WORTH, first: FIRST / WORTH, is_small }
     }
 
     /// How well two neighbours are in line, and 0 for parts that are no neighbours.
@@ -54,6 +61,32 @@ impl Lines {
             line(a.1.min.x, a.1.max.x, b.1.min.x, b.1.max.x)
         } else {
             0.0
+        }
+    }
+
+    /// How well a small part is in line with the best of its small neighbours.
+    fn best(&self, all: &mut Bodies, i: u32) -> f64 {
+        let own = &all.list[i as usize];
+        if own.is_empty || !self.is_small[i as usize] {
+            return 0.0;
+        }
+        all.near.clear();
+        all.bounds.find(&own.extent.grown(self.near + SAME + 1), &mut all.near);
+        let others = all.near.iter().filter(|&&j| j != i && self.is_small[j as usize]).map(|&j| &all.list[j as usize]);
+        let others = others.filter(|o| !o.is_empty && o.side == own.side);
+        others.map(|o| self.pair((&own.extent, &own.copper), (&o.extent, &o.copper))).fold(0.0, f64::max)
+    }
+
+    /// Adds the small parts around a change, that may gain or lose their only line.
+    fn around(&self, all: &mut Bodies, change: &[u32], out: &mut Vec<u32>) {
+        for &i in change {
+            let own = &all.list[i as usize];
+            if own.is_empty {
+                continue;
+            }
+            all.near.clear();
+            all.bounds.find(&own.extent.grown(self.near + SAME + 1), &mut all.near);
+            out.extend(all.near.iter().filter(|&&j| self.is_small[j as usize]));
         }
     }
 
@@ -132,7 +165,9 @@ pub fn tidy(problem: &Problem, moves: &Moves, found: &Found, tries: u64, seed: u
     let lines = Lines::new(problem);
     let mut random = Random::new(seed);
     let mut all = Bodies::new(&state);
-    let (mut change, mut parts) = (Vec::new(), Vec::new());
+    let (mut change, mut parts, mut around) = (Vec::new(), Vec::new(), Vec::new());
+    let mut best: Vec<f64> = (0..state.places.len() as u32).map(|i| lines.best(&mut all, i)).collect();
+    let mut now: Vec<(u32, f64)> = Vec::new();
     let window = f64::from(lines.near) * 3.0;
     for k in 0..tries {
         let done = k as f64 / tries as f64;
@@ -142,12 +177,21 @@ pub fn tidy(problem: &Problem, moves: &Moves, found: &Found, tries: u64, seed: u
         parts.extend(change.iter().map(|c| c.0));
         let limit = -heat * random.part().max(1e-300).ln();
         let (before, lines_before) = (state.cost.total(OVERLAP), lines.of(&mut all, &parts));
+        around.clear();
+        lines.around(&mut all, &parts, &mut around);
         let shape = state.try_shape(&change).total(OVERLAP);
         parts.iter().for_each(|&i| all.set(&state, i));
-        let gain = (lines.of(&mut all, &parts) - lines_before) * lines.worth;
+        lines.around(&mut all, &parts, &mut around);
+        around.sort_unstable();
+        around.dedup();
+        now.clear();
+        now.extend(around.iter().map(|&i| (i, lines.best(&mut all, i))));
+        let firsts: f64 = now.iter().map(|&(i, b)| b - best[i as usize]).sum();
+        let gain = (lines.of(&mut all, &parts) - lines_before + firsts * lines.first) * lines.worth;
         let hopeless = shape - before - gain > limit + 20.0 * lines.worth;
         if !hopeless && state.try_wires().total(OVERLAP) - before - gain <= limit {
             state.keep();
+            now.iter().for_each(|&(i, b)| best[i as usize] = b);
         } else {
             state.undo();
             parts.iter().for_each(|&i| all.set(&state, i));
