@@ -7,6 +7,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# The same as for the connections of `ureq`.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+base64 = "0.23"
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz", "optimization"] }
 serde_json = "1"
 sha2 = "0.10"

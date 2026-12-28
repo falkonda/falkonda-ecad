@@ -33,8 +33,9 @@ pub fn upgrade(options: &[&str], own: &str, source: &Source, place: Option<Place
 
 /// Tells what there is, and changes nothing.
 fn look(own: &str, source: &Source) -> Result<(), Error> {
-    let release = newest(source)?;
-    if Version::parse(own).is_some_and(|own| release.version <= own) {
+    let now = Version::parse(own).ok_or("this copy has no version")?;
+    let release = newest(source, now)?;
+    if release.version <= now {
         println!("Falkonda {own} is the newest version");
         return Ok(());
     }
