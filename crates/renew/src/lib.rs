@@ -19,7 +19,7 @@ mod version;
 pub use falkonda::{FALKONDA, data_folder, installed};
 pub use memory::Memory;
 pub use place::{Place, Then, Way};
-pub use release::{GITHUB, Release, Source, newest, plain};
+pub use release::{GITHUB, Release, Source, newest, plain, points};
 pub use renewal::{Renewal, Step, renew};
 pub use version::Version;
 

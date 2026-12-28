@@ -10,10 +10,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The start belongs to the person.
 const FIRST: Duration = Duration::from_secs(8);
-/// How often it is seen whether a day is over.
+/// How often it is seen whether it is time to look again.
 const NAP: Duration = Duration::from_secs(1800);
-/// A little less than a day, so that it does not get later each day.
-const DAY: u64 = 22 * 3600;
+/// So long after it looked it looks again, also across starts. GitHub answers 60 times an hour without a login.
+const PAUSE: u64 = 4 * 3600;
 /// So long a new version has to run until it is trusted.
 const PROOF: Duration = Duration::from_secs(60);
 
@@ -62,7 +62,7 @@ fn now() -> u64 {
 }
 
 impl Renewal {
-    /// Begins with it in the background. With `alone` it looks once a day and fetches what is new;
+    /// Begins with it in the background. With `alone` it looks every few hours and fetches what is new;
     /// without, nothing is ever asked before a person does. `wake` is called when there is something
     /// new to show.
     pub fn new(source: Source, place: Place, alone: bool, wake: Arc<dyn Fn() + Send + Sync>) -> Renewal {
@@ -172,7 +172,7 @@ impl Worker {
                     }
                     if next <= Instant::now() {
                         next = Instant::now() + NAP;
-                        let is_due = now().abs_diff(self.place.memory().looked) >= DAY;
+                        let is_due = now().abs_diff(self.place.memory().looked) >= PAUSE;
                         if self.alone.load(SeqCst) && is_due {
                             self.look(false);
                         }
