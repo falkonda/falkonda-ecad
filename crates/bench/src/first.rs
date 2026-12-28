@@ -14,7 +14,7 @@ use ecad_intent::Intent;
 use ecad_roles::{Drawn, Kind, NetKind, PadRef, Roles};
 use ecad_rules::{NoShapes, Rules};
 use ecad_schematic::Design;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What one does in a step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,6 +61,8 @@ pub struct First {
     /// Whether it ends before power is switched on, as that is for somebody who is trained.
     pub is_stopped: bool,
     pub cases: Cases,
+    /// Where to measure any net that one can get at.
+    pub tips: BTreeMap<NetId, Tips>,
 }
 
 /// More volts than this can hurt who touches them, if they are direct.
@@ -365,7 +367,7 @@ impl Bench<'_> {
             if !plain.is_empty() {
                 wrong.push(format!("A capacitor may be cracked: {}", names(&plain, 8)));
             }
-            let mut text = format!("Set the meter to ohms, with no power on the board. It should show more than {} Ω between {} and ground. The value climbs while capacitors fill.", three(least), name(net));
+            let mut text = format!("Set the meter to ohms, with no power on the board. Measure between {} and ground, and wait: the value climbs while capacitors fill.", name(net));
             if least < 3.0 {
                 text += " This supply feeds so much that a good board shows only a few ohms too. Hold the tips together first and take that value off, and compare with a second board if you have one.";
             }
@@ -376,20 +378,24 @@ impl Bench<'_> {
                 let taken = |s: &crate::State| -s.amps[input.element][0];
                 let normal = taken(state);
                 let limit = round_up((2.0 * normal).max(0.05));
-                let at = input.part.map_or(name(input.net), |p| view.name(p));
+                let at = input.part.map_or(String::new(), |p| format!(" at {}", view.name(p)));
                 // Where its plus and its minus go.
                 let plugs = input.part.and_then(|p| {
                     let red = view.pads(p).find(|r| view.net(*r) == input.net)?;
                     let black = view.pads(p).find(|r| view.kind(*r) == NetKind::Ground)?;
                     Some(Tips { red, black })
                 });
+                let plugs = plugs.or_else(|| reach.tips(input.net));
                 let number = |r: PadRef| view.roles.pad(r).number.clone();
-                let poles = plugs.map_or("Watch the plus and the minus".to_owned(), |t| format!("Plus goes to pin {}, minus to pin {}", number(t.red), number(t.black)));
+                let poles = plugs.map_or("Watch the plus and the minus".to_owned(), |t| {
+                    let of = |r: PadRef| if input.part == Some(r.part) { String::new() } else { format!(" of {}", view.name(r.part)) };
+                    format!("Plus goes to pin {}{}, minus to pin {}{}", number(t.red), of(t.red), number(t.black), of(t.black))
+                });
                 let from = if i == 0 { "Set a supply that limits its current" } else { "Switch off, and set a second supply" };
                 let volts = input.span.map_or(input.volts, |s| s.0);
                 let guess = if input.is_guess { " That voltage is a guess: check it against the drawing first." } else { "" };
                 let mut text = format!(
-                    "{from} to {} V and {}, and join it to {} at {at}. {poles}.{guess} Falkonda expects about {} at rest, less as long as chips have no program.",
+                    "{from} to {} V and {}, and join it to {}{at}. {poles}.{guess} Falkonda expects about {} at rest, less as long as chips have no program.",
                     three(volts), amps(limit), name(input.net), amps(normal)
                 );
                 if view.names(input.part.unwrap_or(0)).contains("USB") && input.part.is_some() {
@@ -412,10 +418,9 @@ impl Bench<'_> {
             };
             for (&net, is_supply) in supplies.iter().map(|n| (n, true)).chain(signals.iter().map(|n| (n, false))) {
                 let (low, high) = cases.range(net);
-                let range = |low: f64, high: f64| format!("{} to {} V", three(low), three(high));
                 let from = self.supplies(state).into_iter().find(|s| s.net == net).and_then(|s| s.from.first().map(|e| self.elements[*e].part));
                 let from = from.filter(|p| (*p as usize) < self.parts.len()).map(|p| format!(" It comes from {}.", view.name(p)));
-                let text = format!("Set the meter to volts, direct (V with a straight line). It should show {}.{}", range(low, high), from.unwrap_or_default());
+                let text = format!("Set the meter to volts, direct (V with a straight line).{}", from.unwrap_or_default());
                 // What would be the cause, for the ways in which it can be wrong.
                 let mut wrong = Vec::new();
                 let right = volts(net);
@@ -471,7 +476,8 @@ impl Bench<'_> {
             let own: Vec<String> = later.into_iter().collect();
             cautions.push(format!("Leave everything unplugged that hangs on this board. What it would bring comes later: {}.", own.join(", ")));
         }
-        Ok(First { cautions, steps, is_stopped: has_mains, cases })
+        let tips = cases.probes.iter().filter_map(|n| Some((*n, reach.tips(*n)?))).collect();
+        Ok(First { cautions, steps, is_stopped: has_mains, cases, tips })
     }
 }
 
@@ -490,6 +496,31 @@ impl First {
         let bench = Bench::new(&board, &roles, &intent, know);
         let body = Body::new(&board).ok_or("this board has no outline yet")?;
         bench.first(&bench.run_all(&body)?)
+    }
+
+    /// What to say where no single broken part explains what was read.
+    pub fn otherwise(&self, read: &[(NetId, f64)]) -> String {
+        let again = "No single broken part explains this. Measure once more, with the meter on direct volts and the black tip on ground.";
+        let wrong = read.iter().find(|r| !self.cases.is_right(r.0, r.1));
+        let is_supply = |net: NetId| self.steps.iter().any(|s| s.act == Act::Ohms && s.net == Some(net));
+        let more = match wrong {
+            Some(&(net, volts)) => {
+                let (low, high) = self.cases.range(net);
+                let right = (low + high) / 2.0;
+                let part = volts / right;
+                if part < -0.02 {
+                    "Below zero means that the two tips or the supply are swapped."
+                } else if part > 1.0 {
+                    "Too much: a resistor of another value sits where the voltage is set, or two supplies are joined by solder. Switch off, as chips may not stand it."
+                } else if is_supply(net) {
+                    "Too little, but not nothing: something takes more than this supply can give. Switch off, look for solder between pins and for chips that are turned round, and feel what got hot."
+                } else {
+                    "Then look for two mistakes at once, or for a pin that a program drives."
+                }
+            }
+            None => "",
+        };
+        format!("{again} {more}").trim_end().to_owned()
     }
 
     /// What is probably wrong, by what was read at the steps that measure volts.

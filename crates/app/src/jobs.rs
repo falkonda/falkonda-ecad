@@ -175,6 +175,11 @@ const MAKE: &[Entry] = &[
         "Make the files for the board house",
         "Copper, holes, mask and part places in one folder",
     ),
+    run(
+        Command::FirstOn,
+        "First switch-on",
+        "The real board is here: where to measure, and what is broken",
+    ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
     run(Command::Print, "Print or export a PDF", "The schematic, or layers of the board"),
     run(Command::Variants, "Choose or make a variant", "The same board with other parts on it"),

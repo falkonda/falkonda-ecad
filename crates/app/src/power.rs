@@ -262,6 +262,7 @@ impl App {
             (self.ruled.open, Command::Rules),
             (self.power.open, Command::Simulate),
             (self.live.open, Command::Live),
+            (self.switch_on.open, Command::FirstOn),
             (self.analyzer.open, Command::Analyzer),
             (self.signals.open, Command::Signals),
         ];
@@ -273,6 +274,7 @@ impl App {
         self.checks.open &= keep == Command::Check;
         self.wanted.open &= keep == Command::Wanted;
         self.ruled.open &= keep == Command::Rules;
+        self.switch_on.open &= keep == Command::FirstOn;
         if self.power.open && keep != Command::Simulate {
             self.power_up_or_not();
         }
@@ -449,7 +451,7 @@ impl App {
         }
     }
 
-    fn go_to_warm(&mut self, target: Target) {
+    pub(crate) fn go_to_warm(&mut self, target: Target) {
         let Some(doc) = &self.doc else { return };
         let Target::Part(part) = target else { return };
         if part as usize >= doc.board.footprints.len() {

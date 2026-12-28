@@ -59,7 +59,7 @@ impl App {
         rest.cut_bottom(SEAM);
         let (mut tools, mut side, mut prompt) = <(Area, Area, Area)>::default();
         let (mut left, mut tabs) = <(Area, Area)>::default();
-        let is_beside = self.shows_checks() || self.shows_power() || self.shows_signals();
+        let is_beside = self.shows_checks() || self.shows_power() || self.shows_switch_on() || self.shows_signals();
         let is_beside =
             is_beside || self.shows_live() || self.shows_analyzer() || self.shows_wanted() || self.shows_ruled();
         if self.panels {

@@ -67,6 +67,12 @@ fn steps(board: &Board, first: &First) {
     for (i, step) in first.steps.iter().enumerate() {
         println!("\n{}. {}", i + 1, step.title);
         println!("   {}", step.text);
+        if let Some((low, high)) = step.range {
+            match high.is_finite() {
+                true => println!("   Should be {} to {} V", three(low), three(high)),
+                false => println!("   Should be more than {} Ω", three(low)),
+            }
+        }
         if let Some(tips) = step.tips.as_ref().filter(|_| step.act != Act::Feed) {
             println!("   {}", places(board, tips));
         }
@@ -105,7 +111,7 @@ fn judge(board: &Board, first: &First, read: &[(NetId, f64)]) {
         return;
     }
     if verdict.suspects.is_empty() {
-        println!("\nNo single fault explains all of this. Measure again with the meter on direct volts, then look for two faults, or for a chip that takes too much.");
+        println!("\n{}", first.otherwise(read));
         return;
     }
     println!("\nProbably, the likeliest first");
@@ -123,6 +129,9 @@ fn judge(board: &Board, first: &First, read: &[(NetId, f64)]) {
             let case = &first.cases.all[s.case];
             println!("  {} V if {}", three(case.volts[next.0 as usize]), case.says);
         }
+    }
+    if let Some(tips) = verdict.next.and_then(|n| first.tips.get(&n)) {
+        println!("  {}", places(board, tips));
     }
     println!("\nSwitch off before you solder. These are causes worked out by a simulation, not a proof.");
 }

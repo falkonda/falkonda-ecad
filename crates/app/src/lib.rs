@@ -147,6 +147,7 @@ mod smith;
 pub mod space;
 mod spots;
 mod stack;
+pub mod switch_on;
 pub mod start;
 pub mod text;
 pub mod theme;
