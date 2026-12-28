@@ -272,6 +272,8 @@ commands! {
     Rules "Rules of this board: widths, gaps, vias and net classes" "Shift I",
     Fill "Fill all copper areas again" "B",
     Make "Make the files for the board house" "Ctrl M",
+    Many "Several boards on one sheet (panel)" "",
+    Pins "Choose better pins for the processor" "",
     NextLoose "Go to the next open connection" "J",
     Loose "Hide or show open connections" "K",
     Panels "Hide or show panels" "H",
@@ -345,7 +347,7 @@ impl Command {
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Aide | Check)
-                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Simulate)
+                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
                 || matches!(self, Live | Analyzer | Signals);
         !looks
     }
@@ -383,6 +385,7 @@ impl Command {
                     | Variants
                     | Print
                     | ForCase
+                    | Many
             )
     }
 
@@ -514,6 +517,8 @@ pub struct App {
     system_scale: f32,
     pub review: Option<Review>,
     pub(crate) making: Option<Making>,
+    pub(crate) many: Option<crate::many::Many>,
+    pub(crate) pins: Option<crate::pins::Pins>,
     pub(crate) printing: Option<Printing>,
     /// The board as a STEP file, while it is written.
     pub(crate) case_file: Option<crate::case_file::Saving>,
@@ -684,6 +689,8 @@ impl App {
             system_scale: scale as f32,
             review: None,
             making: None,
+            many: None,
+            pins: None,
             printing: None,
             case_file: None,
             wishes: Wishes::default(),
@@ -1260,6 +1267,8 @@ impl App {
             Command::Whole => self.make_whole(),
             Command::Compare => self.compare(),
             Command::Make => self.make_files(),
+            Command::Many => self.open_many(),
+            Command::Pins => self.open_pins(),
             Command::Print => self.print(),
             Command::ForCase => self.save_for_case(),
             Command::Number => self.number_parts(),
@@ -1673,6 +1682,8 @@ impl App {
             || self.jobs.open.is_some()
             || self.review.is_some()
             || self.making.is_some()
+            || self.many.is_some()
+            || self.pins.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
             || self.bringing.is_some()
@@ -1760,6 +1771,8 @@ impl App {
         let asks = self.question.is_some()
             || self.review.is_some()
             || self.making.is_some()
+            || self.many.is_some()
+            || self.pins.is_some()
             || self.printing.is_some();
         let is_window = self.prefs_open
             || self.about_open
@@ -1804,6 +1817,8 @@ impl App {
         let asks = self.question.is_some()
             || self.review.is_some()
             || self.making.is_some()
+            || self.many.is_some()
+            || self.pins.is_some()
             || self.printing.is_some();
         let clipboard = matches!(key, Key::Letter('c' | 'v' | 'x'));
         if (self.packs.is_some() || self.buying.is_some() || self.desk.is_some()) && self.takes_text() && mods.command && clipboard {

@@ -84,6 +84,11 @@ impl Review {
         !self.report.changes.iter().any(is_lost)
     }
 
+    /// Leaves footprints as they are, whatever the schematic says about them.
+    pub(crate) fn only_nets(&mut self) {
+        (self.options.replace_footprints, self.options.follow) = (false, false);
+    }
+
     /// Whether nothing stands in the way.
     fn is_harmless(&self) -> bool {
         self.rows.iter().all(|r| r.weight != Weight::Problem)
@@ -252,7 +257,7 @@ fn named(ones: &[String]) -> String {
 
 impl App {
     /// The board and the schematic of the project, whichever is shown.
-    fn board_and_schematic(&mut self) -> Option<(&mut Document, &mut Document)> {
+    pub(crate) fn board_and_schematic(&mut self) -> Option<(&mut Document, &mut Document)> {
         let (shown, other) = (self.doc.as_mut()?, &mut self.other.as_mut()?.doc);
         match (shown.is_schematic(), other.is_schematic()) {
             (false, true) => Some((shown, other)),
