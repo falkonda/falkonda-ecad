@@ -191,6 +191,7 @@ fn weight(kind: BondKind) -> f64 {
         BondKind::Bridge => 3.0,
         BondKind::Sensitive => 3.0,
         BondKind::Protection => 5.0,
+        BondKind::Series => 2.0,
         BondKind::Filter => 2.0,
         BondKind::Bulk => 1.5,
     }

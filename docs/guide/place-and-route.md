@@ -36,7 +36,8 @@ As a command, for any board: `ecad judge board.kicad_pcb`.
 
 A new board says what to connect where: + and - at a battery, TX and RX at a header, RESET at a button. The words come
 from the names in your schematic, so name the nets at your connectors. `ecad names board.kicad_pcb --fix` adds them to a
-board that you have already, and moves names that stand at the wrong part.
+board that you have already, and moves names that stand at the wrong part, under another part or far from their own.
+The window tells you about these too, with a button that moves them.
 
 ## Say what you want
 

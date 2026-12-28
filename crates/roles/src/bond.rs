@@ -3,6 +3,7 @@
 use crate::{Drawn, Kind, NetKind, PadRef, Part, Roles};
 use ecad_board::NetId;
 use ecad_geom::{MM, Pt};
+use ecad_schematic::PinKind;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -28,6 +29,8 @@ pub enum BondKind {
     Filter,
     /// Surge protection at a connector.
     Protection,
+    /// A resistor of some ohms in a signal, at the pin that drives it. There it takes the echo from the far end.
+    Series,
 }
 
 /// Two pads that should be near each other.
@@ -46,6 +49,10 @@ pub struct Bond {
 const SAME_PIN: f64 = 1.3 * MM as f64;
 /// Capacitors from here on hold energy for a whole supply rather than for one pin.
 const LARGE: f64 = 3.9e-6;
+/// Resistors up to here measure a current, in ohms.
+const SHUNT: f64 = 0.25;
+/// Resistors that make a pin as strong as its track, in ohms.
+const SERIES: std::ops::RangeInclusive<f64> = 10.0..=75.0;
 /// How much it counts for a capacitor where it is drawn, against how many the pins have already.
 /// Example `owners` of `ecad-finish` says how often the chip is the one that people chose.
 const DRAWN: f64 = 4.0;
@@ -63,6 +70,8 @@ pub(crate) fn find(roles: &Roles, drawn: &Drawn) -> Vec<Bond> {
     finder.clocks();
     finder.regulators();
     finder.bridges();
+    finder.shunts();
+    finder.series();
     finder.capacitors();
     finder.filters();
     finder.protection();
@@ -339,6 +348,65 @@ impl<'a> Finder<'a> {
                 self.bonds.push(Bond { kind: BondKind::Bridge, from: a, to: p, back: Some((b, q)) });
                 self.taken.insert(part);
             }
+        }
+    }
+
+    /// Resistors that measure a current stand at the chip that listens to both of their ends. The voltage there is
+    /// a few millivolts, and long ways add to it.
+    fn shunts(&mut self) {
+        let is_small = |f: &Self, p: u32| f.roles.parts[p as usize].value.is_some_and(|v| v > 0.0 && v <= SHUNT);
+        for part in self.parts(|k| k == Kind::Resistor) {
+            if self.taken.contains(&part) || !is_small(self, part) {
+                continue;
+            }
+            let pads: Vec<PadRef> = self.pads(part).filter(|&p| self.net(p) != NetId::NONE).collect();
+            let Some((a, b)) = pads.first().copied().zip(pads.last().copied()).filter(|(a, b)| self.net(*a) != self.net(*b)) else { continue };
+            // A supply pin does not listen, it takes the current.
+            let listens = |r: &PadRef| self.kind(r.part).is_chip() && !matches!(self.roles.pad(*r).pin, Some(PinKind::PowerIn | PinKind::PowerOut));
+            let on = |r: PadRef| self.on(self.net(r)).iter().copied().filter(|r| self.kind(r.part).is_chip());
+            let pairs = on(a).flat_map(|p| on(b).filter(move |q| q.part == p.part).map(move |q| (p, q)));
+            // At the low end it is often only the ground of the chip.
+            let is_ground = |r: &PadRef| self.net_kind(*r) == NetKind::Ground;
+            let pairs = pairs.filter(|(p, q)| (listens(p) || is_ground(p)) && (listens(q) || is_ground(q)));
+            let best = pairs.min_by(|x, y| self.strangeness(part, x.0.part).total_cmp(&self.strangeness(part, y.0.part)).then(x.cmp(y)));
+            let Some((p, q)) = best else { continue };
+            let (from, to, back) = if is_ground(&p) { (b, q, (a, p)) } else { (a, p, (b, q)) };
+            self.bonds.push(Bond { kind: BondKind::Bridge, from, to, back: Some(back) });
+            self.taken.insert(part);
+        }
+    }
+
+    /// Resistors in fast signals, at the pin that drives. Those between two pins that could both drive stay
+    /// wherever the track passes.
+    fn series(&mut self) {
+        let may_drive = |r: &PadRef| {
+            let is_out = matches!(self.roles.pad(*r).pin, Some(PinKind::Output | PinKind::TriState | PinKind::Bidirectional));
+            is_out && self.kind(r.part).is_chip() && self.kind(r.part) != Kind::Regulator
+        };
+        let is_sure = |r: &PadRef| self.roles.pad(*r).pin == Some(PinKind::Output);
+        let mut found = Vec::new();
+        for part in self.parts(|k| k == Kind::Resistor).into_iter().filter(|p| !self.taken.contains(p)) {
+            if !self.roles.parts[part as usize].value.is_some_and(|v| SERIES.contains(&v)) {
+                continue;
+            }
+            for own in self.pads(part) {
+                let Some(other) = self.roles.other_side(own) else { continue };
+                if self.net_kind(own) != NetKind::Signal || self.net_kind(other) != NetKind::Signal {
+                    continue;
+                }
+                let on = |r: PadRef| self.on(self.net(r)).iter().copied().filter(|r| r.part != part).collect::<Vec<_>>();
+                let (here, there) = (on(own), on(other));
+                let drivers: Vec<PadRef> = here.iter().copied().filter(may_drive).collect();
+                let &[driver] = drivers.as_slice() else { continue };
+                let goes_on = there.iter().any(|r| self.kind(r.part).is_chip() || self.kind(r.part) == Kind::Connector);
+                let is_answered = there.iter().any(|r| may_drive(r) && (!is_sure(&driver) || is_sure(r)));
+                if here.len() <= 3 && goes_on && !is_answered {
+                    found.push((own, driver));
+                }
+            }
+        }
+        for (own, driver) in found {
+            self.join(BondKind::Series, own, driver);
         }
     }
 
