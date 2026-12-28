@@ -54,8 +54,10 @@ fn listed(paths: &[PathBuf], others: Vec<PathBuf>) -> Vec<String> {
 
 /// Takes one off the list. The file stays.
 pub fn forget(path: &std::path::Path) {
+    // The file has whole names.
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let rest: Vec<String> =
-        load().iter().filter(|p| *p != path).filter_map(|p| p.to_str().map(str::to_owned)).collect();
+        load().iter().filter(|p| **p != path).filter_map(|p| p.to_str().map(str::to_owned)).collect();
     if let Some(file) = file() {
         let _ = std::fs::write(file, rest.join("\n"));
     }

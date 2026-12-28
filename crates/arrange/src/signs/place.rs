@@ -48,6 +48,8 @@ const MARK: f64 = 6.0;
 const CLEARLY: f64 = 2.0;
 /// Nearer to a part that nobody would take it for, which still looks careless.
 const CARELESS: f64 = 2.0;
+/// From here on it is read for the part that is nearer, whatever that is.
+const ASTRAY: f64 = 1.2;
 
 /// What came of it.
 #[derive(Clone, Debug, Default)]
@@ -134,7 +136,8 @@ impl Around {
         let own = all.iter().find(|b| b.0 == part).map_or(Rect::EMPTY, |b| b.1);
         let others = all.iter().filter(|b| b.0 != part && !labels::lies_in(&own, &b.1));
         let least = others.map(|b| gap(room, &b.1)).fold(f64::INFINITY, f64::min);
-        least < CLEARLY * gap(room, &own) + 0.5
+        let far = gap(room, &own);
+        least < CLEARLY * far + 0.5 || far > ASTRAY && self.is_careless(room, side, &own)
     }
 
     /// Whether any other part is nearer.
@@ -244,10 +247,27 @@ fn room_at(w: &Word, p: &Place) -> Rect {
     Rect { min: p.at - half, max: p.at + half }
 }
 
-/// A place beside a part for a word that speaks of all of it. `beyond` is where words at its pins are.
-fn find_title(board: &Board, around: &Around, f: &Footprint, w: &Word, beyond: Rect) -> Option<Place> {
+/// What is printed at the pins of a part already: where that is, and which of it is plus or minus.
+struct AtPins {
+    room: Rect,
+    signs: Vec<(bool, Rect)>,
+}
+
+impl AtPins {
+    /// Whether a word for the whole part misleads beside these. A "5V" nearer to the minus reads as -5V. And what plus and
+    /// minus say already is worth no word that seems to belong to another part.
+    fn is_misleading(&self, around: &Around, room: &Rect, side: usize, own: &Rect, word: &str) -> bool {
+        let far = |is_plus: bool| self.signs.iter().filter(|s| s.0 == is_plus).map(|s| gap(room, &s.1)).fold(f64::INFINITY, f64::min);
+        !self.signs.is_empty()
+            && (word.starts_with(|c: char| c.is_ascii_digit()) && far(false) < far(true) || around.is_careless(room, side, own))
+    }
+}
+
+/// A place beside a part for a word that speaks of all of it. `pins` is what is printed at its pins.
+fn find_title(board: &Board, around: &Around, f: &Footprint, w: &Word, pins: &AtPins) -> Option<Place> {
     let side = side_at(f);
-    let outline = body(f)[side].union(beyond);
+    let outline = body(f)[side].union(pins.room);
+    let word = w.piece.text.as_ref().map_or("", |t| t.text.as_str());
     let center = middle(&outline);
     let small = w.small(board);
     let mut best: Option<(f64, Place)> = None;
@@ -278,7 +298,7 @@ fn find_title(board: &Board, around: &Around, f: &Footprint, w: &Word, beyond: R
                 }
                 let room = Rect { min: at - half, max: at + half };
                 cost += around.taken.cost(&room, side) + around.on_names(&apart(room, is_upright), side)
-                    + if around.is_strayed(&room, side, f.node) { WRONG } else { 0.0 }
+                    + if around.is_strayed(&room, side, f.node) || pins.is_misleading(around, &room, side, &body(f)[side], word) { WRONG } else { 0.0 }
                     + if around.is_careless(&room, side, &body(f)[side]) { CARELESS } else { 0.0 };
                 if best.as_ref().is_none_or(|b| cost < b.0) {
                     best = Some((cost, place(at)));
@@ -410,8 +430,15 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         let is_extra = signs[i].pins.is_empty() && f.pads.len() <= 2;
         let now = e.refresh();
         let own = now.texts.iter().filter(|t| placed.contains(&t.node) && words[i].iter().any(|w| w.piece.nodes[0] == t.node));
-        let beyond = own.map(self::around).fold(Rect::EMPTY, Rect::union);
-        let Some(place) = find_title(&old, &around, f, w, beyond).filter(|p| is_free(&around, w, p)) else { continue };
+        let mut pins = AtPins { room: Rect::EMPTY, signs: Vec::new() };
+        for t in own {
+            let room = self::around(t);
+            pins.room = pins.room.union(room);
+            pins.signs.extend(crate::loose::is_sign(&t.text).then_some((t.text == "+", room)));
+        }
+        let word = w.piece.text.as_ref().map_or("", |t| t.text.as_str());
+        let is_good = |p: &Place| is_free(&around, w, p) && !pins.is_misleading(&around, &room_at(w, p), w.piece.side, &body(f)[w.piece.side], word);
+        let Some(place) = find_title(&old, &around, f, w, &pins).filter(is_good) else { continue };
         if is_extra && around.on_names(&apart(room_at(w, &place), place.turn.0 != 0.0), w.piece.side) > 0.0 {
             extras.push(w.piece.nodes[0]);
         }

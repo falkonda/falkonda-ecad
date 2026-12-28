@@ -505,6 +505,17 @@ mod tests {
     }
 
     #[test]
+    fn a_capacitor_steadies_the_supply_pin_and_not_an_input_tied_to_it() {
+        let timer = |way: &str| part("Package_DIP:DIP-8", "U1", "NE555P", &[
+            ("1", -4, "GND", "GND", "power_in"), ("4", -1, "+5V", "R", "input"), ("8", 4, "+5V", "VCC", way),
+        ]);
+        let store = two("Capacitor_THT:C_Disc_D5.0mm", "C1", "100n", "+5V", "GND");
+        assert_eq!(bonds(&parse(&[timer("power_in"), store.clone()])), ["C1 Decoupling U1.8"]);
+        // Without a pin that surely takes power, any will do.
+        assert_eq!(bonds(&parse(&[timer("input"), store])).len(), 1);
+    }
+
+    #[test]
     fn a_series_resistor_belongs_to_the_pin_that_drives() {
         let of = |here: &str, there: &str| {
             let chip = |name: &str, net: &str, way: &str| part("Package_SO:SOIC-8", name, "chip", &[("1", -2, net, "CLK", way), ("2", 2, "GND", "GND", "power_in"), ("3", 0, "+3V3", "VCC", "power_in")]);

@@ -1,7 +1,7 @@
 //! The guide: what is still open, what comes next, and lessons.
 
 use crate::person::Person;
-use ecad_app::app::Command;
+use ecad_app::app::{Command, Request};
 use ecad_app::document::Document;
 use ecad_app::input::{Event, Key};
 use ecad_board::Board;
@@ -454,4 +454,31 @@ fn a_mistake_in_the_schematic_is_not_ticked_off() {
     assert_eq!(tip.title, "Label is not on a wire");
     assert!(tip.says.starts_with("Label CLK. "), "{}", tip.says);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_board_is_taken_off_the_start_screen_and_its_files_stay() {
+    let (mut p, _) = Person::with_schematic("off-the-list");
+    let own = p.app.recent[0].clone();
+    let broken = std::env::temp_dir().join(format!("ecad-broken-{}.kicad_pcb", std::process::id()));
+    std::fs::write(&broken, "no board").unwrap();
+    p.app.recent = vec![broken.clone(), own.clone()];
+    p.app.run(Command::Start);
+    p.wait(0.1);
+    let cross = format!("forget {}", broken.display());
+    assert!(p.app.place_of_button(&cross).is_none(), "only where one looks");
+
+    // With the keys: the tile, then its cross.
+    while p.app.place_of_button(&cross).is_none() {
+        p.presses(Key::Tab);
+        p.wait(0.05);
+    }
+    p.app.requests.clear();
+    p.clicks_button(&cross);
+    p.wait(0.1);
+    assert_eq!(p.app.recent, [own]);
+    assert!(p.app.is_at_start(), "the click was not one on the board below");
+    assert!(p.app.requests.contains(&Request::Forget(broken.clone())));
+    assert!(broken.is_file());
+    std::fs::remove_file(broken).unwrap();
 }

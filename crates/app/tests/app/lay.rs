@@ -186,10 +186,11 @@ fn a_board_that_lacks_a_part_gives_way() {
 #[test]
 fn a_new_board_gets_smaller_while_one_looks() {
     use ecad_app::document::Document;
+    // Without printed names, which would decide how small it gets.
     let parts: String = (0..40)
         .map(|i| {
             format!(
-                r#"(footprint "R:R" (layer "F.Cu") (at {} 30) (property "Reference" "R{i}" (at 0 0) (layer "F.SilkS"))
+                r#"(footprint "R:R" (layer "F.Cu") (at {} 30) (property "Reference" "R{i}" (at 0 0) (layer "F.Fab"))
                 (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net "N{i}")) (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net "N{}")))"#,
                 10 * i,
                 (i + 1) % 40

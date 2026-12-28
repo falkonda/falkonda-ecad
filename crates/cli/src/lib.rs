@@ -4,6 +4,7 @@ mod advice;
 mod around;
 mod block;
 mod buy;
+mod draw_part;
 mod instead;
 mod arrange;
 mod convert;
@@ -206,6 +207,15 @@ ecad: tools for KiCad boards and schematics
   ecad parts share FILE.pack --licence CC0-1.0
                                 make a pack of your own parts for others, 3D files included
       --name TEXT  --credits TEXT  --library NAME ...  --from FOLDER
+  ecad parts edit NAME          shows the pins of a symbol, and changes it. One of another library is
+                            copied into your own parts first
+      --pin 3 [--name EN] [--number 4] [--kind input] [--look inverted] [--side left]
+              [--at X Y] [--length MM] [--hidden yes]
+      --add-pin [the same]  --remove-pin 3  --swap 3 4  --arrange
+      --field Datasheet https://…  --rename NAME  --try
+  ecad parts give NAME --maker WHO   checks an own part and packs it for everyone, for falkonda/parts
+      [--datasheet ADDRESS] [--description TEXT] [--to FILE.zip]
+  ecad parts follow             looks for new parts in that collection now
   ecad parts keep SCHEMATIC     copy the parts it uses into the project, so that it opens anywhere,
                                 also in KiCad. The window does it when it saves
   ecad parts buy DESIGN         what its parts cost, who has them, and what is missing
@@ -220,6 +230,9 @@ ecad: tools for KiCad boards and schematics
       SCHEMATIC REFERENCE       for a part of a design
       --take NAME               put that one into the schematic
       --package FOOTPRINT  --all
+  ecad parts check FOLDER       looks for mistakes in a collection of parts, such as falkonda/parts
+      --card FILE...            shows these parts, to compare them with their data sheets
+  ecad parts collect FILE... --to FOLDER --maker NAME   adds parts to a collection
   ecad parts have [PART COUNT]  what you have at home, which needs not be bought
   ecad parts have used SCHEMATIC --boards NUMBER
                                 take what these boards needed out of it
