@@ -5,13 +5,13 @@
 //! router lays another. The rest stays, and parts keep off it.
 
 use crate::Proposal;
-use ecad_board::{Board, Layer, NetId};
+use ecad_board::{Board, Layer, NetId, Via, Zone};
 use ecad_geom::{Nm, Pt, Rect};
-use ecad_poly::PolySet;
+use ecad_poly::{PolySet, ring_contains};
 use ecad_rules::Item;
 use ecad_sexpr::NodeId;
 use ecad_shape::Shape;
-use ecad_shape::item::Outlines;
+use ecad_shape::item::{Outlines, ring_of};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAX_ERROR: Nm = 5_000;
@@ -136,13 +136,25 @@ fn rectangle(r: Rect) -> PolySet {
 
 /// The tracks and vias that do not fit any longer once the parts have their new places: those of the
 /// nets of parts that move, locked ones that hang on one of these alone, and others that such a part
-/// would stand on with a pad.
+/// would stand on with a pad. Vias that only join areas of copper stay, as they belong to no part.
 pub fn old_tracks(board: &Board, proposal: &Proposal) -> Vec<NodeId> {
+    old(board, proposal, true)
+}
+
+/// The same for a board that gets new tracks right away. If most of its parts move, the vias between areas
+/// go too: they would be in the way of these tracks, and the new ones come with new vias.
+pub(crate) fn before_new_tracks(board: &Board, proposal: &Proposal) -> Vec<NodeId> {
+    let moved = proposal.moves.iter().filter(|m| m.is_change()).count();
+    old(board, proposal, 2 * moved < board.footprints.len())
+}
+
+fn old(board: &Board, proposal: &Proposal, keeps_joints: bool) -> Vec<NodeId> {
     let moved: HashSet<NodeId> = proposal.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
     let parts = board.footprints.iter().filter(|f| moved.contains(&f.node));
     let nets: HashSet<NetId> = parts.flat_map(|f| f.pads.iter().map(|p| p.net)).collect();
     let tracks = board.tracks.iter().filter(|t| !t.locked && nets.contains(&t.net)).map(|t| t.node);
-    let vias = board.vias.iter().filter(|v| !v.locked && nets.contains(&v.net)).map(|v| v.node);
+    let joints = if keeps_joints { joints(board, &nets, &moved) } else { HashSet::new() };
+    let vias = board.vias.iter().filter(|v| !v.locked && nets.contains(&v.net) && !joints.contains(&v.node)).map(|v| v.node);
     let mut out: Vec<NodeId> = tracks.chain(vias).collect();
     if moved.is_empty() || board.tracks.is_empty() && board.vias.is_empty() {
         return out;
@@ -150,12 +162,51 @@ pub fn old_tracks(board: &Board, proposal: &Proposal) -> Vec<NodeId> {
     let pieces = pieces(board);
     out.extend(pieces.into_iter().filter(|p| p.parts.iter().any(|f| moved.contains(f))).flat_map(|p| p.copper));
     let gone: HashSet<NodeId> = out.iter().copied().collect();
-    out.extend(under_pads(board, proposal, &moved, &gone).unwrap_or_default());
+    out.extend(under_pads(board, proposal, &moved, &gone, &joints).unwrap_or_default());
     out
 }
 
-/// Unlocked copper of other nets under the pads of parts at their new places. `None` if they have none.
-fn under_pads(board: &Board, proposal: &Proposal, moved: &HashSet<NodeId>, gone: &HashSet<NodeId>) -> Option<Vec<NodeId>> {
+/// Unlocked vias of these nets that join areas of copper on two layers or more and touch neither a track nor
+/// a pad of a part that moves.
+fn joints(board: &Board, nets: &HashSet<NetId>, moved: &HashSet<NodeId>) -> HashSet<NodeId> {
+    let is_area = |z: &&Zone| z.keepout.is_none() && z.teardrop.is_none() && nets.contains(&z.net) && z.net != NetId::NONE;
+    let areas: Vec<(&Zone, Vec<Pt>)> =
+        board.zones.iter().filter(is_area).filter_map(|z| Some((z, ring_of(z.outline.first()?)))).collect();
+    let joins = |v: &&Via| {
+        let is_in = |l: &Layer| areas.iter().any(|(z, ring)| z.net == v.net && z.layers.contains(*l) && ring_contains(ring, v.position));
+        !v.locked && v.layers().iter().filter(is_in).count() > 1
+    };
+    let mut out: HashSet<NodeId> = board.vias.iter().filter(joins).map(|v| v.node).collect();
+    if out.is_empty() {
+        return out;
+    }
+    let outlines = Outlines::without_rules(board, MAX_ERROR);
+    for layer in board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()) {
+        let (mut vias, mut others) = (Vec::new(), Vec::new());
+        for item in outlines.on(layer) {
+            let (list, node, net) = match item {
+                Item::Via(v) if out.contains(&v.node) => (&mut vias, v.node, v.net),
+                Item::Track(t) if nets.contains(&t.net) => (&mut others, t.node, t.net),
+                Item::Pad(f, p) if moved.contains(&f.node) => (&mut others, p.node, p.net),
+                _ => continue,
+            };
+            let shape = outlines.shape(item, layer);
+            list.push((node, net, shape.bounds(), shape));
+        }
+        for (node, net, area, shape) in &vias {
+            if others.iter().any(|o| o.1 == *net && o.2.touches(area) && o.3.touches(shape, 0)) {
+                out.remove(node);
+            }
+        }
+    }
+    out
+}
+
+/// Unlocked copper of other nets under the pads of parts at their new places, and `joints` under any of these pads.
+/// `None` if they have none.
+fn under_pads(
+    board: &Board, proposal: &Proposal, moved: &HashSet<NodeId>, gone: &HashSet<NodeId>, joints: &HashSet<NodeId>,
+) -> Option<Vec<NodeId>> {
     let tracks = board.tracks.iter().filter(|t| !t.locked).map(|t| t.node);
     let vias = board.vias.iter().filter(|v| !v.locked).map(|v| v.node);
     let left: HashSet<NodeId> = tracks.chain(vias).filter(|n| !gone.contains(n)).collect();
@@ -182,8 +233,9 @@ fn under_pads(board: &Board, proposal: &Proposal, moved: &HashSet<NodeId>, gone:
             list.push((node, net, shape.bounds(), shape));
         }
         for (node, net, area, shape) in &copper {
-            let is_hit = pads.iter().filter(|p| p.1 != *net || *net == NetId::NONE).any(|p| {
-                let gap = gap(*net).max(gap(p.1));
+            let is_other = |p: NetId| p != *net || *net == NetId::NONE;
+            let is_hit = pads.iter().filter(|p| is_other(p.1) || joints.contains(node)).any(|p| {
+                let gap = if is_other(p.1) { gap(*net).max(gap(p.1)) } else { 0 };
                 p.2.grown(gap).touches(area) && p.3.touches(shape, gap)
             });
             if is_hit {

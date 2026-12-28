@@ -153,7 +153,8 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 ## What is missing
 
 - **Windows** was only tried on test machines so far, not on a real PC. **macOS** has never been tried.
-- **Very large boards:** on a 12-layer board with 5,028 connections the router left 832 open after 42 minutes.
+- **Very large boards:** on a 12-layer board with 5,028 connections, with the parts where people placed them, the router
+  leaves 35 open after 42 minutes. With parts that Falkonda placed itself it was 832, which was not measured again yet.
 - **Processors:** STM32F4, RP2040 and nRF52 don't run their programs yet; chips we don't know only draw current.
 - **Factory files:** no IPC-2581 and no ODB++ yet.
 - **Blind and buried vias:** by hand they work; the autorouter does not use them yet.

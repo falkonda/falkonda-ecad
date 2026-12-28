@@ -1,7 +1,8 @@
 //! Routes finished layouts, as only that shows which one is really the best. The estimate that the
 //! search goes by cannot tell layouts apart that are a few vias from each other.
 
-use crate::{Form, Options, Proposal, arrange, old_tracks};
+use crate::{Form, Options, Proposal, arrange};
+use crate::held::before_new_tracks;
 use ecad_autoroute::wishes::Wishes;
 use ecad_autoroute::{Outcome, route_as_wished, route_soon};
 use ecad_board::{Board, EditError};
@@ -317,7 +318,7 @@ fn try_soon(
     watch.begin("laying tracks");
     let one = |proposal: Proposal| {
         let mut placed = board.clone();
-        let old = old_tracks(&placed, &proposal);
+        let old = before_new_tracks(&placed, &proposal);
         placed.edit("Place parts", |e| {
             e.delete(&old)?;
             proposal.apply(e)

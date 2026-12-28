@@ -1,5 +1,6 @@
 //! Parts, their pads, and texts.
 
+use super::copper::{JOINS, join_of};
 use super::*;
 use ecad_geom::Angle;
 use ecad_library::Libraries;
@@ -291,6 +292,17 @@ impl BoardWorld<'_, '_> {
             }
             "box" => numbers(place.box_of(&pad_box(p))),
             "layers" => list(p.layers.iter().filter(|l| l.is_copper()).map(|l| text(l.name()))),
+            "join" if bare => {
+                let own = self.edit.board().doc.find(node, "zone_connect").and_then(|n| self.edit.board().doc.arg(n, 0));
+                let own = own.and_then(|a| self.edit.board().doc.raw(a).parse::<usize>().ok()).and_then(|n| JOINS.get(n));
+                text(own.map_or("as the zone", |j| j.0))
+            }
+            "join" => {
+                let to = join_of(c.text("to"))?;
+                let set = |doc: &mut ecad_sexpr::Doc| ecad_edit::values::set_value(doc, node, "zone_connect", &to.to_string());
+                self.change().change(node, set).map_err(failed)?.map_err(failed)?;
+                Datum::Thing(t)
+            }
             "net" if bare => {
                 let net = p.net;
                 self.net_or_none(net)

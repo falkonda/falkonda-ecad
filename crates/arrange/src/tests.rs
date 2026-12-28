@@ -853,6 +853,29 @@ fn tall_parts_keep_out_of_low_places() {
     assert_eq!(broken(&board)[0].text, "R1 is 8.0 mm tall, but only 3 mm are free on the front in that area");
 }
 
+/// Vias in the pad under a chip lead its heat away. No pins stick out of them, unlike out of other holes.
+#[test]
+fn vias_under_a_chip_are_no_pins() {
+    let area = |layer: &str| format!(
+        r#"(zone (net 0) (net_name "") (layer "{layer}") (name "max 1.2 mm") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25)
+        (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5))
+        (polygon (pts (xy -5 -5) (xy 60 -5) (xy 60 30) (xy -5 30))))"#
+    );
+    let chip = |hole: &str, height: &str| {
+        let part = format!(
+            r#"(footprint "Package_SON:WSON-8" (layer "F.Cu") (at 40 10 30) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) (property "Height" "{height}" (at 0 0) (layer "F.Fab"))
+            (fp_rect (start -2 -2) (end 2 2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+            (pad "9" smd rect (at 0 0 30) (size 3 1) (layers "F.Cu") (net "GND")) (pad "9" thru_hole circle (at {hole} 30) (size 0.5 0.5) (drill 0.2) (layers "*.Cu") (net "GND")))"#
+        );
+        let fields = ["R1", "R2", "R3"].map(|r| (r, "Height", "0.5"));
+        broken(&with_fields(&few(&(part + &area("F.Cu") + &area("B.Cu"))), &fields)).into_iter().map(|b| b.text).collect::<Vec<_>>()
+    };
+    // It is just as tall as there is room.
+    assert_eq!(chip("1.2 0", "1.2"), [""; 0]);
+    assert_eq!(chip("0 1.2", "1.2"), ["The pins of U1 stick out about 1.5 mm, but only 1.2 mm are free on the back in that area"]);
+    assert_eq!(chip("1.2 0", "1.3"), ["U1 is 1.3 mm tall, but only 1.2 mm are free on the front in that area"]);
+}
+
 #[test]
 fn what_is_too_tall_for_a_side_goes_to_the_other() {
     let folder = std::env::temp_dir().join(format!("ecad-tall-{}", std::process::id()));
@@ -1030,6 +1053,30 @@ fn loose_tracks_under_a_part_that_moved_are_laid_again() {
     plan.moves[0].to = to;
     let old = old_tracks(&board, &plan);
     assert_eq!(old, [board.tracks[0].node]);
+}
+
+/// Vias that join two areas of ground belong to no part, so they stay where parts of ground move.
+#[test]
+fn vias_between_areas_stay_when_parts_move() {
+    let mut board = settled();
+    let areas = r#"(zone (net "GND") (layers "F.Cu" "B.Cu") (polygon (pts (xy 0 0) (xy 60 0) (xy 60 60) (xy 0 60))))"#;
+    board.edit("Ground", |e| e.add(areas).map(|_| ())).unwrap();
+    let at = pad(&board, "C1", "2");
+    let (x, y) = at.split_once(' ').unwrap();
+    let out = format!("{x} {}", y.parse::<f64>().unwrap() + 0.6);
+    // One in the middle of nowhere, one that is led to the capacitor, one in its pad, and one on another net.
+    with_copper(&mut board, &[(&at, &out, "GND", false)], &[("20 25", "GND", false), (&out, "GND", false), (&at, "GND", false), ("22 27", "VCC", false)]);
+    let options = Options { only: Some([node(&board, "C1")].into()), ..Options::default() };
+    let mut plan = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+    plan.moves[0].to = plan.moves[0].from + pt(MM, 0);
+    let vias: Vec<NodeId> = board.vias.iter().map(|v| v.node).collect();
+    let old = old_tracks(&board, &plan);
+    assert!(!old.contains(&vias[0]) && old.contains(&vias[1]) && old.contains(&vias[2]), "{old:?} {vias:?}");
+    // It goes if the part comes to stand on it, also with a pad on the same net.
+    let c = board.footprints.iter().find(|f| f.reference() == "C1").unwrap();
+    let from = c.pads.iter().find(|p| p.number == "2").unwrap().position;
+    (plan.moves[0].to, plan.moves[0].angle) = (plan.moves[0].from + pt(20 * MM - from.x, 25 * MM - from.y), plan.moves[0].from_angle);
+    assert!(old_tracks(&board, &plan).contains(&vias[0]));
 }
 
 /// The board with these texts printed on the front.

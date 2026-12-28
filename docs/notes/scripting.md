@@ -20,7 +20,7 @@ Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT 
 ## Design
 - PartScript stays free of board things. A host adds words with `Words::new`, implements `World`, and runs `Runner::run_in`.
 - The whole script runs in one `Board::edit` or `Design::edit_all`, so it is one undo step, named after the first-line comment. A mistake changes nothing.
-- Boards: mm, y up, degrees counterclockwise, from the drill origin, else the lower left corner of the page. Zones are not filled again after a script; the answer says so.
+- Boards: mm, y up, degrees counterclockwise, from the drill origin, else the lower left corner of the page. `join=` of `zone(..)` and `join(..)` of zones and pads say how areas join pads: whole, bridges, holes (bridges at holes only), none. Zones are not filled again after a script; the answer says so.
 - Schematics: steps of 1.27 mm, y up, from the lower left corner. Wires find their own way (`schematic/way.rs`). Parts that move or turn keep their connections (`schematic/follow.rs`), or the script is refused.
 - From code: `ecad_script::run(board, script, selected)`, `run_on_sheets(design, script, sheet, selected)`.
 
