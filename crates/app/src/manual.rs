@@ -61,6 +61,8 @@ mod tests {
         let window = sources();
         let mut lost = Vec::new();
         for (file, text) in PAGES {
+            // A name may go on in the next line.
+            let text = &text.replace('\n', " ");
             let bold = marked(text, "**").into_iter().filter(|b| !b.ends_with(['.', ':', '?', ',']));
             let bold = bold.filter(|b| !others.contains(b) && !window.contains(*b));
             // *Place → Shape and size of the board*: the list of a job, and what is chosen there.
