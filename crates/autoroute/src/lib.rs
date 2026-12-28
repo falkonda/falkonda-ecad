@@ -83,6 +83,19 @@ pub struct Outcome {
     pub short_vias: Vec<short::Gain>,
 }
 
+impl Outcome {
+    /// Less is better. Vias that end inside the board make it dearer.
+    fn rank(&self) -> (usize, usize) {
+        (self.open.len(), self.short_vias.iter().map(|g| g.vias).sum())
+    }
+
+    /// Whether no other try can be better. What only had a way by a via that ends inside the board may have another
+    /// one with other prices, unless it was one of those that are `hopeless` with plain vias.
+    fn is_done(&self, hopeless: usize) -> bool {
+        self.open.len() + self.short_vias.iter().map(|g| g.connections as usize).sum::<usize>() <= hopeless
+    }
+}
+
 /// A connection that could not be made: the two places that are closest to each other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Open {
@@ -206,34 +219,25 @@ pub fn route_task(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
 
 fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, is_short: bool) -> Outcome {
     const COUNT: usize = task::VIA_PRICES.len();
-    // A large board only has time for one try.
-    let has_short = !task.shorts.is_empty();
-    let trial = Trial { task: &task, board, rules, log, uses_short: has_short && task.is_huge() };
+    let trial = Trial { task: &task, board, rules, log };
     let effort = Arc::new(Effort::new(is_short));
     // On full boards much depends on what goes first. Another price leads to another order.
     let is_last = effort.is_over();
     let (mut best, mut is_done) = trial.run(0, is_last, watch, &effort);
-    let mut best_at = 0;
-    let mut take = |first: usize, found: Vec<(Outcome, bool)>| {
-        for ((out, _), i) in found.iter().zip(first..) {
-            if out.open.len() < best.open.len() {
-                (best, best_at) = (out.clone(), i);
+    let mut take = |found: Vec<(Outcome, bool)>| {
+        for (out, _) in &found {
+            if out.rank() < best.rank() {
+                best = out.clone();
             }
         }
         found.iter().any(|f| f.1)
     };
     if !is_done && !is_last {
         if !effort.is_over() {
-            is_done = take(1, trial.run_some(1..COUNT - 1, watch, &effort));
+            is_done = take(trial.run_some(1..COUNT - 1, watch, &effort));
         }
         if !is_done {
-            is_done = take(COUNT - 1, vec![trial.run(COUNT - 1, true, watch, &effort)]);
-        }
-    }
-    if has_short && !trial.uses_short && !best.open.is_empty() && !is_short {
-        let (out, _) = Trial { uses_short: true, ..trial }.run(best_at, true, watch, &effort);
-        if out.open.len() < best.open.len() {
-            best = out;
+            is_done = take(vec![trial.run(COUNT - 1, true, watch, &effort)]);
         }
     }
     best.is_cut_short = is_short && !is_done;
@@ -248,22 +252,16 @@ struct Trial<'a> {
     board: &'a Board,
     rules: &'a Rules,
     log: bool,
-    /// Whether it may use vias that do not go through the board for what stays open.
-    uses_short: bool,
 }
 
 impl Trial<'_> {
     /// Takes one of the prices, and says whether all is connected that can be.
     fn run(self, i: usize, is_last: bool, watch: &Watch, effort: &Arc<Effort>) -> (Outcome, bool) {
-        let Trial { task, board, rules, log, uses_short } = self;
+        let Trial { task, board, rules, log } = self;
         let via_price = task::VIA_PRICES[i];
         // A wished price is changed by as much.
         let via_price = task.plan.via_price.map_or(via_price, |p| p * via_price / task::VIA_PRICES[0]);
         let mut task = Task { via_price, ..task.clone() };
-        if !uses_short && !task.shorts.is_empty() {
-            task.shorts.clear();
-            Arc::make_mut(&mut task.plan).shorts.kinds.clear();
-        }
         if i > 0 {
             task.make_tight();
         }
@@ -272,11 +270,10 @@ impl Trial<'_> {
             let mut router = Router::new(&task, task.grid_step(), watch);
             (router.log, router.effort) = (log, effort.clone());
             router.run();
-            let out = outcome(&mut router, board, rules);
-            let hopeless = out.open.iter().filter(|o| o.is_impossible()).count();
-            (out, hopeless)
+            let hopeless = router.hopeless() as usize;
+            (outcome(&mut router, board, rules), hopeless)
         });
-        let is_done = out.open.len() <= hopeless || watch.is_stopped();
+        let is_done = out.is_done(hopeless) || watch.is_stopped();
         (out, is_done)
     }
 
@@ -353,6 +350,8 @@ fn find_reasons(task: &Task, open: &mut [Open], watch: &Watch) {
 /// Also says how many connections cannot be made whatever it does. If `gives_up`, also fast pairs
 /// that are in the way are routed like other nets. Gives the task back if there are none.
 fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, effort: &Arc<Effort>, gives_up: bool) -> Result<(Outcome, usize), Box<Task>> {
+    /// So many times pairs may go elsewhere without fewer open connections.
+    const IN_VAIN: usize = 6;
     if task.pairs.is_empty() {
         return Err(Box::new(task));
     }
@@ -432,15 +431,21 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         }
         is_worth_it
     });
+    router.goes_less_deep = false;
     let mut made = laid::lay(&mut router, &links);
     let mut best: Option<Outcome> = None;
     let mut better = |out: Outcome| {
-        if best.as_ref().is_none_or(|b| out.open.len() < b.open.len()) {
+        if best.as_ref().is_none_or(|b| out.rank() < b.rank()) {
             best = Some(out);
         }
     };
-    let (mut kept, mut last) = (None, None);
+    let (mut kept, mut last): (Option<laid::Kept>, _) = (None, None);
+    // Vias that end inside the board only come once other places for the pairs do not help any more.
+    let mut in_vain = (usize::MAX, 0);
     while !made.is_empty() {
+        let missing = kept.as_ref().map_or(usize::MAX, |k| k.missing);
+        in_vain = if missing < in_vain.0 { (missing, 0) } else { (in_vain.0, in_vain.1 + 1) };
+        router.goes_less_deep |= in_vain.1 >= IN_VAIN;
         let Some(out) = laid::around(&router, &made, board, rules, hopeless, &mut kept, &mut last) else { break };
         let out = match out {
             Ok(out) => out,
@@ -463,6 +468,10 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         }
         let stuck: Vec<laid::Stuck> = open.iter().map(|o| laid::Stuck { net: o.net.0, from: o.from.vec(), to: o.to.vec(), is_missing: true }).collect();
         if laid::elsewhere(&mut router, &mut made, &stuck) {
+            continue;
+        }
+        if !router.goes_less_deep && !task.shorts.is_empty() && !watch.is_stopped() {
+            router.goes_less_deep = true;
             continue;
         }
         // Without the pairs that are closest, there may be room. Slow ones are never worth an open
@@ -512,7 +521,8 @@ fn outcome(router: &mut Router<'_>, board: &Board, rules: &Rules) -> Outcome {
     let copper = copper(&tidy, router.task);
     let mut short_vias: BTreeMap<NetId, usize> = BTreeMap::new();
     copper.vias.iter().filter(|v| v.short.is_some()).for_each(|v| *short_vias.entry(v.net).or_default() += 1);
-    let gain = |(net, vias): (NetId, usize)| short::Gain { net, vias, connections: router.gained.get(&net.0).copied().unwrap_or(0) };
+    let by_short = router.by_short_vias();
+    let gain = |(net, vias): (NetId, usize)| short::Gain { net, vias, connections: by_short.get(&net.0).copied().unwrap_or(0) };
     let short_vias = short_vias.into_iter().map(gain).collect();
     Outcome { copper, open, wanted: router.wanted, short_vias, ..Outcome::default() }
 }

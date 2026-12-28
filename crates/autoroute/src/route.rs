@@ -136,8 +136,8 @@ pub struct Router<'a> {
     leads: Leads,
     /// Nets whose tracks are not made shorter than they are on the grid.
     pub stay: HashSet<u32>,
-    /// For nets of the board, how many connections only have a way by vias that do not go through it.
-    pub gained: BTreeMap<u32, u32>,
+    /// Whether what stays open may take vias that do not go through the board, if there are any.
+    pub goes_less_deep: bool,
     /// Who had the points before that the lines of pairs closed.
     closed: HashMap<u32, Vec<u32>>,
     pub log: bool,
@@ -277,7 +277,7 @@ impl<'a> Router<'a> {
             rivals: crate::pairs::rivals(task),
             leads,
             stay: HashSet::new(),
-            gained: BTreeMap::new(),
+            goes_less_deep: true,
             closed: HashMap::new(),
             log: false,
             started: std::time::Instant::now(),
@@ -906,13 +906,11 @@ impl<'a> Router<'a> {
         self.maps.set_history(&self.bias);
     }
 
-    /// Whether more rescues are not worth the time. Counts points that were looked at, since the
-    /// result must not depend on how fast the computer is.
     /// Tries what is still open once more, now also with vias that do not go through the board.
     pub fn go_less_deep(&mut self) {
         let all = |r: &Self| r.missing() + r.hopeless();
         let before = all(self);
-        if self.task.shorts.is_empty() || before == 0 || self.is_stopped() {
+        if self.task.shorts.is_empty() || !self.goes_less_deep || self.effort.is_short || before == 0 || self.is_stopped() {
             return;
         }
         let nets = self.nets();
@@ -946,22 +944,35 @@ impl<'a> Router<'a> {
         self.say(|| format!("{left} are missing with {} vias that go less deep", self.short_vias()));
         if left >= before {
             self.restore(old);
-            return;
         }
-        for n in nets {
-            let gain = old[n as usize].missing.saturating_sub(self.routes[n as usize].missing);
-            if gain > 0 {
-                *self.gained.entry(self.task.on_board(n)).or_default() += gain;
+    }
+
+    /// How many vias of a wire do not go through the whole board.
+    fn short_vias_of(&self, net: u32, w: &Wire) -> usize {
+        if self.task.shorts.is_empty() {
+            return 0;
+        }
+        self.runs(net, w).iter().filter(|r| matches!(r, Run::Via { kind: 2.., .. })).count()
+    }
+
+    fn short_vias(&self) -> usize {
+        self.nets().into_iter().map(|n| self.routes[n as usize].wires.iter().map(|w| self.short_vias_of(n, w)).sum::<usize>()).sum()
+    }
+
+    /// For nets of the board, how many connections have such vias.
+    pub fn by_short_vias(&self) -> BTreeMap<u32, u32> {
+        let mut out = BTreeMap::new();
+        for n in self.nets() {
+            let count = self.routes[n as usize].wires.iter().filter(|w| self.short_vias_of(n, w) > 0).count();
+            if count > 0 {
+                *out.entry(self.task.on_board(n)).or_default() += count as u32;
             }
         }
+        out
     }
 
-    /// How many vias do not go through the whole board.
-    fn short_vias(&self) -> usize {
-        let of = |n: u32, w: &Wire| self.runs(n, w).iter().filter(|r| matches!(r, Run::Via { kind: 2.., .. })).count();
-        self.nets().into_iter().map(|n| self.routes[n as usize].wires.iter().map(|w| of(n, w)).sum::<usize>()).sum()
-    }
-
+    /// Whether more rescues are not worth the time. Counts points that were looked at, since the
+    /// result must not depend on how fast the computer is.
     fn has_tried_enough(&self) -> bool {
         /// So many times more than it usually takes, since the last one that helped.
         const IN_VAIN: u64 = 10;

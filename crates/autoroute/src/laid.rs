@@ -269,6 +269,7 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
     let base = Base::new(router, made, board, rules)?;
     let task = &base.task;
     let mut own = Router::after(router, task, router.watch);
+    own.goes_less_deep = router.goes_less_deep;
     let mut keep = |own: &Router<'_>| {
         let missing = own.missing() as usize;
         if !own.is_stopped() && best.as_ref().is_none_or(|b| missing < b.missing) {
@@ -306,12 +307,13 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
     // Moving a pair is faster than all tries to get past it.
     let next = own.settle();
     let left = stuck(&mut own, true);
-    if !left.is_empty() {
+    if !left.is_empty() && (!own.goes_less_deep || task.shorts.is_empty()) {
         keep(&own);
         *last = Some(own.ways());
         return Some(Err(left));
     }
     own.settle_rest(next);
+    own.go_less_deep();
     let left = stuck(&mut own, true);
     if !left.is_empty() {
         keep(&own);
