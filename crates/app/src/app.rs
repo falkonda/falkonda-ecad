@@ -102,6 +102,8 @@ pub enum Request {
     Title(String),
     /// A board was opened, so the list of recent ones is new.
     Recent,
+    /// Takes a board off that list.
+    Forget(PathBuf),
     /// The preferences were changed.
     Prefs,
     /// Wants to know the graphics cards, as `Event::Cards`.

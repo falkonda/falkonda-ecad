@@ -2,11 +2,12 @@
 
 use crate::app::{App, Command, Request};
 use crate::guide::Run;
+use crate::icons::Icon;
 use crate::mini::Seen;
 use crate::origin::Origin;
 use crate::rooms::SIDE;
 use crate::theme;
-use crate::ui::{Area, Side, id, text};
+use crate::ui::{Area, Side, TextStyle, Ui, id, text};
 use ecad_guide::{Course, course, courses};
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,8 @@ const NARROW: f32 = 640.0;
 enum Click {
     Run(Command),
     Open(PathBuf),
+    /// Takes a board off the list.
+    Forget(PathBuf),
     Course(&'static Course),
     Back,
 }
@@ -90,6 +93,7 @@ impl App {
                 self.at_start = false;
                 self.leave(crate::question::Next::Open(path));
             }
+            Some(Click::Forget(path)) => self.forget_recent(&path),
             Some(Click::Course(c)) => self.take_course(c),
             Some(Click::Back) => self.at_start = false,
         }
@@ -226,9 +230,7 @@ impl App {
             let mut tiles = Tiles::new(rest, NAMES, 3);
             for path in &recent {
                 let (picture, words) = tiles.next();
-                if self.board_tile(picture, words, path) {
-                    click = Some(Click::Open(path.clone()));
-                }
+                click = self.board_tile(picture, words, path).or(click);
             }
             rest.cut_top(tiles.height(recent.len()) + 12.0);
         }
@@ -252,9 +254,10 @@ impl App {
         click
     }
 
-    fn board_tile(&mut self, picture: Area, mut words: Area, path: &Path) -> bool {
+    fn board_tile(&mut self, picture: Area, mut words: Area, path: &Path) -> Option<Click> {
         let whole = Area { h: words.bottom() - picture.y, ..picture };
-        let r = self.ui.sense(id(("recent", path)), whole);
+        let own = id(("recent", path));
+        let r = self.ui.sense(own, whole);
         let lit = self.ui.glide(id(("recent lit", path)), r.hovered as u8 as f32);
         self.ui.fill(picture, theme::RADIUS, theme::FIELD.mix(theme::HOVER, lit * 0.6));
         let words_in = match self.mini(path) {
@@ -269,12 +272,40 @@ impl App {
         };
         self.ui.text(picture, Side::Center, words_in, text(theme::SMALL, theme::QUIET));
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
-        let folder = path.parent().map(|p| p.to_string_lossy()).unwrap_or_default();
-        let style = text(theme::BODY, theme::TEXT).semibold();
-        self.ui.text(words.cut_top(20.0), Side::Left, &name, style);
         let quiet = text(theme::SMALL, theme::QUIET);
-        self.ui.text(words.cut_top(18.0), Side::Left, &folder, quiet);
-        r.clicked
+        let mut line = words.cut_top(20.0);
+        if let Some(passed) = self.changed(path).and_then(|t| t.elapsed().ok()) {
+            let note = crate::newer::ago(passed.as_secs());
+            let w = self.ui.width(&note, quiet);
+            self.ui.text(line.cut_right(w), Side::Right, &note, quiet);
+            line.cut_right(8.0);
+        }
+        self.ui.text(line, Side::Left, &name, text(theme::BODY, theme::TEXT).semibold());
+        let line = words.cut_top(18.0);
+        let folder = folder_in(&mut self.ui, path.parent().unwrap_or(path), line.w, quiet);
+        self.ui.text(line, Side::Left, &folder, quiet);
+
+        // Drawn after the tile, so that a click on it is not one on the tile.
+        let cross = format!("forget {}", path.display());
+        let is_near = r.hovered || self.ui.hovers(whole);
+        let has_keys = self.ui.focus().is_some_and(|f| f == own || f == id(&cross));
+        if is_near || has_keys {
+            let mut corner = picture.inset(8.0, 8.0);
+            let place = corner.cut_top(28.0).cut_right(28.0);
+            self.ui.fill(place, theme::SMALL_RADIUS, theme::PANEL);
+            if self.ui.icon_button(&cross, place, Icon::Close, false) {
+                return Some(Click::Forget(path.to_owned()));
+            }
+        }
+        r.clicked.then(|| Click::Open(path.to_owned()))
+    }
+
+    /// Takes a board off the start screen. Nothing happens to its files.
+    fn forget_recent(&mut self, path: &Path) {
+        self.recent.retain(|p| p != path);
+        self.requests.push(Request::Forget(path.to_owned()));
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        self.tell(format!("{name} is off this list. Its files are still there."), false);
     }
 
     fn course_tile(&mut self, picture: Area, mut words: Area, c: &'static Course) -> bool {
@@ -327,6 +358,28 @@ impl App {
         let schematic = path.with_extension("kicad_sch");
         let (_, id) = self.kept.courses.iter().rev().find(|c| c.0 == schematic)?;
         Some(Run { course: course(id)?, done: Vec::new(), ask: None, gap_way: None })
+    }
+}
+
+/// A folder in words that fit. Its end tells one from the other, so the beginning is left out.
+fn folder_in(ui: &mut Ui, folder: &Path, room: f32, style: TextStyle) -> String {
+    let own = std::env::var_os("HOME").filter(|h| !cfg!(windows) && h.len() > 1);
+    let mut words = folder.to_string_lossy().into_owned();
+    if let Some(rest) = own.and_then(|h| folder.strip_prefix(h).ok().map(Path::to_owned)) {
+        words = Path::new("~").join(rest).to_string_lossy().trim_end_matches('/').to_owned();
+    }
+    let bar = std::path::MAIN_SEPARATOR;
+    let mut from = 0;
+    loop {
+        let shown = if from == 0 { words.clone() } else { format!("…{}", &words[from..]) };
+        if ui.width(&shown, style) <= room {
+            return shown;
+        }
+        // The next folder; of the last one the beginning is seen.
+        match words.match_indices(bar).map(|(i, _)| i).find(|&i| i > from) {
+            Some(next) => from = next,
+            None => return shown,
+        }
     }
 }
 
