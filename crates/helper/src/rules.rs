@@ -144,9 +144,17 @@ fn is_half(chip: &Chip, pin: &Pin) -> bool {
 }
 
 /// What does not belong on a pin, however often it is found on others of the same name.
+/// Whether these are an input and its output, such as `IN1` and `OUT1`.
+fn is_through(input: &str, output: &str) -> bool {
+    let stem = |n: &str| n.trim_end_matches(|c: char| c == '#' || c.is_ascii_digit()).to_owned();
+    stem(input) == "IN" && stem(output) == "OUT"
+}
+
 pub(crate) fn is_wrong(chip: &Chip, pin: &Pin, kind: Kind, far: &Far) -> bool {
     let is_module = MODULES.iter().any(|m| chip.name.starts_with(m));
     match kind {
+        // From an output of a driver back to its input: that belongs to an amplifier, whose inputs are + and -.
+        Kind::Resistor if matches!(far, Far::Pin(p) if is_through(&pin.short, p) || is_through(p, &pin.short)) => true,
         // It would make the two halves unequal, and their line has no such resistor.
         Kind::Resistor if matches!(far, Far::Signal | Far::Pin(_)) && is_half(chip, pin) => true,
         Kind::Resistor => is_module && FEEDBACKS.contains(&pin.short.as_str()) && *far != Far::Ground,

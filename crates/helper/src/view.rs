@@ -40,6 +40,8 @@ pub struct Pin {
     pub net: Option<usize>,
     /// A cross on the page says that nothing belongs on it.
     pub crossed: bool,
+    /// Called `VSS`, but not a ground.
+    pub(crate) is_logic: bool,
     /// The unit of the chip that it is drawn on, a place in `Chip::units`.
     pub unit: usize,
 }
@@ -51,7 +53,7 @@ fn is_ground(pin: &str) -> bool {
 
 impl Pin {
     pub fn is_ground(&self) -> bool {
-        is_ground(&self.name)
+        is_ground(&self.name) && !self.is_logic
     }
 }
 
@@ -119,7 +121,10 @@ impl Chip {
     /// The pin whose supply another supply pin of a processor has to share, as its maker asks: that of the analog
     /// part the one of the rest, and that for a battery too as long as there is none.
     pub fn main_supply(&self, pin: &Pin) -> Option<&Pin> {
+        let is_rp2040 = self.name.starts_with("RP2040");
         let mains: &[&str] = match pin.name.as_str() {
+            "USB_VDD" | "ADC_AVDD" | "VREG_VIN" if is_rp2040 => &["IOVDD"],
+            "DVDD" if is_rp2040 => &["VREG_VOUT"],
             "AVCC" => &["VCC", "DVCC"],
             "AVDD" | "VDDA" => &["VDD"],
             "VBAT" if self.library.starts_with("MCU_ST_") => &["VDD"],
@@ -181,6 +186,13 @@ impl View {
         };
         for (reference, units) in parts {
             view.add(design, &net_of, reference, &units);
+        }
+        // The name of the pin made it a ground, unless somebody called the net so.
+        let logic = view.chips.iter().flat_map(|c| &c.pins).filter(|p| p.is_logic).filter_map(|p| p.net);
+        for n in logic.collect::<Vec<_>>() {
+            if NetKind::of_name(&view.names[n]) != Some(NetKind::Ground) {
+                view.kinds[n] = NetKind::Supply;
+            }
         }
         view.gather();
         view
@@ -273,6 +285,7 @@ impl View {
                         kind: p.kind,
                         net,
                         crossed,
+                        is_logic: false,
                         unit,
                     });
                 }
@@ -293,6 +306,11 @@ impl View {
                 self.supports.push(Support { reference, kind, nets, value, sheet, at });
                 return;
             }
+        }
+        // Beside a `GND`, and without a `VDD`, that is the supply for the logic of a driver.
+        let has = |n: &str| pins.iter().any(|p| p.name.to_uppercase().contains(n));
+        if has("GND") && !has("VDD") && !has("VCC") {
+            pins.iter_mut().filter(|p| p.name.eq_ignore_ascii_case("VSS")).for_each(|p| p.is_logic = true);
         }
         let named = pins.iter().filter(|p| is_name(p)).count();
         if pins.len() >= 3

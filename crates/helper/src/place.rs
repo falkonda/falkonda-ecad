@@ -176,7 +176,10 @@ impl<'a> Drawer<'a> {
             c.pins.iter().find(is_main)
         });
         let own = self.design.pins(part).find(|p| p.index == at.index);
-        let pin = of_group.map(|p| p.name.as_str()).or(own.map(|p| p.name));
+        let of_pin = chip.zip(own.as_ref()).and_then(|(c, o)| c.pins.iter().find(|p| p.number == o.pin.number));
+        // What is called like a ground would be taken for one.
+        let is_logic = of_group.or(of_pin).is_some_and(|p| p.is_logic);
+        let pin = of_group.map(|p| p.name.as_str()).or(own.map(|p| p.name)).map(|n| if is_logic { "VLOGIC" } else { n });
         let pin = pin.map_or(String::new(), crate::rules::short);
         let clean: String = pin
             .chars()

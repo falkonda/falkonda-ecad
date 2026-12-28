@@ -216,3 +216,21 @@ fn a_processor_has_one_supply_with_a_capacitor_at_each_pin() {
     assert!(has("U1.1", "U1.2") && !has("U1.1", "U1.5"), "{now:?}");
     assert!(!missing(&d).iter().any(|a| a.kind == Kind::Capacitor && a.name.ends_with("VCC")), "asked once");
 }
+
+#[test]
+fn vss_beside_gnd_is_the_supply_for_the_logic() {
+    let pins = [("power_in", "Vs"), ("power_in", "Vss"), ("input", "IN1"), ("output", "OUT1"), ("power_in", "GND")];
+    let mut d = with_chip("L298N", "", &pins);
+    let all = missing(&d);
+    assert!(!all.iter().any(|a| a.kind == Kind::Resistor && (a.name == "IN1" || a.name == "OUT1")), "{all:?}");
+    add(&mut d, &all).unwrap();
+    let pins = [end_of(&d, "1"), end_of(&d, "2"), end_of(&d, "5")];
+    ecad_helper::feed::feed(&mut d, &pins).unwrap();
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(!has("U1.2", "U1.5") && !has("U1.1", "U1.2"), "{now:?}");
+    assert!((1..=3).all(|p| now.iter().any(|n| n.contains(format!("J1.{p}").as_str()) && n.len() > 1)), "{now:?}");
+    // Where there is a VDD, it is the ground that it always was.
+    let d = with_chip("CHIP9000", "", &[("power_in", "VDD"), ("power_in", "VSS"), ("power_in", "GND")]);
+    assert!(View::of(&d, &Nets::new(&d)).chips[0].pins[1].is_ground());
+}

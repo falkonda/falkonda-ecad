@@ -19,6 +19,9 @@ const SYMBOLS: &str = r##"
   (symbol "Pad_1_1"
     (pin power_in line (at 0 0 0) (length 0) (name "GND") (number "8"))
     (pin passive line (at 0 0 0) (length 0) (hide yes) (name "GND") (number "21"))))
+(symbol "Test:Twin" (property "Reference" "U" (at 0 0 0))
+  (symbol "Twin_1_1" (pin input line (at 0 0 0) (length 0) (name "+") (number "1")))
+  (symbol "Twin_2_1" (pin power_in line (at 0 2.54 0) (length 0) (name "V+") (number "2"))))
 (symbol "Test:Many" (property "Reference" "U" (at 0 0 0))
   (symbol "Many_1_1"
     (pin power_in line (at 0 0 0) (length 0) (name "VCC") (number "1"))
@@ -358,4 +361,17 @@ fn the_board_is_behind_once_a_value_changes() {
     let tip = &p.step(Stage::Parts).tips[0];
     assert!(tip.says.starts_with("R1 is 1k in the schematic, but still 330 on the board."), "{}", tip.says);
     assert_eq!(p.next().unwrap().act, Act::UpdateBoard);
+}
+
+#[test]
+fn a_chip_whose_power_pins_are_on_no_page_gets_them_with_one_click() {
+    let mut d = design(&[part("Test:Twin", "U1", "twin", (110.0, 50.0), "")]);
+    let find = |d: &Design| path(d, None).step(Stage::Schematic).tips.iter().find(|t| t.key == "power-unit").cloned();
+    let tip = find(&d).unwrap();
+    let Some(Change::Page(page, change)) = tip.fix.map(|f| f.change) else { panic!("no fix") };
+    d.edit(page, "Add its power pins", |e| change(e)).unwrap();
+    let units: Vec<(&str, u32)> = d.parts.iter().map(|p| (p.reference.as_str(), p.unit)).collect();
+    assert_eq!(units, [("U1", 1), ("U1", 2)]);
+    assert_ne!(d.symbol(&d.parts[0]).at, d.symbol(&d.parts[1]).at);
+    assert!(find(&d).is_none());
 }

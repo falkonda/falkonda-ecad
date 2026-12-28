@@ -74,6 +74,16 @@ impl Helper {
         let mut all = self.table.suggest(&view, &self.weights, 0.0);
         whole_crystals(&view, &mut all);
         bare_supplies(&view, &mut all);
+        // The regulator inside is not steady with less, whatever others get away with.
+        for (c, chip) in view.chips.iter().enumerate().filter(|c| c.1.name.starts_with("RP2040")) {
+            let Some(out) = chip.pins.iter().find(|p| p.name == "VREG_VOUT") else { continue };
+            let is_there = |s: &&mut Suggestion| {
+                s.chip == c && chip.pins[s.pin].net == out.net && s.kind == Kind::Capacitor && s.far == Far::Ground
+            };
+            if let Some(s) = all.iter_mut().filter(is_there).max_by(|a, b| a.sure.total_cmp(&b.sure)) {
+                s.value = Some(1e-6);
+            }
+        }
         all.retain(|s| s.sure >= WORTH);
         all.retain(|s| s.sure >= LIKELY || s.why.is_some());
         all.sort_by(|a, b| b.sure.total_cmp(&a.sure));
