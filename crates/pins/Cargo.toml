@@ -1,0 +1,20 @@
+[package]
+name = "ecad-pins"
+description = "Chooses the pins of a processor so that its tracks get short, and tells the program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ecad-board.workspace = true
+ecad-edit.workspace = true
+ecad-geom.workspace = true
+ecad-helper.workspace = true
+ecad-intent.workspace = true
+ecad-roles.workspace = true
+ecad-schematic.workspace = true
+ecad-sexpr.workspace = true
+
+[lints]
+workspace = true

@@ -410,6 +410,10 @@ impl App {
         if swaps.is_some() {
             wanted += theme::BUTTON + 8.0;
         }
+        let is_drawable = !looks_only && self.has_own_symbol();
+        if is_drawable {
+            wanted += theme::BUTTON + 4.0;
+        }
         let area = Area { h: wanted.min(area.h), ..area };
         let mut rest = area;
         let head = rest.cut_top(head_height + extra).inset(theme::PADDING, 0.0);
@@ -566,6 +570,13 @@ impl App {
             let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
             if self.ui.side_button("other parts", row, "Other parts that fit") {
                 self.open_stand_ins(reference);
+            }
+        }
+        if is_drawable && rest.h > theme::BUTTON {
+            rest.cut_top(4.0);
+            let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
+            if self.ui.side_button("change symbol", row, "Change its symbol") {
+                self.run(Command::DrawSymbol);
             }
         }
         if !card.links.is_empty() {

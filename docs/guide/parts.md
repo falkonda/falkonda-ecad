@@ -20,6 +20,25 @@ Sensor:BME280	3-in-1 sensor, humidity, pressure, temperature, I2C and SPI interf
 
 Compare a new part with its data sheet before you order. `ecad parts read SHEET.pdf --look` lists what to look at.
 
+## Draw or change a symbol
+
+Select a part in the schematic and press *Change its symbol*, or choose *Schematic → Draw or change a symbol* to
+start with an empty box.
+
+- **Add a pin:** choose *Pin* and click an edge of the box, then type its name. What it does (input, supply, ground)
+  follows from the name, and you can change it on the right.
+- **Move:** drag pins and shapes, or use the arrow keys. `R` turns, `Delete` removes, `Ctrl+Z` brings back.
+- **Several at once:** drag a frame around them, or hold Shift while you click.
+- *Arrange the pins for me* puts supplies at the top, grounds at the bottom, inputs left and outputs right.
+
+Two pins can't have the same number, and what would not work is said in red below the drawing. The symbol is saved as
+a part of your own. All parts in the schematic that had the old one get it, unless pins moved: then their wires would
+end in the open, so they keep the old symbol, and Falkonda tells you which.
+
+```text
+$ ecad parts edit AP2112K-3.3 --pin 3 --name ON --add-pin --name SENSE --kind input
+```
+
 ## Buy the parts
 
 *Make → Parts to buy* lists every part with what it costs and who has it, for as many boards as you like.
@@ -57,6 +76,26 @@ sheets before you order.
 ```text
 $ ecad parts instead AMS1117-3.3
 $ ecad parts instead board.kicad_sch U1 --take NCP1117-3.3_SOT223
+```
+
+## Parts from everyone
+
+There is a [public collection](https://github.com/falkonda/parts) that grows bit by bit. Falkonda looks once a day
+whether it has new parts, and shows them in the same search as all others. A part is loaded when you take it, and
+stays on your computer, so it also works without internet. Nothing about you or your project is sent. As with every
+download, GitHub sees which file was asked for. *Preferences → Projects* switches it off.
+
+**Give yours to everyone:** *Schematic → Give a part to everyone*. Say who makes it, where its data sheet is and what
+it is. Falkonda looks for mistakes, such as a pin without a pad. **Give it** puts a small file among your downloads and
+opens a page: drop the file there and press the button. You need a free account at GitHub, but no Git. A program checks
+the part again, then a person looks at it.
+
+Compare each pin with the data sheet before: no program can see that two names were swapped. Give only what you drew
+yourself or made with Falkonda, since files of part sites and makers may not be handed on.
+
+```text
+$ ecad parts give XY1234 --maker "Example Semiconductor"
+$ ecad parts follow
 ```
 
 ## Share your own

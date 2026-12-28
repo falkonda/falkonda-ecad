@@ -82,7 +82,11 @@ impl App {
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
+            || self.desk.is_some()
             || self.making.is_some()
+            || self.many.is_some()
+            || self.pins.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
             || self.bringing.is_some()
@@ -158,9 +162,13 @@ impl App {
         self.show_newer(window);
         self.show_earlier(window);
         self.show_colors(window);
+        self.hear_collection();
         self.show_packs(window);
         self.show_buying(window);
+        self.show_desk(window);
         self.show_making(window);
+        self.show_many(window);
+        self.show_pins(window);
         self.show_printing(window);
         self.show_arrival(window);
         self.show_bringing(window);
