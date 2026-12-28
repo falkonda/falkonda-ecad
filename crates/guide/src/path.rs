@@ -355,9 +355,10 @@ fn parts(design: &Design, components: &[Component], board: Option<&Board>) -> St
         let tip = Tip::new("not-on-board", Level::Problem, title).says(says).lesson("update");
         step.tips.push(tip);
     } else if let Some(board) = board {
+        let shapes = || other_footprints(design, board, components, &links);
         let other = || other_values(design, board, components, &links);
         let nets = || behind(board, components, &links);
-        step.tips.extend(gone(design, board, &links).or_else(nets).or_else(other));
+        step.tips.extend(gone(design, board, &links).or_else(nets).or_else(shapes).or_else(other));
     }
     step.settle();
     step
@@ -390,6 +391,42 @@ fn gone(design: &Design, board: &Board, links: &[ecad_update::Link]) -> Option<T
     );
     let tip = Tip::new("behind", Level::Problem, "The board is behind the schematic");
     Some(tip.says(says).lesson("update"))
+}
+
+/// Footprints that were changed since. The parts that were bought would not fit on their pads.
+fn other_footprints(
+    design: &Design,
+    board: &Board,
+    components: &[Component],
+    links: &[ecad_update::Link],
+) -> Option<Tip> {
+    let footprints: HashMap<_, _> = board.footprints.iter().map(|f| (f.node, f)).collect();
+    // Another library of the same name is no other footprint.
+    let short = |id: &str| id.rsplit(':').next().unwrap_or(id).to_owned();
+    let mut wrong: Vec<(&str, String, String)> = Vec::new();
+    for l in links {
+        let (c, Some(f)) = (&components[l.component], footprints.get(&l.footprint)) else {
+            continue;
+        };
+        let (new, old) = (short(&c.footprint), short(&f.lib_id));
+        // A variant can have a footprint of its own.
+        let is_plain = design.variant().is_empty() && c.variants.is_empty();
+        if is_plain && !new.is_empty() && !old.is_empty() && new != old {
+            wrong.push((&c.reference, new, old));
+        }
+    }
+    wrong.sort_by(|a, b| natural_order(a.0, b.0));
+    wrong.dedup();
+    let who = match wrong.as_slice() {
+        [] => return None,
+        [(r, new, old)] => format!("{r} has the footprint {new} in the schematic, but still {old} on the board"),
+        [a, b] => format!("{} and {} have other footprints in the schematic", a.0, b.0),
+        [a, rest @ ..] => {
+            format!("{} and {} others have other footprints in the schematic", a.0, rest.len())
+        }
+    };
+    let tip = Tip::new("behind", Level::Problem, "The board is behind the schematic");
+    Some(tip.says(format!("{who}. Updating brings it over.")).lesson("update"))
 }
 
 /// Values that were changed since the board was updated. The list of parts to buy goes by the board, so

@@ -274,7 +274,9 @@ fn size_words(f: &Finding) -> Option<String> {
         _ => "The rules of the board want".to_owned(),
     };
     let limit = if is < wants { "at least" } else { "at most" };
-    Some(format!("It is {} here. {who} {limit} {}", mm(is), mm(wants)))
+    let (is, wants) = (mm(is), mm(wants));
+    // Parts that meet have 0 mm between them and need no more. That says nothing.
+    (is != wants).then(|| format!("It is {is} here. {who} {limit} {wants}"))
 }
 
 /// What the guide says about a mistake: where it is, by how much, and what helps.
@@ -1329,7 +1331,7 @@ mod tests {
             let kind = Kind::Board(OnBoard::Clearance);
             let mut f = Finding::new(kind, Severity::Error, message.to_owned(), ecad_geom::pt(0, 0));
             (f.actual, f.wanted) = (Some(is), Some(wants));
-            size_words(&f).unwrap()
+            size_words(&f).unwrap_or_default()
         };
         let by = |who: &str| format!("Clearance violation ({who} clearance 0.2500 mm; actual 0.2000 mm)");
         let small = "It is 0.2 mm here. Net class usb wants at least 0.25 mm";
@@ -1338,6 +1340,7 @@ mod tests {
         assert_eq!(of(600_000, 500_000, &by("rule 'thin'")), large);
         let usual = "It is 0 mm here. The rules of the board want at least 0.25 mm";
         assert_eq!(of(0, 250_000, &by("netclass 'Default'")), usual);
+        assert_eq!(of(0, 0, "Courtyards overlap"), "");
     }
 
     #[test]

@@ -287,6 +287,21 @@ fn power_may_come_through_a_resistor_or_from_outside() {
 }
 
 #[test]
+fn the_board_is_behind_once_a_footprint_changes() {
+    let b = board(APART, "");
+    let mut all = parts("t:t");
+    all[1] = part("Device:R", "R1", "470", (60.0, 50.0), "t:wide");
+    all.extend(wires());
+    let p = path(&design(&all), Some(&b));
+    let tip = &p.step(Stage::Parts).tips[0];
+    assert!(tip.says.starts_with("R1 has the footprint wide in the schematic, but still t on the board."), "{}", tip.says);
+    assert_eq!(p.next().unwrap().act, Act::UpdateBoard);
+    // A library by another name is no other footprint.
+    all[1] = part("Device:R", "R1", "470", (60.0, 50.0), "mine:t");
+    assert_eq!(path(&design(&all), Some(&b)).step(Stage::Parts).state, State::Done);
+}
+
+#[test]
 fn the_board_is_behind_once_a_value_changes() {
     let value = r#"(property "Reference" "R1" (at 0 0 0) (layer "F.SilkS")) (property "Value" "330" (at 0 0 0) (layer "F.Fab"))"#;
     let text = board_text(APART, "");

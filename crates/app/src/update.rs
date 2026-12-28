@@ -124,7 +124,16 @@ fn rows(report: &Report) -> Vec<Row> {
         match &change.what {
             Added { .. } => fold(0, r.clone()),
             Removed => fold(1, r.clone()),
-            Replaced { .. } => fold(2, r.clone()),
+            Replaced { from, to } => {
+                // The library is only worth a word if it is the difference.
+                let short = |s: &str| s.rsplit(':').next().unwrap_or(s).to_owned();
+                let (old, new) = match (short(from), short(to)) {
+                    (a, b) if a == b => (from.clone(), to.clone()),
+                    both => both,
+                };
+                let what = format!("Another footprint for {PARTS}\n{new} instead of {old}");
+                folds.add(Weight::Change, 2, what, r.clone());
+            }
             // A value or a number of its own for each.
             Reference { .. } => folds.add(Weight::Change, 3, change.to_string(), String::new()),
             Value { .. } => fold(4, r.clone()),
