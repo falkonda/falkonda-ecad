@@ -104,6 +104,11 @@ struct Running {
 }
 
 impl Outcome {
+    /// Whether it ended before it was done, by a person or by the time that was set.
+    pub fn is_stopped(&self) -> bool {
+        self.stopped
+    }
+
     /// What the wishes cost, once that is known.
     pub fn cost(&self) -> Option<&str> {
         match &self.cost {
@@ -360,6 +365,10 @@ impl App {
             let text =
                 format!("Routing has stopped, as the board was changed. {keys} begins again");
             return self.tell(text, false);
+        }
+        let most = self.prefs.route_minutes.map(|m| Duration::from_secs(60 * u64::from(m)));
+        if most.is_some_and(|m| running.since.elapsed() > m) {
+            running.watch.stop();
         }
         // What is being drawn would be lost.
         if self.has_hands_full() {

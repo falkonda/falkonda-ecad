@@ -9,6 +9,7 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad layouts SCHEMATIC` | several finished boards to choose from |
 | `ecad arrange BOARD` | place the parts |
 | `ecad judge BOARD` | points for the places of the parts, and what could be better |
+| `ecad rules BOARD` | widths, gaps, vias, net classes, and who can make them |
 | `ecad route BOARD` | lay the missing tracks |
 | `ecad erc SCHEMATIC`, `ecad drc BOARD` | check; `--json` for programs |
 | `ecad repair BOARD` | repair what tracks and vias can repair |
@@ -18,7 +19,9 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad simulate BOARD` | volts, amps and heat |
 | `ecad live BOARD STEP...` | run the board |
 | `ecad draw FILE PICTURE.png` | a picture of a board or a page |
+| `ecad factory BOARD` | who can make the board, where it is too fine, and what makes it dearer |
 | `ecad fab BOARD FOLDER` | files for the factory |
+| `ecad parts buy SCHEMATIC` | what the parts cost and who has them, and a list to order by |
 | `ecad notices` | whose work is in Falkonda, and the licences |
 
 Many commands take `--try`, which changes nothing and only tells you what would happen.

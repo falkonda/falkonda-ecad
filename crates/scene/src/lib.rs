@@ -3,6 +3,7 @@
 
 mod barcode;
 mod board;
+mod canvas;
 mod dimension;
 mod drill;
 mod ending;
@@ -20,6 +21,8 @@ mod text;
 
 pub use barcode::BarcodeDrawing;
 pub use board::{build, build_again};
+pub use canvas::{Canvas, Stand};
+pub use stroke::path;
 pub use dimension::Drawing as DimensionDrawing;
 pub use drill::{DrillRow, MARKS, TABLE, build_drill_map};
 pub use ending::{LineFigure, body as line_body, curve_body, figures as line_figures};

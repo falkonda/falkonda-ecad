@@ -59,6 +59,7 @@ use crate::theme::{self, Over};
 use crate::ui::{Area, Ui};
 use crate::update::Review;
 use crate::variants::Variants;
+use crate::ruled::Ruled;
 use crate::wanted::Wanted;
 use crate::whole::Whole;
 use ecad_earlier::Store;
@@ -128,6 +129,10 @@ pub enum Request {
     NameScript(Option<PathBuf>, String),
     /// Wants a file for a pack of parts, as `Event::SavePack`. With a name to start with.
     NamePack(String),
+    /// Wants a list of a shop, as `Event::File`.
+    ChooseShopList,
+    /// Wants a file for a list to order by, as `Event::SaveOrder`. With a name to start with.
+    NameOrder(String),
     /// `App::scripts` is to be written down.
     KeepScripts,
     /// `App::kept` is another now.
@@ -193,8 +198,10 @@ commands! {
     Part "Place a part" "A",
     AddParts "Add downloaded parts…" "",
     Packs "Your parts and packs" "",
+    Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
+    ForCase "Save as a STEP file for the case" "",
     MakePart "Make a part from its datasheet…" "",
     Power "Place a power symbol" "P",
     Wire "Draw a wire" "W",
@@ -257,6 +264,7 @@ commands! {
     Arrange "Place all parts, or the selected ones" "Shift M",
     Route "Route all connections" "Shift W",
     Wanted "Say what I want of the tracks" "I",
+    Rules "Rules of this board: widths, gaps, vias and net classes" "Shift I",
     Fill "Fill all copper areas again" "B",
     Make "Make the files for the board house" "Ctrl M",
     NextLoose "Go to the next open connection" "J",
@@ -296,7 +304,7 @@ impl Command {
         matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill)
-            || matches!(self, Simulate | Live | Analyzer | Wanted | Signals)
+            || matches!(self, Simulate | Live | Analyzer | Wanted | Rules | Signals)
     }
 
     pub(crate) fn is_for_schematic(self) -> bool {
@@ -331,7 +339,7 @@ impl Command {
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
-                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
+                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Simulate)
                 || matches!(self, Live | Analyzer | Signals);
         !looks
     }
@@ -368,6 +376,7 @@ impl Command {
                     | Signal
                     | Variants
                     | Print
+                    | ForCase
             )
     }
 
@@ -482,6 +491,10 @@ pub struct App {
     pub(crate) look: Arc<Look>,
     pub(crate) colors: Option<Colors>,
     pub(crate) packs: Option<crate::packs::Packs>,
+    pub(crate) buying: Option<crate::buy::Buying>,
+    /// For how many boards one buys, and the offers that were chosen by hand.
+    pub(crate) boards_to_buy: u64,
+    pub(crate) picked_offers: ecad_shops::Picks,
     pub color_places: crate::colors::Places,
     /// The graphics cards, once they were looked for.
     pub(crate) cards: Option<Vec<Card>>,
@@ -492,6 +505,8 @@ pub struct App {
     pub review: Option<Review>,
     pub(crate) making: Option<Making>,
     pub(crate) printing: Option<Printing>,
+    /// The board as a STEP file, while it is written.
+    pub(crate) case_file: Option<crate::case_file::Saving>,
     pub(crate) wishes: Wishes,
     pub(crate) tidying: Option<Tidying>,
     pub(crate) around: Around,
@@ -523,6 +538,7 @@ pub struct App {
     pub(crate) analyzer: Analyzer,
     pub(crate) signals: Signals,
     pub(crate) wanted: Wanted,
+    pub(crate) ruled: Ruled,
     pub(crate) jobs: Jobs,
     pub live: Live,
     pub(crate) numbering: Option<Numbering>,
@@ -637,6 +653,9 @@ impl App {
             look: Arc::new(Look::dark()),
             colors: None,
             packs: None,
+            buying: None,
+            boards_to_buy: 1,
+            picked_offers: Default::default(),
             color_places: Default::default(),
             cards: None,
             compute: Compute::new(Choice::default()),
@@ -644,6 +663,7 @@ impl App {
             review: None,
             making: None,
             printing: None,
+            case_file: None,
             wishes: Wishes::default(),
             tidying: None,
             around: Around::default(),
@@ -669,6 +689,7 @@ impl App {
             analyzer: Analyzer::default(),
             signals: Signals::default(),
             wanted: Wanted::default(),
+            ruled: Ruled::default(),
             jobs: Jobs::default(),
             live: Live::default(),
             numbering: None,
@@ -843,6 +864,7 @@ impl App {
             self.views.clear();
             self.other = None;
             self.behind = false;
+            self.picked_offers.clear();
             self.forget_path(&doc.path);
             if doc.is_schematic() && self.camera.flipped() {
                 self.camera.flip();
@@ -863,11 +885,14 @@ impl App {
         }
         let view = doc.first_view();
         self.doc = Some(doc);
+        // They show parts of the design from before.
+        (self.followed, self.buying) = (None, None);
         self.forget_checks();
         self.forget_power();
         self.forget_analyzer();
         self.forget_signals();
         self.forget_wanted();
+        self.forget_ruled();
         self.forget_live();
         self.saving = None;
         self.auto = Auto::default();
@@ -1203,6 +1228,7 @@ impl App {
             Command::Compare => self.compare(),
             Command::Make => self.make_files(),
             Command::Print => self.print(),
+            Command::ForCase => self.save_for_case(),
             Command::Number => self.number_parts(),
             Command::Tidy => self.tidy_page(),
             Command::Around => self.draw_around(),
@@ -1225,6 +1251,7 @@ impl App {
             Command::Analyzer => self.analyzer_or_not(),
             Command::Signals => self.signals_or_not(),
             Command::Wanted => self.wanted_or_not(),
+            Command::Rules => self.ruled_or_not(),
             Command::Fill => self.fill_copper(),
             Command::Route => self.route_all(),
             Command::Arrange => self.place_from_anywhere(),
@@ -1235,6 +1262,7 @@ impl App {
             Command::Guide => self.guide_or_not(),
             Command::AddParts => self.choose_part_files(),
             Command::Packs => self.open_packs(),
+            Command::Buy => self.open_buying(),
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),
             Command::Script => self.script_or_not(),
@@ -1382,6 +1410,7 @@ impl App {
         self.give_usual();
         self.follow_path();
         self.finish_script();
+        self.finish_case_file();
         self.camera.advance(dt);
         self.keep_hand();
         for e in events {
@@ -1534,10 +1563,14 @@ impl App {
             }
             Event::SaveScript(file) => self.save_script(file, true),
             Event::SavePack(file) => self.save_pack(file),
+            Event::SaveOrder(file) => self.save_order(file),
             Event::Cards(cards) => self.cards = Some(cards),
             Event::FileOver(over) => self.file_over = over,
             Event::File(path) => {
                 self.file_over = false;
+                if self.take_shop_list(&path) {
+                    return;
+                }
                 if ecad_bench::is_program(&path) {
                     return self.take_program(path);
                 }
@@ -1604,6 +1637,7 @@ impl App {
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
             || self.followed.is_some()
             || self.blocks.is_some()
             || self.variants.is_some()
@@ -1623,8 +1657,10 @@ impl App {
             || self.power.is_typing()
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
+            || self.ruled.is_typing()
             || self.signals.is_typing()
             || self.packs.as_ref().is_some_and(|p| p.is_typing())
+            || self.buying.as_ref().is_some_and(|b| b.is_typing())
             || self.live.is_typing()
             || self.types_length()
             || self.types_size()
@@ -1646,6 +1682,7 @@ impl App {
         let query = query.or(self.new_part.line());
         let query = query.or(self.naming.as_mut().map(|n| n.line()));
         let query = query.or(self.packs.as_mut().and_then(|p| p.line()));
+        let query = query.or(self.buying.as_mut().and_then(|b| b.line()));
         let script = self.scripts.line();
         let Some(line) = query.or(typing).or(words).or(script) else {
             return;
@@ -1680,6 +1717,7 @@ impl App {
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
             || self.adding.is_open()
             || self.bringing.is_some();
         let is_alone = asks || is_window || self.is_at_start();
@@ -1714,7 +1752,7 @@ impl App {
             || self.making.is_some()
             || self.printing.is_some();
         let clipboard = matches!(key, Key::Letter('c' | 'v' | 'x'));
-        if self.packs.is_some() && self.takes_text() && mods.command && clipboard {
+        if (self.packs.is_some() || self.buying.is_some()) && self.takes_text() && mods.command && clipboard {
             return self.use_clipboard(key);
         }
         if asks
@@ -1729,6 +1767,7 @@ impl App {
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
         {
             self.ui.input.keys.push(key);
             return;
@@ -1739,6 +1778,7 @@ impl App {
             || self.types_size()
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
+            || self.ruled.is_typing()
             || self.signals.is_typing();
         let is_for_words = clipboard || !matches!(key, Key::Letter(l) if l != 'a');
         if types && self.palette.is_none() && (!mods.command || is_for_words) {
@@ -1852,6 +1892,7 @@ impl App {
             (_, Key::Letter('d')) if mods.shift => Command::Arc,
             (_, Key::Letter('p')) if mods.shift => Command::Footprint,
             (_, Key::Letter('p')) if !self.on_schematic() => Command::Zone,
+            (_, Key::Letter('i')) if mods.shift && !self.on_schematic() => Command::Rules,
             (_, Key::Letter('i')) if !self.on_schematic() => Command::Wanted,
             (_, Key::Letter('o')) if self.on_schematic() => Command::Fields,
             (_, Key::Letter('o')) => Command::Outline,

@@ -3,10 +3,13 @@
 mod advice;
 mod around;
 mod block;
+mod buy;
 mod arrange;
 mod convert;
 mod coil;
 mod drag;
+mod drawing;
+mod exchange;
 mod draw;
 mod earlier;
 mod drc;
@@ -41,6 +44,7 @@ mod parts;
 mod place;
 mod roles;
 mod route;
+mod rules;
 mod roundtrip;
 mod script;
 mod serve;
@@ -49,6 +53,8 @@ mod live;
 mod shift;
 mod signals;
 mod simulate;
+mod step;
+mod suits;
 mod tidy;
 mod trace;
 mod track;
@@ -86,6 +92,16 @@ ecad: tools for KiCad boards and schematics
       --layers F.Cu,Edge.Cuts   these layers on one page, the last on top; --back: from behind
       --black  --scale NUMBER   without colours; larger or smaller
       --no-frame                boards without the page frame and title block
+  ecad drawing BOARD OUT.pdf    drawings for the board house and for assembly: sizes, layers, holes, notes, and
+                                where each part goes; OUT.svg makes a file for each sheet
+  ecad factory BOARD [NAME]     which factory can make what is on the board, what is outside its limits, and what
+                                costs extra
+  ecad ipc2581 BOARD OUT.xml    the whole board in one file for a factory (IPC-2581 C): copper, holes, layers,
+                                nets and parts
+  ecad odb BOARD OUT.tgz        the same in the format ODB++
+  ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
+      --no-parts  --vias        the bare board; also the holes of vias
+      --all-parts               also parts that are not fitted
   ecad netlist SCHEMATIC        what connects to what, under KiCad's net names
   ecad simulate SCHEMATIC       simulate what the schematic or its workbook asks for
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
@@ -191,6 +207,19 @@ ecad: tools for KiCad boards and schematics
       --name TEXT  --credits TEXT  --library NAME ...  --from FOLDER
   ecad parts keep SCHEMATIC     copy the parts it uses into the project, so that it opens anywhere,
                                 also in KiCad. The window does it when it saves
+  ecad parts buy DESIGN         what its parts cost, who has them, and what is missing
+      --boards NUMBER           for so many boards
+      --fill                    give plain resistors and capacitors an order number, in the schematic
+      --list FILE.csv           a list to upload at a shop
+      --prices FILE ...         read what the shop made of it: CSV, XLS, XLSX or ODS
+      --ask                     ask the shops you have a free key for. Only order numbers are sent
+      --only SHOP               all from one shop, instead of the cheapest for each part
+      --variant NAME
+  ecad parts have [PART COUNT]  what you have at home, which needs not be bought
+  ecad parts have used SCHEMATIC --boards NUMBER
+                                take what these boards needed out of it
+  ecad parts shops              the shops that can be asked, and how to get a free key
+      farnell COUNTRY | tme COUNTRY | remove SHOP
   ecad make SCHEMATIC           the whole way: a board with all parts placed and connected, checked,
                                 and the files for the factory
       -o BOARD  --to FOLDER     other places for them
@@ -341,6 +370,12 @@ ecad: tools for KiCad boards and schematics
       --no-wishes               without what the project holds, this time
       --costs                   lay it a second time without your wishes, to say what they cost;
                                 done by itself where laying takes less than 20 s
+  ecad rules BOARD              track widths, gaps, vias, net classes and limits, and which board
+                                houses can make them; the router and the check go by them
+      NAME=VALUE...             change some, in millimetres, as in track=0.15 gap=0.15 edge=0.3;
+                                for a net class Motor.track=1.5 Motor.nets=\"OUT*,+24V\"
+      factory=NAME              take the limits of JLCPCB, PCBWay, \"OSH Park\" or AISLER
+      --remove CLASS            its nets are as all others then
   ecad track BOARD FROM TO...   lay a track between pads and points such as U1.3 and 120.5,80, and
                                 push others aside; \"via\" after a point changes sides there, or
                                 goes to the layer that follows, as in 120.5,80 via In2.Cu
@@ -446,6 +481,12 @@ pub fn run() -> ExitCode {
         ["parts", what, words @ ..] => parts::run(what, words),
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
+        ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
+        ["factory", file] => suits::run(file, None),
+        ["factory", file, name] => suits::run(file, Some(name)),
+        ["odb", file, out, options @ ..] => exchange::odb(file, out, options),
+        ["drawing", file, out, options @ ..] => drawing::run(file, out, options),
+        ["step", file, out, options @ ..] => step::run(file, out, options),
         ["make", schematic, options @ ..] => make::run(schematic, options),
         ["fix", file, options @ ..] => fix::run(file, options),
         ["heights", file, options @ ..] => fix::heights(file, options),
@@ -472,6 +513,7 @@ pub fn run() -> ExitCode {
         ["earlier", file, options @ ..] => earlier::run(file, options),
         ["upgrade", options @ ..] => upgrade::run(options),
         ["route", words @ ..] if !words.is_empty() => route::run(words),
+        ["rules", board, words @ ..] => rules::run(board, words),
         ["track", board, words @ ..] => track::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),
         ["move", board, words @ ..] => shift::run(board, words),

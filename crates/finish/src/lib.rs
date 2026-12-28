@@ -4,6 +4,7 @@
 mod build;
 mod create;
 mod doubts;
+mod factories;
 mod facts;
 mod files;
 mod fine;
@@ -15,13 +16,16 @@ mod making;
 mod pools;
 mod ready;
 mod share;
+mod sizes;
 mod smaller;
 mod spokes;
+mod suits;
 mod trim;
 
 pub use build::{Built, How, Wish, build, build_with, complete};
 pub use create::create;
 pub use doubts::{About, Doubt, count_open, doubts, left_out};
+pub use factories::{FACTORIES, Factory, Verdict};
 pub use facts::{Facts, Warmth};
 pub use files::{Output, files};
 pub use ground::add_ground;
@@ -31,7 +35,9 @@ pub use layouts::{Aim, Allowed, Ask, Layout, aims, layouts};
 pub use fine::{keep_sizes, sizes_beside};
 pub use pools::{add_supply_areas, told_supply_areas};
 pub use ready::{Ready, is_open, marked, ready, with_open_edge};
+pub use sizes::{ALL_NETS, Limit, NetClass, Size, Sizes, amps, too_large, why, why_limit};
 pub use smaller::Swap;
+pub use suits::{Point, Suits, suits};
 pub use holes::widen_holes;
 pub use trim::trim_print;
 

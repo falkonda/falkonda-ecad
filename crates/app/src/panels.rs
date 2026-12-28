@@ -128,6 +128,7 @@ impl App {
             self.show_analyzer(rooms.checks);
             self.show_signals(rooms.checks);
             self.show_wanted(rooms.checks);
+            self.show_ruled(rooms.checks);
         }
         if !self.is_at_start() {
             let rooms = self.rooms(window);
@@ -155,6 +156,7 @@ impl App {
         self.show_earlier(window);
         self.show_colors(window);
         self.show_packs(window);
+        self.show_buying(window);
         self.show_making(window);
         self.show_printing(window);
         self.show_arrival(window);

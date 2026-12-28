@@ -1,12 +1,13 @@
 //! What a person wants of the tracks that are laid by themselves. Nothing of it has to be said. It is
 //! asked for with buttons, about what is selected or the whole board, and kept in the project.
 
-use crate::app::{App, Command};
+use crate::app::{App, Command, Request};
 use crate::document::{Document, Target, layer_title};
 use crate::drawing::Tool;
 use crate::icons::Icon;
 use crate::input::Key;
 use crate::line::Line;
+use crate::prefs::Prefs;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
 use ecad_autoroute::task::VIA_PRICES;
@@ -23,6 +24,8 @@ const GAP: f32 = 7.0;
 /// The room for a length, and for the way of a layer.
 const FIELD: f32 = 76.0;
 const WAY: f32 = 58.0;
+/// How many minutes routing may take.
+const TIMES: [(&str, Option<u32>); 4] = [("no limit", None), ("1 min", Some(1)), ("5 min", Some(5)), ("15 min", Some(15))];
 /// So many names are said, and then only how many more there are.
 const NAMES: usize = 3;
 /// Where the number of short vias begins once there is one, and where it ends.
@@ -81,6 +84,9 @@ enum Pressed {
     Show(Rect),
     /// Take a build of the board that a laser gets through.
     ForLasers,
+    Rules,
+    /// How many minutes the router may take.
+    Minutes(Option<u32>),
 }
 
 /// The name of a net as it is kept. What parts names in a list stands for any letter there.
@@ -89,7 +95,7 @@ fn kept(name: &str) -> String {
 }
 
 /// Names for a person to read.
-fn said(names: &[String]) -> String {
+pub(crate) fn said(names: &[String]) -> String {
     let short = |n: &String| n.rsplit('/').next().unwrap_or(n).to_owned();
     let mut out = names.iter().take(NAMES).map(short).collect::<Vec<_>>().join(", ");
     if names.len() > NAMES {
@@ -238,7 +244,7 @@ impl App {
         self.dock(area);
         let busy = self.auto.is_busy();
         let Some(doc) = &self.doc else { return };
-        let pressed = self.wanted.show(&mut self.ui, area, doc, busy);
+        let pressed = self.wanted.show(&mut self.ui, area, doc, busy, self.prefs.route_minutes);
         match pressed {
             None => {}
             Some(Pressed::Close) => self.wanted_or_not(),
@@ -246,6 +252,11 @@ impl App {
             Some(Pressed::Route { again: true }) => self.begin_routing(true, None),
             Some(Pressed::Route { again: false }) => self.route_all(),
             Some(Pressed::Only(wishes)) => self.begin_routing(false, Some(*wishes)),
+            Some(Pressed::Minutes(route_minutes)) => {
+                self.set_prefs(Prefs { route_minutes, ..self.prefs.clone() });
+                self.requests.push(Request::Prefs);
+            }
+            Some(Pressed::Rules) => self.ruled_or_not(),
             Some(Pressed::InView) => {
                 let area = Some(self.in_view());
                 let wishes = Wishes { area, ..self.wishes().clone() };
@@ -263,13 +274,13 @@ impl App {
 }
 
 /// What is selected, as far as tracks are concerned.
-struct Picked {
-    nets: Vec<NetId>,
+pub(crate) struct Picked {
+    pub nets: Vec<NetId>,
     parts: Vec<String>,
 }
 
 impl Picked {
-    fn of(doc: &Document) -> Picked {
+    pub fn of(doc: &Document) -> Picked {
         let mut out = Picked { nets: Vec::new(), parts: Vec::new() };
         for &t in &doc.selection {
             match t {
@@ -511,7 +522,7 @@ impl Wanted {
         y
     }
 
-    fn show(&mut self, ui: &mut Ui, area: Area, doc: &Document, busy: bool) -> Option<Pressed> {
+    fn show(&mut self, ui: &mut Ui, area: Area, doc: &Document, busy: bool, minutes: Option<u32>) -> Option<Pressed> {
         let board = &doc.board;
         self.read(board);
         if !std::ptr::eq(self.board.as_ptr(), Arc::as_ptr(board)) {
@@ -575,6 +586,11 @@ impl Wanted {
                 *y += 26.0;
             };
             says(ui, &mut y, "Nothing has to be set. What you ask for is kept with the project, and you are told what it costs.");
+            let row = Area { h: theme::BUTTON, ..inner(y) };
+            y += theme::BUTTON + GAP;
+            if ui.side_button("wishes to rules", row, "Widths, gaps, vias, net classes") {
+                pressed = Some(Pressed::Rules);
+            }
             for w in &self.wrong {
                 let style = text(theme::SMALL, theme::WARNING);
                 y += ui.paragraph(inner(y), w, STEP, style) + GAP;
@@ -839,6 +855,19 @@ impl Wanted {
                 pressed = set(Wishes { no_lengths, ..self.wishes.clone() });
             }
             says(ui, &mut y, "Small waves make the lines of a pair or a memory equally long, so that all arrives together.");
+            ui.text(Area { h: STEP, ..inner(y) }, Side::Left, "Stop after", body);
+            y += STEP + 4.0;
+            let row = Area { h: theme::BUTTON, ..inner(y) };
+            y += theme::BUTTON + 4.0;
+            ui.frame(row, theme::SMALL_RADIUS, theme::FIELD, theme::PANEL_EDGE);
+            let mut fields = row.inset(2.0, 2.0);
+            let wide = fields.w / TIMES.len() as f32;
+            for (label, time) in TIMES {
+                if ui.button(&format!("stop {label}"), fields.cut_left(wide), label, minutes == time) && minutes != time {
+                    pressed = Some(Pressed::Minutes(time));
+                }
+            }
+            says(ui, &mut y, "It ends with the best it has by then. Preferences say how many processor cores it uses.");
             if self.wishes != Wishes::default() {
                 let row = Area { h: theme::BUTTON, ..inner(y) };
                 y += theme::BUTTON + GAP;

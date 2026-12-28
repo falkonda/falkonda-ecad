@@ -34,6 +34,21 @@ pub fn files(board: &Board, name: &str) -> Vec<Output> {
         let about = "Where the holes are, and how many of each size";
         files.push(Output { name: format!("{name}-drill-map.pdf"), about, bytes });
     }
+    let day = stamp.time.split('T').next().unwrap_or("");
+    let drawings = ecad_drawing::drawings(board, name, day);
+    files.push(Output {
+        name: format!("{name}-drawing.pdf"),
+        about: "Sizes, layers and notes for the factory, and where each part goes",
+        bytes: ecad_drawing::as_pdf(&drawings),
+    });
+    files.push(Output {
+        name: format!("{name}-ipc2581.zip"),
+        about: "The whole board in one file, for factories that ask for IPC-2581",
+        bytes: ecad_fab::zip(&[ecad_exchange::ipc2581(&job)], stamp),
+    });
+    let (odb, bytes) = ecad_exchange::odb(&job);
+    let about = "The whole board in one file, for factories that ask for ODB++";
+    files.push(Output { name: odb, about, bytes });
     let test = ecad_fab::test_points(&job, Default::default());
     files.push(Output {
         name: test.name,

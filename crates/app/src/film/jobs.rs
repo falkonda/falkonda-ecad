@@ -34,6 +34,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
             "Click a pad and say how wide, or on which layer. Routing then follows it.",
             wanted,
         ),
+        Command::Rules => (4.4, "Type another width, and every new track goes by it.", rules),
         Command::Pair => (3.6, "Both lines go side by side, with the right gap.", pair),
         Command::Fill => (3.0, "The copper makes room for what has moved.", fill),
         Command::NextLoose => (3.4, "Goes from one gap to the next.", next_loose),
@@ -51,6 +52,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Simulate => (3.6, "The brighter, the hotter.", heat),
         Command::Analyzer => (3.8, "How well an antenna takes its frequency.", analyzer),
         Command::Make => (3.8, "One file for each layer, all in one folder.", make),
+        Command::ForCase => (4.0, "One file that every mechanical program opens.", space),
         Command::Print => (3.4, "On paper, or as a PDF.", print),
         Command::Variants => (4.2, "One board, once with all parts and once with fewer.", variants),
         Command::Around => (3.8, "The parts that its maker wants beside it.", around),
@@ -63,6 +65,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Signal => (3.6, "Lights the way of a signal, through all it passes.", signal),
         Command::MakePart => (4.0, "Drop the PDF, and the pins are read from it.", make_part),
         Command::AddParts => (3.6, "Choose the files, or drop them on the window.", add_parts),
+        Command::Buy => (4.2, "Each part with its price, from the shop that has it.", buy),
         Command::Packs => (3.8, "A pack holds many parts in one file.", packs),
         _ => return None,
     })
@@ -346,6 +349,24 @@ fn wanted(s: &mut Stage) {
     }
     s.key([100.0, 57.0], "Enter", 2.6);
     s.hand(&[(0.1, [70.0, 60.0]), (0.7, a)], &[0.8]);
+}
+
+/// Two tracks get wider as the number in the field changes.
+fn rules(s: &mut Stage) {
+    let grown = s.since(3.0, 0.7);
+    for (a, b) in [([20.0, 14.0], [116.0, 30.0]), ([20.0, 32.0], [116.0, 48.0])] {
+        s.line(&bend(a, b), 2.5 + 3.5 * grown, front());
+        s.pad(a, front());
+        s.pad(b, front());
+    }
+    s.words([16.0, 77.0], "Track width", 11.0, theme::QUIET);
+    if s.t > 1.0 {
+        s.typing([78.0, 68.0], 50.0, "0.4 mm", 1.4);
+    } else {
+        s.typing([78.0, 68.0], 50.0, "0.2 mm", 0.0);
+    }
+    s.key([100.0, 57.0], "Enter", 2.5);
+    s.hand(&[(0.1, [60.0, 50.0]), (0.7, [96.0, 74.0])], &[0.9]);
 }
 
 fn pair(s: &mut Stage) {
@@ -880,6 +901,34 @@ fn add_parts(s: &mut Stage) {
     }
     let near = s.since(2.7, 0.4);
     tick(s, [70.0, 82.0], near);
+}
+
+/// Parts go from a list into two parcels, each to the shop that has them.
+fn buy(s: &mut Stage) {
+    for i in 0..4usize {
+        let y = 20.0 + 17.0 * i as f32;
+        s.field([10.0, y - 5.0], [18.0, y + 5.0], 0.5, front());
+        s.line(&[[24.0, y], [48.0, y]], 2.4, theme::CONTROL);
+        let known = s.since(0.5 + 0.3 * i as f32, 0.3);
+        if known > 0.0 {
+            s.line(&[[56.0, y], [56.0 + 14.0 * known, y]], 2.4, good());
+        }
+    }
+    let side = Color::hex(0xB08A55);
+    for (k, y) in [26.0, 66.0].into_iter().enumerate() {
+        for i in (0..4usize).filter(|i| i % 2 == k) {
+            let from = 1.9 + 0.3 * i as f32;
+            let gone = s.since(from, 0.6);
+            if s.t >= from && gone < 1.0 {
+                let [x, y] = mix([14.0, 20.0 + 17.0 * i as f32], [112.0, y], gone);
+                s.field([x - 4.0, y - 5.0], [x + 4.0, y + 5.0], 0.5, front());
+            }
+        }
+        s.field([98.0, y - 13.0], [128.0, y + 13.0], 1.0, side);
+        s.line(&[[113.0, y - 13.0], [113.0, y + 13.0]], 3.0, side.mix(Color::hex(0), 0.25));
+        let is_full = s.since(3.5, 0.3);
+        tick(s, [113.0, y], is_full);
+    }
 }
 
 fn packs(s: &mut Stage) {

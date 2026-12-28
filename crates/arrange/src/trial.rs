@@ -97,6 +97,8 @@ fn with_lengths(placed: &Board, routed: &Outcome) -> Result<(Board, usize), Edit
 
 /// So often new layouts are searched while the best one leaves something open.
 const ROUNDS: u64 = 4;
+/// So few open connections are often bad luck and no sign that the board is too small.
+const LAST: usize = 2;
 /// And so often a smaller board is tried.
 const SMALLER_ROUNDS: u64 = 8;
 /// With more parts than this, a layout and its tracks take minutes. Chance evens out over so many
@@ -172,7 +174,6 @@ fn search_on(
     let most = options.count.max(1);
     let count = board.footprints.len();
     let mut all: Vec<Trial> = Vec::new();
-    let wanted = options.room;
     let mut room = options.room;
     // The area of a smaller board to try, and how often that went wrong since the last success.
     let (mut less, mut misses, mut failed) = (None, 0, Vec::new());
@@ -196,6 +197,7 @@ fn search_on(
         if layouts.is_empty() {
             break;
         }
+        let made = layouts.iter().map(area).fold(f64::INFINITY, f64::min);
         let is_new = layouts.iter().all(|l| l.outline.is_some());
         let is_complete = |all: &[Trial]| all.first().is_some_and(Trial::is_good);
         let mut is_other = true;
@@ -204,7 +206,7 @@ fn search_on(
             // to be good first.
             let expected = |p: &Proposal| (p.report.wires + p.report.pulls).sqrt() * area(p);
             let least = |all: &mut dyn Iterator<Item = f64>| all.fold(f64::INFINITY, f64::min);
-            let (old, new) = (least(&mut all.iter().map(|t| expected(&t.proposal))), least(&mut layouts.iter().map(expected)));
+            let (old, new) = (least(&mut all.iter().filter(|t| t.is_good()).map(|t| expected(&t.proposal))), least(&mut layouts.iter().map(expected)));
             // Something else than the parts may decide how large it is.
             let is_smaller = layouts.iter().any(|l| area(l) <= 0.97 * area(&all[0].proposal));
             let mut found = match is_smaller && new <= old {
@@ -230,7 +232,7 @@ fn search_on(
         }
         match is_complete(&all) {
             // A board that is to stay cool keeps its room.
-            true if is_new && options.warmth <= 1.0 && is_shrunk(board) && room <= wanted => {
+            true if is_new && options.warmth <= 1.0 && is_shrunk(board) => {
                 let next = |part: &f64| area(&all[0].proposal) * part;
                 // What was too small twice need not be tried again.
                 let is_open = |m: &usize| failed.iter().filter(|&&f| f >= next(&MISSES[*m])).count() < 2;
@@ -239,9 +241,11 @@ fn search_on(
             }
             true => break,
             false if round + 1 >= ROUNDS => break,
-            // Another layout may do for lengths, before a larger board.
-            false if all.first().is_some_and(|t| t.left() == 0) && round == 0 => {}
+            // Another layout may do for lengths and the last connections, before a larger board.
+            false if all.first().is_some_and(|t| t.left() <= LAST) && round == 0 => {}
             false => {
+                // Once a larger one works, sizes that failed before are not tried so often again.
+                failed.push(made);
                 room += 0.3;
                 spills = true;
             }

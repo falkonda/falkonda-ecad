@@ -20,13 +20,16 @@
 //! | `ROUTE_LENGTHS` | `no` |
 //! | `ROUTE_SHORT_VIAS` | `no`, or `most 2; at U1 U3; in 10 20 40 50` |
 //! | `ROUTE_SUPPLY_AREAS` | `no` |
+//!
+//! `ROUTE_OLD_SIZES` is no wish: there `ecad_finish` writes the widths and vias that the rules had before
+//! somebody changed them.
 
 use crate::short::Allowed;
 use crate::task::{MOST_WISHED, Task, ViaSize, Wide};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Nm, Pt, Rect, Vec2, format_mm, parse_mm};
 use ecad_poly::PolySet;
-use ecad_rules::{DEFAULT, Rules, matches_ignoring_case};
+use ecad_rules::{DEFAULT, Rules, Size, matches_ignoring_case};
 use ecad_sexpr::NodeId;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -172,7 +175,15 @@ pub struct Before {
     pub widths: Vec<(String, f64)>,
     /// The vias, by the names of their nets. Those that join the areas of a net come back where there is room.
     pub vias: Vec<(String, Pt, ViaSize)>,
+    /// Widths that a rule asked for before somebody changed it. Tracks of such a width are not wider because
+    /// somebody wanted that, so they get the size of today.
+    pub old_widths: Vec<f64>,
+    /// The same for vias.
+    pub old_vias: Vec<ViaSize>,
 }
+
+/// The text variable with sizes that the rules had before, as in `0.2, 0.6/0.3`.
+pub const OLD_SIZES: &str = "ROUTE_OLD_SIZES";
 
 impl Before {
     /// Looks at some tracks and vias of a board.
@@ -191,7 +202,13 @@ impl Before {
         let name = |net: u32| board.nets[net as usize].clone();
         let vias = board.vias.iter().filter(|v| v.net != NetId::NONE && nodes.contains(&v.node));
         let size = |v: &ecad_board::Via| ViaSize { width: v.size_on(v.top) as f64, drill: v.drill as f64 };
+        let settings = settings_of(board);
+        let old = settings.as_ref().and_then(|s| s["text_variables"][OLD_SIZES].as_str()).unwrap_or_default();
+        let number = |t: &str| t.trim().parse::<f64>().ok();
+        let two = |t: &str| t.split_once('/').and_then(|(w, d)| Some(ViaSize { width: number(w)? * 1e6, drill: number(d)? * 1e6 }));
         Before {
+            old_widths: old.split(',').filter_map(number).collect(),
+            old_vias: old.split(',').filter_map(two).collect(),
             widths: usual.into_iter().map(|(net, (_, width))| (name(net), width as f64 / 1e6)).collect(),
             vias: vias.map(|v| (name(v.net.0), v.position, size(v))).collect(),
         }
@@ -240,14 +257,18 @@ fn list(text: &str) -> Vec<String> {
     text.split([',', ';']).map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect()
 }
 
+fn settings_of(board: &Board) -> Option<serde_json::Value> {
+    match &board.beside.settings {
+        Some(text) => serde_json::from_str(text).ok(),
+        None if board.path.as_os_str().is_empty() => None,
+        None => ecad_project::settings_beside(&board.path),
+    }
+}
+
 impl Wishes {
     /// Those that a board's project holds, and what is wrong with them.
     pub fn of(board: &Board) -> (Wishes, Vec<String>) {
-        let settings = match &board.beside.settings {
-            Some(text) => serde_json::from_str(text).ok(),
-            None if board.path.as_os_str().is_empty() => None,
-            None => ecad_project::settings_beside(&board.path),
-        };
+        let settings = settings_of(board);
         let texts = VARIABLES.map(|v| settings.as_ref().and_then(|s| Some(s["text_variables"][v].as_str()?.to_owned())));
         Wishes::read(&texts.each_ref().map(|t| t.as_deref().unwrap_or("")))
     }
@@ -371,13 +392,23 @@ impl Wishes {
             widths.extend(all(std::slice::from_ref(name)).into_iter().map(|n| (n, Wide::Asked(width * 1e6))));
         }
         let numbers: HashMap<&str, u32> = (1..).zip(&board.nets[1..]).map(|(i, n)| (n.as_str(), i)).collect();
-        for (name, width) in &self.before.widths {
+        let is_old = |width: f64| self.before.old_widths.iter().any(|w| (w - width).abs() < 1e-6);
+        for (name, width) in self.before.widths.iter().filter(|w| !is_old(w.1)) {
             // Pairs have widths of their own.
             if let Some(&net) = numbers.get(name.as_str()).filter(|n| rules.coupled_net(NetId(**n)).is_none()) {
                 widths.entry(net).or_insert(Wide::Before(width * 1e6));
             }
         }
-        let vias = self.before.vias.iter().filter_map(|(name, at, size)| Some((*numbers.get(name.as_str())?, at.vec(), *size)));
+        let is_old = |v: ViaSize| self.before.old_vias.iter().any(|o| (o.width - v.width).abs() < 1.0 && (o.drill - v.drill).abs() < 1.0);
+        let today = |net: u32, size: ViaSize| {
+            let class = rules.net_class(NetId(net));
+            let of = |s: Size| class.get(s).map(f64::from);
+            of(Size::ViaDiameter).zip(of(Size::ViaDrill)).filter(|_| is_old(size)).map_or(size, |(width, drill)| ViaSize { width, drill })
+        };
+        let vias = self.before.vias.iter().filter_map(|(name, at, size)| {
+            let net = *numbers.get(name.as_str())?;
+            Some((net, at.vec(), today(net, *size)))
+        });
         let vias = vias.collect();
         let on: Vec<HashSet<u32>> = self.layers.iter().map(|l| all(std::slice::from_ref(&l.0))).collect();
 

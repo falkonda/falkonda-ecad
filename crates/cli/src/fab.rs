@@ -18,23 +18,32 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
     let mut board = crate::variants::board(path, variant)?;
     ecad_connect::settle_nets(&mut board);
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    let job = Job { board: &board, name: &name, stamp: &Stamp::now() };
+    let stamp = Stamp::now();
+    let job = Job { board: &board, name: &name, stamp: &stamp };
     let origin = if from_origin { origin(&board) } else { Pt::default() };
 
     let mut files = gerbers(&job, &GerberOptions { origin, ..GerberOptions::default() });
     files.extend(excellon(&job, &ExcellonOptions { origin, ..ExcellonOptions::default() }));
     files.push(test_points(&job, origin));
+    files.push(ecad_exchange::ipc2581(&job));
     files.extend(assembly(&job, origin).into_iter().flat_map(|a| [a.places, a.parts]));
     std::fs::create_dir_all(folder)?;
     for f in &files {
         std::fs::write(Path::new(folder).join(&f.name), &f.text)?;
         println!("{}", f.name);
     }
+    let (odb, bytes) = ecad_exchange::odb(&job);
+    std::fs::write(Path::new(folder).join(&odb), bytes)?;
+    println!("{odb}");
     if let Some(map) = ecad_paper::drill_map(&board, &name) {
         let file = format!("{name}-drill-map.pdf");
         std::fs::write(Path::new(folder).join(&file), map)?;
         println!("{file}");
     }
+    let drawings = ecad_drawing::drawings(&board, &name, stamp.time.split('T').next().unwrap_or(""));
+    let file = format!("{name}-drawing.pdf");
+    std::fs::write(Path::new(folder).join(&file), ecad_drawing::as_pdf(&drawings))?;
+    println!("{file}");
     if let Some(says) = ecad_stackup::Pressing::of(&board).says() {
         println!("{says}");
     }

@@ -26,8 +26,8 @@ const CORE_COLORS: [(&str, [u8; 3]); 6] = [
 #[derive(Clone, Default)]
 pub struct Sheet {
     pub thickness: Nm,
-    material: String,
-    color: String,
+    pub material: String,
+    pub color: String,
     pub permittivity: f64,
     pub loss: f64,
 }
