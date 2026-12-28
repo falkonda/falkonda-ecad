@@ -47,7 +47,7 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 - The rooms of the pins and the members of groups are worked out once per part and once per file (`PinRooms`, `ecad_edit::Members`). On the largest demo board (Jetson) the names are checked in 1.8 s, 5.3 s before.
 
 ## How to check
-- `cargo run --release -p ecad-arrange --example name_places -- BOARDS` measures how far names are from their parts (`KEEP=1` as they are, `TELL=1` lists the bad ones).
+- `cargo run --release -p ecad-arrange --example name_places -- BOARDS` measures how far names are from their parts (`KEEP=1` as they are, `TELL=1` lists the bad ones, `ANY=1` counts parts with other letters too).
 - `cargo run --release -p ecad-arrange --example signs -- [--print FOLDER] BOARDS` lists the words and compares them with what people printed. On 104 boards 2,099 words, 1,280 of them have room (most of the others are test points and LEDs on full boards), and no plus or minus without a place.
 - `cargo run --release -p ecad-advice --example names -- [--fix] BOARDS`. On 81 finished boards: 3 marks at the wrong end, all in KiCad's demos and true (sonde xilinx D1 and D2, video D6), 15 boards with names beside others, 17 with missing names, 3 with names twice, no wrong name. No word at a wrong pin on 104 boards.
 - After `--fix` 4 boards still have one or two strayed names, where there is no room.
