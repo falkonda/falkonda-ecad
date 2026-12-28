@@ -20,5 +20,5 @@
 
 - [Other programs](guide/import.md)
 - [Commands and scripts](guide/commands.md)
-- [Keys](guide/keys.md)
+- [Keys for circuit boards](guide/keys.md)
 - [What works today](what-works.md)

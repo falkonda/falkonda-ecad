@@ -14,6 +14,8 @@
 - The address of the website and of the repository stand in `site/config.toml` only. The website of an old address is
   not forwarded by GitHub, so it goes online only after a planned move.
 - The numbers on the start page are those of the README: change both.
+- `ecad_app::manual::PAGES` hands the guides to the combined Falkonda, which shows them in its window (`F1`). They come
+  with that program's version of this repository. A new guide has to be named there, a test sees to it.
 - When a key, a name in the job lists (`jobs.rs`) or a command changes, change the guide in the same pull request.
 
 ## Pictures

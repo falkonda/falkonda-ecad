@@ -111,7 +111,7 @@ impl App {
 
     /// What stands beside "New versions" on the start screen.
     pub(crate) fn newer_note(&self) -> String {
-        let own = env!("CARGO_PKG_VERSION");
+        let own = crate::whole().unwrap_or(env!("CARGO_PKG_VERSION"));
         match self.renewal.as_ref().map(Renewal::step) {
             Some(Step::Ready(r)) => format!("{} is ready", r.version),
             Some(Step::Found(r)) => format!("{} is out", r.version),
