@@ -573,8 +573,10 @@ fn a_smaller_board_takes_its_rules_and_packages_along() {
     p.presses(Key::F8);
     p.does(Event::Mods(Mods::default()));
     assert!(p.app.is_comparing() && p.app.is_making_boards());
+    assert_eq!(p.app.boards_called(), ["Yours"], "alone it is not the smallest");
     p.waits_until("the others are made", |p| !p.app.is_making_boards());
     let all = p.app.boards_compared();
+    assert!(p.app.boards_called().last().unwrap().starts_with("Smallest"), "{:?}", p.app.boards_called());
     let area = |s: &[f64; 2]| s[0] * s[1];
     assert!(all.len() > 1 && all.is_sorted_by(|a, b| area(a) >= area(b)), "{all:?}");
     // They fit any window.

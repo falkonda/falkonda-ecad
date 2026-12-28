@@ -9,6 +9,7 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad layouts SCHEMATIC` | several finished boards to choose from |
 | `ecad arrange BOARD` | place the parts |
 | `ecad judge BOARD` | points for the places of the parts, and what could be better |
+| `ecad rules BOARD` | widths, gaps, vias, net classes, and who can make them |
 | `ecad route BOARD` | lay the missing tracks |
 | `ecad erc SCHEMATIC`, `ecad drc BOARD` | check; `--json` for programs |
 | `ecad repair BOARD` | repair what tracks and vias can repair |

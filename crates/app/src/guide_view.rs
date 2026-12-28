@@ -195,7 +195,7 @@ impl App {
         // The same button stands in the panel that is open.
         let is_there = match does {
             Ok(Command::Check) => self.checks.open,
-            Ok(Command::Route) => self.shows_wanted(),
+            Ok(Command::Route) => self.shows_wanted() || self.shows_ruled(),
             _ => false,
         };
         if is_there {
