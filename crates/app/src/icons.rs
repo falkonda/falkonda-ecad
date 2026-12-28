@@ -46,6 +46,8 @@ pub enum Icon {
     Mark,
     Stone,
     Move,
+    /// A new version of the app.
+    Newer,
     Panels,
     Part,
     Plug,
@@ -113,6 +115,10 @@ impl Icon {
             }
             Icon::Bus => "M4 7 L13 7 L13 20 M4 11 L9 11 L9 20 M17 4 L20 7 M13 12 L17 8 L20 8",
             Icon::Check => "M5 12.5 L10 17.5 L19 7",
+            Icon::Newer => {
+                "M20 12 C20 16.4 16.4 20 12 20 C7.6 20 4 16.4 4 12 C4 7.6 7.6 4 12 4 \
+                 C16.4 4 20 7.6 20 12 Z M12 16 L12 8.5 M8.8 11.5 L12 8.3 L15.2 11.5"
+            }
             Icon::Update => {
                 "M12 3.5 L12 13 M8 9.5 L12 13.5 L16 9.5 M4 14 L4 19 C4 19.6 4.4 20 5 20 L19 20 \
                  C19.6 20 20 19.6 20 19 L20 14"

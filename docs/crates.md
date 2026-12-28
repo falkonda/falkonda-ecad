@@ -53,6 +53,8 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `package` | Footprints from the dimensions of a package and symbols from a pasted table of pins, as datasheets give them |
 | `parts` | The parts of the user: takes over downloaded zips and KiCad files, new and old, and keeps symbol, footprint and 3D model together |
 | `shops` | What a design needs, who has it and for how much: reads the lists of shops (CSV and Excel), asks Farnell and TME with the user's own free key, knows what is at home, and writes a list to order by |
+| `draft` | Changes symbols by hand: pins, shapes and texts, with undo, and says what would not work. What it doesn't understand in a file stays as it is |
+| `collection` | Parts that many people add to, as in falkonda/parts: checks them for mistakes, shows their pins as a table, makes the pack that Falkonda reads, and gets an own part ready for it |
 | `instead` | Parts that can stand in for another one: same pins, package and function, with what is worse about them |
 | `spice` | SPICE netlists and model libraries, read as ngspice reads them |
 | `simulate` | the circuit of a schematic with the models of its parts: as a SPICE netlist, or simulated, with signals such as `P(U1)` and measurements |

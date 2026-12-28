@@ -66,8 +66,10 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Tidy => (3.0, "The same circuit, easier to read.", tidy),
         Command::Signal => (3.6, "Lights the way of a signal, through all it passes.", signal),
         Command::MakePart => (4.0, "Drop the PDF, and the pins are read from it.", make_part),
+        Command::DrawSymbol => (3.8, "Pins, box and lines, drawn by hand.", draw_symbol),
         Command::AddParts => (3.6, "Choose the files, or drop them on the window.", add_parts),
         Command::Buy => (4.2, "Each part with its price, from the shop that has it.", buy),
+        Command::Give => (3.8, "Your part goes into the collection, and all can find it.", packs),
         Command::Packs => (3.8, "A pack holds many parts in one file.", packs),
         _ => return None,
     })
@@ -879,6 +881,17 @@ fn make_part(s: &mut Stage) {
     if s.t < 1.5 {
         s.hand(&way, &[1.2]);
     }
+}
+
+fn draw_symbol(s: &mut Stage) {
+    // One pin goes from the right to the left.
+    let way = [(0.6, [112.0, 60.0]), (1.0, [112.0, 60.0]), (2.0, [24.0, 60.0])];
+    s.chip([46.0, 18.0], [90.0, 78.0]);
+    s.pin([30.0, 36.0], 16.0);
+    s.pin([106.0, 36.0], -16.0);
+    let [x, y] = on_way(&way, s.t);
+    if x > 68.0 { s.pin([x - 6.0, y], -16.0) } else { s.pin([x + 6.0, y], 16.0) }
+    s.hand(&way, &[1.0]);
 }
 
 fn add_parts(s: &mut Stage) {

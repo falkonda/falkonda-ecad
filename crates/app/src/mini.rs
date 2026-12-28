@@ -324,6 +324,11 @@ impl App {
         Some(self.minis.all.iter().find(|m| m.0 == path)?.2.clone())
     }
 
+    /// When a board on the start screen was changed last, once its drawing is made.
+    pub(crate) fn changed(&self, path: &Path) -> Option<SystemTime> {
+        self.minis.all.iter().find(|m| m.0 == path)?.1
+    }
+
     /// Has drawings made of what is on the start screen, one after the other.
     pub(crate) fn make_minis(&mut self) {
         if let Some(asked) = &self.minis.asked {

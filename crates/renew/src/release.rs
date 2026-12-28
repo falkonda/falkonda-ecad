@@ -266,6 +266,23 @@ pub fn plain(notes: &str) -> Vec<String> {
     out
 }
 
+/// The points under "New since ..." or "What is new", out of the lines of [`plain`]. Notes also say how to install and what
+/// does not work yet, which is not what somebody asks who has the program already.
+pub fn points(lines: &[String]) -> Vec<String> {
+    let is_point = |l: &String| l.starts_with('•');
+    let is_head = |l: &String| {
+        let l = l.to_lowercase();
+        !l.starts_with('•') && (l.starts_with("new") || l.starts_with("what"))
+    };
+    let from = match lines.iter().position(is_head) {
+        Some(i) => i + 1,
+        None if lines.first().is_some_and(is_point) => 0,
+        None => return Vec::new(),
+    };
+    let own = lines[from..].iter().filter(|l| !l.is_empty()).skip_while(|l| !is_point(l));
+    own.take_while(|l| is_point(l)).cloned().collect()
+}
+
 /// `[words](address)` becomes the words.
 fn unlinked(text: &str) -> String {
     let (mut out, mut rest) = (String::new(), text);
@@ -318,5 +335,14 @@ mod tests {
         let notes = "<!-- made by GitHub -->\n\n## What's Changed\r\n* Faster `router` by @someone in https://github.com/a/b/pull/1\n\n\n\
             - See [the guide](https://x.y/z) and [1]\n\n**Full Changelog**: https://github.com/a/b\n";
         assert_eq!(plain(notes), ["• Faster router", "", "• See the guide and [1]"]);
+    }
+
+    #[test]
+    fn only_what_is_new_is_told_in_short() {
+        let notes = "**An early version.**\n\n## Get it\n\n- **Windows:** start it\n\n## New since 0.2.9\n\n- Guides\n- Faster\n\n\
+            ## Known mistakes\n\n- One\n";
+        assert_eq!(points(&plain(notes)), ["• Guides", "• Faster"]);
+        assert_eq!(points(&plain("## What's Changed\n* Faster by @x in https://github.com/a/b/pull/1\n")), ["• Faster"]);
+        assert!(points(&plain("Only words\n\n- Windows")).is_empty() && points(&[]).is_empty());
     }
 }

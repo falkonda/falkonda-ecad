@@ -145,6 +145,7 @@ impl Desk {
         app.depth.folder = crate::space::models_folder();
         app.color_places = crate::colors::Places::here();
         app.set_prefs(prefs::load());
+        app.collection = Some(ecad_collection::ADDRESS.to_owned());
         film::ask_system(app.wants_calm.clone());
         app.kept = Kept::load();
         if let Some(file) = recent::own_file("scripts.json", "XDG_STATE_HOME", ".local/state") {
@@ -246,6 +247,7 @@ impl Desk {
                 }
                 Request::Beside(design) => wishes.push(Wish::Beside(design)),
                 Request::Recent => recent::save(&self.app.recent),
+                Request::Forget(path) => recent::forget(&path),
                 Request::Prefs => prefs::save(&self.app.prefs),
                 Request::FindCards => self.find_cards(),
                 Request::Show(folder) => {
