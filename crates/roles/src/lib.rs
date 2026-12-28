@@ -8,6 +8,7 @@ mod bond;
 mod net;
 mod part;
 mod pins;
+pub mod supply;
 pub mod value;
 
 pub use bond::{Bond, BondKind};

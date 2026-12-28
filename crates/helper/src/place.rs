@@ -3,6 +3,7 @@
 
 use crate::advice::{Advice, End, text_of};
 use crate::room::{Room, STEP, Shape, on};
+use crate::rail::Runs;
 use crate::view::{Kind, Pin, View};
 use ecad_edit::EditError;
 use ecad_geom::{Nm, Pt, Rect, format_mm, pt};
@@ -20,6 +21,8 @@ pub struct Added {
     pub parts: Vec<String>,
     /// Places in the list of advice that have to be drawn by hand, with the reason.
     pub left: Vec<(usize, &'static str)>,
+    /// Chips that a regulator feeds now.
+    pub runs: Vec<Runs>,
 }
 
 /// How a net goes on somewhere else on the page.
@@ -34,6 +37,8 @@ pub(crate) enum Thing {
     Part { lib: String, at: Pt, quarters: u32, value: String, footprint: String },
     Tip { tip: Tip, at: Pt, out: Pt, ground: bool },
     Wire(Vec<Pt>),
+    /// A label or a symbol of a supply that another one takes the place of.
+    Erase(NodeId),
 }
 
 pub(crate) const UP: Pt = Pt { x: 0, y: -1 };
@@ -51,13 +56,13 @@ fn width(text: &str) -> Nm {
 }
 
 pub(crate) struct Drawer<'a> {
-    design: &'a Design,
-    nets: &'a Nets,
+    pub(crate) design: &'a Design,
+    pub(crate) nets: &'a Nets,
     pub(crate) view: View,
     net_of: HashMap<(usize, usize), usize>,
     pub(crate) things: Vec<Thing>,
     /// Labels that were made up for nets that had none, by net or by part and pin.
-    made: HashMap<(usize, usize, usize), Tip>,
+    pub(crate) made: HashMap<(usize, usize, usize), Tip>,
     pub(crate) ground: String,
     /// Pins of one supply that nothing connected yet, by part and pin.
     pub(crate) joins: Vec<Vec<(usize, usize)>>,
@@ -67,19 +72,30 @@ pub(crate) struct Drawer<'a> {
     pub(crate) names: BTreeSet<usize>,
     /// Which of `joins` is that of ground.
     ground_join: Option<usize>,
+    /// Chips that a regulator feeds now.
+    pub(crate) runs: Vec<Runs>,
+    /// The supplies of these chips.
+    pub(crate) fed: BTreeSet<usize>,
 }
 
 /// A pin of a chip on the page.
 #[derive(Clone, Copy)]
 pub(crate) struct At {
     pub(crate) part: usize,
-    index: usize,
+    pub(crate) index: usize,
     pub(crate) net: Option<usize>,
     /// A place in `View::kinds`, where supplies that are not connected yet go together.
     pub(crate) group: Option<usize>,
     pub(crate) tip: Pt,
     /// Away from the chip.
-    out: Pt,
+    pub(crate) out: Pt,
+}
+
+impl At {
+    /// Under which a name that was made up is kept.
+    pub(crate) fn key(&self) -> (usize, usize, usize) {
+        self.group.or(self.net).map_or((usize::MAX, self.part, self.index), |n| (n, 0, 0))
+    }
 }
 
 impl<'a> Drawer<'a> {
@@ -115,6 +131,8 @@ impl<'a> Drawer<'a> {
             rooms: BTreeMap::new(),
             names: BTreeSet::new(),
             ground_join: None,
+            runs: Vec::new(),
+            fed: BTreeSet::new(),
         }
     }
 
@@ -142,29 +160,10 @@ impl<'a> Drawer<'a> {
 
     /// How to reach a net without a wire. It gets a label at the pin if it has no name yet.
     pub(crate) fn tip(&mut self, at: At) -> Tip {
-        let sheet = self.design.parts[at.part].sheet;
-        if let Some(n) = at.net {
-            if let Some(name) = power_name(self.design, self.nets, n) {
-                return Tip::Power(name);
-            }
-            let page = self.design.page(sheet);
-            let mut labels: Vec<_> = (self.nets.all[n].items.iter())
-                .filter_map(|(s, i)| match i {
-                    Item::Label(l) if *s == sheet => Some(&page.labels[*l as usize]),
-                    _ => None,
-                })
-                .collect();
-            // Labels between sheets are made once; a second one is for reaching over the page.
-            labels.sort_by_key(|l| (l.kind != LabelKind::Global, l.kind != LabelKind::Local));
-            if let Some(l) = labels.first() {
-                let kind =
-                    if l.kind == LabelKind::Global { LabelKind::Global } else { LabelKind::Local };
-                if kind == LabelKind::Global || l.kind == LabelKind::Local {
-                    return Tip::Label(kind, l.text.clone());
-                }
-            }
+        if let Some(tip) = self.given(at) {
+            return tip;
         }
-        let key = at.group.or(at.net).map_or((usize::MAX, at.part, at.index), |n| (n, 0, 0));
+        let key = at.key();
         if let Some(tip) = self.made.get(&key) {
             return tip.clone();
         }
@@ -186,28 +185,22 @@ impl<'a> Drawer<'a> {
             .map(|c| if c.is_ascii_alphanumeric() || "+-".contains(c) { c } else { '_' })
             .collect();
         let base = format!("{}_{clean}", part.reference.trim_end_matches('?'));
-        let taken = |name: &String| {
-            self.made.values().any(|m| matches!(m, Tip::Power(n) | Tip::Label(_, n) if n == name))
-                || self.nets.all.iter().any(|n| n.name.rsplit('/').next() == Some(name))
-        };
         let label = std::iter::once(base.clone())
             .chain((2..).map(|k| format!("{base}_{k}")))
-            .find(|n| !taken(n));
+            .find(|n| !self.is_taken(n));
         let label = label.unwrap_or(base);
         // All pins of a supply that is not connected yet get the label.
-        let mates: Vec<String> = chip.filter(|_| is_new).map_or(Vec::new(), |c| {
-            c.pins.iter().filter(|p| p.net == at.group).map(|p| p.number.clone()).collect()
-        });
-        let first = chip.map_or(at.part, |c| c.part);
-        let mut places: Vec<At> = mates.iter().filter_map(|n| self.pin_of(first, n)).collect();
-        let sheet = self.design.parts[at.part].sheet;
-        places.retain(|p| self.design.parts[p.part].sheet == sheet);
-        if places.is_empty() {
-            places.push(at);
+        let mut places = self.mates(at);
+        if is_new && let Some(tip) = self.output_tip(at) {
+            return tip;
+        }
+        // The regulator that is there feeds it, if the voltage fits.
+        if is_new && let Some(tip) = self.from_rail(&places, key) {
+            return tip;
         }
         // A supply with a name that everybody knows gets its symbol, if that stands well.
         let symbol = [clean.clone(), format!("+{clean}")].into_iter().find(|n| symbol("power", n).is_some());
-        let symbol = symbol.filter(|n| is_new && !taken(n) && self.is_row(&mut places));
+        let symbol = symbol.filter(|n| is_new && !self.is_taken(n) && self.is_row(&mut places));
         let tip = match symbol {
             Some(name) => Tip::Power(name),
             None => Tip::Label(LabelKind::Local, label),
@@ -215,42 +208,50 @@ impl<'a> Drawer<'a> {
         self.made.insert(key, tip.clone());
         self.joins.push(places.iter().map(|p| (p.part, p.index)).collect());
         if let Tip::Power(_) = tip {
-            // One symbol for all, on the pin in the middle.
-            self.things.extend(places.windows(2).map(|w| Thing::Wire(vec![w[0].tip, w[1].tip])));
-            let middle = places[places.len() / 2];
-            let area = tip_box(&tip, middle.tip, UP);
-            if let Some(room) = self.rooms.get_mut(&sheet) {
-                let shape = Shape { boxes: vec![area], anchors: vec![middle.tip], ..Shape::default() };
-                if room.cost(&shape).is_none() {
-                    self.names.insert(middle.part);
-                }
-                room.take(&Shape { boxes: vec![area], ..Shape::default() });
-            }
-            self.things.push(Thing::Tip { tip: tip.clone(), at: middle.tip, out: UP, ground: false });
+            self.crown(&places, &tip);
             return tip;
         }
-        let mut seen = BTreeSet::new();
-        for p in places {
-            if seen.insert((p.tip.x, p.tip.y)) {
-                if let Some(room) = self.rooms.get_mut(&sheet) {
-                    room.take(&Shape {
-                        boxes: vec![tip_box(&tip, p.tip, p.out)],
-                        ..Shape::default()
-                    });
-                }
-                self.things.push(Thing::Tip {
-                    tip: tip.clone(),
-                    at: p.tip,
-                    out: p.out,
-                    ground: false,
-                });
-            }
-        }
+        self.name_pins(&places, &tip);
         tip
     }
 
+    /// One symbol for pins side by side, on the one in the middle.
+    pub(crate) fn crown(&mut self, places: &[At], tip: &Tip) {
+        self.things.extend(places.windows(2).map(|w| Thing::Wire(vec![w[0].tip, w[1].tip])));
+        let middle = places[places.len() / 2];
+        let area = tip_box(tip, middle.tip, UP);
+        if let Some(room) = self.rooms.get_mut(&self.design.parts[middle.part].sheet) {
+            let shape = Shape { boxes: vec![area], anchors: vec![middle.tip], ..Shape::default() };
+            if room.cost(&shape).is_none() {
+                self.names.insert(middle.part);
+            }
+            room.take(&Shape { boxes: vec![area], ..Shape::default() });
+        }
+        self.things.push(Thing::Tip { tip: tip.clone(), at: middle.tip, out: UP, ground: false });
+    }
+
+    /// The same label at each of these pins.
+    pub(crate) fn name_pins(&mut self, places: &[At], tip: &Tip) {
+        let mut seen = BTreeSet::new();
+        for p in places {
+            if !seen.insert((p.tip.x, p.tip.y)) {
+                continue;
+            }
+            if let Some(room) = self.rooms.get_mut(&self.design.parts[p.part].sheet) {
+                room.take(&Shape { boxes: vec![tip_box(tip, p.tip, p.out)], ..Shape::default() });
+            }
+            self.things.push(Thing::Tip { tip: tip.clone(), at: p.tip, out: p.out, ground: false });
+        }
+    }
+
+    /// Whether a net has this name already, or will have it.
+    pub(crate) fn is_taken(&self, name: &str) -> bool {
+        self.made.values().any(|m| matches!(m, Tip::Power(n) | Tip::Label(_, n) if n == name))
+            || self.nets.all.iter().any(|n| n.name.rsplit('/').next() == Some(name))
+    }
+
     /// Whether pins stand side by side at the top of a chip, with no other one between them. Sorts them.
-    fn is_row(&self, pins: &mut Vec<At>) -> bool {
+    pub(crate) fn is_row(&self, pins: &mut Vec<At>) -> bool {
         pins.sort_by_key(|p| p.tip.x);
         pins.dedup_by_key(|p| p.tip);
         let is_next = |a: &At, b: &At| {
@@ -319,7 +320,7 @@ impl<'a> Drawer<'a> {
 }
 
 /// The name of the power symbol that a net has somewhere.
-fn power_name(design: &Design, nets: &Nets, net: usize) -> Option<String> {
+pub(crate) fn power_name(design: &Design, nets: &Nets, net: usize) -> Option<String> {
     nets.all.get(net)?.items.iter().find_map(|(_, item)| {
         let Item::Pin { part, .. } = *item else { return None };
         let p = &design.parts[part as usize];
@@ -629,7 +630,7 @@ impl Drawer<'_> {
         let pins: Vec<At> = pins.filter_map(|p| self.pin_of(part, &p.number)).collect();
         let (pins, beside): (Vec<At>, Vec<At>) = pins.into_iter().partition(|p| p.out == DOWN);
         let tip = Tip::Power(self.ground.clone());
-        let beside = self.ground_beside(beside, &tip);
+        let beside = self.beside(beside, &tip, DOWN);
         if pins.is_empty() && beside.is_empty() {
             return;
         }
@@ -677,35 +678,35 @@ impl Drawer<'_> {
         }
     }
 
-    /// Ground for pins at the side of a chip: a short wire out, and the symbol below its end, if no other pin
-    /// needs that room. Gives the pins that got one.
-    fn ground_beside(&mut self, mut pins: Vec<At>, tip: &Tip) -> Vec<At> {
-        // From below, as pins right above each other share the symbol of the lowest one.
+    /// Symbols for pins at the side of a chip: a short wire out, and the symbol below its end, or above it, if
+    /// no other pin needs that room. Gives the pins that got one.
+    pub(crate) fn beside(&mut self, mut pins: Vec<At>, tip: &Tip, way: Pt) -> Vec<At> {
+        // From the end that the symbol points to, as pins right above each other share the one of the last.
         pins.retain(|p| p.out.y == 0);
-        pins.sort_by_key(|p| (p.part, p.tip.x, std::cmp::Reverse(p.tip.y)));
+        pins.sort_by_key(|p| (p.part, p.tip.x, -p.tip.y * way.y));
         pins.dedup_by_key(|p| (p.part, p.tip.x, p.tip.y));
         let mut done: Vec<At> = Vec::new();
         for p in pins {
-            let below = |far: i32| {
+            let is_ahead = |far: i32| {
                 let mut own = self.design.pins(&self.design.parts[p.part]);
-                own.any(|q| q.at.x == p.tip.x && (p.tip.y + 1..=p.tip.y + far).contains(&q.at.y))
+                own.any(|q| q.at.x == p.tip.x && (1..=far).contains(&((q.at.y - p.tip.y) * way.y)))
             };
             let mate = done.last().filter(|l| {
-                let gap = l.tip.y - p.tip.y;
-                (l.part, l.tip.x) == (p.part, p.tip.x) && gap <= 4 * STEP && !below(gap - 1)
+                let gap = (l.tip.y - p.tip.y).abs();
+                (l.part, l.tip.x) == (p.part, p.tip.x) && gap <= 4 * STEP && !is_ahead(gap - 1)
             });
             if let Some(l) = mate {
                 self.things.push(Thing::Wire(vec![p.tip, l.tip]));
                 done.push(p);
                 continue;
             }
-            if below(6 * STEP) {
+            if is_ahead(6 * STEP) {
                 continue;
             }
             let side = p.tip + steps(p.out, 2);
-            let end = side + steps(DOWN, 1);
+            let end = side + steps(way, 1);
             let shape = Shape {
-                boxes: vec![tip_box(tip, end, DOWN)],
+                boxes: vec![tip_box(tip, end, way)],
                 lines: vec![[p.tip, side], [side, end]],
                 anchors: vec![p.tip],
             };
@@ -713,7 +714,7 @@ impl Drawer<'_> {
             let Some(room) = self.rooms.get_mut(&sheet).filter(|r| r.cost(&shape).is_some()) else { continue };
             room.take(&shape);
             self.things.push(Thing::Wire(vec![p.tip, side, end]));
-            self.things.push(Thing::Tip { tip: tip.clone(), at: end, out: DOWN, ground: true });
+            self.things.push(Thing::Tip { tip: tip.clone(), at: end, out: way, ground: way == DOWN });
             done.push(p);
         }
         done
@@ -879,6 +880,9 @@ impl Drawer<'_> {
                 }
             }
         }
+        for part in chips {
+            self.name_output(part);
+        }
         left.sort();
         left.dedup();
         left
@@ -894,7 +898,7 @@ pub(crate) fn width_of(t: &Tip) -> Nm {
     }
 }
 
-fn symbol(library: &str, name: &str) -> Option<Doc> {
+pub(crate) fn symbol(library: &str, name: &str) -> Option<Doc> {
     let pack = pack::built_in();
     let part = pack.symbols.iter().find(|l| l.name == library)?.find(name)?;
     // One that is based on another is not whole by itself.
@@ -946,6 +950,7 @@ pub fn add(design: &mut Design, advice: &[Advice]) -> Result<Added, EditError> {
     let nets = Nets::new(design);
     let mut left = Vec::new();
     let mut plans = Vec::new();
+    let mut runs = Vec::new();
     let mut sheets: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     let whole = Drawer::new(design, &nets);
     for (i, a) in advice.iter().enumerate() {
@@ -960,15 +965,16 @@ pub fn add(design: &mut Design, advice: &[Advice]) -> Result<Added, EditError> {
         let own: Vec<Advice> = all.iter().map(|i| advice[*i].clone()).collect();
         let mut drawer = Drawer::new(design, &nets);
         left.extend(drawer.draw(&own).into_iter().map(|(i, why)| (all[i], why)));
+        runs.append(&mut drawer.runs);
         plans.push(Plan { sheet, things: drawer.things, joins: drawer.joins, names: drawer.names });
     }
     left.sort();
     plans.retain(|p| p.things.iter().any(|t| matches!(t, Thing::Part { .. })));
     if plans.is_empty() {
-        return Ok(Added { parts: Vec::new(), left });
+        return Ok(Added { left, ..Added::default() });
     }
     let parts = carry_out(design, "Add parts around a chip", &nets, &plans)?;
-    Ok(Added { parts, left })
+    Ok(Added { parts, left, runs })
 }
 
 /// Draws the plans in one step and says which parts are new. If other nets than planned would
@@ -979,8 +985,14 @@ pub(crate) fn carry_out(
     nets: &Nets,
     plans: &[Plan],
 ) -> Result<Vec<String>, EditError> {
-    let old: BTreeSet<(usize, NodeId)> =
-        design.parts.iter().map(|p| (p.sheet, design.symbol(p).node)).collect();
+    let is_gone = |sheet: usize, node: NodeId| {
+        let erases = |t: &Thing| matches!(t, Thing::Erase(n) if *n == node);
+        plans.iter().any(|p| p.sheet == sheet && p.things.iter().any(erases))
+    };
+    let old: BTreeSet<(usize, NodeId)> = (design.parts.iter())
+        .map(|p| (p.sheet, design.symbol(p).node))
+        .filter(|(sheet, node)| !is_gone(*sheet, *node))
+        .collect();
     let mut before = joined(nets, design, &old);
     for join in plans.iter().flat_map(|p| &p.joins).filter(|j| j.len() > 1) {
         let item = |(part, pin): (usize, usize)| {
@@ -1039,6 +1051,7 @@ fn apply(all: &mut EditAll, page: usize, things: &[Thing], names: &[NodeId]) -> 
             Thing::Wire(points) => {
                 e.add_wire(points, false)?;
             }
+            Thing::Erase(node) => e.delete(&[*node])?,
             Thing::Tip { tip: Tip::Power(name), at, ground, .. } => {
                 let usual = if *ground { "GND" } else { "VCC" };
                 let own = symbol("power", name).map(|d| (d, name.as_str()));

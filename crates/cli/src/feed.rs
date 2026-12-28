@@ -28,10 +28,14 @@ pub fn run(top: &str, add: bool) -> Outcome {
     if fed.is_grounded {
         println!("connected the open ground pins");
     }
+    let runs = ecad_helper::rail::words(&fed.runs);
+    for line in Some(&runs).filter(|w| !w.is_empty()).into_iter().chain(&fed.notes) {
+        println!("{line}");
+    }
     match (fed.part, fed.left) {
         (Some(name), _) => println!("added {name}"),
         (None, Some(why)) => println!("left to you: {why}"),
-        (None, None) if !fed.is_grounded => println!("left to you: the pin is not on a chip"),
+        (None, None) if !fed.is_grounded && runs.is_empty() && fed.notes.is_empty() => println!("left to you: the pin is not on a chip"),
         _ => {}
     }
     save(&design, &old)?;

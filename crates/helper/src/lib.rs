@@ -11,6 +11,7 @@ pub mod around;
 pub mod join;
 pub mod feed;
 mod place;
+pub mod rail;
 pub mod room;
 pub mod rules;
 pub mod suggest;
