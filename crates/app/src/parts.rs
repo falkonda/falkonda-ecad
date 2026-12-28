@@ -279,6 +279,17 @@ impl Held {
 }
 
 impl Slot {
+    /// Reads again, and keeps what is there until then.
+    fn renew(&mut self, compute: &Compute, wake: &Wake, read: impl FnOnce() -> Shelf + Send + 'static) {
+        if self.ready.is_none() && self.coming.is_none() {
+            return;
+        }
+        let old = self.ready.take();
+        self.coming = None;
+        self.want(compute, wake, read);
+        self.ready = old;
+    }
+
     fn want(
         &mut self,
         compute: &Compute,
@@ -334,6 +345,14 @@ impl Shelves {
             false => self.symbols.want(compute, wake, move || Shelf::read(all())),
         }
         self.arrive();
+    }
+
+    /// Reads what was read once more, as there are other parts now. Until then the old ones are there.
+    pub(crate) fn renew(&mut self, own: Option<&Path>, compute: &Compute, wake: &Wake) {
+        let (folder, own) = (self.folder.clone(), own.map(Path::to_owned));
+        let all = move || shelf::libraries(&folder, own.as_deref());
+        self.footprints.renew(compute, wake, { let all = all.clone(); move || Shelf::read_footprints(all()) });
+        self.symbols.renew(compute, wake, move || Shelf::read(all()));
     }
 
     /// Reads everything again next time.
@@ -537,6 +556,7 @@ impl App {
     /// Opens the window to choose a part or a power symbol.
     pub(crate) fn choose_part(&mut self, power: bool) {
         self.drop_tool();
+        self.follow_collection();
         let Some(doc) = &self.doc else { return };
         let folder = doc.path.parent().map(Path::to_owned).unwrap_or_default();
         self.shelves.want(&folder, self.own_parts.as_deref(), false, &self.compute, &self.wake);
@@ -546,6 +566,7 @@ impl App {
 
     /// The first thing that an empty schematic needs is a part, so the libraries are read already.
     pub(crate) fn expect_parts(&mut self) {
+        self.follow_collection();
         let Some(doc) = &self.doc else { return };
         if doc.pages.as_ref().is_some_and(|p| p.design.parts.is_empty()) {
             let folder = doc.path.parent().map(Path::to_owned).unwrap_or_default();

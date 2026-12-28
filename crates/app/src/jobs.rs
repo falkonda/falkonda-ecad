@@ -66,12 +66,14 @@ const SCHEMATIC: &[Entry] = &[
     run(Command::Tidy, "Tidy up the page", "Parts and wires in good order"),
     run(Command::Signal, "Follow a signal", "Through all sheets, from its source to its end"),
     run(Command::MakePart, "Make a part from its datasheet", "Reads pins and size from the PDF"),
+    run(Command::DrawSymbol, "Draw or change a symbol", "Of the chosen part, of one of yours, or a new one"),
     run(Command::AddParts, "Add downloaded parts", "Files from a maker or a library site"),
     run(
         Command::Packs,
         "Your parts and packs",
         "What you added, packs from others, and sharing your own",
     ),
+    run(Command::Give, "Give a part to everyone", "It goes into Falkonda’s collection, once it was checked"),
 ];
 
 const PLACE: &[Entry] = &[
@@ -94,6 +96,11 @@ const PLACE: &[Entry] = &[
         Command::Update,
         "Bring over what changed in the schematic",
         "New parts wait beside the board",
+    ),
+    run(
+        Command::Pins,
+        "Better pins for the processor",
+        "Which ones are free to choose, so that tracks get short. Writes them down for the program",
     ),
     run(Command::Usual, "Choose the usual footprints", "For all parts that have none yet"),
     run(
@@ -156,6 +163,11 @@ const CHECK: &[Entry] = &[
         "Do clocks ring, does fast data arrive, and how loud is it for FCC and CE",
     ),
     run(Command::What, "What is this, and why?", "For the part, track or place under the pointer"),
+    run(
+        Command::Many,
+        "Several boards on one sheet",
+        "A panel, with strips and marks for the machine, to break apart later",
+    ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
 ];
 
@@ -443,6 +455,12 @@ impl App {
     /// What the jobs need, if there is so much room for them.
     pub(crate) fn jobs_width(&mut self, room: f32) -> f32 {
         self.lay_jobs(room).1
+    }
+
+    /// Whether all their names fit into so much room.
+    pub(crate) fn jobs_keep_names(&mut self, room: f32) -> bool {
+        let (tabs, w) = self.lay_jobs(room);
+        w <= room && tabs.iter().all(|t| t.named)
     }
 
     /// The jobs with what is said about each, and how wide they are together.

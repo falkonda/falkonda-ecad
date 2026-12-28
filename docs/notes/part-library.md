@@ -42,7 +42,7 @@
 - Copies that are not used any more stay, nobody deletes them yet. If a second person adds parts of their own `My_Parts` to such a project, these go into the same folder and count as copies on both computers, so later changes to them don't come along by themselves.
 - "Update the board" loads footprints of packs in the background first (`carry.rs`). An address that could not be reached is let be for a minute, so that many parts don't wait one after the other; whoever takes a part asks again at once (`outside::try_again`).
 - The list of packs and "Share them" are in the window, see [app-window](app-window.md).
-- Next: a first pack at a public address (ask before), several computers with one pack.
+- Next: several computers with one pack.
 - Known limits: the index of all packs is in memory and is read at the start. To `read_symbols` of a library outside loads all of it; the electrical checks read single symbols. A part that is on a board 50 times has its model 50 times in the file, as the model is in the footprint.
 - Of chips that fit a search equally well, the package that is easiest to solder comes first (`toil` in `shelf.rs`): legs, then holes, then pads below, then balls.
 - Aim: the library may grow without end while the program stays small. Common parts are in the program, all others are in packs outside. The search shows both, and a part that one picks is fetched by itself, without a question or any setup.
@@ -52,6 +52,28 @@
 - Whole packs can be loaded for work without a network, and people can make packs of their own. Parts in use are kept with the project, so a board opens anywhere.
 - KiCad's parts stay in a pack of their own, with licence and credits in the same file (CC-BY-SA 4.0 with its exception): a collection handed on must keep both. Ours never go into the same pack.
 - A pack needs a check sum per piece, a version, and an address that can be changed. Nothing about the person or the project is sent, only which piece is wanted.
+
+## The public collection (`crates/collection`, repository falkonda/parts, window `give.rs`)
+- One file for each symbol, footprint and 3D body, in libraries named after the maker, so a pull request can be read. 3D files are named by `${FALKONDA_PARTS}/Maker.3dshapes/x.step`; the pack has them inside the footprints.
+- A person gives a part from the window or `ecad parts give`: the same check as in the repository runs first (`Gift::check`), a zip goes to the downloads, and a GitHub form opens. A program there makes the pull request from the form. Nobody needs Git.
+- `ecad-collection check | collect | pack | request` is what the repository's Actions run, built from the commit of this repository that `.github/falkonda.txt` there names. Move that commit when the check changes.
+- What the check can't see: two pin names that were swapped. That is why the pull request shows the pins as a table to compare.
+- A new pack is made after each merge, with a small file `newest.txt` beside it that names it. `Outside::follow` asks for that at most once in 20 hours, carries over all pieces that are already here (`Packer::growing` cuts them by a hash of the names, so a new part changes only its own piece), and keeps the old pack on any failure.
+- The window follows only when `App.collection` is set, which `desk.rs` does: tests and `shot` never use the network. Taking the collection out of the list of packs switches the preference off as well.
+- Trap: the shelf may be open while new parts come. `Shelves::renew` keeps the old one until the new one is read.
+
+## Symbols by hand (`crates/draft`, `ecad parts edit`, window `draw_part.rs`)
+- `SymbolDraft` changes the parsed file itself, each step can be undone, and a step of several parts is done whole or
+  not at all (`together`). Places are in nanometres with y down, the files have y up.
+- Checked with more than 1,000 symbols of KiCad: moved and undone, the file is the same as before.
+- Pins stay on the grid of 1.27 mm, as wires can't meet them elsewhere; shapes go by a fifth of it.
+- What was typed is taken **before** the click that ends it does anything (start of `show_desk`). Otherwise the
+  name goes to the pin that is chosen next, a silent wrong pin.
+- The symbol of a chosen part is the page's copy, or the own library's newer one. Saved, all parts with the same
+  symbol get it by `Edit::exchange_symbol`, which refuses when a pin moved.
+- The same number twice is no mistake if both pins are in different units and have one name (74LS78).
+- `(pin_names (offset 0))` means: names over the pins, numbers below them.
+- Not there yet: second way to draw a gate (De Morgan), units added or taken away, more names for one pin.
 
 ## Buying (`crates/shops`, `ecad parts buy`, window `buy.rs`)
 

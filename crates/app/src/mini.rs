@@ -57,6 +57,9 @@ struct Stroke {
 
 /// The longer side is 1, the middle is at 0, 0.
 pub(crate) struct Mini {
+    /// Where the middle of the drawing is on the board, and how long its longer side is there.
+    pub(crate) middle: [f64; 2],
+    pub(crate) long: f64,
     pub size: [f32; 2],
     strokes: Vec<Stroke>,
 }
@@ -124,10 +127,15 @@ impl Mini {
         for b in all.iter().flat_map(|(bars, _)| *bars) {
             bounds.add(middle(b));
         }
-        Mini::new(bounds, &all, None, 0.0016)
+        Mini::new(bounds, &all, None, 0.0016, MOST)
     }
 
     pub(crate) fn of_board(board: &Board) -> Option<Mini> {
+        Mini::detailed(board, MOST)
+    }
+
+    /// The same with up to `most` strokes, for a larger drawing.
+    pub(crate) fn detailed(board: &Board, most: usize) -> Option<Mini> {
         if board.footprints.is_empty() && board.tracks.is_empty() {
             return None;
         }
@@ -153,13 +161,13 @@ impl Mini {
         let all = [
             (layer(Layer::B_CU), What::Behind),
             on(Layer::F_CU),
-            if count < MOST { print } else { (&[], What::Hole) },
+            if count < most { print } else { (&[], What::Hole) },
             (&pads, What::Metal),
             (of(&scene, Surface::PlatedHoles), What::Hole),
             (of(&scene, Surface::BareHoles), What::Hole),
             on(Layer::EDGE),
         ];
-        Mini::new(bounds, &all, Some(edge), 0.0)
+        Mini::new(bounds, &all, Some(edge), 0.0, most)
     }
 
     fn new(
@@ -167,6 +175,7 @@ impl Mini {
         all: &[(&[Bar], What)],
         edge: Option<&[Bar]>,
         least: f32,
+        most: usize,
     ) -> Option<Mini> {
         if bounds.is_empty() {
             return None;
@@ -198,19 +207,20 @@ impl Mini {
                 what: *what,
             }));
         }
-        if strokes.len() - body > MOST {
+        if strokes.len() - body > most {
             // The largest are what one sees.
             let size = |s: &Stroke| s.along[0].hypot(s.along[1]).max(s.across);
             let mut sizes: Vec<f32> = strokes[body..].iter().map(size).collect();
             sizes.sort_by(|a, b| b.total_cmp(a));
-            let least = sizes[MOST];
+            let least = sizes[most];
             let mut i = 0;
             strokes.retain(|s| {
                 i += 1;
                 i <= body || size(s) > least
             });
         }
-        Some(Mini { size: [w as f32 / long, h as f32 / long], strokes })
+        let middle = at.map(|v| v as f64);
+        Some(Mini { size: [w as f32 / long, h as f32 / long], middle, long: f64::from(long), strokes })
     }
 
     /// Draws it as large as it fits into `area`.
@@ -312,6 +322,11 @@ impl App {
     /// The drawing of a file, or `None` while it is made or if there is none.
     pub(crate) fn mini(&self, path: &Path) -> Option<Seen> {
         Some(self.minis.all.iter().find(|m| m.0 == path)?.2.clone())
+    }
+
+    /// When a board on the start screen was changed last, once its drawing is made.
+    pub(crate) fn changed(&self, path: &Path) -> Option<SystemTime> {
+        self.minis.all.iter().find(|m| m.0 == path)?.1
     }
 
     /// Has drawings made of what is on the start screen, one after the other.

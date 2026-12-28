@@ -300,6 +300,34 @@ impl Edit<'_> {
         Ok(())
     }
 
+    /// Chooses what a pin of a symbol does, by one of the other functions that the library lists for it, or
+    /// `None` for its own name.
+    pub fn set_function(&mut self, symbol: NodeId, number: &str, function: Option<&str>) -> Result<(), EditError> {
+        self.is_symbol(symbol)?;
+        let doc = &mut self.page.doc;
+        let is_it = |&p: &NodeId| doc.arg(p, 0).is_some_and(|a| doc.text(a) == number);
+        let known = doc.find_all(symbol, "pin").find(is_it);
+        let pin = match known {
+            Some(pin) => pin,
+            None if function.is_none() => return Ok(()),
+            None => {
+                let pin = doc.new_from_text(&format!("(pin {} (uuid \"{}\"))", quoted(number), new_id()))?;
+                let last = doc.find_all(symbol, "property").last();
+                match last {
+                    Some(last) => doc.insert_after(last, pin),
+                    None => doc.append(symbol, pin),
+                }
+                pin
+            }
+        };
+        doc.remove_where(pin, |doc, n| doc.head(n) == Some("alternate"));
+        if let Some(function) = function {
+            let node = doc.new_from_text(&format!("(alternate {})", quoted(function)))?;
+            doc.append(pin, node);
+        }
+        Ok(())
+    }
+
     /// Names a symbol, such as `R12`, on the sheet with this path. See
     /// [`Sheet::path`](crate::Sheet::path).
     pub fn set_reference(

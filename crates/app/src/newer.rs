@@ -73,12 +73,18 @@ pub fn settle(place: Option<&Place>, end: Result<(), Error>, args: &[OsString]) 
     }
 }
 
-fn ago(seconds: u64) -> String {
+/// How long ago something was, in the largest unit that still says something.
+pub(crate) fn ago(seconds: u64) -> String {
+    /// In minutes.
+    const DAY: u64 = 24 * 60;
     let (n, unit) = match seconds / 60 {
         0 => return "just now".to_owned(),
         m if m < 60 => (m, "minute"),
         m if m < 48 * 60 => (m / 60, "hour"),
-        m => (m / 60 / 24, "day"),
+        m if m < 14 * DAY => (m / DAY, "day"),
+        m if m < 60 * DAY => (m / DAY / 7, "week"),
+        m if m < 730 * DAY => (m / DAY / 30, "month"),
+        m => (m / DAY / 365, "year"),
     };
     format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
 }
@@ -260,7 +266,7 @@ impl App {
         let mut set = None;
         if self.renewal.is_some() {
             let small = text(theme::SMALL, theme::QUIET);
-            let why = "Once a day it asks GitHub for the newest version, and tells nothing about you or \
+            let why = "Every few hours it asks GitHub for the newest version, and tells nothing about you or \
                 your designs. You decide when to restart.";
             let mut place = rest.cut_bottom(36.0);
             place.cut_left(24.0);
@@ -332,7 +338,15 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::on_its_way;
+    use super::{ago, on_its_way};
+
+    #[test]
+    fn the_unit_grows_with_the_time() {
+        let days = |n: u64| ago(n * 24 * 3600);
+        assert_eq!([ago(20), ago(60), ago(47 * 3600)], ["just now", "1 minute ago", "47 hours ago"]);
+        assert_eq!([days(2), days(13), days(14)], ["2 days ago", "13 days ago", "2 weeks ago"]);
+        assert_eq!([days(60), days(729), days(730)], ["2 months ago", "24 months ago", "2 years ago"]);
+    }
 
     #[test]
     fn everything_is_never_told_before_the_end() {

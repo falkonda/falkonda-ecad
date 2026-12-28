@@ -34,6 +34,8 @@ ecad-drc.workspace = true
 ecad-erc.workspace = true
 ecad-drawing.workspace = true
 ecad-exchange.workspace = true
+ecad-panel.workspace = true
+ecad-pins.workspace = true
 ecad-fab.workspace = true
 ecad-formats.workspace = true
 ecad-fill.workspace = true
@@ -55,6 +57,8 @@ ecad-package.workspace = true
 ecad-project.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true
+ecad-collection.workspace = true
+ecad-draft.workspace = true
 ecad-instead.workspace = true
 ecad-shops = { workspace = true, features = ["net"] }
 ecad-render.workspace = true
