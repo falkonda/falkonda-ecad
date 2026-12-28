@@ -143,6 +143,31 @@ fn a_mistake_of_the_schematic_is_told_before_the_files_are_made() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The list of parts to buy goes by the board, so a value that changed since would be ordered wrong.
+#[test]
+fn a_value_that_the_board_does_not_have_yet_is_told_before_the_files_are_made() {
+    let (mut p, dir) = Person::with_schematic("old-value");
+    library(&dir);
+    gives_footprints(&mut p);
+    p.app.run(Command::Whole);
+    p.waits_until("it is made", |p| p.sees_board() && !p.app.is_making_whole());
+    p.presses(Key::Tab);
+    p.clicks(50.8, 50.8);
+    p.presses(Key::Letter('v'));
+    p.types("47k");
+    p.presses(Key::Enter);
+    p.waits_for_the_path();
+    assert_eq!(p.open_in(ecad_guide::Stage::Parts), ["The board is behind the schematic"]);
+    let doubts = p.asks_for_files();
+    let is_told = |d: &String| d.starts_with("R1 is 47k in the schematic, but still ");
+    assert!(doubts.iter().any(is_told), "{doubts:?}");
+    p.presses(Key::Escape);
+    p.app.run(Command::Update);
+    p.waits_for_the_path();
+    assert!(!p.asks_for_files().iter().any(is_told));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The button of the guide says "Set the value  V", so that key has to do it.
 #[test]
 fn the_key_on_the_button_of_the_guide_does_what_the_button_does() {
