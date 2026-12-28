@@ -107,6 +107,8 @@ fn with_lengths(placed: &Board, routed: &Outcome) -> Result<(Board, usize), Edit
 const ROUNDS: u64 = 4;
 /// So few open connections are often bad luck and no sign that the board is too small.
 const LAST: usize = 2;
+/// And so many times another layout of the same size is searched where only lengths are missing.
+const STAYS: usize = 2;
 /// And so often a smaller board is tried.
 const SMALLER_ROUNDS: u64 = 8;
 /// With more parts than this, a layout and its tracks take minutes. Chance evens out over so many
@@ -186,6 +188,8 @@ fn search_on(
     // The area of a smaller board to try, and how often that went wrong since the last success.
     let (mut less, mut misses, mut failed) = (None, 0, Vec::new());
     let mut spills = options.spills;
+    // How many layouts of this size came after the first.
+    let mut stays = 0;
     // Which proportions are tried. What fits depends on the parts, such as one long connector.
     let mut shape = 0;
     let aspects = [options.aspect, ASPECTS[2], ASPECTS[1]];
@@ -201,13 +205,17 @@ fn search_on(
         let options = Options { seed: options.seed.wrapping_add(round), count, room, area: less.or(options.area), spills, aspect: aspects[shape % aspects.len()], ..options.clone() };
         watch.begin(if less.is_some() { "trying a smaller board" } else { "placing the parts" });
         let search = || arrange(board, roles.clone(), &options, &|_| !watch.is_stopped());
-        let layouts = if first.is_empty() { compute.pool.install(search) } else { std::mem::take(&mut first) };
+        let mut layouts = if first.is_empty() { compute.pool.install(search) } else { std::mem::take(&mut first) };
         if layouts.is_empty() {
             break;
         }
         let made = layouts.iter().map(area).fold(f64::INFINITY, f64::min);
         let is_new = layouts.iter().all(|l| l.outline.is_some());
         let is_complete = |all: &[Trial]| all.first().is_some_and(Trial::is_good);
+        // Tracks take the most time, and are no use where a part has no room. The last try before giving up shows what there is.
+        if is_new && (is_complete(&all) || round + 1 < rounds.min(ROUNDS)) {
+            layouts.retain(|l| l.no_room.is_empty());
+        }
         let mut is_other = true;
         if is_complete(&all) {
             // This is a try with a smaller board. Routing it takes the most time, so the estimate has
@@ -249,16 +257,18 @@ fn search_on(
             }
             true => break,
             false if round + 1 >= ROUNDS => break,
-            // Another layout may do for lengths and the last connections, before a larger board.
-            false if all.first().is_some_and(|t| t.left() <= LAST) && round == 0 => {}
+            // Another layout may do for the last connections before a larger board, and more so for lengths: a pair that
+            // went two ways does so on a larger board too.
+            false if all.first().is_some_and(|t| stays < if t.left() == 0 { STAYS } else { 1 } && t.left() <= LAST) => stays += 1,
             false => {
                 // Once a larger one works, sizes that failed before are not tried so often again.
                 failed.push(made);
                 room += 0.3;
+                stays = 0;
                 spills = true;
             }
         }
-        if is_other {
+        if is_other && !all.is_empty() {
             better(&all[..all.len().min(most)]);
         }
     }
