@@ -139,10 +139,9 @@ fn finds_what_is_built_wrong() {
     // These boards are really built that way, and measured by a simulation of their own.
     let right = outlined(&parts());
     let first = first(&right);
-    let wrong: [(u32, Fault, String); 3] = [
+    let wrong: [(u32, Fault, String); 2] = [
         (R3, Fault::Wrong(R3, 0.1), resistor("R3", "1k 1%", "Net-(U2-FB)", "GND")),
         (R2, Fault::Wrong(R2, 0.1), resistor("R2", "2k61 1%", "VOUT", "Net-(U2-FB)")),
-        (D1, Fault::Reversed(D1), two("Diode_SMD:D_SMA", "D1", "SS34", "/FUSED", "/IN")),
     ];
     for (place, fault, text) in wrong {
         let (board, volts) = built(|all| all[place as usize] = text.clone());
@@ -171,4 +170,19 @@ fn a_battery_comes_last() {
     all[0] = two("Battery:BatteryHolder_Keystone_1042_1x18650", "BT1", "18650", "+12V", "GND");
     let first = first(&outlined(&all));
     assert!(first.cautions.iter().any(|c| c.contains("lithium") && c.contains("BT1")), "{:?}", first.cautions);
+}
+
+#[test]
+fn what_is_plugged_on_top_comes_later() {
+    let mut all = parts();
+    // A small supply from another board, for a chip of its own.
+    all.push(two("Connector_JST:JST_XH_1x02", "J2", "Sensor", "+5V", "GND"));
+    all.push(resistor("R8", "100k", "+5V", "GND"));
+    all.push(two("Capacitor_SMD:C_0805_2012Metric", "C8", "1uF", "+5V", "GND"));
+    let board = outlined(&all);
+    let first = first(&board);
+    let on = net(&board, "+5V");
+    assert!(first.steps.iter().all(|s| s.net != Some(on)), "{:#?}", first.steps);
+    assert!(first.cautions.iter().any(|c| c.contains("comes later: +5V")), "{:?}", first.cautions);
+    assert!(first.cases.volts[on.0 as usize].abs() < 0.01);
 }

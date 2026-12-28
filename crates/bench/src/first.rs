@@ -4,8 +4,9 @@
 //! A person works on real copper by this. So it never says that a board is safe, it stops where voltages can
 //! kill, and it says how to keep a mistake small: without power first, then with little current.
 
-use crate::fault::{Cases, Verdict};
+use crate::fault::{Cases, Verdict, shown};
 use crate::report::{Runs, all_pins, filled};
+use crate::view::View;
 use crate::{Bench, Settings, amps, three};
 use ecad_board::{Board, NetId, PadKind};
 use ecad_heat::Body;
@@ -78,6 +79,88 @@ fn is_like_mains(text: &str) -> bool {
     })
 }
 
+/// How well one gets at each pad with the tip of a meter, worked out once.
+struct Reach<'a> {
+    view: View<'a>,
+    /// By part and pad. None if not at all.
+    pads: Vec<Vec<Option<f64>>>,
+    kinds: Vec<Kind>,
+}
+
+impl<'a> Reach<'a> {
+    fn new(view: View<'a>) -> Reach<'a> {
+        let parts = 0..view.roles.parts.len() as u32;
+        let kinds: Vec<Kind> = parts.clone().map(|p| view.part_kind(p)).collect();
+        let pads = parts.map(|p| {
+            let is_absent = view.is_absent(p);
+            view.pads(p).map(|r| reach(&view, kinds[p as usize], r).filter(|_| !is_absent)).collect()
+        }).collect();
+        Reach { view, pads, kinds }
+    }
+
+    fn of(&self, r: PadRef) -> Option<f64> {
+        self.pads[r.part as usize][r.pad as usize]
+    }
+
+    fn is_open(&self, net: NetId) -> bool {
+        self.view.on(net).iter().any(|r| self.of(*r).is_some())
+    }
+
+    /// Where to measure a net, and where the other tip goes.
+    fn tips(&self, net: NetId) -> Option<Tips> {
+        let view = self.view;
+        let best = |pads: &mut dyn Iterator<Item = PadRef>| {
+            let all = pads.filter_map(|r| Some((self.of(r)?, r)));
+            all.max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+        };
+        // Both ends of one capacitor are easiest.
+        let across = |r: &PadRef| -> Option<PadRef> {
+            let far = view.roles.other_side(*r)?;
+            (self.kinds[r.part as usize] == Kind::Capacitor && view.kind(far) == NetKind::Ground).then_some(far)
+        };
+        let on = view.on(net);
+        let both = best(&mut on.iter().copied().filter(|r| across(r).is_some()));
+        let any = best(&mut on.iter().copied())?;
+        if let Some((_, red)) = both.filter(|b| b.0 >= 2.4 || b.0 >= any.0) {
+            return Some(Tips { red, black: across(&red)? });
+        }
+        let at = |r: PadRef| Some(view.footprint(r.part).pads.get(r.pad as usize)?.position);
+        let (here, side) = (at(any.1)?, view.footprint(any.1.part).side);
+        let grounds = view.roles.nets.iter().filter(|n| n.kind == NetKind::Ground).flat_map(|n| &n.pads);
+        let near = grounds.filter_map(|&r| {
+            let reach = self.of(r)?;
+            let far = at(r)?;
+            let mm = (f64::from(far.x) - f64::from(here.x)).hypot(f64::from(far.y) - f64::from(here.y)) * 1e-6;
+            let turn = if view.footprint(r.part).side == side { 0.0 } else { 40.0 };
+            Some((mm + turn - 4.0 * reach, r))
+        });
+        let black = near.min_by(|a, b| a.0.total_cmp(&b.0))?.1;
+        Some(Tips { red: any.1, black })
+    }
+}
+
+/// How well one can get at a pad with the tip of a meter. None if not at all.
+fn reach(view: &View, kind: Kind, r: PadRef) -> Option<f64> {
+    let f = view.footprint(r.part);
+    let pad = f.pads.get(r.pad as usize)?;
+    if pad.kind == PadKind::Mechanical {
+        return None;
+    }
+    let size = pad.stack.on(f.side).size;
+    let mm = f64::from(size.x.min(size.y)) * 1e-6;
+    let count = view.pads(r.part).count();
+    let by_kind = match kind {
+        Kind::TestPoint => 5.0,
+        Kind::Capacitor | Kind::Resistor | Kind::Diode | Kind::Protection | Kind::Fuse | Kind::Inductor | Kind::Ferrite | Kind::Led => 2.0,
+        Kind::Connector if count <= 12 => 1.5,
+        // A tip that slips joins two pins there.
+        _ if count > 4 && mm < 0.6 => return None,
+        _ => 0.5,
+    };
+    // The pads are covered on parts that stand on them.
+    Some(by_kind + mm.min(2.0))
+}
+
 impl Bench<'_> {
     /// Whether something on the board hangs on the mains, or looks as if.
     fn has_mains(&self) -> bool {
@@ -91,66 +174,11 @@ impl Bench<'_> {
             || self.board.nets.iter().any(|n| is_like_mains(n.rsplit('/').next().unwrap_or(n)))
     }
 
-    /// How well one can get at a pad with the tip of a meter. None if not at all.
-    fn reach(&self, r: PadRef) -> Option<f64> {
-        let view = self.view();
-        let (f, kind) = (view.footprint(r.part), view.part_kind(r.part));
-        let pad = f.pads.get(r.pad as usize)?;
-        if view.is_absent(r.part) || pad.kind == PadKind::Mechanical {
-            return None;
-        }
-        let size = pad.stack.on(f.side).size;
-        let mm = f64::from(size.x.min(size.y)) * 1e-6;
-        let count = view.pads(r.part).count();
-        let by_kind = match kind {
-            Kind::TestPoint => 5.0,
-            Kind::Capacitor | Kind::Resistor | Kind::Diode | Kind::Protection | Kind::Fuse | Kind::Inductor | Kind::Ferrite | Kind::Led => 2.0,
-            Kind::Connector if count <= 12 => 1.5,
-            // A tip that slips joins two pins there.
-            _ if count > 4 && mm < 0.6 => return None,
-            _ => 0.5,
-        };
-        // The pads are covered on parts that stand on them.
-        Some(by_kind + mm.min(2.0))
-    }
-
-    /// Where to measure a net, and where the other tip goes.
-    fn tips(&self, net: NetId) -> Option<Tips> {
-        let view = self.view();
-        let best = |pads: &mut dyn Iterator<Item = PadRef>| {
-            let all = pads.filter_map(|r| Some((self.reach(r)?, r)));
-            all.max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
-        };
-        // Both ends of one capacitor are easiest.
-        let across = |r: &PadRef| -> Option<PadRef> {
-            let far = view.roles.other_side(*r)?;
-            (view.part_kind(r.part) == Kind::Capacitor && view.kind(far) == NetKind::Ground).then_some(far)
-        };
-        let on = view.on(net);
-        let both = best(&mut on.iter().copied().filter(|r| across(r).is_some()));
-        let any = best(&mut on.iter().copied())?;
-        if let Some((_, red)) = both.filter(|b| b.0 >= 2.4 || b.0 >= any.0) {
-            return Some(Tips { red, black: across(&red)? });
-        }
-        let at = |r: PadRef| Some(view.footprint(r.part).pads.get(r.pad as usize)?.position);
-        let (here, side) = (at(any.1)?, view.footprint(any.1.part).side);
-        let grounds = view.roles.nets.iter().filter(|n| n.kind == NetKind::Ground).flat_map(|n| &n.pads);
-        let near = grounds.filter_map(|&r| {
-            let reach = self.reach(r)?;
-            let far = at(r)?;
-            let mm = (f64::from(far.x) - f64::from(here.x)).hypot(f64::from(far.y) - f64::from(here.y)) * 1e-6;
-            let turn = if view.footprint(r.part).side == side { 0.0 } else { 40.0 };
-            Some((mm + turn - 4.0 * reach, r))
-        });
-        let black = near.min_by(|a, b| a.0.total_cmp(&b.0))?.1;
-        Some(Tips { red: any.1, black })
-    }
-
     /// Pins beside each other of which one is on this net and the other on ground, the closest first.
     fn bridges(&self, net: NetId) -> Vec<(PadRef, PadRef)> {
         let view = self.view();
         let mut out = Vec::new();
-        for &a in view.on(net) {
+        for &a in view.on(net).iter().filter(|a| view.pads(a.part).count() > 2 && !view.is_absent(a.part)) {
             let f = view.footprint(a.part);
             let Some(pad) = f.pads.get(a.pad as usize) else { continue };
             for b in view.pads(a.part).filter(|&b| view.kind(b) == NetKind::Ground) {
@@ -229,14 +257,14 @@ impl Bench<'_> {
     pub fn first(&self, runs: &Runs) -> Result<First, String> {
         let view = self.view();
         let state = &runs.normal;
-        let volts = |n: NetId| state.volts[n.0 as usize];
-        let name = |n: NetId| { let n = view.net_name(n); n.rsplit('/').next().unwrap_or(n).to_owned() };
+        let name = |n: NetId| shown(&view, n);
         let names = |parts: &[u32], most: usize| {
             let own: Vec<&str> = parts.iter().take(most).map(|p| view.part(*p).reference.as_str()).collect();
             let more = if parts.len() > most { format!(" and {} more", parts.len() - most) } else { String::new() };
             own.join(", ") + &more
         };
         let has_mains = self.has_mains();
+        let reach = Reach::new(view);
 
         // The supplies, those that come up first in front.
         let up = |net: NetId| {
@@ -245,15 +273,28 @@ impl Bench<'_> {
         };
         let is_input = |net: NetId| self.inputs.iter().any(|i| self.rails.of(i.net) == self.rails.of(net));
         let mut supplies: Vec<NetId> = self.supplies(state).into_iter().filter(|s| s.volts.abs() > 0.3).map(|s| s.net).collect();
-        supplies.retain(|n| self.tips(*n).is_some());
-        // Those of which something is taken, or that something is on, are worth it.
-        supplies.sort_by(|a, b| is_input(*b).cmp(&is_input(*a)).then(up(*a).total_cmp(&up(*b))).then(a.cmp(b)));
+        supplies.retain(|n| reach.tips(*n).is_some());
+        // What only a board plugged on top brings is for later: a tenth of the most power, and it is one.
+        let power = |i: &crate::Input| (i.volts * runs.most.amps[i.element][0]).abs();
+        let largest = self.inputs.iter().map(power).fold(0.0, f64::max);
+        // What comes through the same plug as most of it belongs to it.
+        let main = self.inputs.iter().max_by(|a, b| power(a).total_cmp(&power(b))).and_then(|i| i.part);
+        let mut inputs: Vec<&crate::Input> = self.inputs.iter().filter(|i| (power(i) >= 0.1 * largest || i.part.is_some() && i.part == main) && power(i) > 0.0).collect();
+        inputs.sort_by(|a, b| power(b).total_cmp(&power(a)));
+        inputs.truncate(3);
+        let later: Vec<NetId> = self.inputs.iter().filter(|i| !inputs.iter().any(|o| o.element == i.element)).map(|i| i.net).collect();
+        let unplugged: Vec<usize> = self.inputs.iter().filter(|i| !inputs.iter().any(|o| o.element == i.element)).map(|i| i.element).collect();
+        let state = &self.run_without(&unplugged)?;
+        let volts = |n: NetId| state.volts[n.0 as usize];
+        supplies.retain(|n| !later.iter().any(|l| self.rails.of(*l) == self.rails.of(*n)) && volts(*n).abs() > 0.3);
+        // They are sorted by their power.
         let left = supplies.len().saturating_sub(MOST);
         supplies.truncate(MOST);
+        supplies.sort_by(|a, b| is_input(*b).cmp(&is_input(*a)).then(up(*a).total_cmp(&up(*b))).then(a.cmp(b)));
         let mut signals = self.resets(runs);
         signals.extend(runs.spreads.nets.iter().filter(|s| !s.is_supply && s.volts.abs() > 0.1).map(|s| s.net));
         let mut seen = BTreeSet::new();
-        signals.retain(|n| seen.insert(*n) && !supplies.contains(n) && self.tips(*n).is_some());
+        signals.retain(|n| seen.insert(*n) && !supplies.contains(n) && reach.tips(*n).is_some());
         signals.truncate(MOST / 2);
 
         let mut wanted: Vec<NetId> = supplies.iter().chain(&signals).copied().collect();
@@ -271,17 +312,30 @@ impl Bench<'_> {
         }
         let probes: Vec<NetId> = (1..self.board.nets.len() as u32)
             .map(NetId)
-            .filter(|n| view.roles.kind(*n) != NetKind::Ground && !self.board.nets[n.0 as usize].is_empty() && self.tips(*n).is_some())
+            .filter(|n| view.roles.kind(*n) != NetKind::Ground && !self.board.nets[n.0 as usize].is_empty() && reach.is_open(*n))
             .collect();
         let cases = match has_mains {
             true => Cases { volts: state.volts.clone(), off, probes, ..Cases::default() },
-            false => self.broken(&wanted, off, probes)?,
+            false => self.broken(&wanted, off, probes, &unplugged)?,
         };
+
+        // What feeds another comes before it, whatever comes up first.
+        let mut order = Vec::new();
+        while let Some(place) = supplies.iter().position(|&n| {
+            let needs = |b: NetId| cases.all.iter().any(|c| {
+                c.fault == crate::Fault::Grounded(b) && c.volts[n.0 as usize].abs() < 0.3 * volts(n).abs()
+            });
+            !supplies.iter().any(|&b| b != n && needs(b))
+        }).or((!supplies.is_empty()).then_some(0)) {
+            order.push(supplies.remove(place));
+        }
+        let supplies = order;
 
         let mut steps = Vec::new();
         let turned = self.with_direction();
+        let bridges: Vec<Vec<(PadRef, PadRef)>> = supplies.iter().map(|n| self.bridges(*n)).collect();
         let small: Vec<u32> = (0..self.parts.len() as u32)
-            .filter(|p| view.part_kind(*p).is_chip() && !view.is_absent(*p) && supplies.iter().any(|n| self.bridges(*n).iter().any(|b| b.0.part == *p)))
+            .filter(|p| view.part_kind(*p).is_chip() && !view.is_absent(*p) && bridges.iter().flatten().any(|b| b.0.part == *p))
             .collect();
         let mut text = "Leave the power off. Look at the board under good light, best with a magnifier or the camera of a phone.".to_owned();
         if !turned.is_empty() {
@@ -295,44 +349,54 @@ impl Bench<'_> {
             wrong: vec!["Repair it now, while nothing is broken.".into()],
             parts: turned.iter().chain(&small).copied().collect::<BTreeSet<_>>().into_iter().collect(),
         });
-        for &net in supplies.iter().filter(|n| !has_mains || !self.mains().contains(n)) {
+        let mains = self.mains();
+        for (&net, bridges) in supplies.iter().zip(&bridges).filter(|n| !mains.contains(n.0)) {
             let least = self.least_ohms(runs, net);
-            let mut wrong: Vec<String> = self.bridges(net).iter().take(3).map(|(a, b)| {
+            let mut wrong: Vec<String> = bridges.iter().take(3).map(|(a, b)| {
                 let number = |r: &PadRef| view.roles.pad(*r).number.clone();
                 format!("Look for solder between the pins {} and {} of {}", number(a), number(b), view.name(a.part))
             }).collect();
             let own = view.on(net).iter().filter(|r| view.part_kind(r.part) == Kind::Capacitor && !view.is_absent(r.part)).map(|r| r.part);
             let own: Vec<u32> = own.collect::<BTreeSet<_>>().into_iter().collect();
-            if !own.is_empty() {
-                wrong.push(format!("A capacitor may be cracked or the wrong way round: {}", names(&own, 8)));
+            let (turned, plain): (Vec<u32>, Vec<u32>) = own.into_iter().partition(|p| turned.contains(p));
+            if !turned.is_empty() {
+                wrong.push(format!("These capacitors may be the wrong way round: {}", names(&turned, 8)));
+            }
+            if !plain.is_empty() {
+                wrong.push(format!("A capacitor may be cracked: {}", names(&plain, 8)));
             }
             let mut text = format!("Set the meter to ohms, with no power on the board. It should show more than {} Ω between {} and ground. The value climbs while capacitors fill.", three(least), name(net));
             if least < 3.0 {
                 text += " This supply feeds so much that a good board shows only a few ohms too. Hold the tips together first and take that value off, and compare with a second board if you have one.";
             }
-            steps.push(Step { act: Act::Ohms, title: format!("No short on {}", name(net)), text, net: Some(net), tips: self.tips(net), range: Some((least, f64::INFINITY)), wrong, parts: Vec::new() });
+            steps.push(Step { act: Act::Ohms, title: format!("No short on {}", name(net)), text, net: Some(net), tips: reach.tips(net), range: Some((least, f64::INFINITY)), wrong, parts: Vec::new() });
         }
         if !has_mains {
-            for (i, input) in self.inputs.iter().enumerate() {
+            for (i, input) in inputs.iter().enumerate() {
                 let taken = |s: &crate::State| -s.amps[input.element][0];
-                let (normal, most) = (taken(state), taken(&runs.most));
-                if most < 1e-5 && self.inputs.len() > 1 || self.tips(input.net).is_none() {
-                    continue;
-                }
+                let normal = taken(state);
                 let limit = round_up((2.0 * normal).max(0.05));
                 let at = input.part.map_or(name(input.net), |p| view.name(p));
+                // Where its plus and its minus go.
+                let plugs = input.part.and_then(|p| {
+                    let red = view.pads(p).find(|r| view.net(*r) == input.net)?;
+                    let black = view.pads(p).find(|r| view.kind(*r) == NetKind::Ground)?;
+                    Some(Tips { red, black })
+                });
+                let number = |r: PadRef| view.roles.pad(r).number.clone();
+                let poles = plugs.map_or("Watch the plus and the minus".to_owned(), |t| format!("Plus goes to pin {}, minus to pin {}", number(t.red), number(t.black)));
                 let from = if i == 0 { "Set a supply that limits its current" } else { "Switch off, and set a second supply" };
                 let volts = input.span.map_or(input.volts, |s| s.0);
                 let guess = if input.is_guess { " That voltage is a guess: check it against the drawing first." } else { "" };
                 let mut text = format!(
-                    "{from} to {} V and {}, and join it to {} at {at}. Watch the plus and the minus.{guess} Falkonda expects about {} at rest, less as long as chips have no program.",
+                    "{from} to {} V and {}, and join it to {} at {at}. {poles}.{guess} Falkonda expects about {} at rest, less as long as chips have no program.",
                     three(volts), amps(limit), name(input.net), amps(normal)
                 );
                 if view.names(input.part.unwrap_or(0)).contains("USB") && input.part.is_some() {
                     text += " Without such a supply, use a cheap hub with its own power supply, never the only port of your computer.";
                 }
                 steps.push(Step {
-                    act: Act::Feed, title: format!("Give {} power, with little current", name(input.net)), text, net: Some(input.net), tips: self.tips(input.net), range: None,
+                    act: Act::Feed, title: format!("Give {} power, with little current", name(input.net)), text, net: Some(input.net), tips: plugs, range: None,
                     wrong: vec![
                         format!("It goes to its limit of {} at once: switch off. Something is shorted or turned round, so go back to the ohms", amps(limit)),
                         "It takes nothing at all: the plug, a fuse or a switch in the way is open".into(),
@@ -340,6 +404,12 @@ impl Bench<'_> {
                     parts: input.part.into_iter().collect(),
                 });
             }
+            // The regulator that a resistor belongs to, by what it makes.
+            let is_of_other = |fault: crate::Fault, net: NetId| {
+                let set = self.sets.iter().find(|s| s.broken.iter().any(|b| b.0 == fault));
+                let out = set.and_then(|s| self.elements[s.element].ends[3].net(&view));
+                out.is_some_and(|o| self.rails.of(o) != self.rails.of(net))
+            };
             for (&net, is_supply) in supplies.iter().map(|n| (n, true)).chain(signals.iter().map(|n| (n, false))) {
                 let (low, high) = cases.range(net);
                 let range = |low: f64, high: f64| format!("{} to {} V", three(low), three(high));
@@ -349,9 +419,20 @@ impl Bench<'_> {
                 // What would be the cause, for the ways in which it can be wrong.
                 let mut wrong = Vec::new();
                 let right = volts(net);
+                let is_input = is_supply && is_input(net);
+                let knob = runs.spreads.nets.iter().find(|s| s.net == net).and_then(|s| s.knob);
+                let text = match knob {
+                    Some(knob) => format!("{text} Turn {} until it shows what you need, about {} V in the middle.", view.name(knob), three(right)),
+                    None => text,
+                };
+                if is_input {
+                    wrong.push("Far less than your supply shows: something takes all it gives, so switch off and go back to the ohms".to_owned());
+                    wrong.push("Nothing, though your supply gives volts: the cable or the plug doesn't make contact".to_owned());
+                    wrong.push("Below zero: plus and minus are swapped. Switch off at once".to_owned());
+                }
                 let known: Vec<(NetId, f64)> = supplies.iter().take_while(|n| **n != net).map(|n| (*n, volts(*n))).collect();
                 let by = |fits: &dyn Fn(f64) -> bool| -> Vec<&str> {
-                    let own = cases.all.iter().filter(|c| fits(c.volts[net.0 as usize]));
+                    let own = cases.all.iter().filter(|c| fits(c.volts[net.0 as usize]) && !is_of_other(c.fault, net));
                     // What was measured before was right.
                     let own = own.filter(|c| known.iter().all(|k| (c.volts[k.0.0 as usize] - k.1).abs() < 0.05 * k.1.abs() + 0.05));
                     own.take(3).map(|c| c.says.as_str()).collect()
@@ -362,12 +443,12 @@ impl Bench<'_> {
                     ("Too low", by(&|v| v * sign >= 0.15 * right.abs() && v * sign < right.abs() - 0.05 * right.abs())),
                     ("Too high", by(&|v| v * sign > right.abs() * 1.05)),
                 ] {
-                    if !own.is_empty() {
+                    if !own.is_empty() && !is_input {
                         wrong.push(format!("{words}: {}", own.join("; or ")));
                     }
                 }
                 let title = format!("Measure {}{}", name(net), if is_supply { "" } else { ", a signal" });
-                steps.push(Step { act: Act::Volts, title, text, net: Some(net), tips: self.tips(net), range: Some((low, high)), wrong, parts: Vec::new() });
+                steps.push(Step { act: Act::Volts, title, text, net: Some(net), tips: reach.tips(net), range: Some((low, high)), wrong, parts: Vec::new() });
             }
             let hot: Vec<_> = self.hot(runs).into_iter().filter(|h| h.celsius > WARM).take(6).collect();
             let list: Vec<String> = hot.iter().map(|h| format!("{} up to {:.0} °C", view.name(h.part), h.celsius)).collect();
@@ -383,7 +464,12 @@ impl Bench<'_> {
         }
         let mut cautions = self.cautions(has_mains);
         if left > 0 {
-            cautions.push(format!("{left} smaller supplies are not in this list."));
+            cautions.push(format!("{left} supplies with less power are not in this list."));
+        }
+        let later: BTreeSet<String> = later.iter().filter(|n| view.on(**n).len() > 1).map(|n| name(*n)).collect();
+        if !later.is_empty() {
+            let own: Vec<String> = later.into_iter().collect();
+            cautions.push(format!("Leave everything unplugged that hangs on this board. What it would bring comes later: {}.", own.join(", ")));
         }
         Ok(First { cautions, steps, is_stopped: has_mains, cases })
     }

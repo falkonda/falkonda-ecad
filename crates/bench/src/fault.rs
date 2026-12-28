@@ -93,8 +93,13 @@ pub struct Verdict {
     pub next: Option<NetId>,
 }
 
-/// So many faults are tried.
+/// So many faults are tried, and on large boards.
 const MOST: usize = 600;
+const FEWER: usize = 300;
+/// More elements than this make a large board.
+const LARGE: usize = 700;
+/// What an element does that isn't there.
+const NOTHING: Does = Does::Resistor { ohms: 1e9 };
 /// A meter is off by this part of what it reads, and by so many volts.
 const METER: (f64, f64) = (0.01, 0.02);
 /// What a broken board does isn't known as well.
@@ -171,15 +176,17 @@ impl Cases {
 
 impl Bench<'_> {
     /// Breaks one part after the other. `wanted` are the supplies and other nets that are going to be
-    /// measured, `off` how far each net may be off if all is right.
-    pub fn broken(&self, wanted: &[NetId], off: Vec<f64>, probes: Vec<NetId>) -> Result<Cases, String> {
+    /// measured, `off` how far each net may be off if all is right,
+    /// `unplugged` the elements of inputs that have no power yet.
+    pub fn broken(&self, wanted: &[NetId], off: Vec<f64>, probes: Vec<NetId>, unplugged: &[usize]) -> Result<Cases, String> {
         let view = self.view();
-        let right = self.run(Work::Normal)?;
+        let right = self.run_without(unplugged)?;
         let mut faults = self.faults(wanted);
-        let left_out = faults.len().saturating_sub(MOST);
-        faults.truncate(MOST);
+        let most = if self.elements.len() > LARGE { FEWER } else { MOST };
+        let left_out = faults.len().saturating_sub(most);
+        faults.truncate(most);
         let broken = |fault: Fault| -> Option<Case> {
-            let state = self.run_broken(fault).ok()?;
+            let state = self.run_broken(fault, unplugged).ok()?;
             // What changes nothing that can be measured explains nothing.
             let is_seen = wanted.iter().any(|n| {
                 let (a, b) = (state.volts[n.0 as usize], right.volts[n.0 as usize]);
@@ -189,6 +196,11 @@ impl Bench<'_> {
         };
         let all = faults.into_par_iter().filter_map(broken).collect();
         Ok(Cases { volts: right.volts, off, all, probes, left_out })
+    }
+
+    /// The board at rest while some of its inputs, by their elements, have no power.
+    pub(crate) fn run_without(&self, unplugged: &[usize]) -> Result<State, String> {
+        self.run_changed(Work::Normal, &|i| unplugged.contains(&i).then_some(NOTHING))
     }
 
     /// What could be the cause, the parts that power goes through first.
@@ -241,10 +253,19 @@ impl Bench<'_> {
     }
 
     /// The board at rest with something wrong.
-    pub(crate) fn run_broken(&self, fault: Fault) -> Result<State, String> {
-        const NOTHING: Does = Does::Resistor { ohms: 1e9 };
+    pub(crate) fn run_broken(&self, fault: Fault, unplugged: &[usize]) -> Result<State, String> {
         if let Fault::Grounded(net) = fault {
-            let other = Other { grounded: Some(net), ..Other::of(&|_| None) };
+            // What makes this supply limits its current, or switches itself off.
+            let makes = |i: usize| {
+                let e = &self.elements[i];
+                if unplugged.contains(&i) {
+                    return Some(NOTHING);
+                }
+                let is_maker = matches!(e.does, Does::Linear { .. } | Does::Switching { .. });
+                let is_here = is_maker && e.ends[3].net(&self.view()).is_some_and(|n| self.rails.of(n) == self.rails.of(net));
+                is_here.then_some(NOTHING)
+            };
+            let other = Other { grounded: Some(net), ..Other::of(&makes) };
             return self.run_with(Work::Normal, false, &other, &Default::default());
         }
         let set = |s: &&Set| s.broken.iter().any(|b| b.0 == fault);
@@ -257,6 +278,9 @@ impl Bench<'_> {
         };
         let change = |i: usize| {
             let e = &self.elements[i];
+            if unplugged.contains(&i) {
+                return Some(NOTHING);
+            }
             if let Some(&(_, volts)) = sets.iter().find(|s| s.0 == i) {
                 return Some(match e.does {
                     Does::Linear { drop, ohms, .. } => Does::Linear { volts, drop, ohms },
@@ -282,6 +306,17 @@ impl Bench<'_> {
     }
 }
 
+/// A net as people call it. One without a name of its own is told by a pin.
+pub(crate) fn shown(view: &View, net: NetId) -> String {
+    let name = view.net_name(net);
+    let own = name.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(name);
+    let pin = name.trim_start_matches('/').strip_prefix("Net-(").and_then(|n| n.strip_suffix(')')).and_then(|n| n.split_once('-'));
+    match pin {
+        Some((part, pin)) => format!("{part} pin {}", pin.trim_start_matches("Pad")),
+        None => own.to_owned(),
+    }
+}
+
 /// The pin that turns a regulator on, with its number and name.
 fn enable(view: &View, part: u32) -> Option<PadRef> {
     view.pads(part).find(|&r| {
@@ -300,8 +335,8 @@ fn says(view: &View, fault: Fault) -> String {
         },
         Fault::Shorted(p) => format!("the ends of {} are joined, maybe by solder", name(p)),
         Fault::Wrong(p, times) => {
-            let than = if times > 1.0 { format!("{} times as much", three(times)) } else { format!("a {}th", three(1.0 / times)) };
-            format!("{} has the wrong value, about {than} of what is drawn", name(p))
+            let than = if times > 1.0 { format!("{} times what is drawn", three(times)) } else { format!("a {}th of what is drawn", three(1.0 / times)) };
+            format!("{} has the wrong value, about {than}", name(p))
         }
         Fault::Swapped(a, b) => format!("{} and {} are swapped", name(a), name(b)),
         Fault::Reversed(p) => format!("{} is the wrong way round", name(p)),
@@ -316,8 +351,7 @@ fn says(view: &View, fault: Fault) -> String {
             format!("{} makes nothing: a bad joint, turned round or broken{also}", name(p))
         }
         Fault::Grounded(net) => {
-            let name = view.net_name(net);
-            format!("{} is joined to ground: solder between two pins, a broken capacitor or a part turned round", name.rsplit('/').next().unwrap_or(name))
+            format!("{} is joined to ground: solder between two pins, a broken capacitor or a part turned round", shown(view, net))
         }
     }
 }
