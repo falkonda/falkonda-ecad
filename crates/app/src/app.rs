@@ -1909,6 +1909,9 @@ impl App {
                 None => self.do_next(command),
             };
         }
+        if self.settles_tip(command) {
+            return;
+        }
         self.run(command);
     }
 
@@ -1982,6 +1985,9 @@ impl App {
             }
             return;
         };
+        if pressed == Some(Button::Left) && !self.ui.covered && self.awaited_part().is_some() {
+            return self.put_once_read(p);
+        }
         let steady = STEADY * self.ui.scale as f64;
         if pressed == Some(Button::Left) && free {
             // What was put down before is not what this click is about.

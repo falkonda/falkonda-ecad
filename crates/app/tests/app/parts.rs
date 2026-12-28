@@ -267,6 +267,26 @@ fn the_last_choice_counts_while_the_libraries_are_read() {
     assert_eq!(p.parts().len(), before + 1);
 }
 
+#[test]
+fn a_click_on_the_page_is_kept_while_the_libraries_are_read() {
+    let (mut p, _) = Person::with_schematic("early");
+    let before = p.parts().len();
+    p.wait(0.1);
+    let row = p.app.ui.place(ecad_app::ui::id(("usual part", "Device:LED"))).expect("its row");
+    p.clicks_at(f64::from(row.x + 20.0), f64::from(row.y + 10.0));
+    assert!(p.app.is_reading_libraries());
+    p.clicks(120.0, 120.0);
+    p.clicks(140.0, 120.0);
+    assert_eq!(p.parts().len(), before);
+    while p.app.is_reading_libraries() {
+        std::thread::sleep(Duration::from_millis(2));
+        p.wait(0.01);
+    }
+    p.wait(0.1);
+    let leds = p.parts().into_iter().filter(|p| p.ends_with("LED"));
+    assert_eq!(leds.collect::<Vec<_>>(), ["D1 LED", "D2 LED"]);
+}
+
 /// A page that slid as a panel came moved the parts away from where the pointer was aimed.
 #[test]
 fn the_page_stays_where_it_is_once_a_part_is_placed() {

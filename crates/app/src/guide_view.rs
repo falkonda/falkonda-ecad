@@ -109,16 +109,21 @@ impl Prompt {
     }
 }
 
-/// The buttons that fit a tip. `i` is its place in the list.
-fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
-    let own = match tip.key {
+/// What a person does about a tip, as its button says.
+fn own_button(tip: &Tip) -> Option<(&'static str, Command)> {
+    match tip.key {
         "open-pin" => Some(("Draw a wire", Command::Wire)),
         "no-footprint" => Some(("Choose a footprint", Command::Footprint)),
         "no-value" => Some(("Set the value", Command::Value)),
         "no-reference" | "same-reference" => Some(("Name it", Command::Edit)),
         "outside" => Some(("Pick up", Command::Move)),
         _ => None,
-    };
+    }
+}
+
+/// The buttons that fit a tip. `i` is its place in the list.
+fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
+    let own = own_button(tip);
     let mut all = Vec::new();
     match tip.key {
         "not-on-board" | "behind" => {
@@ -222,6 +227,23 @@ impl App {
         }
     }
 
+    /// The button of the tip shows a key. With nothing selected it means the same as the button.
+    pub(crate) fn settles_tip(&mut self, command: Command) -> bool {
+        let needs_one = matches!(command, Command::Value | Command::Footprint | Command::Edit);
+        let is_shown = self.guide.is_open() && self.guide.run().is_none() && self.on_schematic();
+        if !needs_one || !is_shown || self.has_selection() || self.offers_whole() {
+            return false;
+        }
+        let tip = || {
+            let i = self.guide.tip()?;
+            let tip = self.guide.path()?.step(self.guide.at()?).tips.get(i)?;
+            own_button(tip).filter(|(_, c)| *c == command).map(|_| i)
+        };
+        let Some(i) = tip() else { return false };
+        self.settle_tip(i, command);
+        true
+    }
+
     /// What the prompt says now.
     fn pieces(&self) -> Vec<Piece> {
         if let Some(now) = self.whole_progress() {
@@ -240,9 +262,13 @@ impl App {
             return self.course_pieces(run);
         }
         let nowhere = || Piece::Head { title: String::new(), note: String::new() };
-        if let Some(facts) = self.finished_whole().filter(|_| self.guide.stage.is_none()) {
+        let wrong = self.wrong_in_schematic();
+        // Who is in the schematic already sees what to fix there.
+        let is_there = wrong.is_some() && self.on_schematic();
+        let is_told = self.guide.stage.is_none() && !is_there;
+        if let Some(facts) = self.finished_whole().filter(|_| is_told) {
             let undo = self.keys_for(Command::Undo);
-            if let Some(wrong) = self.wrong_in_schematic() {
+            if let Some(wrong) = &wrong {
                 let says = format!(
                     "{wrong}. The board repeats what the schematic says, so it would not work as it is. \
                      {undo} takes it back."

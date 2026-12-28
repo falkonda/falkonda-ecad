@@ -462,7 +462,9 @@ impl Document {
         // Drawings are a hair larger than what they show.
         let round = |p: Pt| ecad_geom::pt(nearest(p.x as f64, 1e3), nearest(p.y as f64, 1e3));
         let inner = drawn.grown(-half);
-        Rect::of([round(inner.min), round(inner.max)])
+        // The size is made round, not each corner: a corner between two micrometres made 9 mm 9.001.
+        let min = round(inner.min);
+        Rect::of([min, min + round(inner.max - inner.min)])
     }
 
     fn drawn_edge(&self) -> Rect {

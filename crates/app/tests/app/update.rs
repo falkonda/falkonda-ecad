@@ -143,6 +143,27 @@ fn a_mistake_of_the_schematic_is_told_before_the_files_are_made() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The button of the guide says "Set the value  V", so that key has to do it.
+#[test]
+fn the_key_on_the_button_of_the_guide_does_what_the_button_does() {
+    let (mut p, dir) = Person::with_schematic("guide-key");
+    p.clicks(50.8, 50.8);
+    let all = p.doc().selection.clone();
+    p.app.doc.as_mut().unwrap().set(&all, &Setting::Value, "R", Unit::default()).unwrap();
+    p.presses(Key::Escape);
+    p.app.look_at_stage(ecad_guide::Stage::Schematic);
+    p.waits_for_the_path();
+    let i = p.open_in(ecad_guide::Stage::Schematic).iter().position(|t| t == "R1 has no value yet");
+    p.app.show_tip(i.expect("it is told"));
+    p.presses(Key::Escape);
+    assert!(p.has().is_empty());
+    p.presses(Key::Letter('v'));
+    p.types("47k");
+    p.presses(Key::Enter);
+    assert!(p.parts().contains(&"R1 47k".to_owned()), "{:?}", p.parts());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_whole_board_asks_for_footprints_that_nobody_can_guess() {
     let (mut p, dir) = Person::with_schematic("whole-asks");
