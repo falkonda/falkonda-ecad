@@ -7,7 +7,7 @@ there twice under another name, and all are open designs: phones and the like, w
 
 | What | 2 layers (19) | More (28) | Can we? |
 | --- | --- | --- | --- |
-| Areas of copper for supplies on outer layers | 8 | 17 | Only given ones, and below chips with balls (`supply-areas.md`). Elsewhere a wide track |
+| Areas of copper for supplies on outer layers | 8 | 17 | Yes (`supply-areas.md`). Not yet for the switched node of a converter |
 | Tracks side by side, at least 15 % of all length | 9 | 21 | By chance: 21 % of our length lies so, 23 % of theirs. No bus is laid as one |
 | Curved tracks | 3 | 11 | No. Mostly in evened lengths |
 | Thin necks at pads | 4 | 9 | Yes |
@@ -27,7 +27,7 @@ of `quality` and the ground vias of `stitch.rs` look after that).
 ## Order of work
 By how often it matters, and how much worse a board is without it:
 1. Blind, buried and laser vias. Done where a connection has no way otherwise. Next: fewer layers or a smaller board because of them, and lasers through more than one sheet.
-2. Areas of copper for supplies, also where no chip with balls is: around converters, connectors and chips with much current.
+2. Areas of copper for supplies. Done after routing, where room is left. Next: planned before the tracks, so that these leave room, and where many vias have to lead into them.
 3. Buses as one: lines of the same bus side by side, in order, changing layers together.
 4. Equal circuits laid alike (channels, phases, memories).
 5. Gaps and widths for each rule area.

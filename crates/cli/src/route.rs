@@ -52,9 +52,9 @@ pub fn follow<T>(most: Option<Duration>, work: impl FnOnce(&Watch) -> T) -> (T, 
 }
 
 /// Options for what a person wants. Those from the fourth on are in the order of [`VARIABLES`].
-const WISHES: [&str; 16] = [
+const WISHES: [&str; 17] = [
     "--only", "--parts", "--area", "--first", "--skip", "--layers", "--no-vias", "--ways", "--via-price", "--vias-in-pads", "--gaps-through", "--widths",
-    "--ground-vias", "--pairs-apart", "--lengths", "--short-vias",
+    "--ground-vias", "--pairs-apart", "--lengths", "--short-vias", "--supply-areas",
 ];
 
 /// Names after an option, with commas between them.
@@ -144,7 +144,8 @@ pub fn run(words: &[&str]) -> crate::Outcome {
                         12 => wishes.no_ground_vias = new.no_ground_vias,
                         13 => put(&mut wishes.apart, new.apart, is_more),
                         14 => wishes.no_lengths = new.no_lengths,
-                        _ => wishes.short_vias = new.short_vias,
+                        15 => wishes.short_vias = new.short_vias,
+                        _ => wishes.no_supply_areas = new.no_supply_areas,
                     }
                 }
             }
@@ -183,6 +184,13 @@ pub fn run(words: &[&str]) -> crate::Outcome {
     }
     let poured = ecad_fill::refill(board.clone());
     board.edit("Fill zones", |e| poured.store(e))?;
+    // On a part of the board, nobody asked for more than its tracks.
+    let is_whole = wishes.only.is_empty() && wishes.parts.is_empty() && wishes.area.is_none();
+    let mut areas = None;
+    if is_whole && !is_stopped && !wishes.no_supply_areas {
+        let rules = Rules::load(&board, &Places::new(&board));
+        areas = ecad_finish::told_supply_areas(&ecad_finish::add_supply_areas(&mut board, &rules, Some(&found.copper.nets()))?);
+    }
     crate::files::save(&board, out)?;
 
     notes.iter().chain(&found.notes).for_each(|n| println!("note: {n}"));
@@ -201,6 +209,9 @@ pub fn run(words: &[&str]) -> crate::Outcome {
     );
     if let Some(words) = ecad_autoroute::short::told(&board, &found.short_vias) {
         println!("{words}. --short-vias no goes without them");
+    }
+    if let Some(words) = areas {
+        println!("{words}. --supply-areas no goes without them");
     }
     if let Some((right, all)) = lengths {
         println!("{right} of {all} fast connections are as long as they should be");

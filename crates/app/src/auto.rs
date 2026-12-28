@@ -39,6 +39,8 @@ struct Found {
     strong: Option<String>,
     /// Why vias end inside the board, if any do.
     short_vias: Option<String>,
+    /// Why there are areas of copper for supplies.
+    areas: Option<String>,
     /// Copper areas came with the tracks.
     has_ground: bool,
     /// How many fast connections are as long as they should be, and how many there are.
@@ -87,6 +89,7 @@ pub struct Outcome {
     pub strong: Option<String>,
     /// Why vias end inside the board, if any do.
     pub short_vias: Option<String>,
+    pub areas: Option<String>,
     cost: Cost,
     /// The one that was gone to last.
     shown: Option<usize>,
@@ -161,7 +164,7 @@ fn work(
     let rules = Rules::load(&board, &Places::new(&board));
     let strong = ecad_intent::join_strong_pads(&mut board, &rules)?;
     if !strong.is_empty() {
-        was.get_or_insert(plain);
+        was.get_or_insert_with(|| plain.clone());
     }
     let old = if again { loose_copper(&board) } else { Vec::new() };
     let mut bare = board.clone();
@@ -180,6 +183,20 @@ fn work(
         watch.begin("matching the lengths of fast signals");
         lengths = ecad_tune::tune_new(&mut board, found.copper.nets())?;
     }
+    let is_whole = wishes.only.is_empty() && wishes.parts.is_empty() && wishes.area.is_none();
+    let mut areas = None;
+    if is_whole && !wishes.no_supply_areas && !watch.is_stopped() {
+        watch.begin("laying areas of copper for supplies");
+        let mut filled = board.clone();
+        let poured = ecad_fill::refill(filled.clone());
+        filled.edit(LABEL, |e| poured.store(e))?;
+        let rules = Rules::load(&filled, &Places::new(&filled));
+        areas = ecad_finish::told_supply_areas(&ecad_finish::add_supply_areas(&mut filled, &rules, Some(&found.copper.nets()))?);
+        if areas.is_some() {
+            was.get_or_insert(plain);
+            board = filled;
+        }
+    }
     // All of it is one step to undo.
     if let Some(was) = was {
         board = board.in_place_of(was, LABEL);
@@ -196,6 +213,7 @@ fn work(
         notes: found.notes,
         strong: strong_note,
         short_vias,
+        areas,
         has_ground,
         lengths,
         open: found.open,
@@ -388,6 +406,7 @@ impl App {
             notes: found.notes,
             strong: found.strong,
             short_vias: found.short_vias,
+            areas: found.areas,
             cost,
             shown: None,
         });
@@ -453,6 +472,7 @@ impl App {
             o.notes.iter().map(|n| (format!("{n}."), theme::WARNING)).collect();
         more.extend(o.strong.iter().map(|n| (format!("{n}."), theme::QUIET)));
         more.extend(o.short_vias.iter().map(|n| (format!("{n}."), theme::TEXT)));
+        more.extend(o.areas.iter().map(|n| (format!("{n}."), theme::QUIET)));
         if o.wanted == 0 && !self.doc.as_ref().is_some_and(|d| has_nets(&d.board)) {
             more.push(("Wires in the schematic say which do.".to_owned(), theme::QUIET));
         }

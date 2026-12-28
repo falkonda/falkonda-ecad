@@ -329,6 +329,7 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
 pub fn finish(router: &Router<'_>, kept: Kept, board: &Board, rules: &Rules) -> Option<Outcome> {
     let base = Base::new(router, &kept.made, board, rules)?;
     let mut own = Router::after(router, &base.task, router.watch);
+    own.goes_less_deep = router.goes_less_deep;
     own.take_back(kept.routes);
     Some(base.finish(&mut own, &kept.made, rules))
 }

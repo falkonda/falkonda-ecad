@@ -227,7 +227,11 @@ pub fn complete(
     watch.begin("filling the copper areas");
     let poured = ecad_fill::refill(board.clone());
     board.edit("Fill zones", |e| poured.store(e))?;
-    if !board.zones.is_empty() {
+    let is_mended = !watch.is_stopped() && !Wishes::of(&board).0.no_supply_areas && {
+        let rules = Rules::load(&board, &Places::new(&board));
+        !crate::pools::add_supply_areas(&mut board, &rules, None)?.is_empty()
+    };
+    if !is_mended && !board.zones.is_empty() {
         crate::spokes::mend(&mut board)?;
     }
     // Where somebody printed such words, the rest is left blank on purpose.

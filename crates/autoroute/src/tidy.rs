@@ -486,13 +486,15 @@ impl<'a> Tidy<'a> {
         with_planes.iter().for_each(|&n| self.tell(router, n));
         let open = count_open(router);
         router.say(|| format!("{} nets pulled tight: {open} open, {allowed} before", nets.len()));
-        if open <= allowed || router.is_stopped() {
+        if open <= allowed {
             return;
         }
         router.restore(old);
         nets.iter().chain(with_planes).for_each(|&n| self.renew(router, n));
         self.mend();
-        if nets.len() > 1 {
+        // Out of time, single nets are not worth it any more.
+        let least = if router.is_stopped() { router.nets().len() / 8 } else { 0 };
+        if nets.len() > least.max(1) {
             let (a, b) = nets.split_at(nets.len() / 2);
             self.shorten_nets(router, a, with_planes, allowed, is_worth);
             self.shorten_nets(router, b, with_planes, allowed, is_worth);

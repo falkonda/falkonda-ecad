@@ -351,7 +351,7 @@ fn find_reasons(task: &Task, open: &mut [Open], watch: &Watch) {
 /// that are in the way are routed like other nets. Gives the task back if there are none.
 fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, effort: &Arc<Effort>, gives_up: bool) -> Result<(Outcome, usize), Box<Task>> {
     /// So many times pairs may go elsewhere without fewer open connections.
-    const IN_VAIN: usize = 6;
+    const IN_VAIN: usize = 1;
     if task.pairs.is_empty() {
         return Err(Box::new(task));
     }
@@ -564,11 +564,15 @@ pub fn strip(board: &mut Board) -> Result<Before, EditError> {
     Ok(before)
 }
 
-/// The tracks and vias of a board that are not locked.
+/// The name of the areas that `ecad_finish` lays around the pads and tracks of supplies. They go with the tracks.
+pub const SUPPLY_AREA: &str = "supply area";
+
+/// The tracks and vias of a board that are not locked, and the areas that were laid around them.
 pub fn loose_copper(board: &Board) -> Vec<NodeId> {
     let tracks = board.tracks.iter().filter(|t| !t.locked).map(|t| t.node);
     let vias = board.vias.iter().filter(|v| !v.locked).map(|v| v.node);
-    tracks.chain(vias).collect()
+    let areas = board.zones.iter().filter(|z| z.name == SUPPLY_AREA && z.keepout.is_none()).map(|z| z.node);
+    tracks.chain(vias).chain(areas).collect()
 }
 
 impl Copper {
