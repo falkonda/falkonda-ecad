@@ -11,6 +11,15 @@ fn cell(text: &str) -> String {
     if text.trim().is_empty() { String::new() } else { format!("`{}`", text.trim()) }
 }
 
+/// An address as a link, if it is nothing but that.
+fn link(address: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "/:._-+%?=&#~,".contains(c);
+    match address.starts_with("http") && address.chars().all(is_plain) {
+        true => format!("<{address}>"),
+        false => cell(address),
+    }
+}
+
 impl Collection {
     /// The pins and sizes of a part in Markdown. The file is given from the folder of the collection.
     /// `None` for other files than symbols.
@@ -25,7 +34,7 @@ impl Collection {
         let says = |name: &str| field(&doc, node, name).unwrap_or_default();
         let mut out = format!("### {}\n\n{}\n\n", cell(&symbol.name), cell(&says("Description")));
         let _ = writeln!(out, "Maker {}, footprint {}", cell(&says("Manufacturer")), cell(&says("Footprint")));
-        let _ = writeln!(out, "\nData sheet: {}\n\n| Pin | Name | Kind |\n| --- | --- | --- |", cell(&says("Datasheet")));
+        let _ = writeln!(out, "\nData sheet: {}\n\n| Pin | Name | Kind |\n| --- | --- | --- |", link(&says("Datasheet")));
         let mut pins: Vec<(String, &str, String)> = Vec::new();
         for pin in symbol.pins.iter().filter(|p| p.body < 2) {
             let kind = format!("{:?}", pin.kind);

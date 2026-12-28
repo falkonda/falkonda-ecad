@@ -14,16 +14,22 @@ pub mod request;
 
 pub use check::Finding;
 
+use ecad_library::Libraries;
 use ecad_library::pack::About;
 use ecad_parts::{Added, FOLDER_VARIABLE, Found, Same, Store};
 use ecad_sexpr::{Doc, NodeId, Style};
 use sha2::{Digest, Sha256};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The part of the name before `.kicad_symdir`, `.pretty` or `.3dshapes`.
 const ENDINGS: [&str; 3] = ["kicad_symdir", "pretty", "3dshapes"];
 
+/// The collection of Falkonda.
+pub const HOME: &str = "https://github.com/falkonda/parts";
+/// Where its newest pack is named.
+pub const ADDRESS: &str = "https://github.com/falkonda/parts/releases/download/pack/newest.txt";
 /// The file that names the newest pack, see `ecad_library::outside::Outside::follow`.
 pub const NEWEST: &str = "newest.txt";
 
@@ -148,5 +154,80 @@ fn name_maker(doc: &mut Doc, maker: &str) {
     let known = doc.find(doc.root(), "symbol").and_then(|s| field(doc, s, "Manufacturer"));
     if known.is_none_or(|m| m.is_empty()) {
         ecad_parts::set_field(doc, "Manufacturer", maker);
+    }
+}
+
+/// What a person says about a part that they give to everyone.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Gift {
+    /// The symbol in the own library.
+    pub part: String,
+    pub maker: String,
+    /// The address of the data sheet.
+    pub sheet: String,
+    pub description: String,
+}
+
+impl Gift {
+    /// What the own library says about a part already.
+    pub fn of(store: &Store, part: &str) -> Gift {
+        let doc = std::fs::read_to_string(store.symbol_file(part)).ok().and_then(|t| Doc::parse(t).ok());
+        let says = |name: &str| {
+            let doc = doc.as_ref()?;
+            field(doc, doc.find(doc.root(), "symbol")?, name).filter(|t| t != "~")
+        };
+        let maker = ["Manufacturer", "Maker", "MANUFACTURER", "Mfr"].iter().find_map(|n| says(n));
+        let text = |t: Option<String>| t.unwrap_or_default();
+        Gift {
+            part: part.to_owned(),
+            maker: text(maker),
+            sheet: text(says("Datasheet")),
+            description: text(says("Description")),
+        }
+    }
+
+    fn write(&self, doc: &mut Doc) {
+        for (name, value) in
+            [("Manufacturer", &self.maker), ("Datasheet", &self.sheet), ("Description", &self.description)]
+        {
+            ecad_parts::set_field(doc, name, value.trim());
+        }
+    }
+
+    /// Checks the part as the collection will. Changes nothing in the own library.
+    pub fn check(&self, store: &Store, known: &Libraries) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        if Collection::library_of(&self.maker).is_none() {
+            return Err("Say who makes the part".into());
+        }
+        let mut found = Found::default();
+        found.add("part.zip", &store.give(std::slice::from_ref(&self.part))?.0);
+        found.symbols.values_mut().for_each(|doc| self.write(doc));
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("falkonda-gift-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let collection = Collection::at(&folder)?;
+        let result = collection.take(&found, &self.maker).and_then(|_| collection.check(known));
+        std::fs::remove_dir_all(&folder)?;
+        Ok(result?)
+    }
+
+    /// Keeps in the own library what was said, and gives the zip for the others.
+    pub fn zip(&self, store: &Store) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        change(&store.symbol_file(&self.part), |doc| self.write(doc))?;
+        Ok(store.give(std::slice::from_ref(&self.part))?.0)
+    }
+
+    /// The page where the zip is dropped, filled in as far as it is known.
+    pub fn page(&self) -> String {
+        let plain = |text: &str| -> String {
+            let one = |b: u8| match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => char::from(b).to_string(),
+                b => format!("%{b:02X}"),
+            };
+            text.trim().bytes().map(one).collect()
+        };
+        let title = plain(&format!("New part: {}", self.part));
+        format!("{HOME}/issues/new?template=new-part.yml&title={title}&maker={}", plain(&self.maker))
     }
 }

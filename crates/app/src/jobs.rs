@@ -72,6 +72,7 @@ const SCHEMATIC: &[Entry] = &[
         "Your parts and packs",
         "What you added, packs from others, and sharing your own",
     ),
+    run(Command::Give, "Give a part to everyone", "It goes into Falkonda’s collection, once it was checked"),
 ];
 
 const PLACE: &[Entry] = &[

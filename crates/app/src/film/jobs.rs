@@ -65,6 +65,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::MakePart => (4.0, "Drop the PDF, and the pins are read from it.", make_part),
         Command::AddParts => (3.6, "Choose the files, or drop them on the window.", add_parts),
         Command::Buy => (4.2, "Each part with its price, from the shop that has it.", buy),
+        Command::Give => (3.8, "Your part goes into the collection, and all can find it.", packs),
         Command::Packs => (3.8, "A pack holds many parts in one file.", packs),
         _ => return None,
     })

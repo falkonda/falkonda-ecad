@@ -198,6 +198,7 @@ commands! {
     Part "Place a part" "A",
     AddParts "Add downloaded parts…" "",
     Packs "Your parts and packs" "",
+    Give "Give a part to everyone…" "",
     Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
@@ -526,6 +527,10 @@ pub struct App {
     pub own_parts: Option<PathBuf>,
     /// Where data sheets are awaited, if not where the browser of the user saves.
     pub downloads: Option<PathBuf>,
+    /// Where the newest parts of the collection are named. `None` asks nobody.
+    pub collection: Option<String>,
+    pub(crate) has_followed: bool,
+    pub(crate) following: Option<std::sync::mpsc::Receiver<bool>>,
     /// Saving that waits, and what comes after it.
     pub(crate) saving: Option<Option<Next>>,
     pub checks: Checks,
@@ -677,6 +682,9 @@ impl App {
             new_part: NewPart::default(),
             own_parts: None,
             downloads: None,
+            collection: None,
+            has_followed: false,
+            following: None,
             saving: None,
             checks: Checks::default(),
             repairs: Repairs::default(),
@@ -758,6 +766,8 @@ impl App {
         }
         self.unit = prefs.unit;
         self.ui.scale = self.system_scale * prefs.size as f32 / 100.0;
+        // Whoever wants the collection again has it at once.
+        self.has_followed &= self.prefs.new_parts;
         self.prefs = prefs;
         self.dress();
     }
@@ -1256,6 +1266,7 @@ impl App {
             Command::Guide => self.guide_or_not(),
             Command::AddParts => self.choose_part_files(),
             Command::Packs => self.open_packs(),
+            Command::Give => self.open_giving(),
             Command::Buy => self.open_buying(),
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),

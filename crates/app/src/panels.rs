@@ -155,6 +155,7 @@ impl App {
         self.show_newer(window);
         self.show_earlier(window);
         self.show_colors(window);
+        self.hear_collection();
         self.show_packs(window);
         self.show_buying(window);
         self.show_making(window);

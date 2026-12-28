@@ -192,6 +192,9 @@ ecad: tools for KiCad boards and schematics
   ecad parts share FILE.pack --licence CC0-1.0
                                 make a pack of your own parts for others, 3D files included
       --name TEXT  --credits TEXT  --library NAME ...  --from FOLDER
+  ecad parts give NAME --maker WHO   checks an own part and packs it for everyone, for falkonda/parts
+      [--datasheet ADDRESS] [--description TEXT] [--to FILE.zip]
+  ecad parts follow             looks for new parts in that collection now
   ecad parts keep SCHEMATIC     copy the parts it uses into the project, so that it opens anywhere,
                                 also in KiCad. The window does it when it saves
   ecad parts buy DESIGN         what its parts cost, who has them, and what is missing

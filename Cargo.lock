@@ -974,6 +974,7 @@ dependencies = [
  "ecad-channel",
  "ecad-classes",
  "ecad-cli",
+ "ecad-collection",
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
