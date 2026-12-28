@@ -14,6 +14,7 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 /// What the person has chosen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -70,6 +71,7 @@ struct Counts {
     done: AtomicU32,
     total: AtomicU32,
     stage: Mutex<&'static str>,
+    tries: Mutex<Option<Tries>>,
     /// Steps of any kind, always the same for the same work, and with how many it has to end.
     steps: AtomicU64,
     limit: Option<Arc<AtomicU64>>,
@@ -81,6 +83,32 @@ impl Counts {
     /// This and all that it is a part of.
     fn line(&self) -> impl Iterator<Item = &Counts> {
         std::iter::successors(Some(self), |c| c.above.as_deref())
+    }
+}
+
+/// Where a search is that tries again and again, and ends when nothing better comes. How many tries it takes
+/// is not known before, only how many it takes at most.
+#[derive(Clone, Copy, Debug)]
+pub struct Tries {
+    /// From 1 on.
+    pub now: u32,
+    pub most: u32,
+    /// When the first one began, and this one.
+    first: Instant,
+    since: Instant,
+}
+
+impl Tries {
+    /// How long it takes at most from now on, if the others take as long as those before. Nothing is known in
+    /// the first try.
+    pub fn left(&self) -> Option<Duration> {
+        self.left_at(Instant::now())
+    }
+
+    fn left_at(&self, now: Instant) -> Option<Duration> {
+        let before = self.now.checked_sub(1).filter(|n| *n > 0)?;
+        let all = (self.since - self.first) / before * (self.most + 1).saturating_sub(self.now);
+        Some(all.saturating_sub(now.saturating_duration_since(self.since)))
     }
 }
 
@@ -154,8 +182,13 @@ impl Watch {
         self.own.steps.load(Relaxed)
     }
 
-    /// Says what the work does now, such as "placing the parts".
+    /// Says what the work does now, such as "placing the parts". What was counted before is over then, so the
+    /// whole begins to count anew. No part of it may still be at work.
     pub fn begin(&self, stage: &'static str) {
+        if self.whole.is_none() {
+            self.own.done.store(0, Relaxed);
+            self.own.total.store(0, Relaxed);
+        }
         let counts = self.whole.as_ref().filter(|_| !self.is_quiet).unwrap_or(&self.own);
         *counts.stage.lock().unwrap() = stage;
     }
@@ -163,6 +196,19 @@ impl Watch {
     /// What was said last, or nothing.
     pub fn stage(&self) -> &'static str {
         *self.own.stage.lock().unwrap()
+    }
+
+    /// Says which try begins, from 1 on, and how many there are at most.
+    pub fn begin_try(&self, now: u32, most: u32) {
+        let mut tries = self.own.tries.lock().unwrap();
+        let since = Instant::now();
+        let first = tries.filter(|_| now > 1).map_or(since, |t| t.first);
+        *tries = Some(Tries { now, most, first, since });
+    }
+
+    /// The try that was said last, if the work is of that kind.
+    pub fn tries(&self) -> Option<Tries> {
+        *self.own.tries.lock().unwrap()
     }
 
     /// Says how far the work is.
@@ -235,6 +281,36 @@ mod tests {
         assert!(race.is_too_slow(slow.steps()) && !race.is_too_slow(quick.steps()));
         whole.stop();
         assert!(quick.is_stopped());
+    }
+
+    /// A bar stood at 100 % while the next try had long begun.
+    #[test]
+    fn each_stage_counts_anew() {
+        let whole = Watch::default();
+        whole.begin("laying tracks");
+        whole.part().set(9, 9);
+        assert_eq!(whole.progress(), (9, 9));
+        whole.begin("placing the parts");
+        assert_eq!((whole.progress(), whole.stage()), ((0, 0), "placing the parts"));
+        let next = whole.part();
+        next.set(2, 9);
+        next.begin("filling");
+        assert_eq!((whole.progress(), whole.stage()), ((2, 9), "filling"));
+    }
+
+    #[test]
+    fn a_search_says_how_long_it_takes_at_most() {
+        let watch = Watch::default();
+        assert!(watch.tries().is_none());
+        watch.begin_try(1, 12);
+        assert!(watch.tries().unwrap().left().is_none());
+        watch.begin_try(2, 12);
+        let first = Instant::now();
+        let s = Duration::from_secs;
+        // Two tries took 10 s each, so ten more take 100 s, and 4 of those are over.
+        let t = Tries { now: 3, most: 12, first, since: first + s(20) };
+        assert_eq!(t.left_at(first + s(24)), Some(s(96)));
+        assert_eq!(t.left_at(first + s(900)), Some(s(0)));
     }
 
     #[test]

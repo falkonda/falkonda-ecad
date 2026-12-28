@@ -252,15 +252,18 @@ impl App {
             return;
         }
         let Some(doc) = &self.doc else { return };
-        let about = Some(About::of(&doc.board));
+        // The parts of a board that is being made are not in the document yet.
+        let board = self.board_so_far().map_or(&doc.board, |s| &s.board).clone();
+        let about = Some(About::of(&board));
         if self.layers.about == about {
             return;
         }
         self.layers.about = about;
         let design = self.halves().find_map(|d| d.pages.as_ref()).map(|p| p.design.clone());
-        let (board, wake) = (doc.board.clone(), self.wake.clone());
+        let wake = self.wake.clone();
         let (send, work) = channel();
-        self.compute.pool.spawn(move || {
+        // Its own thread: it takes a moment, and in the pool it would wait for a board that is being made.
+        std::thread::spawn(move || {
             let drawn = design.map_or_else(Drawn::default, |d| Drawn::of(&d));
             let offer = offer(&board, &Roles::with_hints(&board, &drawn));
             drop(board);

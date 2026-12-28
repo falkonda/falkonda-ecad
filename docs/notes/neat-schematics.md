@@ -28,7 +28,9 @@ Base: hierarchical blocks, plus views on top. Order: tidy-up, one signal through
 - The output gets the symbol of its voltage (`+3V3`) if that name is free. A supply that had a name of its own before the regulator came gives it to the output; with several of them, symbols and labels that this crate drew are replaced, as two names on one net are a mistake (`settle`, `rename`).
 - "Draw what a chip needs" takes the whole chip if a click met only one of its pins or their names, as happens on a small chip.
 - Parts so close that the names of one lie on the wires of the other: "Connect the power" says that there is no room and leaves that chip off the connector.
-- Not there: two regulators that both fit (a person has to choose), chips behind a ferrite, a sheet of its own for the power with local labels.
+- **Two regulators**: of those that fit, a chip takes the one that most other chips run from, as signals between them need one voltage, else the lowest; the message names the other ("though U1 (5 V) fits too"). A linear regulator runs from another one that makes 1.3 to 3.3 V more, at most 6 V, as small ones break above that.
+- **Memory of an RP2040 or RP2350** (`memory.rs`): tip `no-memory` and "Add its memory", also in `ecad around --add`: a W25Q32JVSS on all QSPI lines, on the supply of the processor, with its parts, in one step to undo (`Design::as_one` makes one step of several).
+- Not there: chips behind a ferrite, a sheet of its own for the power with local labels.
 - Checked by `crates/helper/tests/rail.rs` with 14 pairs of library parts in both orders and 5 that must stay apart, and by example `put` on 36 KiCad demos: no wrong connection, no supply of a finished design joined.
 
 ## Own blocks (PR 117, crate `ecad-blocks`)

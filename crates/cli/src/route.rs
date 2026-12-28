@@ -32,8 +32,12 @@ pub fn follow<T>(most: Option<Duration>, work: impl FnOnce(&Watch) -> T) -> (T, 
                     eprintln!("{}{:4.0} s: {stage}", if shows { "\r\x1b[K" } else { "" }, start.elapsed().as_secs_f32());
                 }
                 if shows {
+                    // Each try counts anew, and nobody knows how many it takes.
+                    let tries = watch.tries().filter(|t| t.most > 1);
+                    let tries = tries.map_or(String::new(), |t| format!("try {} of at most {}, ", t.now, t.most));
                     let (done, total) = watch.progress();
-                    eprint!("\r{done} of {total} connections, {:.0} s ", start.elapsed().as_secs_f32());
+                    let laid = if total > 0 { format!("{done} of {total} connections, ") } else { String::new() };
+                    eprint!("\r\x1b[K{tries}{laid}{:.0} s ", start.elapsed().as_secs_f32());
                     let _ = std::io::stderr().flush();
                 }
             }
