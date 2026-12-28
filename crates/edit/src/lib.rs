@@ -5,7 +5,7 @@ mod ids;
 pub mod values;
 
 pub use history::{History, Step};
-pub use ids::{id, is_group, new_id, renew_ids, with_members};
+pub use ids::{Members, id, is_group, new_id, renew_ids, with_members};
 
 use ecad_sexpr::NodeId;
 use std::fmt;
