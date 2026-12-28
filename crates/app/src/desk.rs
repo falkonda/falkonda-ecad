@@ -27,6 +27,7 @@ pub enum Call {
     Create(PathBuf),
     SaveScript(PathBuf),
     SavePack(PathBuf),
+    SaveOrder(PathBuf),
     Cards(Vec<Card>),
 }
 
@@ -217,6 +218,10 @@ impl Desk {
                 self.choosing = false;
                 self.events.push(Event::SavePack(path));
             }
+            Call::SaveOrder(path) => {
+                self.choosing = false;
+                self.events.push(Event::SaveOrder(path));
+            }
             Call::Cards(cards) => self.events.push(Event::Cards(cards)),
         }
     }
@@ -306,6 +311,16 @@ impl Desk {
                     let dialog = dialog.set_file_name(format!("{name}.pack"));
                     let dialog = dialog.add_filter("Pack of parts", &["pack"]);
                     self.ask(dialog, Some(Call::SavePack));
+                }
+                Request::ChooseShopList => {
+                    let all = ["csv", "tsv", "xls", "xlsx", "ods", "CSV", "XLS", "XLSX"];
+                    let dialog = rfd::AsyncFileDialog::new().set_title("The list that a shop gave you");
+                    self.ask(dialog.add_filter("Tables", &all), None);
+                }
+                Request::NameOrder(name) => {
+                    let dialog = rfd::AsyncFileDialog::new().set_title("Save the list to order by");
+                    let dialog = dialog.set_file_name(format!("{name}-order.csv"));
+                    self.ask(dialog.add_filter("Tables", &["csv"]), Some(Call::SaveOrder));
                 }
                 Request::KeepScripts => self.app.scripts.keep(),
                 Request::NameProject => self.name_project(),

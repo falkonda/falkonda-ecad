@@ -6,7 +6,7 @@ use ecad_sexpr::ErrorKind;
 use std::io;
 use std::path::Path;
 
-fn on_disk(e: &io::Error) -> String {
+pub(crate) fn on_disk(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::NotFound => "it is not there any more".to_owned(),
         io::ErrorKind::PermissionDenied => "you may not read it".to_owned(),

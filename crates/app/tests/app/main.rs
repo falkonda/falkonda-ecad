@@ -10,6 +10,7 @@ mod auto;
 mod blocks;
 mod board;
 mod bring;
+mod buy;
 mod checks;
 mod clashes;
 mod clip;

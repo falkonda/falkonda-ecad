@@ -72,3 +72,48 @@ fn a_part_from_a_datasheet_is_found_again() {
     let (ok, _, err) = parts(home, &["add", "pins.txt"]);
     assert!(!ok && err.contains("no part in it"), "{err}");
 }
+
+/// Plain parts get their order number in the schematic, a shop's file gives the prices, and what is at
+/// home is not bought. No network is needed.
+#[test]
+fn what_to_buy_and_where() {
+    let home = std::env::temp_dir().join(format!("ecad-cli-buy-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let home = Folder(home);
+    let home = home.0.as_path();
+    let one = |reference: &str, at: u32| {
+        format!(
+            r#"(symbol (lib_id "R") (at {at} 50 0) (unit 1) (in_bom yes) (on_board yes) (uuid "{reference}")
+            (property "Reference" "{reference}" (at 0 0 0)) (property "Value" "4k7" (at 0 0 0))
+            (property "Footprint" "Resistor_SMD:R_0603_1608Metric" (at 0 0 0))
+            (instances (project "a" (path "/top" (reference "{reference}") (unit 1)))))"#
+        )
+    };
+    let library = r#"(symbol "R" (in_bom yes) (on_board yes) (property "Reference" "R" (at 0 0 0))
+        (symbol "R_1_1" (pin passive line (at 0 0 0) (length 2.54) (name "~") (number "1"))))"#;
+    let page = format!(
+        r#"(kicad_sch (version 20250114) (uuid "top") (paper "A4") (lib_symbols {library}) {} {})"#,
+        one("R1", 50),
+        one("R2", 70)
+    );
+    std::fs::write(home.join("a.kicad_sch"), page).unwrap();
+    let list = "Manufacturer Part Number,Mouser Part Number,Availability,Unit Price (USD)\n\
+        RC0603FR-074K7L,603-RC0603FR-074K7L,5000 In Stock,0.1\n";
+    std::fs::write(home.join("mouser.csv"), list).unwrap();
+
+    let (ok, out, err) = parts(home, &["buy", "a.kicad_sch"]);
+    assert!(!ok && out.contains("RC0603FR-074K7L fits"), "{out}{err}");
+    let words = ["buy", "a.kicad_sch", "--fill", "--boards", "10", "--prices", "mouser.csv", "--list", "o.csv"];
+    let (ok, out, err) = parts(home, &words);
+    assert!(ok, "{out}{err}");
+    assert!(out.contains("20 at Mouser (603-RC0603FR-074K7L), 0.1") && out.contains("Mouser: 2"), "{out}");
+    let page = std::fs::read_to_string(home.join("a.kicad_sch")).unwrap();
+    assert_eq!(page.matches("RC0603FR-074K7L").count(), 2);
+    assert!(std::fs::read_to_string(home.join("o.csv")).unwrap().contains("20"));
+
+    parts(home, &["have", "RC0603FR-074K7L", "15"]);
+    let (_, out, _) = parts(home, &["buy", "a.kicad_sch", "--boards", "10"]);
+    assert!(out.contains("at home: 15") && out.contains("5 at Mouser"), "{out}");
+    let (ok, _, err) = parts(home, &["buy", "a.kicad_sch", "--ask"]);
+    assert!(!ok && err.contains("no account"), "{err}");
+}

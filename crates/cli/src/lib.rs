@@ -3,6 +3,7 @@
 mod advice;
 mod around;
 mod block;
+mod buy;
 mod arrange;
 mod convert;
 mod coil;
@@ -192,6 +193,19 @@ ecad: tools for KiCad boards and schematics
       --name TEXT  --credits TEXT  --library NAME ...  --from FOLDER
   ecad parts keep SCHEMATIC     copy the parts it uses into the project, so that it opens anywhere,
                                 also in KiCad. The window does it when it saves
+  ecad parts buy DESIGN         what its parts cost, who has them, and what is missing
+      --boards NUMBER           for so many boards
+      --fill                    give plain resistors and capacitors an order number, in the schematic
+      --list FILE.csv           a list to upload at a shop
+      --prices FILE ...         read what the shop made of it: CSV, XLS, XLSX or ODS
+      --ask                     ask the shops you have a free key for. Only order numbers are sent
+      --only SHOP               all from one shop, instead of the cheapest for each part
+      --variant NAME
+  ecad parts have [PART COUNT]  what you have at home, which needs not be bought
+  ecad parts have used SCHEMATIC --boards NUMBER
+                                take what these boards needed out of it
+  ecad parts shops              the shops that can be asked, and how to get a free key
+      farnell COUNTRY | tme COUNTRY | remove SHOP
   ecad make SCHEMATIC           the whole way: a board with all parts placed and connected, checked,
                                 and the files for the factory
       -o BOARD  --to FOLDER     other places for them
