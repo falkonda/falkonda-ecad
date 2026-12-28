@@ -22,6 +22,8 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad factory BOARD` | who can make the board, where it is too fine, and what makes it dearer |
 | `ecad panel BOARD FOLDER` | several boards on one sheet, with all files for the factory |
 | `ecad pins BOARD` | better pins for the processor, so that tracks get short, and a file with them for the program |
+| `ecad line-up BOARD left R1 R2` | brings parts to one line, or spreads them evenly, with their tracks. Works for schematics too |
+| `ecad replace SCHEMATIC SDA SCL` | find and replace on all sheets, or in the texts of a board |
 | `ecad fab BOARD FOLDER` | files for the factory |
 | `ecad parts buy SCHEMATIC` | what the parts cost and who has them, and a list to order by |
 | `ecad parts instead SCHEMATIC U1` | other parts that fit in its place, and what is worse about them |

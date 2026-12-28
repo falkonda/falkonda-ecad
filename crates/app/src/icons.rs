@@ -54,6 +54,14 @@ pub enum Icon {
     Save,
     Search,
     Turn,
+    LineLeft,
+    LineMiddle,
+    LineRight,
+    LineTop,
+    LineCentre,
+    LineBottom,
+    SpreadAcross,
+    SpreadDown,
     Undo,
     What,
 }
@@ -168,6 +176,14 @@ impl Icon {
                 "M4.5 4.5 L4.5 9.5 L9.5 9.5 M4.8 9.3 C6 6.4 8.8 4.5 12 4.5 C16.1 4.5 19.5 7.9 19.5 12 \
                  C19.5 16.1 16.1 19.5 12 19.5 C8.8 19.5 6.1 17.6 5 14.8"
             }
+            Icon::LineLeft => "M4 3.5 L4 20.5 M7.5 6 L19.5 6 L19.5 10 L7.5 10 Z M7.5 14 L14.5 14 L14.5 18 L7.5 18 Z",
+            Icon::LineMiddle => "M12 3.5 L12 6 M12 10 L12 14 M12 18 L12 20.5 M5 6 L19 6 L19 10 L5 10 Z M8 14 L16 14 L16 18 L8 18 Z",
+            Icon::LineRight => "M20 3.5 L20 20.5 M4.5 6 L16.5 6 L16.5 10 L4.5 10 Z M9.5 14 L16.5 14 L16.5 18 L9.5 18 Z",
+            Icon::LineTop => "M3.5 4 L20.5 4 M6 7.5 L10 7.5 L10 19.5 L6 19.5 Z M14 7.5 L18 7.5 L18 14.5 L14 14.5 Z",
+            Icon::LineCentre => "M3.5 12 L6 12 M10 12 L14 12 M18 12 L20.5 12 M6 5 L10 5 L10 19 L6 19 Z M14 8 L18 8 L18 16 L14 16 Z",
+            Icon::LineBottom => "M3.5 20 L20.5 20 M6 4.5 L10 4.5 L10 16.5 L6 16.5 Z M14 9.5 L18 9.5 L18 16.5 L14 16.5 Z",
+            Icon::SpreadAcross => "M4 4 L4 20 M20 4 L20 20 M9.5 7 L14.5 7 L14.5 17 L9.5 17 Z",
+            Icon::SpreadDown => "M4 4 L20 4 M4 20 L20 20 M7 9.5 L17 9.5 L17 14.5 L7 14.5 Z",
             Icon::Eye => {
                 "M2.5 12 C5 7.2 8.2 5 12 5 C15.8 5 19 7.2 21.5 12 C19 16.8 15.8 19 12 19 \
                  C8.2 19 5 16.8 2.5 12 Z M15 12 C15 13.66 13.66 15 12 15 C10.34 15 9 13.66 9 12 \
@@ -235,7 +251,7 @@ mod tests {
         use Icon::*;
         for icon in [
             After, Before, Close, Copy, Delete, Eye, EyeOff, Fit, Flip, Folder, Lock, Move, Panels,
-            Part, Power, Redo, Save, Search, Turn, Undo, Check, Update, Bus, Label, Lengths,
+            Part, Power, Redo, Save, Search, Turn, LineLeft, LineMiddle, LineRight, LineTop, LineCentre, LineBottom, SpreadAcross, SpreadDown, Undo, Check, Update, Bus, Label, Lengths,
             Sound, Silent, Pointer, Text, Track, Unused, Wire, Pin, Fanout,
         ] {
             assert!(zeno::validate_svg(icon.path()).is_ok(), "{icon:?}");

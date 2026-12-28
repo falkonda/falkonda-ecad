@@ -65,6 +65,7 @@ use crate::whole::Whole;
 use ecad_earlier::Store;
 use ecad_board::{Board, Layer, NetId};
 use ecad_compute::{Choice, Compute};
+use ecad_even::Way;
 use ecad_formats::Imported;
 use ecad_geom::{Pt, Rect, pt, round};
 use ecad_render::look::Look;
@@ -133,6 +134,10 @@ pub enum Request {
     ChooseShopList,
     /// Wants a file for a list to order by, as `Event::SaveOrder`. With a name to start with.
     NameOrder(String),
+    /// Wants a table of parts, as `Event::File`.
+    ChooseTable,
+    /// Wants a file for the table of parts, as `Event::SaveTable`. With a name to start with.
+    NameTable(String),
     /// `App::scripts` is to be written down.
     KeepScripts,
     /// `App::kept` is another now.
@@ -185,6 +190,17 @@ commands! {
     Turn "Rotate" "R",
     TurnBack "Rotate the other way" "Shift R",
     Swap "Move to the other side" "F",
+    Replace "Find and replace" "Ctrl H",
+    Table "Table of all parts, to change many at once" "",
+    Alike "Select all that are alike" "Ctrl Shift A",
+    LineLeft "Line up on the left" "",
+    LineMiddle "Line up in a column" "",
+    LineRight "Line up on the right" "",
+    LineTop "Line up at the top" "",
+    LineCentre "Line up in a row" "",
+    LineBottom "Line up at the bottom" "",
+    SpreadAcross "Same gaps from left to right" "",
+    SpreadDown "Same gaps from top to bottom" "",
     Follow "Take tracks along, or leave them" "T",
     Duplicate "Duplicate" "Ctrl D",
     Copy "Copy" "Ctrl C",
@@ -512,6 +528,8 @@ pub struct App {
     pub(crate) printing: Option<Printing>,
     /// The board as a STEP file, while it is written.
     pub(crate) case_file: Option<crate::case_file::Saving>,
+    /// Parts on their way to one line.
+    pub(crate) lining: Option<crate::even::Lining>,
     pub(crate) wishes: Wishes,
     pub(crate) tidying: Option<Tidying>,
     pub(crate) around: Around,
@@ -548,6 +566,8 @@ pub struct App {
     pub live: Live,
     pub(crate) numbering: Option<Numbering>,
     pub(crate) naming: Option<crate::naming::Naming>,
+    pub(crate) replace: Option<crate::replace::Replace>,
+    pub(crate) table: Option<crate::table::Parts>,
     /// The board whose files were written last.
     pub(crate) made: Option<Weak<Board>>,
     pub(crate) chooser: Option<Chooser>,
@@ -671,6 +691,7 @@ impl App {
             pins: None,
             printing: None,
             case_file: None,
+            lining: None,
             wishes: Wishes::default(),
             tidying: None,
             around: Around::default(),
@@ -701,6 +722,8 @@ impl App {
             live: Live::default(),
             numbering: None,
             naming: None,
+            replace: None,
+            table: None,
             made: None,
             chooser: None,
             blocks: None,
@@ -1171,6 +1194,17 @@ impl App {
             Command::Swap => self.turn_or_flip(Step::Flip),
             Command::Delete => self.delete(),
             Command::Lock => self.lock_or_unlock(),
+            Command::Replace => self.open_replace(),
+            Command::Table => self.open_table(),
+            Command::Alike => self.offer_alike(None),
+            Command::LineLeft => self.line_up(Way::Left),
+            Command::LineMiddle => self.line_up(Way::Middle),
+            Command::LineRight => self.line_up(Way::Right),
+            Command::LineTop => self.line_up(Way::Top),
+            Command::LineCentre => self.line_up(Way::Centre),
+            Command::LineBottom => self.line_up(Way::Bottom),
+            Command::SpreadAcross => self.line_up(Way::Across),
+            Command::SpreadDown => self.line_up(Way::Down),
             Command::Keep => self.keep_or_free(),
             Command::Repair => self.repair_all(),
             Command::Edit => self.begin_with(&[]),
@@ -1420,6 +1454,7 @@ impl App {
         self.follow_path();
         self.finish_script();
         self.finish_case_file();
+        self.finish_line();
         self.camera.advance(dt);
         self.keep_hand();
         for e in events {
@@ -1544,7 +1579,8 @@ impl App {
                 self.opened_by = (!before && self.takes_text()).then_some(key);
             }
             Event::Paste(t) => {
-                if self.takes_text() {
+                if self.paste_in_table(&t) {
+                } else if self.takes_text() {
                     self.ui.input.text.push_str(&t);
                 } else {
                     self.paste(&t);
@@ -1573,11 +1609,12 @@ impl App {
             Event::SaveScript(file) => self.save_script(file, true),
             Event::SavePack(file) => self.save_pack(file),
             Event::SaveOrder(file) => self.save_order(file),
+            Event::SaveTable(file) => self.save_table(file),
             Event::Cards(cards) => self.cards = Some(cards),
             Event::FileOver(over) => self.file_over = over,
             Event::File(path) => {
                 self.file_over = false;
-                if self.take_shop_list(&path) {
+                if self.take_table(&path) || self.take_shop_list(&path) {
                     return;
                 }
                 if ecad_bench::is_program(&path) {
@@ -1642,6 +1679,8 @@ impl App {
             || self.new_part.open
             || self.numbering.is_some()
             || self.naming.is_some()
+            || self.replace.is_some()
+            || self.table.is_some()
             || self.prefs_open
             || self.about_open
             || self.newer.is_some()
@@ -1677,6 +1716,8 @@ impl App {
             || self.types_size()
             || self.new_part.open
             || self.naming.is_some()
+            || self.replace.is_some()
+            || self.table.is_some()
     }
 
     /// Copies what is picked in the open field, takes it out, or puts something in.
@@ -1692,6 +1733,8 @@ impl App {
         let query = query.or(self.variants.as_mut().map(|v| v.query_mut()));
         let query = query.or(self.new_part.line());
         let query = query.or(self.naming.as_mut().map(|n| n.line()));
+        let query = query.or(self.replace.as_mut().map(|r| r.line()));
+        let query = query.or(self.table.as_mut().and_then(|t| t.line()));
         let query = query.or(self.packs.as_mut().and_then(|p| p.line()));
         let query = query.or(self.buying.as_mut().and_then(|b| b.line()));
         let script = self.scripts.line();
@@ -1799,7 +1842,8 @@ impl App {
         if types && self.palette.is_none() && (!mods.command || is_for_words) {
             return self.ui.input.keys.push(key);
         }
-        if self.takes_text() && mods.command && clipboard {
+        let on_cells = self.table.as_ref().is_some_and(|t| !t.is_typing());
+        if self.takes_text() && mods.command && clipboard && !on_cells {
             return self.use_clipboard(key);
         }
         if self.chooser.is_some()
@@ -1807,6 +1851,8 @@ impl App {
             || self.variants.is_some()
             || self.new_part.open
             || self.naming.is_some()
+            || self.replace.is_some()
+            || self.table.is_some()
         {
             return self.ui.input.keys.push(key);
         }
@@ -1880,7 +1926,9 @@ impl App {
             (true, Key::Letter('z')) if mods.shift => Command::Redo,
             (true, Key::Letter('z')) => Command::Undo,
             (true, Key::Letter('y')) => Command::Redo,
+            (true, Key::Letter('a')) if mods.shift => Command::Alike,
             (true, Key::Letter('a')) => Command::SelectAll,
+            (true, Key::Letter('h')) => Command::Replace,
             (true, Key::Letter('d')) => Command::Duplicate,
             (true, Key::Letter('c')) => Command::Copy,
             (true, Key::Letter('x')) => Command::Cut,

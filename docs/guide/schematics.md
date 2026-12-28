@@ -45,6 +45,24 @@ that chip with all its lines and parts.
 - **Open the file of any sheet** and the whole design opens, at that sheet.
 - **Variants** (`Shift V`) are the same board with other parts on it.
 
+## Find and replace
+
+`Ctrl H` finds words on all sheets and on the board: names of nets, values, names of parts, footprints, and texts.
+
+1. Type what you look for, press `Tab`, and type what to put there.
+2. Each line shows a place, before and after. Take the tick away where it has to stay. **Show** goes there.
+3. Click the button at the bottom right. It says how many places change.
+
+A net is renamed on all sheets at once and stays one net. Where the new name is that of another net or part, the line
+says so and has no tick, because the two nets would be joined. Afterwards `F8` brings the new names to the board.
+
+As a command: `ecad replace my-board.kicad_sch SDA I2C_SDA` shows it, and `--write` does it.
+
+## Change many parts at once
+
+Select a part and click **Select all that are alike** (`Ctrl Shift A`), for example all with the same value. What you change at the right then
+changes for all of them. On the board this works for tracks, vias and texts too.
+
 ## Mistakes
 
 ```sh

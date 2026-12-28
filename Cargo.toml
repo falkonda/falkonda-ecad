@@ -23,6 +23,7 @@ ecad-rules = { path = "crates/rules" }
 ecad-text = { path = "crates/text" }
 ecad-teardrop = { path = "crates/teardrop" }
 ecad-scene = { path = "crates/scene" }
+ecad-replace = { path = "crates/replace" }
 ecad-render = { path = "crates/render" }
 ecad-renew = { path = "crates/renew" }
 ecad-fab = { path = "crates/fab" }
@@ -40,6 +41,7 @@ ecad-models = { path = "crates/models" }
 ecad-space = { path = "crates/space" }
 ecad-step = { path = "crates/step" }
 ecad-drawing = { path = "crates/drawing" }
+ecad-even = { path = "crates/even" }
 ecad-exchange = { path = "crates/exchange" }
 ecad-panel = { path = "crates/panel" }
 ecad-pins = { path = "crates/pins" }
@@ -93,6 +95,7 @@ ecad-formats = { path = "crates/formats" }
 ecad-migrate = { path = "crates/migrate" }
 ecad-neat = { path = "crates/neat" }
 ecad-trace = { path = "crates/trace" }
+ecad-table = { path = "crates/table" }
 ecad-tune = { path = "crates/tune" }
 ecad-helper = { path = "crates/helper" }
 ecad-blocks = { path = "crates/blocks" }

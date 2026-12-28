@@ -43,6 +43,8 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `step` | Writes the board with its parts as a STEP file |
 | `drawing` | Drawings of a board for the board house and for assembly, as a PDF |
 | `exchange` | The whole board in one file for a factory: IPC-2581 and ODB++ |
+| `even` | Lines parts up and spreads them evenly. The router takes their tracks along |
+| `replace` | Finds words in a schematic and on a board, puts others there, and tells which nets that would join |
 | `pins` | Chooses the pins of a processor so that its tracks get short, changes the schematic, and writes the pins for the program |
 | `panel` | Several copies of a board on one sheet: grooves or bridges, strips, marks and holes for the machine |
 | `render3d` | Draws the board in 3D on the graphics card, with shadows; says what the pointer meets |

@@ -201,7 +201,7 @@ const MAKE: &[Entry] = &[
 ];
 
 /// What is not a job of its own, in columns.
-const MORE: [(&str, &[Command]); 4] = [
+const MORE: [(&str, &[Command]); 5] = [
     (
         "File",
         &[
@@ -238,6 +238,9 @@ const MORE: [(&str, &[Command]); 4] = [
             Command::Follow,
             Command::SelectAll,
             Command::SelectNet,
+            Command::Alike,
+            Command::Replace,
+            Command::Table,
         ],
     ),
     (
@@ -253,6 +256,19 @@ const MORE: [(&str, &[Command]); 4] = [
             Command::Fields,
             Command::ZoomToSelection,
             Command::OpenSheet,
+        ],
+    ),
+    (
+        "Line up",
+        &[
+            Command::LineLeft,
+            Command::LineMiddle,
+            Command::LineRight,
+            Command::LineTop,
+            Command::LineCentre,
+            Command::LineBottom,
+            Command::SpreadAcross,
+            Command::SpreadDown,
         ],
     ),
     (

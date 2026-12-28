@@ -42,8 +42,11 @@ mod netlist;
 mod new;
 mod number;
 mod parts;
+mod line_up;
 mod pins;
 mod place;
+mod replace;
+mod table;
 mod roles;
 mod route;
 mod rules;
@@ -313,6 +316,22 @@ ecad: tools for KiCad boards and schematics
       --across N  --down N      how many beside and below each other
       --score  --tabs           grooves (V-cut) to break along, or small bridges with holes
       --no-rails                without strips at the edges for the machine that puts parts on
+  ecad line-up BOARD|SCHEMATIC HOW PART...
+                                lines parts up or spreads them evenly, with their tracks or wires. HOW is left,
+                                right, top, bottom, column (middles one below the other), row (beside each
+                                other), across or down (the same gaps). Locked parts stay, and the others go by them
+      --leave-tracks  --try     leave tracks and wires where they are, only tell what would move
+      --anyway                  also if a track finds no way, or a part would lie on another
+  ecad replace SCHEMATIC|BOARD WHAT WITH
+                                find and replace on all sheets, or in the texts of a board. Shows what would change
+      --write                   replace it
+      --in nets,values          only in nets, values, names (of parts), fields or texts
+      --case  --whole           capital letters count, only where nothing stands beside it
+      --anyway                  also where nets would be joined, or a name is taken
+  ecad table SCHEMATIC [OUT.csv]
+                                all parts with their fields as a table for a spreadsheet, alike ones on one line
+      --each                    a line for each part
+      --from CHANGED.csv        what a changed table would change in the schematic. --write changes it
   ecad pins BOARD [CHIP]        better pins for the processor, so that tracks get short and don't cross: what
                                 moves, what stays and why. The schematic lies next to the board
       --write                   change the schematic and the board, and write pins.h and pins.py for the program
@@ -499,6 +518,9 @@ pub fn run() -> ExitCode {
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
         ["panel", file, folder, options @ ..] => panel::run(file, folder, options),
+        ["line-up", file, options @ ..] => line_up::run(file, options),
+        ["replace", file, options @ ..] => replace::run(file, options),
+        ["table", file, options @ ..] => table::run(file, options),
         ["pins", file, options @ ..] => pins::run(file, options),
         ["factory", file] => suits::run(file, None),
         ["factory", file, name] => suits::run(file, Some(name)),

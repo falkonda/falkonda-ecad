@@ -651,7 +651,7 @@ fn needs_of(doc: &Document) -> Vec<Need> {
 
 impl App {
     /// The half that says what to buy: the schematic, if there is one.
-    fn says_what_to_buy(&self) -> Option<&Document> {
+    pub(crate) fn says_what_to_buy(&self) -> Option<&Document> {
         self.halves().find(|d| d.is_schematic()).or(self.doc.as_ref())
     }
 

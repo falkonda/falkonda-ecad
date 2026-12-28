@@ -28,6 +28,7 @@ pub enum Call {
     SaveScript(PathBuf),
     SavePack(PathBuf),
     SaveOrder(PathBuf),
+    SaveTable(PathBuf),
     Cards(Vec<Card>),
 }
 
@@ -219,6 +220,10 @@ impl Desk {
                 self.choosing = false;
                 self.events.push(Event::SaveOrder(path));
             }
+            Call::SaveTable(path) => {
+                self.choosing = false;
+                self.events.push(Event::SaveTable(path));
+            }
             Call::Cards(cards) => self.events.push(Event::Cards(cards)),
         }
     }
@@ -318,6 +323,15 @@ impl Desk {
                     let dialog = rfd::AsyncFileDialog::new().set_title("Save the list to order by");
                     let dialog = dialog.set_file_name(format!("{name}-order.csv"));
                     self.ask(dialog.add_filter("Tables", &["csv"]), Some(Call::SaveOrder));
+                }
+                Request::ChooseTable => {
+                    let dialog = rfd::AsyncFileDialog::new().set_title("A table of parts");
+                    self.ask(dialog.add_filter("Tables", &["csv", "tsv", "CSV", "TSV"]), None);
+                }
+                Request::NameTable(name) => {
+                    let dialog = rfd::AsyncFileDialog::new().set_title("Save the table of parts");
+                    let dialog = dialog.set_file_name(format!("{name}-parts.csv"));
+                    self.ask(dialog.add_filter("Tables", &["csv"]), Some(Call::SaveTable));
                 }
                 Request::KeepScripts => self.app.scripts.keep(),
                 Request::NameProject => self.name_project(),

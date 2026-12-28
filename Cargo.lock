@@ -981,6 +981,7 @@ dependencies = [
  "ecad-earlier",
  "ecad-edit",
  "ecad-erc",
+ "ecad-even",
  "ecad-fab",
  "ecad-fill",
  "ecad-finding",
@@ -1010,6 +1011,7 @@ dependencies = [
  "ecad-render",
  "ecad-render3d",
  "ecad-renew",
+ "ecad-replace",
  "ecad-roles",
  "ecad-route",
  "ecad-rules",
@@ -1023,6 +1025,7 @@ dependencies = [
  "ecad-space",
  "ecad-stackup",
  "ecad-step",
+ "ecad-table",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1234,6 +1237,7 @@ dependencies = [
  "ecad-drc",
  "ecad-earlier",
  "ecad-erc",
+ "ecad-even",
  "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
@@ -1260,6 +1264,7 @@ dependencies = [
  "ecad-project",
  "ecad-render",
  "ecad-renew",
+ "ecad-replace",
  "ecad-roles",
  "ecad-route",
  "ecad-rules",
@@ -1275,6 +1280,7 @@ dependencies = [
  "ecad-space",
  "ecad-stackup",
  "ecad-step",
+ "ecad-table",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1454,6 +1460,20 @@ dependencies = [
  "ecad-sexpr",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-even"
+version = "0.1.1"
+dependencies = [
+ "ecad-arrange",
+ "ecad-board",
+ "ecad-edit",
+ "ecad-geom",
+ "ecad-route",
+ "ecad-rules",
+ "ecad-sexpr",
+ "ecad-shape",
 ]
 
 [[package]]
@@ -1971,6 +1991,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-replace"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-schematic",
+ "ecad-sexpr",
+]
+
+[[package]]
 name = "ecad-roles"
 version = "0.1.1"
 dependencies = [
@@ -2192,6 +2221,15 @@ dependencies = [
  "ecad-solid",
  "ecad-space",
  "rayon",
+]
+
+[[package]]
+name = "ecad-table"
+version = "0.1.1"
+dependencies = [
+ "ecad-edit",
+ "ecad-schematic",
+ "ecad-sexpr",
 ]
 
 [[package]]

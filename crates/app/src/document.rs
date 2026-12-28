@@ -520,6 +520,10 @@ impl Document {
         self.bodies[part as usize]
     }
 
+    pub(crate) fn part_total(&self) -> usize {
+        self.parts.len()
+    }
+
     pub fn item(&self, i: u32) -> &Item {
         &self.scene.items[i as usize]
     }
