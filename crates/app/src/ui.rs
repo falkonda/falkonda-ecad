@@ -738,6 +738,22 @@ impl Ui {
         });
     }
 
+    /// A block around a point, `along` from there to the middle of its end and `across` to its side.
+    pub fn block(&mut self, at: [f32; 2], along: [f32; 2], across: f32, radius: f32, color: Color) {
+        let k = self.scale;
+        let long = along[0].hypot(along[1]).max(0.1);
+        let (w, h) = (2.0 * long * k, 2.0 * across * k);
+        let clip = self.clip();
+        self.quads.push(Quad {
+            area: [at[0] * k - w / 2.0, at[1] * k - h / 2.0, w, h],
+            clip: [clip.x * k, clip.y * k, clip.right() * k, clip.bottom() * k],
+            form: [(radius * k).min(w.min(h) / 2.0), 0.0, 0.0, 0.0],
+            turn: [along[0] / long, along[1] / long, 0.0, 0.0],
+            fill: color.rgba(),
+            border: [0.0; 4],
+        });
+    }
+
     /// A straight line with round ends.
     pub fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, color: Color) {
         let k = self.scale;

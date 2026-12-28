@@ -2,6 +2,7 @@
 //! is done by `ecad-draft`, as in `ecad parts edit`.
 
 use crate::app::App;
+use crate::canvas::{Canvas, NEAR, far, float, outline};
 use crate::document::Target;
 use crate::icons::Icon;
 use crate::input::{Button, Key, Mods};
@@ -25,8 +26,6 @@ const NAMES: f32 = 78.0;
 /// Pins stand on this grid, so that wires meet them. Shapes may stand between.
 const GRID: i32 = 1_270_000;
 const FINE: i32 = GRID / 5;
-/// How near the pointer has to be, in points.
-const NEAR: f32 = 7.0;
 /// Of names and numbers of pins, in nanometres.
 const LETTER: f64 = 1_270_000.0;
 
@@ -115,8 +114,6 @@ enum Drag {
     Corner(NodeId, usize),
     /// All in this frame will be chosen.
     Frame(Pt),
-    /// The view.
-    View([f32; 2]),
 }
 
 /// The symbol that is open.
@@ -137,11 +134,8 @@ struct Open {
     chosen: Vec<NodeId>,
     tool: Tool,
     corners: Vec<Pt>,
-    /// Points for a nanometre, and what is in the middle. `None` shows all of it.
-    view: Option<(f64, [f64; 2])>,
+    canvas: Canvas,
     drag: Option<Drag>,
-    /// The canvas, when it was drawn last.
-    area: Area,
 }
 
 /// The window. Without a symbol it asks which one.
@@ -188,58 +182,6 @@ fn ink(i: Ink) -> Color {
     theme::surface(Surface::Ink(i, None))
 }
 
-fn far([ax, ay]: [f32; 2], [bx, by]: [f32; 2]) -> f32 {
-    (ax - bx).hypot(ay - by)
-}
-
-/// How far a place is from a line.
-fn beside(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let long = dx * dx + dy * dy;
-    let t = if long > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / long).clamp(0.0, 1.0) } else { 0.0 };
-    far(p, [a[0] + t * dx, a[1] + t * dy])
-}
-
-/// Places on an arc through three points, or a straight line if they are in one.
-fn on_arc(a: [f64; 2], m: [f64; 2], b: [f64; 2]) -> Vec<[f64; 2]> {
-    let d = 2.0 * (a[0] * (m[1] - b[1]) + m[0] * (b[1] - a[1]) + b[0] * (a[1] - m[1]));
-    if d.abs() < 1.0 {
-        return vec![a, b];
-    }
-    let s = |p: [f64; 2]| p[0] * p[0] + p[1] * p[1];
-    let c = [
-        (s(a) * (m[1] - b[1]) + s(m) * (b[1] - a[1]) + s(b) * (a[1] - m[1])) / d,
-        (s(a) * (b[0] - m[0]) + s(m) * (a[0] - b[0]) + s(b) * (m[0] - a[0])) / d,
-    ];
-    let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
-    let turn = std::f64::consts::TAU;
-    let (from, r) = (angle(a), (a[0] - c[0]).hypot(a[1] - c[1]));
-    let (to, over) = ((angle(b) - from).rem_euclid(turn), (angle(m) - from).rem_euclid(turn));
-    let whole = if over <= to { to } else { to - turn };
-    (0..=32).map(|i| from + whole * f64::from(i) / 32.0).map(|t| [c[0] + r * t.cos(), c[1] + r * t.sin()]).collect()
-}
-
-fn float(p: Pt) -> [f64; 2] {
-    [f64::from(p.x), f64::from(p.y)]
-}
-
-/// The corners of what a shape looks like.
-fn outline(what: &str, points: &[Pt]) -> Vec<[f64; 2]> {
-    match (what, points) {
-        ("rectangle" | "text_box", &[a, b]) => {
-            [a, pt(b.x, a.y), b, pt(a.x, b.y), a].map(float).to_vec()
-        }
-        ("circle", &[m, on]) => {
-            let (m, on) = (float(m), float(on));
-            let r = (on[0] - m[0]).hypot(on[1] - m[1]);
-            let at = |i| f64::from(i) / 48.0 * std::f64::consts::TAU;
-            (0..=48).map(at).map(|t| [m[0] + r * t.cos(), m[1] + r * t.sin()]).collect()
-        }
-        ("arc", &[a, m, b]) => on_arc(float(a), float(m), float(b)),
-        (_, all) => all.iter().copied().map(float).collect(),
-    }
-}
-
 impl Open {
     fn new(draft: SymbolDraft, origin: Option<String>, is_own: bool) -> Open {
         let mut open = Open {
@@ -255,9 +197,8 @@ impl Open {
             chosen: Vec::new(),
             tool: Tool::Choose,
             corners: Vec::new(),
-            view: None,
+            canvas: Canvas::new([3e-6, 120e-6]),
             drag: None,
-            area: Area::default(),
         };
         open.look();
         open
@@ -285,50 +226,21 @@ impl Open {
         self.marks.iter().filter(|m| self.is_seen(m.unit, m.body))
     }
 
-    /// The view so that all is seen, with some room around it.
-    fn whole(&self) -> (f64, [f64; 2]) {
-        let points = self.seen_pins().flat_map(|p| [p.at, p.inner()]).chain(self.seen_marks().flat_map(|m| m.points.clone()));
-        let all = points.map(float).fold(None, |all: Option<[f64; 4]>, [x, y]| {
-            let [a, b, c, d] = all.unwrap_or([x, y, x, y]);
-            Some([a.min(x), b.min(y), c.max(x), d.max(y)])
-        });
-        let [a, b, c, d] = all.unwrap_or([-1e7, -1e7, 1e7, 1e7]);
-        let (w, h) = ((c - a).max(1e7) + 1e7, (d - b).max(1e7) + 1e7);
-        let k = (f64::from(self.area.w) / w).min(f64::from(self.area.h) / h).min(16e-6);
-        (k, [(a + c) / 2.0, (b + d) / 2.0])
-    }
-
-    fn view(&self) -> (f64, [f64; 2]) {
-        self.view.unwrap_or_else(|| self.whole())
-    }
-
-    fn to_screen(&self, [x, y]: [f64; 2]) -> [f32; 2] {
-        let (k, m) = self.view();
-        let a = self.area;
-        [((x - m[0]) * k) as f32 + a.x + a.w / 2.0, ((y - m[1]) * k) as f32 + a.y + a.h / 2.0]
-    }
-
-    fn on_symbol(&self, [x, y]: [f32; 2], grid: i32) -> Pt {
-        let (k, m) = self.view();
-        let a = self.area;
-        let one = |v: f32, middle: f32, m: f64| {
-            let v = f64::from(v - middle) / k + m;
-            ((v / f64::from(grid)).round() * f64::from(grid)) as i32
-        };
-        pt(one(x, a.x + a.w / 2.0, m[0]), one(y, a.y + a.h / 2.0, m[1]))
+    /// The ends and corners of all that is seen.
+    fn ends(&self) -> Vec<[f64; 2]> {
+        let pins = self.seen_pins().flat_map(|p| [p.at, p.inner()]);
+        pins.chain(self.seen_marks().flat_map(|m| m.points.clone())).map(float).collect()
     }
 
     /// The thing under the pointer. Pins come first, then what is nearest.
     fn under(&self, at: [f32; 2]) -> Option<NodeId> {
         let near = |d: &(f32, NodeId)| d.0 <= NEAR;
         let least = |a: &(f32, NodeId), b: &(f32, NodeId)| a.0.total_cmp(&b.0);
-        let pin = |p: &SymbolPin| {
-            (beside(at, self.to_screen(float(p.at)), self.to_screen(float(p.inner()))), p.node)
-        };
+        let pin = |p: &SymbolPin| (self.canvas.to_line(at, &[float(p.at), float(p.inner())]), p.node);
         let mark = |m: &Mark| {
-            let all: Vec<[f32; 2]> = outline(&m.what, &m.points).into_iter().map(|p| self.to_screen(p)).collect();
-            let line = all.windows(2).map(|w| beside(at, w[0], w[1])).fold(f32::MAX, f32::min);
-            let to_text = all.first().filter(|_| m.what == "text").map_or(f32::MAX, |t| far(at, *t) - 6.0);
+            let line = self.canvas.to_line(at, &outline(&m.what, &m.points));
+            let start = m.points.first().filter(|_| m.what == "text");
+            let to_text = start.map_or(f32::MAX, |t| far(at, self.canvas.to_screen(float(*t))) - 6.0);
             (line.min(to_text), m.node)
         };
         let pin = self.seen_pins().map(pin).filter(near).min_by(least);
@@ -439,14 +351,14 @@ impl Open {
     fn drop_at(&mut self, at: [f32; 2]) -> Result<(), Wrong> {
         match self.drag.take() {
             Some(Drag::Things(from)) => {
-                let by = self.on_symbol(at, self.grid()) - from;
+                let by = self.canvas.place(at, self.grid()) - from;
                 if by != pt(0, 0) {
                     self.draft.shift(&self.chosen, by)?;
                 }
             }
-            Some(Drag::Corner(node, i)) => self.draft.move_point(node, i, self.on_symbol(at, FINE))?,
+            Some(Drag::Corner(node, i)) => self.draft.move_point(node, i, self.canvas.place(at, FINE))?,
             Some(Drag::Frame(from)) => {
-                let to = self.on_symbol(at, 1);
+                let to = self.canvas.place(at, 1);
                 let has = |p: Pt| {
                     (from.x.min(to.x)..=from.x.max(to.x)).contains(&p.x)
                         && (from.y.min(to.y)..=from.y.max(to.y)).contains(&p.y)
@@ -460,40 +372,24 @@ impl Open {
                     }
                 }
             }
-            Some(Drag::View(_)) | None => {}
+            None => {}
         }
         Ok(())
     }
 
     /// Everything the pointer does on the canvas. Gives a field to write into next.
     fn point(&mut self, ui: &mut Ui) -> Result<Option<Field>, Wrong> {
-        let r = ui.feel(id("symbol canvas"), self.area);
+        let r = ui.feel(id("symbol canvas"), self.canvas.area);
         let Some(at) = ui.input.pointer else { return Ok(None) };
-        let is_over = ui.hovers(self.area);
-        if is_over && ui.input.scroll != 0.0 {
-            let (k, m) = self.view();
-            let to = (k * f64::from(ui.input.scroll / 240.0).exp()).clamp(3e-6, 120e-6);
-            // What is under the pointer stays there.
-            let off = [f64::from(at[0] - self.area.x - self.area.w / 2.0), f64::from(at[1] - self.area.y - self.area.h / 2.0)];
-            let middle = [0, 1].map(|i| m[i] + off[i] / k - off[i] / to);
-            self.view = Some((to, middle));
-        }
-        if is_over && ui.input.pressed == Some(Button::Middle) {
-            self.drag = Some(Drag::View(at));
-        }
-        if let Some(Drag::View(from)) = &mut self.drag {
-            let by = [at[0] - from[0], at[1] - from[1]];
-            *from = at;
-            let (k, m) = self.view();
-            self.view = Some((k, [0, 1].map(|i| m[i] - f64::from(by[i]) / k)));
-        }
+        let is_over = ui.hovers(self.canvas.area);
+        self.canvas.go(ui);
         if is_over && ui.input.pressed == Some(Button::Left) {
             if self.tool != Tool::Choose {
                 let grid = if self.tool == Tool::Pin { GRID } else { FINE };
-                return self.put(self.on_symbol(at, grid));
+                return self.put(self.canvas.place(at, grid));
             }
             let adds = ui.input.mods.shift || ui.input.mods.command;
-            let corner = self.handles().into_iter().find(|(_, _, p)| far(at, self.to_screen(float(*p))) <= NEAR);
+            let corner = self.handles().into_iter().find(|(_, _, p)| far(at, self.canvas.to_screen(float(*p))) <= NEAR);
             let under = self.under(at);
             self.drag = Some(match (corner, under) {
                 (Some((node, i, _)), _) if !adds => Drag::Corner(node, i),
@@ -507,13 +403,13 @@ impl Open {
                         }
                         self.chosen.push(node);
                     }
-                    Drag::Things(self.on_symbol(at, self.grid()))
+                    Drag::Things(self.canvas.place(at, self.grid()))
                 }
                 _ => {
                     if !adds {
                         self.chosen.clear();
                     }
-                    Drag::Frame(self.on_symbol(at, 1))
+                    Drag::Frame(self.canvas.place(at, 1))
                 }
             });
         }
@@ -531,29 +427,13 @@ impl Open {
     }
 
     fn draw(&self, ui: &mut Ui) {
-        let area = self.area;
-        let (k, middle) = self.view();
-        let width = (0.254e6 * k).max(1.2) as f32;
-        // A point where two lines of the grid meet, as on pages.
-        let step = f64::from(GRID) * k;
-        if step >= 7.0 {
-            let dot = theme::QUIET.on(theme::PAGE).fade(0.45);
-            let first = |from: f32, size: f32, m: f64| {
-                let start = m - f64::from(size) / 2.0 / k;
-                let at = (start / f64::from(GRID)).ceil() * f64::from(GRID);
-                (from + ((at - start) * k) as f32, (f64::from(size) / step) as i32)
-            };
-            let ((x0, nx), (y0, ny)) = (first(area.x, area.w, middle[0]), first(area.y, area.h, middle[1]));
-            for i in 0..=nx {
-                for j in 0..=ny {
-                    let at = [x0 + (f64::from(i) * step) as f32, y0 + (f64::from(j) * step) as f32];
-                    ui.bar(at, [0.0, 0.0], 0.6, dot);
-                }
-            }
-        }
+        let area = self.canvas.area;
+        let width = (0.254e6 * self.canvas.scale()).max(1.2) as f32;
+        // Pins stand on these points, as on pages.
+        self.canvas.dots(ui, GRID, theme::PAGE);
         let pointer = ui.input.pointer.unwrap_or_default();
         let moved = match self.drag {
-            Some(Drag::Things(from)) => self.on_symbol(pointer, self.grid()) - from,
+            Some(Drag::Things(from)) => self.canvas.place(pointer, self.grid()) - from,
             _ => pt(0, 0),
         };
         let lit = ui.light;
@@ -564,15 +444,15 @@ impl Open {
             if let Some(Drag::Corner(node, i)) = self.drag
                 && node == m.node
             {
-                points[i] = self.on_symbol(pointer, FINE);
+                points[i] = self.canvas.place(pointer, FINE);
             }
             let color = if is_chosen { lit } else { ink(Ink::Body) };
             if m.what == "rectangle" {
-                let (a, b) = (self.to_screen(float(points[0])), self.to_screen(float(points[1])));
-                let inside = Area::new(a[0].min(b[0]), a[1].min(b[1]), (a[0] - b[0]).abs(), (a[1] - b[1]).abs());
+                let (a, b) = (self.canvas.to_screen(float(points[0])), self.canvas.to_screen(float(points[1])));
+                let inside = Canvas::between(a, b);
                 ui.fill(inside, 0.0, ink(Ink::BodyFill).fade(0.6));
             }
-            self.stroke(ui, &outline(&m.what, &points), width, color);
+            self.canvas.stroke(ui, &outline(&m.what, &points), width, color);
             if let (Some(words), Some(at)) = (&m.text, points.first()) {
                 self.words(ui, float(*at), [1.0, 0.0], words, color);
             }
@@ -585,27 +465,27 @@ impl Open {
         }
         for (_, i, p) in self.handles() {
             let is_dragged = matches!(self.drag, Some(Drag::Corner(_, n)) if n == i);
-            let at = if is_dragged { pointer } else { self.to_screen(float(p + moved)) };
+            let at = if is_dragged { pointer } else { self.canvas.to_screen(float(p + moved)) };
             ui.frame(Area::new(at[0] - 4.0, at[1] - 4.0, 8.0, 8.0), 1.0, theme::PAGE, lit);
         }
         if let Some(Drag::Frame(from)) = self.drag {
-            let (a, b) = (self.to_screen(float(from)), pointer);
-            let frame = Area::new(a[0].min(b[0]), a[1].min(b[1]), (a[0] - b[0]).abs(), (a[1] - b[1]).abs());
+            let (a, b) = (self.canvas.to_screen(float(from)), pointer);
+            let frame = Canvas::between(a, b);
             ui.frame(frame, 0.0, lit.fade(0.12), lit);
         }
         // What the next click makes.
         if self.tool == Tool::Pin && area.has(pointer) {
-            let (at, side, length) = self.new_pin(self.on_symbol(pointer, GRID));
+            let (at, side, length) = self.new_pin(self.canvas.place(pointer, GRID));
             let inner = match side {
                 Beside::Left => pt(length, 0),
                 Beside::Right => pt(-length, 0),
                 Beside::Top => pt(0, length),
                 Beside::Bottom => pt(0, -length),
             };
-            self.stroke(ui, &[float(at), float(at + inner)], width * 1.6, lit);
+            self.canvas.stroke(ui, &[float(at), float(at + inner)], width * 1.6, lit);
         } else if self.tool != Tool::Choose && area.has(pointer) {
             let mut points = self.corners.clone();
-            points.push(self.on_symbol(pointer, FINE));
+            points.push(self.canvas.place(pointer, FINE));
             let what = match (self.tool, points.len()) {
                 (Tool::Rectangle, 2) => "rectangle",
                 (Tool::Circle, 2) => "circle",
@@ -615,23 +495,18 @@ impl Open {
                 }
                 _ => "polyline",
             };
-            self.stroke(ui, &outline(what, &points), width, lit);
-            let at = self.to_screen(float(self.on_symbol(pointer, FINE)));
+            self.canvas.stroke(ui, &outline(what, &points), width, lit);
+            let at = self.canvas.to_screen(float(self.canvas.place(pointer, FINE)));
             ui.frame(Area::new(at[0] - 3.0, at[1] - 3.0, 6.0, 6.0), 3.0, theme::PAGE, lit);
         }
     }
 
-    fn stroke(&self, ui: &mut Ui, corners: &[[f64; 2]], width: f32, color: Color) {
-        let all: Vec<[f32; 2]> = corners.iter().map(|p| self.to_screen(*p)).collect();
-        all.windows(2).for_each(|w| ui.line(w[0], w[1], width, color));
-    }
-
     fn words(&self, ui: &mut Ui, at: [f64; 2], along: [f32; 2], words: &str, color: Color) {
-        let (k, _) = self.view();
+        let k = self.canvas.scale();
         // Letters of a page are as high as their size, those of the window only two thirds of it.
         let size = (LETTER * k * 1.35) as f32;
         if size >= 5.0 {
-            let at = self.to_screen(at).map(|v| v * ui.scale);
+            let at = self.canvas.to_screen(at).map(|v| v * ui.scale);
             ui.label(at, along, words, (size * ui.scale).round(), color);
         }
     }
@@ -641,9 +516,9 @@ impl Open {
         let fade = if p.is_hidden { 0.45 } else { 1.0 };
         let color = |i| if is_chosen { lit } else { ink(i).fade(fade) };
         let (at, inner) = (float(p.at), float(p.inner()));
-        self.stroke(ui, &[at, inner], if is_chosen { width * 1.6 } else { width }, color(Ink::Pin));
+        self.canvas.stroke(ui, &[at, inner], if is_chosen { width * 1.6 } else { width }, color(Ink::Pin));
         // Where a wire meets it.
-        let end = self.to_screen(at);
+        let end = self.canvas.to_screen(at);
         ui.frame(Area::new(end[0] - 2.5, end[1] - 2.5, 5.0, 5.0), 2.5, theme::PAGE, color(Ink::Pin));
         let long = f64::from(p.length).max(1.0);
         let way = [(inner[0] - at[0]) / long, (inner[1] - at[1]) / long];
@@ -652,17 +527,17 @@ impl Open {
             let m = [inner[0] - way[0] * r, inner[1] - way[1] * r];
             let ring = |i: i32| f64::from(i) / 16.0 * std::f64::consts::TAU;
             let ring: Vec<[f64; 2]> = (0..=16).map(ring).map(|t| [m[0] + r * t.cos(), m[1] + r * t.sin()]).collect();
-            self.stroke(ui, &ring, width, color(Ink::Pin));
+            self.canvas.stroke(ui, &ring, width, color(Ink::Pin));
         }
         if p.look.contains("clock") {
             let (s, side) = (0.9e6, [-way[1], way[0]]);
             let corner = |f: f64| [inner[0] + side[0] * s * f, inner[1] + side[1] * s * f];
             let tip = [inner[0] + way[0] * s * 1.4, inner[1] + way[1] * s * 1.4];
-            self.stroke(ui, &[corner(-1.0), tip, corner(1.0)], width, color(Ink::Pin));
+            self.canvas.stroke(ui, &[corner(-1.0), tip, corner(1.0)], width, color(Ink::Pin));
         }
         let is_level = matches!(p.side, Beside::Left | Beside::Right);
         let along = if is_level { [1.0, 0.0] } else { [0.0, -1.0] };
-        let (k, _) = self.view();
+        let k = self.canvas.scale();
         let style = text((LETTER * k * 1.35) as f32, theme::TEXT).medium();
         let middle = |over: f64| {
             let over = if is_level { [0.0, over] } else { [over, 0.0] };
@@ -902,13 +777,14 @@ impl Desk {
         }
         let Some(open) = &mut self.open else { return };
         if ui.icon_button("fit symbol", row.cut_right(28.0), Icon::Fit, false) {
-            open.view = None;
+            open.canvas.show_all();
         }
         // Parts of a symbol that are placed one by one, such as the amplifiers of an LM358.
         if units > 1 {
             row.cut_right(GAP);
             if ui.icon_button("next unit", row.cut_right(24.0), Icon::After, false) {
-                (open.unit, open.view) = (open.unit % units + 1, None);
+                open.unit = open.unit % units + 1;
+                open.canvas.show_all();
                 open.chosen.clear();
             }
             let words = format!("Unit {} of {units}", open.unit);
@@ -957,7 +833,8 @@ impl Desk {
             open.tool = Tool::Choose;
             open.chosen.push(node);
             if unit > 0 && unit != open.unit {
-                (open.unit, open.view) = (unit, None);
+                open.unit = unit;
+                open.canvas.show_all();
             }
         }
     }
@@ -1004,7 +881,7 @@ impl Desk {
                 }
                 if ui.side_button("arrange symbol", rest.cut_top(theme::BUTTON), "Arrange the pins for me") {
                     self.change(|o| {
-                        o.view = None;
+                        o.canvas.show_all();
                         o.draft.arrange()
                     });
                 }
@@ -1206,7 +1083,7 @@ impl App {
     pub fn place_of_pin(&self, number: &str) -> Option<[f64; 2]> {
         let open = self.desk.as_ref()?.open.as_ref()?;
         let pin = open.pins.iter().find(|p| p.number == number)?;
-        let at = open.to_screen([
+        let at = open.canvas.to_screen([
             f64::from(pin.at.x / 2 + pin.inner().x / 2),
             f64::from(pin.at.y / 2 + pin.inner().y / 2),
         ]);
@@ -1215,7 +1092,7 @@ impl App {
 
     /// Where the open symbol is drawn, in pixels: left, top, width and height.
     pub fn place_of_symbol(&self) -> Option<[f64; 4]> {
-        let a = self.desk.as_ref()?.open.as_ref()?.area;
+        let a = self.desk.as_ref()?.open.as_ref()?.canvas.area;
         Some([a.x, a.y, a.w, a.h].map(|v| f64::from(v * self.ui.scale)))
     }
 
@@ -1268,9 +1145,8 @@ impl App {
             let hint = rest.cut_bottom(22.0);
             ui.frame(rest, theme::SMALL_RADIUS, theme::PAGE, theme::PANEL_EDGE);
             if let Some(open) = &mut desk.open {
-                open.area = rest.inset(1.0, 1.0);
-                // It stays while one draws, and would jump with each new pin otherwise.
-                open.view = Some(open.view());
+                let ends = open.ends();
+                open.canvas.lie(rest.inset(1.0, 1.0), ends.into_iter(), 1e7, 16e-6);
             }
             let next = desk.change_by_pointer(ui);
             if let Some(field) = next {
@@ -1278,7 +1154,7 @@ impl App {
             }
             if let Some(open) = &desk.open {
                 theme::over(Some(theme::Over::Page));
-                ui.clipped(open.area, |ui| open.draw(ui));
+                ui.clipped(open.canvas.area, |ui| open.draw(ui));
                 theme::over(None);
                 let quiet = text(theme::SMALL, theme::QUIET);
                 ui.text(hint, Side::Left, open.tool.asks(open.corners.len()), quiet);

@@ -55,6 +55,7 @@ mod book;
 mod bring;
 mod buy;
 pub mod camera;
+mod canvas;
 mod carry;
 pub mod change;
 pub mod checks;
