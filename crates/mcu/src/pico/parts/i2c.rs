@@ -53,6 +53,8 @@ pub(super) struct I2c {
     into: VecDeque<u8>,
     at: At,
     turns: u64,
+    /// What the data line does soon. It waits until everybody has seen the clock fall.
+    later: Option<(u64, bool)>,
     /// The one it works on, and whether its address goes out now.
     order: Option<u32>,
     is_address: bool,
@@ -89,6 +91,7 @@ impl I2c {
             into: VecDeque::new(),
             at: At::Rest,
             turns: u64::MAX,
+            later: None,
             order: None,
             is_address: false,
             reads: false,
@@ -154,12 +157,12 @@ impl I2c {
         self.turns = now + low;
         let reads = order & 1 << 8 != 0;
         if order & 1 << 10 != 0 || reads != self.reads {
-            self.data = true;
+            self.put(true, now);
             self.at = At::Again(0);
         } else {
             self.is_address = false;
             (self.shifts, self.bit) = (order & 0xFF, 0);
-            self.put_bit();
+            self.put_bit(now);
             self.at = At::Low;
         }
     }
@@ -170,17 +173,24 @@ impl I2c {
         gives == (self.bit == 8)
     }
 
-    fn put_bit(&mut self) {
-        self.data = match () {
+    fn put(&mut self, level: bool, now: u64) {
+        let [_, low] = self.long();
+        let hold = u64::from(self.hold & 0xFFFF) * self.period;
+        self.later = Some((now + hold.min(low.saturating_sub(1)), level));
+    }
+
+    fn put_bit(&mut self, now: u64) {
+        let level = match () {
             () if self.listens_now() => true,
             // It confirms what it read, but for the last one.
             () if self.bit == 8 => self.order.is_some_and(|o| o & 1 << 9 != 0),
             () => self.shifts >> (7 - self.bit) & 1 != 0,
         };
+        self.put(level, now);
     }
 
     pub fn next(&self) -> u64 {
-        self.turns
+        self.later.map_or(self.turns, |l| l.0.min(self.turns))
     }
 
     fn fail(&mut self, why: u32) {
@@ -191,7 +201,7 @@ impl I2c {
     }
 
     fn stop(&mut self, now: u64) {
-        self.data = false;
+        self.put(false, now);
         self.at = At::Stop(0);
         self.turns = now + self.long()[1];
     }
@@ -218,6 +228,9 @@ impl I2c {
     }
 
     pub fn look(&mut self, now: u64) {
+        if let Some((_, level)) = self.later.take_if(|l| l.0 <= now) {
+            self.data = level;
+        }
         if self.turns > now {
             return;
         }
@@ -226,7 +239,7 @@ impl I2c {
             At::Rest | At::Holds => self.turns = u64::MAX,
             At::Start => {
                 self.clock = false;
-                self.put_bit();
+                self.put_bit(now);
                 self.at = At::Low;
                 self.turns = now + low;
             }
@@ -239,7 +252,7 @@ impl I2c {
                         self.shifts = self.shifts << 1 | u32::from(level);
                     }
                     self.bit += 1;
-                    self.put_bit();
+                    self.put_bit(now);
                     (self.at, self.turns) = (At::Low, now + low);
                     return;
                 }
@@ -274,7 +287,7 @@ impl I2c {
             let order = self.order.unwrap_or(0);
             self.is_address = false;
             (self.shifts, self.bit) = (order & 0xFF, 0);
-            self.put_bit();
+            self.put_bit(now);
             (self.at, self.turns) = (At::Low, now + self.long()[1]);
             return;
         }

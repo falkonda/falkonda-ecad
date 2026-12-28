@@ -151,6 +151,14 @@ impl Chip {
         }
     }
 
+    /// The pin that keeps it from its program while it is low at the start.
+    pub fn button(&self) -> &'static str {
+        match self {
+            Chip::Pico => "QSPI_SS",
+            _ => "GPIO9",
+        }
+    }
+
     pub fn facts(&self) -> &'static Facts {
         match self {
             Chip::Avr(_) => &AVR,
