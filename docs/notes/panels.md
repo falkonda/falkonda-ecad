@@ -19,11 +19,12 @@ Read on 2026-12-28.
 - pcbway.com/pcb_prototype/Panel_Requirements_for_Assembly.html: three marks of 1 mm, four holes. The size of the holes (2 mm) is our own choice; no page says it in words.
 
 ## Checked
-Our own check finds nothing new on the panels of the course boards. Looked at in the window on five boards, among them one
+KiCad 11.0.0-rc1 opens the panels and its check finds nothing on them that it doesn't find on the single board: 30 and 4
+times the course board (grooves and bridges), and three times a board with many flaws of its own. Our own check finds nothing new on the panels of the course boards. Looked at in the window on five boards, among them one
 with a plug over its edge and one with copper up to its edge.
 
 ## Not done
-- Not opened in KiCad 11, and no factory has seen one.
+- No factory has seen one.
 - Different boards on one sheet, boards turned by half a turn, grooves and bridges mixed.
 - IPC-2581, ODB++ and the drawing don't name the grooves. The edge of a round board becomes short lines, at most 0.002 mm off.
 - Whether a factory wants the lists of the whole sheet or of one board is not said on their pages; ours are for the sheet.
