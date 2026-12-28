@@ -37,6 +37,8 @@ struct Found {
     notes: Vec<String>,
     /// Which pads areas join well, if any.
     strong: Option<String>,
+    /// Why vias end inside the board, if any do.
+    short_vias: Option<String>,
     /// Copper areas came with the tracks.
     has_ground: bool,
     /// How many fast connections are as long as they should be, and how many there are.
@@ -83,6 +85,8 @@ pub struct Outcome {
     pub notes: Vec<String>,
     /// Which pads areas join well, if any.
     pub strong: Option<String>,
+    /// Why vias end inside the board, if any do.
+    pub short_vias: Option<String>,
     cost: Cost,
     /// The one that was gone to last.
     shown: Option<usize>,
@@ -180,6 +184,7 @@ fn work(
     if let Some(was) = was {
         board = board.in_place_of(was, LABEL);
     }
+    let short_vias = ecad_autoroute::short::told(&board, &found.short_vias);
     Ok(Found {
         board,
         before: bare,
@@ -190,6 +195,7 @@ fn work(
         in_pads: found.copper.vias.iter().filter(|v| v.in_pad.is_some()).count(),
         notes: found.notes,
         strong: strong_note,
+        short_vias,
         has_ground,
         lengths,
         open: found.open,
@@ -381,6 +387,7 @@ impl App {
             lengths: found.lengths,
             notes: found.notes,
             strong: found.strong,
+            short_vias: found.short_vias,
             cost,
             shown: None,
         });
@@ -445,6 +452,7 @@ impl App {
         let mut more: Vec<(String, Color)> =
             o.notes.iter().map(|n| (format!("{n}."), theme::WARNING)).collect();
         more.extend(o.strong.iter().map(|n| (format!("{n}."), theme::QUIET)));
+        more.extend(o.short_vias.iter().map(|n| (format!("{n}."), theme::TEXT)));
         if o.wanted == 0 && !self.doc.as_ref().is_some_and(|d| has_nets(&d.board)) {
             more.push(("Wires in the schematic say which do.".to_owned(), theme::QUIET));
         }

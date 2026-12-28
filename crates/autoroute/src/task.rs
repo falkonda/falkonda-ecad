@@ -28,7 +28,7 @@ use std::sync::Arc;
 pub const SLACK: f64 = 300.0;
 /// The least distance, for boards whose rules ask for none. Touching is not allowed there either.
 const LEAST_GAP: f64 = 1_000.0;
-/// No track is made thinner than this, even if the board's rules know no limit.
+/// No track is made thinner than this, even if the board's rules know no limit, unless its class asks for it.
 const THINNEST: Nm = 100_000;
 /// How much worse a thin track is that has no current to carry.
 const NARROW: f32 = 1.5;
@@ -507,7 +507,7 @@ impl<'a> Reader<'a> {
         for &layer in &self.layers {
             let track = planned_track(board, Pt::default(), size(Size::TrackWidth, 200_000), layer, net);
             let limit = self.checker.eval(Kind::TrackWidth, Item::Track(&track), None, Some(layer));
-            let least = limit.as_ref().map_or(0, Limit::min).max(THINNEST);
+            let least = limit.as_ref().map_or(0, Limit::min).max(THINNEST.min(track.width));
             let most = limit.as_ref().and_then(|l| l.range.max).unwrap_or(Nm::MAX);
             // Nets of pairs have another width, which is not that of the class.
             let usual = if is_ruled { wanted(limit, track.width) } else { track.width.min(most) }.max(least);
@@ -1158,7 +1158,7 @@ impl Task {
                 let reach = widest / 2.0 + 1_000_000.0;
                 let layers = pin.layers();
                 let least = |l: &usize| layers >> l & 1 == 1;
-                let thinnest = (0..self.layers.len()).filter(least).map(|l| class.thinnest[l]).fold(THINNEST as f64, f64::max);
+                let thinnest = (0..self.layers.len()).filter(least).map(|l| class.thinnest[l]).fold(0.0, f64::max);
                 let mut room = f64::INFINITY;
                 tree.visit(&Rect::of([pin.center.round()]).grown(reach as Nm), |i| {
                     let t = &self.things[i];

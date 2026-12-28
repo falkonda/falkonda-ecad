@@ -179,6 +179,7 @@ pub fn build_with(
     all.extend(homeless);
     all.extend(doubts(&board, false));
     notes.extend(ecad_isolation::hints(&board, &Roles::of(&board)));
+    notes.extend(ecad_autoroute::short::told_of(&board));
     Ok(Built { board, update, doubts: all, layers, signals, notes, swaps })
 }
 

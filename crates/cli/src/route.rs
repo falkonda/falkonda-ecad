@@ -199,6 +199,9 @@ pub fn run(words: &[&str]) -> crate::Outcome {
         if found.ground_vias > 0 { format!(", {} of them between areas of copper", found.ground_vias) } else { String::new() },
         start.elapsed().as_secs_f32(),
     );
+    if let Some(words) = ecad_autoroute::short::told(&board, &found.short_vias) {
+        println!("{words}. --short-vias no goes without them");
+    }
     if let Some((right, all)) = lengths {
         println!("{right} of {all} fast connections are as long as they should be");
     }

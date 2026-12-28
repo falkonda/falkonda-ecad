@@ -5,7 +5,7 @@ use crate::wishes::ShortVias;
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::Rect;
 use ecad_rules::Rules;
-use ecad_stackup::short_vias;
+use ecad_stackup::{Pressing, short_vias};
 
 /// The kinds that a router may use and where, for a [`Plan`](crate::wishes::Plan).
 #[derive(Clone, Debug, Default)]
@@ -47,4 +47,35 @@ pub struct Gain {
     pub vias: usize,
     /// How many of its connections had no way without them. 0 if the net only made room for others.
     pub connections: u32,
+}
+
+/// Why a board that is routed has vias that end inside it, how many, and what they ask of the factory. `None` if it
+/// got none.
+pub fn told(board: &Board, gains: &[Gain]) -> Option<String> {
+    /// So many nets are named.
+    const NAMED: usize = 4;
+    let vias = gains.iter().map(|g| g.vias).sum::<usize>();
+    if vias == 0 {
+        return None;
+    }
+    let connections = gains.iter().map(|g| g.connections).sum::<u32>();
+    let mut most: Vec<&Gain> = gains.iter().filter(|g| g.connections > 0).collect();
+    most.sort_by_key(|g| (std::cmp::Reverse(g.connections), g.net));
+    let mut names: Vec<&str> = most.iter().take(NAMED).map(|g| board.nets[g.net.0 as usize].rsplit('/').next().unwrap_or_default()).collect();
+    if most.len() > NAMED {
+        names.push("others");
+    }
+    let of = if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) };
+    let what = if connections == 1 { "1 connection has" } else { &format!("{connections} connections have") };
+    let how = if vias == 1 { "1 via ends" } else { &format!("{vias} vias end") };
+    let factory = Pressing::of(board).says().map_or(String::new(), |s| format!(". {s}"));
+    Some(format!("{what} no room for vias through the whole board{of}, so {how} inside it{factory}"))
+}
+
+/// The same for a finished board of which nobody knows any more what each via brought.
+pub fn told_of(board: &Board) -> Option<String> {
+    let vias = board.vias.iter().filter(|v| v.kind != ecad_board::ViaKind::Through).count();
+    let what = if vias == 1 { "1 via ends" } else { &format!("{vias} vias end") };
+    let factory = Pressing::of(board).says()?;
+    Some(format!("{what} inside the board, where one through all of it had no room. {factory}"))
 }
