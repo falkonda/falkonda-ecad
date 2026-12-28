@@ -6,9 +6,11 @@ use crate::checks::Seen;
 use crate::document::{Document, Target};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
-use ecad_diff::{Change, Commit, Did, Place, State, What, commits, summary};
+use ecad_board::Board;
+use ecad_diff::{Change, Commit, Did, Kind, Place, State, What, commits, summary};
 use ecad_earlier::Version;
 use ecad_geom::Rect;
+use ecad_merge::{Clash, Winner};
 use ecad_render::Paint;
 use ecad_scene::Scene;
 use std::collections::HashSet;
@@ -30,6 +32,8 @@ enum Base {
     Saved,
     Version(Version),
     Commit(Commit),
+    /// What git could not merge by itself.
+    Other(String),
     File(PathBuf),
 }
 
@@ -42,6 +46,7 @@ impl Base {
             Base::Commit(c) => {
                 (c.title.clone(), format!("{}, git {}", ecad_earlier::ago(UNIX_EPOCH + Duration::from_secs(c.when)), c.id))
             }
+            Base::Other(id) => ("The other side of the merge".to_owned(), format!("git {id}. The file has yours where both changed the same")),
             Base::File(f) => (f.file_name().unwrap_or_default().to_string_lossy().into_owned(), "Another file".to_owned()),
         }
     }
@@ -51,8 +56,24 @@ impl Base {
             Base::Saved => State::open(path),
             Base::Version(v) => State::of_texts(path, v.read().map_err(|e| e.to_string())?),
             Base::Commit(c) => State::of_git(path, &c.id),
+            Base::Other(id) => State::of_git(path, id),
             Base::File(f) => State::open(f),
         }
+    }
+
+    fn texts(&self, path: &Path) -> Result<Vec<Content>, String> {
+        match self {
+            Base::Saved => ecad_diff::file_texts(path),
+            Base::Version(v) => v.read().map_err(|e| e.to_string()),
+            Base::Commit(c) => ecad_diff::git_texts(path, &c.id),
+            Base::Other(id) => ecad_diff::git_texts(path, id),
+            Base::File(f) => ecad_diff::file_texts(f),
+        }
+    }
+
+    /// Somebody else's work, and not an earlier state of this one.
+    fn is_theirs(&self) -> bool {
+        matches!(self, Base::File(_) | Base::Other(_))
     }
 }
 
@@ -63,12 +84,30 @@ struct Old {
     project: Option<String>,
 }
 
+type Content = (PathBuf, String);
+
+/// Two states put together.
+struct Joined {
+    what: What,
+    files: Vec<PathBuf>,
+    note: Note,
+}
+
+/// What there is to say about it.
+struct Note {
+    /// The state that both started from.
+    base: String,
+    clashes: Vec<Clash>,
+    twice: Vec<String>,
+}
+
 /// What the work in the background sends.
 enum News {
     Choices(Vec<Base>),
     Old(Box<Old>),
     Found(Box<Old>, Vec<Change>, Vec<(usize, usize)>),
     No(Base, String),
+    Joined(Box<Old>, Result<Box<Joined>, String>),
 }
 
 #[derive(Default)]
@@ -91,6 +130,9 @@ pub(crate) struct Differs {
     /// The next file is to be compared with.
     asks: bool,
     drawn: Option<Lit>,
+    /// After putting two together.
+    note: Option<Note>,
+    is_joining: bool,
 }
 
 /// The shapes of what differs, on the sheet that is shown.
@@ -108,11 +150,13 @@ enum Pressed {
     File,
     Show(usize),
     Looks,
+    Back(usize),
+    Join,
 }
 
 /// A copy of what is open, for another thread.
 enum Now {
-    Board(Arc<ecad_board::Board>),
+    Board(Arc<Board>),
     Pages(Box<ecad_schematic::Design>),
 }
 
@@ -141,6 +185,73 @@ fn load(base: Base, path: &Path) -> Result<Box<Old>, (Base, String)> {
         What::Pages(d) => Document::schematic(path.to_owned(), *d),
     };
     Ok(Box::new(Old { base, doc, project: state.project }))
+}
+
+/// Files by their places beside the first one, which can have another name on the other side.
+fn by_place(top: &Path, all: Vec<Content>) -> Vec<(PathBuf, String)> {
+    let whole = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_owned());
+    let top = whole(top);
+    let folder = top.parent().unwrap_or(Path::new("")).to_owned();
+    let ending = top.extension().unwrap_or_default().to_owned();
+    let all = all.into_iter().filter(|f| f.0.extension() == Some(&ending));
+    all.map(|(path, text)| {
+        let path = whole(&path);
+        let place = if path == top { PathBuf::new() } else { path.strip_prefix(&folder).unwrap_or(&path).to_owned() };
+        (place, text)
+    })
+    .collect()
+}
+
+/// Puts the work of two people together. The state that both started from is that of which the other one has
+/// changed the least.
+fn join(old: &Old, choices: &[Base], mine: Vec<Content>, path: &Path) -> Result<Box<Joined>, String> {
+    let theirs = old.base.texts(path)?;
+    let far = |b: &Base| -> Option<usize> {
+        let state = b.read(path).ok()?;
+        Some(match (&state.what, &old.doc.pages) {
+            (What::Pages(d), Some(p)) => ecad_diff::designs(d, &p.design).len(),
+            (What::Board(b), None) => ecad_diff::boards(b, &old.doc.board).len(),
+            _ => return None,
+        })
+    };
+    let known = choices.iter().filter(|b| !b.is_theirs());
+    let (base, _) = known.filter_map(|b| Some((b, far(b)?))).min_by_key(|b| b.1).ok_or(
+        "nobody knows what both started from, as no earlier state is kept. Click the changes below one by one to take them",
+    )?;
+    let their_top = if let Base::File(f) = &old.base { f.as_path() } else { path };
+    let before = by_place(path, base.texts(path)?);
+    let (mine, theirs) = (by_place(path, mine), by_place(their_top, theirs));
+    let of = |all: &[Content], place: &Path| all.iter().find(|f| f.0 == place).map_or(String::new(), |f| f.1.clone());
+    let mut note = Note { base: base.words().0, clashes: Vec::new(), twice: Vec::new() };
+    let mut texts = Vec::new();
+    let top = dunce::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let name = path.to_string_lossy();
+    for (place, mine) in &mine {
+        let theirs = of(&theirs, place);
+        // A page that they no longer have goes with its sheet.
+        let text = if theirs.is_empty() {
+            mine.clone()
+        } else {
+            let done = ecad_merge::merge(&name, &of(&before, place), mine, &theirs, Winner::Mine)?;
+            note.clashes.extend(done.clashes);
+            note.twice.extend(done.twice);
+            done.text
+        };
+        let own = if place.as_os_str().is_empty() { top.clone() } else { top.with_file_name("").join(place) };
+        texts.push((own, text));
+    }
+    for (place, text) in theirs.iter().filter(|t| !mine.iter().any(|m| m.0 == t.0)) {
+        texts.push((top.with_file_name("").join(place), text.clone()));
+    }
+    let files = texts.iter().map(|t| t.0.clone()).collect();
+    let mut what = State::of_texts(path, texts)?.what;
+    if let What::Board(board) = &mut what
+        && !board.zones.is_empty()
+    {
+        let new = ecad_fill::refill(Board::clone(board));
+        board.edit("Fill zones", |e| new.store(e)).map_err(|e| e.to_string())?;
+    }
+    Ok(Box::new(Joined { what, files, note }))
 }
 
 impl Document {
@@ -225,14 +336,16 @@ impl App {
         self.differs.path = path.clone();
         (self.differs.chooses, self.differs.shown, self.differs.trouble) = (false, None, None);
         (self.differs.found, self.differs.old, self.differs.drawn) = (None, None, None);
+        (self.differs.note, self.differs.is_joining) = (None, false);
         self.changed.all();
         std::thread::spawn(move || {
             let base = base.or_else(|| {
                 let versions = store.map_or(Vec::new(), |s| s.versions(&path));
                 let versions = versions.into_iter().filter(|v| !v.is_now()).map(Base::Version);
+                let other = ecad_diff::other_side(&path).map(Base::Other);
                 let saved = is_unsaved.then_some(Base::Saved).filter(|_| path.is_file());
                 let commits = commits(&path, COMMITS).into_iter().map(Base::Commit);
-                let all: Vec<Base> = saved.into_iter().chain(versions).chain(commits).collect();
+                let all: Vec<Base> = other.into_iter().chain(saved).chain(versions).chain(commits).collect();
                 let best = all.first().cloned();
                 let _ = send.send(News::Choices(all));
                 best
@@ -279,6 +392,13 @@ impl App {
                     d.shown = kept.and_then(|k| found.iter().position(|c| c.kind == k.kind && c.name == k.name));
                     (d.old, d.found, d.sheets, d.drawn) = (Some(old), Some(found), sheets, None);
                 }
+                Ok(News::Joined(old, joined)) => {
+                    (self.differs.old, self.differs.is_joining) = (Some(old), false);
+                    match joined {
+                        Ok(j) => self.take_joined(*j),
+                        Err(why) => self.tell(format!("This cannot be put together: {why}"), true),
+                    }
+                }
                 Ok(News::No(base, why)) => {
                     let name = base.words().0;
                     self.differs.trouble = Some(format!("“{name}” cannot be compared: {why}"));
@@ -314,6 +434,61 @@ impl App {
             return;
         }
         self.light_differs();
+    }
+
+    /// Puts the other one's changes to mine, in the background.
+    pub fn join_theirs(&mut self) {
+        if self.refuses() || self.differs.work.is_some() {
+            return;
+        }
+        let (Some(doc), Some(old)) = (&self.doc, self.differs.old.take()) else { return };
+        let (choices, path) = (self.differs.choices.clone(), doc.path.clone());
+        let mine = doc.texts().into_iter().map(|(p, t)| (p, String::from_utf8_lossy(&t).into_owned())).collect();
+        let (send, work) = channel();
+        let wake = self.wake.clone();
+        self.differs.seen = Seen::of(doc, None);
+        std::thread::spawn(move || {
+            let joined = join(&old, &choices, mine, &path);
+            let _ = send.send(News::Joined(old, joined));
+            drop(send);
+            wake();
+        });
+        (self.differs.work, self.differs.is_joining) = (Some(work), true);
+    }
+
+    fn take_joined(&mut self, joined: Joined) {
+        const LABEL: &str = "Put two versions together";
+        let is_same = self.doc.as_ref().is_some_and(|d| self.differs.seen.is(d, None));
+        if !is_same || self.has_hands_full() {
+            return self.tell("The design has changed meanwhile, so nothing was put together. Try again".to_owned(), true);
+        }
+        self.drop_tool();
+        let Some(doc) = &mut self.doc else { return };
+        let done = match joined.what {
+            What::Board(board) => {
+                let old = Board::clone(&doc.board);
+                doc.take_board(board.in_place_of(old, LABEL));
+                Ok("Both are in it now. Undo brings back yours alone")
+            }
+            What::Pages(design) => {
+                let done = doc.take_pages(*design, &joined.files, self.store.as_ref(), LABEL);
+                done.map(|()| "Both are in it now. Yours alone is under Earlier versions")
+            }
+        };
+        match done {
+            Ok(words) => {
+                self.differs.note = Some(joined.note);
+                self.after_change();
+                self.tell(words.to_owned(), false);
+            }
+            Err(e) => self.tell(format!("This cannot be put together: {e}"), true),
+        }
+    }
+
+    /// What both changed otherwise, after two were put together.
+    pub fn both_changed(&self) -> Vec<String> {
+        let all = self.differs.note.iter().flat_map(|n| &n.clashes);
+        all.map(|c| format!("{}: yours {}, theirs {}", c.what, c.mine, c.theirs)).collect()
     }
 
     /// Picks out the shapes of what differs, on the sheet that is shown now.
@@ -388,6 +563,78 @@ impl App {
         self.zoom_to(area);
     }
 
+    /// Whether one difference can be taken back alone: it is about things that lie on the board or page themselves.
+    fn can_bring_back(&self, c: &Change) -> bool {
+        let (Some(doc), Some(old)) = (&self.doc, &self.differs.old) else { return false };
+        let is_item = |doc: &Document, p: &Place| {
+            let tree = match &doc.pages {
+                Some(pages) => &pages.design.page(p.sheet).doc,
+                None => &doc.board.doc,
+            };
+            tree.args(tree.root()).any(|n| n == p.node)
+        };
+        let has_page = |p: &Place| self.differs.sheets.iter().any(|s| s.0 == p.sheet);
+        !matches!(c.kind, Kind::Connections | Kind::Sheets | Kind::Rules | Kind::Build)
+            && !(c.old.is_empty() && c.new.is_empty())
+            && c.old.iter().all(|p| is_item(&old.doc, p) && has_page(p))
+            && c.new.iter().all(|p| is_item(doc, p))
+    }
+
+    /// Makes one difference as it was before, as a change that can be undone.
+    pub fn take_back(&mut self, i: usize) {
+        if self.refuses() {
+            return;
+        }
+        let d = &self.differs;
+        let Some(c) = d.found.as_ref().and_then(|f| f.get(i)).cloned() else { return };
+        // The list may be from before the last change.
+        if !self.can_bring_back(&c) || !self.doc.as_ref().is_some_and(|doc| d.seen.is(doc, None)) {
+            return;
+        }
+        self.cancel_move();
+        let (Some(doc), Some(old)) = (&mut self.doc, &self.differs.old) else { return };
+        let label = "Bring back what was before";
+        let done = match (&doc.pages, &old.doc.pages) {
+            (Some(now), Some(before)) => {
+                let new = c.new.iter().map(|p| (now.design.sheets[p.sheet].page, p.sheet, true, p.node));
+                let sheets = &self.differs.sheets;
+                let gone = c.old.iter().filter_map(|p| {
+                    let sheet = sheets.iter().find(|s| s.0 == p.sheet)?.1;
+                    Some((now.design.sheets[sheet].page, p.sheet, false, p.node))
+                });
+                let all: Vec<_> = new.chain(gone).collect();
+                let mut pages: Vec<usize> = all.iter().map(|a| a.0).collect();
+                pages.sort_unstable();
+                pages.dedup();
+                doc.change_many(label, &pages, |edit| {
+                    for &page in &pages {
+                        let of = |is_new: bool| all.iter().filter(move |a| a.0 == page && a.2 == is_new);
+                        let nodes: Vec<_> = of(true).map(|a| a.3).collect();
+                        edit.page(page).delete(&nodes)?;
+                        if let Some(from) = of(false).next() {
+                            let nodes: Vec<_> = of(false).map(|a| a.3).collect();
+                            edit.page(page).restore(before.design.page(from.1), &nodes)?;
+                        }
+                    }
+                    Ok(())
+                })
+            }
+            _ => doc.change(label, |edit| {
+                let nodes = |all: &[Place]| all.iter().map(|p| p.node).collect::<Vec<_>>();
+                edit.delete(&nodes(&c.new))?;
+                edit.restore(&old.doc.board, &nodes(&c.old)).map(Some)
+            }),
+        };
+        match done {
+            Ok(()) => {
+                self.differs.shown = None;
+                self.after_change();
+                self.tell(format!("{} is as it was before. Undo takes that back", c.name), false);
+            }
+            Err(e) => self.tell(format!("This cannot be brought back: {e}"), true),
+        }
+    }
+
     pub(crate) fn show_differs(&mut self, area: Area) {
         if area.w <= 0.0 || !self.shows_differs() {
             return;
@@ -404,6 +651,8 @@ impl App {
                 self.requests.push(Request::ChooseOther);
             }
             Some(Pressed::Show(i)) => self.show_difference(i),
+            Some(Pressed::Join) => self.join_theirs(),
+            Some(Pressed::Back(i)) => self.take_back(i),
             Some(Pressed::Looks) => {
                 self.differs.also_looks = !self.differs.also_looks;
                 (self.differs.shown, self.differs.drawn) = (None, None);
@@ -413,6 +662,9 @@ impl App {
     }
 
     fn differs_panel(&mut self, area: Area) -> Option<Pressed> {
+        let shown = self.differs.shown.and_then(|i| self.differs.found.as_ref()?.get(i));
+        let can_back = !self.looks_only() && shown.is_some_and(|c| self.can_bring_back(c));
+        let looks_only = self.looks_only();
         let mut rest = area;
         let (ui, d) = (&mut self.ui, &self.differs);
         let mut pressed = None;
@@ -477,10 +729,27 @@ impl App {
                 says(ui, &more, small);
             }
         }
-        let Some(found) = &d.found else {
-            says(ui, "Comparing…", small);
+        let is_theirs = d.old.as_ref().is_some_and(|o| o.base.is_theirs());
+        let Some(found) = d.found.as_ref().filter(|_| !d.is_joining) else {
+            says(ui, if d.is_joining { "Putting both together…" } else { "Comparing…" }, small);
             return pressed;
         };
+        if let Some(note) = &d.note {
+            says(ui, &format!("Both are in it. You both started from “{}”. Below is what you have and they don't.", note.base), small);
+            let warning = text(theme::SMALL, theme::WARNING.on_panel());
+            if !note.clashes.is_empty() {
+                says(ui, "Both of you changed these, and yours stayed. Click one below to take theirs:", warning);
+            }
+            for c in note.clashes.iter().take(6) {
+                says(ui, &format!("{}: yours {}, theirs {}", c.what, c.mine, c.theirs), small);
+            }
+            if note.clashes.len() > 6 {
+                says(ui, &format!("And {} more.", note.clashes.len() - 6), small);
+            }
+            if !note.twice.is_empty() {
+                says(ui, &format!("Two parts are called {} now. Number them again.", note.twice.join(", ")), warning);
+            }
+        }
         let shown: Vec<(usize, &Change)> = found.iter().enumerate().filter(|(_, c)| d.visible(c)).collect();
         let quiet = found.iter().filter(|c| c.only_looks).count();
         let words = summary(&shown.iter().map(|c| c.1.clone()).collect::<Vec<_>>());
@@ -494,6 +763,13 @@ impl App {
         }
         if shown.is_empty() {
             return pressed;
+        }
+        if matches!(&d.old, Some(o) if matches!(o.base, Base::File(_))) && d.note.is_none() && !looks_only {
+            let row = rest.cut_top(theme::BUTTON).inset(14.0, 0.0);
+            rest.cut_top(GAP);
+            if ui.side_button("put together", row, "Put both together") {
+                pressed = Some(Pressed::Join);
+            }
         }
         let mut key = rest.cut_top(STEP).inset(14.0, 0.0);
         rest.cut_top(GAP);
@@ -518,7 +794,9 @@ impl App {
                 let most = if is_shown { 40 } else { 2 };
                 let names = ui.wrapped(&c.name, wide, most, body);
                 let words = if c.words.is_empty() { Vec::new() } else { ui.wrapped(&c.words, wide, most, small) };
-                let h = (names.len() + words.len()) as f32 * STEP + 10.0;
+                let has_back = is_shown && can_back;
+                let back = if has_back { theme::BUTTON + GAP } else { 0.0 };
+                let h = (names.len() + words.len()) as f32 * STEP + 10.0 + back;
                 let place = Area::new(at.x, y, at.w, h);
                 y += h;
                 if place.bottom() < rest.y || place.y > rest.bottom() {
@@ -545,6 +823,19 @@ impl App {
                 }
                 for line in &words {
                     ui.text(inner.cut_top(STEP), Side::Left, line, small);
+                }
+                if has_back {
+                    inner.cut_top(GAP);
+                    let label = match (is_theirs, c.did) {
+                        (true, Did::Added) => "Take it out, as they have it",
+                        (true, _) => "Take theirs",
+                        (_, Did::Added) => "Take it out again",
+                        _ => "Bring this back",
+                    };
+                    let place = Area { h: theme::BUTTON, w: ui.width(label, body) + 24.0, ..inner };
+                    if ui.side_button("bring back", place, label) {
+                        pressed = Some(Pressed::Back(i));
+                    }
                 }
             }
             y - at.y

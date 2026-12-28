@@ -85,3 +85,95 @@ fn it_starts_with_the_last_save() {
     assert_eq!(p.said().len(), 1);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn one_change_is_brought_back_alone() {
+    let folder = folder("back");
+    let path = folder.join("pair.kicad_pcb");
+    std::fs::write(&path, PAIR).unwrap();
+    let mut p = Person::at(Document::open(&path).unwrap());
+    p.app.select(vec![ecad_app::document::Target::Part(0)]);
+    p.app.run(Command::Delete);
+    p.app.select(vec![ecad_app::document::Target::Part(0)]);
+    p.app.run(Command::Turn);
+    p.app.run(Command::Differs);
+    p.waits_until("both are there", |p| p.said().len() == 2);
+    let gone = p.said().iter().position(|s| s.starts_with("R1")).unwrap();
+    p.app.show_difference(gone);
+    p.clicks_button("bring back");
+    p.waits_until("one is left", |p| p.said().len() == 1);
+    assert!(p.said()[0].starts_with("R2: Turned"));
+    assert_eq!(p.doc().board.footprints.len(), 2);
+    p.command('z');
+    assert_eq!(p.doc().board.footprints.len(), 1);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_part_of_a_schematic_comes_back_with_its_symbol() {
+    let folder = folder("page");
+    let path = folder.join("a.kicad_sch");
+    let page = r#"(kicad_sch (version 20250114) (generator "x") (uuid "00000000-0000-0000-0000-000000000001") (paper "A4")
+        (lib_symbols (symbol "D:R" (property "Reference" "R" (at 0 0 0)) (property "Value" "R" (at 0 0 0))
+            (symbol "R_1_1" (pin passive line (at 0 3.81 270) (length 1.27) (name "" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27))))))))
+        (symbol (lib_id "D:R") (at 50 50 0) (unit 1) (uuid "00000000-0000-0000-0000-0000000000aa")
+            (property "Reference" "R1" (at 52 50 0)) (property "Value" "10k" (at 52 52 0))
+            (instances (project "a" (path "/00000000-0000-0000-0000-000000000001" (reference "R1") (unit 1)))))
+        (sheet_instances (path "/" (page "1"))))"#;
+    std::fs::write(&path, page).unwrap();
+    let mut p = Person::at(Document::open(&path).unwrap());
+    p.app.select(vec![ecad_app::document::Target::Part(0)]);
+    p.app.run(Command::Delete);
+    p.app.run(Command::Differs);
+    p.waits_until("it is missed", |p| p.said() == ["R1: 10k"]);
+    p.app.take_back(0);
+    p.waits_until("it is back", |p| p.app.differences().is_some_and(|d| d.is_empty()));
+    let design = &p.doc().pages.as_ref().unwrap().design;
+    assert_eq!((design.parts.len(), design.parts[0].reference.as_str()), (1, "R1"));
+    assert!(design.symbol(&design.parts[0]).lib.is_some());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn the_file_of_a_colleague_is_put_together_with_mine() {
+    let folder = folder("both");
+    let path = folder.join("pair.kicad_pcb");
+    std::fs::write(&path, PAIR).unwrap();
+    let mut p = Person::at(Document::open(&path).unwrap());
+    p.app.store = Some(Store::at(folder.join("kept")));
+    // They got the file as it was, gave R2 another value and turned R1.
+    let theirs = folder.join("theirs.kicad_pcb");
+    let second = PAIR.rfind("10k").unwrap();
+    let mut text = PAIR.to_owned();
+    text.replace_range(second..second + 3, "22k");
+    std::fs::write(&theirs, text.replace("(at 10 30)", "(at 10 35)")).unwrap();
+    // I turned R2 and gave R1 another place.
+    let of = |p: &Person, name: &str| p.doc().board.footprints.iter().position(|f| f.reference() == name).unwrap() as u32;
+    p.app.select(vec![ecad_app::document::Target::Part(of(&p, "R2"))]);
+    p.app.run(Command::Turn);
+    p.app.select(vec![ecad_app::document::Target::Part(of(&p, "R1"))]);
+    p.presses(ecad_app::input::Key::Right);
+    p.wait(0.5);
+    p.command('s');
+
+    p.app.run(Command::Differs);
+    p.waits_until("it is compared", |p| p.app.differences().is_some());
+    p.clicks_button("choose a state");
+    p.clicks_button("compare with a file");
+    p.does(Event::File(theirs));
+    p.waits_until("theirs is compared", |p| p.said().iter().any(|s| s.contains("22k")));
+    p.clicks_button("put together");
+    p.waits_until("both are in it", |p| !p.app.both_changed().is_empty());
+    let r2 = &p.doc().board.footprints[of(&p, "R2") as usize];
+    assert_eq!((r2.value(), r2.transform.rotate.0), ("22k", 90.0));
+    let clashes = p.app.both_changed();
+    assert!(clashes.len() == 1 && clashes[0].starts_with("R1: place"), "{clashes:?}");
+    // What I have and they don't is still listed, and one click takes theirs.
+    p.waits_until("it is compared again", |p| p.said().len() == 2 && p.said()[1].starts_with("R2: Turned"));
+    p.app.take_back(0);
+    p.waits_until("R1 is like theirs", |p| p.said().len() == 1);
+    p.command('z');
+    p.command('z');
+    assert_eq!(p.doc().board.footprints[of(&p, "R2") as usize].value(), "10k");
+    let _ = std::fs::remove_dir_all(folder);
+}

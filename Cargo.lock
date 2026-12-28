@@ -999,6 +999,7 @@ dependencies = [
  "ecad-isolation",
  "ecad-library",
  "ecad-mend",
+ "ecad-merge",
  "ecad-migrate",
  "ecad-neat",
  "ecad-noise",

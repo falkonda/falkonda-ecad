@@ -13,7 +13,7 @@ mod state;
 pub use board::boards;
 pub use pages::{designs, same_sheets};
 pub use rules::rules;
-pub use state::{Commit, State, What, between, commits};
+pub use state::{Commit, State, What, between, commits, file_texts, git_texts, other_side};
 
 use ecad_sexpr::NodeId;
 use std::collections::HashMap;

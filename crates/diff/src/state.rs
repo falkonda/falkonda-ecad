@@ -70,25 +70,30 @@ impl State {
 
     /// The design as it was in a commit, such as `HEAD~1`, a tag or a branch.
     pub fn of_git(path: &Path, commit: &str) -> Result<State, String> {
-        if commit.starts_with('-') || commit.contains(':') {
-            return Err(format!("{commit} is no commit"));
-        }
-        let folder = folder(path);
-        // Alike with those from git, also without a folder in front.
-        let path = &folder.join(path.file_name().ok_or("this is no file")?);
-        let list = git(&folder, &["ls-tree", "-r", "-z", "--name-only", commit, "--", "."])?;
-        let mut texts = Vec::new();
-        for name in list.split('\0').filter(|n| !n.is_empty()) {
-            let file = folder.join(name);
-            // A board needs no pages, and pages no boards.
-            let is_wanted = file.with_extension("") == path.with_extension("") && !name.ends_with(".kicad_prl")
-                || is_schematic(path) && is_schematic(&file);
-            if is_wanted && [".kicad_sch", ".kicad_pcb", ".kicad_pro"].iter().any(|e| name.ends_with(e)) {
-                texts.push((file, git(&folder, &["show", "--no-textconv", &format!("{commit}:./{name}")])?));
-            }
-        }
-        State::of_texts(path, texts).map_err(|e| format!("{} in {commit}: {e}", path.display()))
+        State::of_texts(path, git_texts(path, commit)?).map_err(|e| format!("{} in {commit}: {e}", path.display()))
     }
+}
+
+/// The files of a design as they were in a commit.
+pub fn git_texts(path: &Path, commit: &str) -> Result<Vec<(PathBuf, String)>, String> {
+    if commit.starts_with('-') || commit.contains(':') {
+        return Err(format!("{commit} is no commit"));
+    }
+    let folder = folder(path);
+    // Alike with those from git, also without a folder in front.
+    let path = &folder.join(path.file_name().ok_or("this is no file")?);
+    let list = git(&folder, &["ls-tree", "-r", "-z", "--name-only", commit, "--", "."])?;
+    let mut texts = Vec::new();
+    for name in list.split('\0').filter(|n| !n.is_empty()) {
+        let file = folder.join(name);
+        // A board needs no pages, and pages no boards.
+        let is_wanted = file.with_extension("") == path.with_extension("") && !name.ends_with(".kicad_prl")
+            || is_schematic(path) && is_schematic(&file);
+        if is_wanted && [".kicad_sch", ".kicad_pcb", ".kicad_pro"].iter().any(|e| name.ends_with(e)) {
+            texts.push((file, git(&folder, &["show", "--no-textconv", &format!("{commit}:./{name}")])?));
+        }
+    }
+    Ok(texts)
 }
 
 /// What is different in `new`, seen from `old`.
@@ -131,4 +136,21 @@ pub fn commits(path: &Path, most: usize) -> Vec<Commit> {
         Some(Commit { id: parts.next()?.to_owned(), when: parts.next()?.parse().ok()?, title: parts.next()?.to_owned() })
     };
     all.lines().filter_map(one).collect()
+}
+
+/// The files of a design as they are on the disk, without its project.
+pub fn file_texts(path: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+    if is_schematic(path) {
+        let design = Design::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let used = design.pages.iter().enumerate().filter(|(i, _)| design.is_used(*i));
+        return Ok(used.map(|(_, (p, page))| (p.clone(), page.doc.write(Default::default()))).collect());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(vec![(path.to_owned(), text)])
+}
+
+/// The other side of a merge that git could not finish, if there is one.
+pub fn other_side(path: &Path) -> Option<String> {
+    let id = git(&folder(path), &["rev-parse", "--short", "-q", "--verify", "MERGE_HEAD"]).ok()?;
+    Some(id.trim().to_owned()).filter(|i| !i.is_empty())
 }
