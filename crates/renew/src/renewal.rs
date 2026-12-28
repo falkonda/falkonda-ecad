@@ -187,7 +187,7 @@ impl Worker {
         if by_hand {
             self.say(Step::Looking);
         }
-        let found = newest(&self.source);
+        let found = newest(&self.source, self.place.now);
         if found.is_ok() {
             let _ = Memory::change(&self.place.home, |m| m.looked = now());
         }
@@ -239,7 +239,7 @@ impl Worker {
 
 /// Does all of it at once, for a command. `say` is told what happens.
 pub fn renew(source: &Source, place: &Place, mut say: impl FnMut(&str)) -> Result<Option<Version>> {
-    let release = newest(source)?;
+    let release = newest(source, place.now)?;
     if release.version <= place.now {
         return Ok(None);
     }

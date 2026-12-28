@@ -1,5 +1,6 @@
 //! What GitHub knows about the newest version, and how its file gets here.
 
+use crate::signed::{self, LIST, SIGNATURE, hex};
 use crate::{Error, Result, Version};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -25,6 +26,8 @@ pub struct Source {
     /// What shows GitHub who asks, for a repository that not everybody may read. It is used only
     /// when GitHub refuses without it, and never kept.
     pub key: Option<fn() -> Option<String>>,
+    /// Whose signature a new version needs, see [`signed`]. With none, none is needed.
+    pub signers: &'static [&'static str],
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -36,16 +39,25 @@ pub struct Release {
     pub(crate) name: String,
     address: String,
     sha256: String,
+    /// Where the signed list and its signatures are, if there are any.
+    signed: Option<[String; 2]>,
 }
 
 /// For trying it out with a server of one's own.
 const ELSEWHERE: &str = "ECAD_RENEW_FROM";
+/// Along with it: a public key that is good, too, so that signatures can be tried without the real key.
+const SIGNER: &str = "ECAD_RENEW_SIGNER";
 /// No program of ours is as large.
 const MOST: u64 = 2_000_000_000;
 
 impl Source {
     fn server(&self) -> String {
         elsewhere().unwrap_or_else(|| self.server.to_owned())
+    }
+
+    fn signers(&self) -> Vec<String> {
+        let more = std::env::var(SIGNER).ok().filter(|_| elsewhere().is_some());
+        self.signers.iter().map(|s| (*s).to_owned()).chain(more).collect()
     }
 }
 
@@ -104,14 +116,21 @@ fn ask(address: &str, source: &Source, accept: &str) -> Result<ureq::http::Respo
     })
 }
 
-/// The newest version there is, which may be the one of now or an older one.
-pub fn newest(source: &Source) -> Result<Release> {
-    let address = format!("{}/repos/{}/releases/latest", source.server(), source.repository);
-    let mut answer = ask(&address, source, "application/vnd.github+json")?;
+/// A short text.
+fn short(address: &str, source: &Source, accept: &str) -> Result<String> {
     let mut text = String::new();
-    answer.body_mut().as_reader().take(4_000_000).read_to_string(&mut text)?;
+    ask(address, source, accept)?.body_mut().as_reader().take(4_000_000).read_to_string(&mut text)?;
+    Ok(text)
+}
+
+/// The newest version there is, which may be the one of `now` or an older one. A newer one is given only
+/// if it is signed, where that is asked for.
+pub fn newest(source: &Source, now: Version) -> Result<Release> {
+    let address = format!("{}/repos/{}/releases/latest", source.server(), source.repository);
+    let text = short(&address, source, "application/vnd.github+json")?;
     let about: Value = serde_json::from_str(&text).map_err(|_| "GitHub gave a strange answer")?;
-    Release::of(&about, source)
+    let release = Release::of(&about, source)?;
+    if release.version > now { release.proven(source) } else { Ok(release) }
 }
 
 impl Release {
@@ -126,7 +145,11 @@ impl Release {
             .iter()
             .find(|f| f["name"].as_str().is_some_and(fits))
             .ok_or(format!("Version {version} has no file for this computer yet"))?;
-        let id = file["id"].as_u64().ok_or("GitHub gave a strange answer")?;
+        let at = |file: &Value| {
+            let id = file["id"].as_u64()?;
+            Some(format!("{}/repos/{}/releases/assets/{id}", source.server(), source.repository))
+        };
+        let named = |name: &str| at(files.iter().find(|f| f["name"] == name)?);
         let sha256 = word(file, "digest").strip_prefix("sha256:").unwrap_or_default().to_owned();
         if sha256.len() != 64 {
             return Err(format!("Version {version} has no checksum, so it cannot be trusted").into());
@@ -136,9 +159,26 @@ impl Release {
             notes: word(about, "body"),
             bytes: file["size"].as_u64().filter(|s| *s <= MOST).ok_or("This file is far too large")?,
             name: word(file, "name"),
-            address: format!("{}/repos/{}/releases/assets/{id}", source.server(), source.repository),
+            address: at(file).ok_or("GitHub gave a strange answer")?,
             sha256,
+            signed: named(LIST).zip(named(SIGNATURE)).map(|(list, signature)| [list, signature]),
         })
+    }
+
+    /// Itself, if it is signed as this source wants it. From then on the checksum is the signed one.
+    fn proven(mut self, source: &Source) -> Result<Release> {
+        let signers = source.signers();
+        if signers.is_empty() {
+            return Ok(self);
+        }
+        let signers: Vec<&str> = signers.iter().map(String::as_str).collect();
+        let none = format!("Version {} is not signed by Falkonda, so it is not used", self.version);
+        let [list, signature] = self.signed.as_ref().ok_or(none)?;
+        let get = |address| short(address, source, "application/octet-stream");
+        let texts = (get(list)?, get(signature)?);
+        let about = (source.repository, self.version);
+        self.sha256 = signed::check(&signers, (&texts.0, &texts.1), about, &self.name)?;
+        Ok(self)
     }
 
     /// Gets the file. `step` is told how much is here, and stops it by saying `false`.
@@ -168,7 +208,7 @@ impl Release {
             }
         }
         file.sync_all()?;
-        let is: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let is = hex(&hash.finalize());
         if here != self.bytes || !is.eq_ignore_ascii_case(&self.sha256) {
             return Err("What arrived is not what was published, so it was thrown away".into());
         }
@@ -178,7 +218,7 @@ impl Release {
     pub(crate) fn write(&self) -> String {
         json!({
             "version": self.version.to_string(), "notes": self.notes, "bytes": self.bytes,
-            "name": self.name, "address": self.address, "sha256": self.sha256,
+            "name": self.name, "address": self.address, "sha256": self.sha256, "signed": self.signed,
         })
         .to_string()
     }
@@ -193,6 +233,7 @@ impl Release {
             name: word("name")?,
             address: word("address")?,
             sha256: word("sha256")?,
+            signed: serde_json::from_value(v["signed"].clone()).unwrap_or_default(),
         })
     }
 }
@@ -249,7 +290,7 @@ fn unlinked(text: &str) -> String {
 mod tests {
     use super::*;
 
-    const SOURCE: Source = Source { server: GITHUB, repository: "a/b", file: ("falkonda-", "-linux.tar.xz"), key: None };
+    const SOURCE: Source = Source { server: GITHUB, repository: "a/b", file: ("falkonda-", "-linux.tar.xz"), key: None, signers: &[] };
 
     fn about(tag: &str, digest: &str) -> Value {
         json!({ "tag_name": tag, "body": "News", "assets": [

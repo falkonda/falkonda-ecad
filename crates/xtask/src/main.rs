@@ -30,6 +30,10 @@
 //!
 //!     cargo run -p xtask -- notices
 //!
+//! A release is signed before it is published, see `sign.rs`:
+//!
+//!     cargo run -p xtask -- sign v0.3.0 KEY
+//!
 //! The website with the user guide needs `zola` and `pagefind`, see `site.rs`:
 //!
 //!     cargo run -p xtask -- site
@@ -39,6 +43,7 @@ use std::path::Path;
 use std::process::Command;
 
 mod notices;
+mod sign;
 mod site;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -58,11 +63,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         ["icon"] => icon(),
         ["notices"] => notices::run(&root(), false),
         ["notices", "--check"] => notices::run(&root(), true),
+        ["sign", rest @ ..] => sign::run(&root(), rest).map_err(|e| e as Box<dyn Error>),
         ["site", rest @ ..] => {
             site::build(&dunce::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?, rest)
         }
         _ => Err("usage: xtask stroke-font KICAD_SOURCE | pack SYMBOLS FOOTPRINTS | sheets FOLDER | \
-            models MODELS | linux-download | windows-download | icon | notices [--check] | site"
+            models MODELS | linux-download | windows-download | icon | notices [--check] | sign TAG KEY... | site"
             .into()),
     }
 }

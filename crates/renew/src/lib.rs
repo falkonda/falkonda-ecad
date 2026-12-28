@@ -13,6 +13,7 @@ mod memory;
 mod place;
 mod release;
 mod renewal;
+pub mod signed;
 mod version;
 
 pub use falkonda::{FALKONDA, data_folder, installed};
