@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Stands for the folder of a collection in the paths of its 3D files.
+pub const FOLDER_VARIABLE: &str = "${FALKONDA_PARTS}";
+
 /// A pack that is ready to be written to a file.
 #[derive(Debug, Default)]
 pub struct Shared {
@@ -68,7 +71,7 @@ impl Store {
             name if there.contains(&name) => format!("{name}_Parts"),
             name => name,
         };
-        let mut packer = Packer::new(about);
+        let mut packer = Packer::growing(about);
         let mut out = Shared::default();
         for own in chosen {
             let store = self.library(own);
@@ -83,6 +86,7 @@ impl Store {
             let mut footprints = Vec::new();
             for (path, mut doc) in read_all(&store.footprints(), "kicad_mod")? {
                 let own = file_name(&path);
+                find_models(&mut doc, self.folder());
                 out.models += take_models_in(&mut doc, &own, true, &mut out.notes);
                 without_paths(&mut doc, &own, &mut out.notes);
                 footprints.push(Ok((own, doc.write(Style::Normal))));
@@ -122,7 +126,7 @@ fn file_name(path: &Path) -> String {
 }
 
 /// Whether a text is the path of a file on this computer. These often have the name of a person.
-fn is_local(text: &str) -> bool {
+pub fn is_local(text: &str) -> bool {
     let mut letters = text.chars();
     let drive = letters.next().is_some_and(|c| c.is_ascii_alphabetic())
         && letters.next() == Some(':')
@@ -183,6 +187,18 @@ pub(crate) fn take_models_in(
         }
     }
     inside.len()
+}
+
+/// Leads the 3D files of a collection to this folder.
+fn find_models(doc: &mut Doc, folder: &Path) {
+    let models: Vec<NodeId> = doc.find_all(doc.root(), "model").collect();
+    for name in models.into_iter().filter_map(|m| doc.arg(m, 0)).collect::<Vec<_>>() {
+        let path = doc.text(name).into_owned();
+        if let Some(rest) = path.strip_prefix(FOLDER_VARIABLE).filter(|r| !r.contains("..")) {
+            let whole = std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned());
+            doc.set_str(name, &format!("{}{rest}", whole.to_string_lossy().replace('\\', "/")));
+        }
+    }
 }
 
 /// Gives footprints of the own library the name that it has in the pack.

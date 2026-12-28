@@ -53,6 +53,7 @@ ecad-package.workspace = true
 ecad-project.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true
+ecad-collection.workspace = true
 ecad-instead.workspace = true
 ecad-shops = { workspace = true, features = ["net"] }
 ecad-render.workspace = true

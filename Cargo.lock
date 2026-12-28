@@ -1224,6 +1224,7 @@ dependencies = [
  "ecad-casing",
  "ecad-channel",
  "ecad-classes",
+ "ecad-collection",
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
@@ -1275,6 +1276,16 @@ dependencies = [
  "png",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-collection"
+version = "0.1.1"
+dependencies = [
+ "ecad-library",
+ "ecad-parts",
+ "ecad-schematic",
+ "ecad-sexpr",
 ]
 
 [[package]]

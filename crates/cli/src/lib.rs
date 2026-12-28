@@ -4,6 +4,7 @@ mod advice;
 mod around;
 mod block;
 mod buy;
+mod collection;
 mod instead;
 mod arrange;
 mod convert;
