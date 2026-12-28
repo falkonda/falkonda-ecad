@@ -45,6 +45,10 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
                 let ends = points.iter().copied().skip(1).chain(points.first().copied());
                 let of_part = matches!(scene.items[*item as usize].source, Source::FootprintZone { .. });
                 let within = edge.filter(|e| of_part && e.touches(&ring.bounds()));
+                // A thin strip along the edge would look like a stray track.
+                if within.is_some_and(|e| is_thin(e, ring.bounds())) {
+                    continue;
+                }
                 let lines = points.iter().zip(ends).filter_map(|(a, b)| match within {
                     Some(edge) => cut(*a, b, edge),
                     None => Some((*a, b)),
@@ -60,6 +64,13 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
             sheet.bars.sort_by_key(|b| b.item);
         }
     }
+}
+
+/// Whether hardly anything of an area is in the box.
+fn is_thin(within: Rect, area: Rect) -> bool {
+    let w = within.max.x.min(area.max.x) - within.min.x.max(area.min.x);
+    let h = within.max.y.min(area.max.y) - within.min.y.max(area.min.y);
+    f64::from(w.min(h)) < 2.0 * WIDTH
 }
 
 /// The part of a line that is in the box.
@@ -122,6 +133,8 @@ mod tests {
         let found = lines(0.0);
         assert_eq!(found.len(), 3, "the line below the board is gone");
         assert!(found.iter().all(|r| r.max.y < 20_200_000), "{found:?}");
+        // An antenna that hangs over the edge leaves nothing on the board.
+        assert_eq!(lines(4.95).len(), 0);
         // Beside the board it is whole.
         assert_eq!(lines(30.0).len(), 4);
     }

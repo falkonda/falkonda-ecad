@@ -79,7 +79,7 @@ impl Order {
         // Nobody needs to know a board's size to the nanometre.
         let step = if unit == Unit::Millimetre { 10_000 } else { 25_400 };
         let tidy = |nm: i64| ((nm + step / 2) / step * step) as i32;
-        let size = self.size.map(|[w, h]| unit.size_of(tidy(w), tidy(h)));
+        let size = self.size.map(|[w, h]| unit.sides(tidy(w), tidy(h)));
         let rest = [
             count(self.layers, "copper layer", "copper layers"),
             count(self.holes, "hole", "holes"),

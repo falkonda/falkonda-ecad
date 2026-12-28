@@ -2,6 +2,7 @@
 
 use crate::doubts::{About, Doubt, count, doubts};
 use crate::ground::add_ground_inside;
+use crate::holes::widen_holes;
 use crate::trim::trim_print;
 use crate::ready::{marked, ready};
 use crate::smaller::{Heat, Swap, shrink};
@@ -231,6 +232,7 @@ pub fn complete(
         print_words(&mut board, placed)?;
     }
     let homeless = place_art(&mut board, placed)?;
+    widen_holes(&mut board, placed)?;
     trim_print(&mut board, placed)?;
     let of = |n: &NodeId| board.footprints.iter().find(|f| f.node == *n).map(|f| f.reference().to_owned());
     let names: Vec<String> = homeless.iter().filter_map(of).collect();

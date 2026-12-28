@@ -6,7 +6,7 @@ use ecad_advice::Advisor;
 use ecad_board::Board;
 use ecad_geom::{Pt, Rect};
 use ecad_guide::{
-    Act, Ask, Change, Course, Do, Goal as Aim, Lesson, Next, Path, Shape, Stage, State, Task, Tip,
+    Act, Ask, Change, Course, Do, Fix, Goal as Aim, Lesson, Next, Path, Shape, Stage, State, Task, Tip,
 };
 use ecad_rules::Rules;
 use ecad_scene::Source;
@@ -381,6 +381,11 @@ impl App {
         }
     }
 
+    /// After a whole job there is nothing to wait for, and the old path would speak of what it has just done.
+    pub(crate) fn look_at_once(&mut self) {
+        self.look_now(From::Kept(self.guide.advice.clone()));
+    }
+
     fn look_now(&mut self, advice: From) {
         let is_early = matches!(advice, From::Kept(_));
         (self.guide.due, self.guide.asked) = (is_early.then_some(self.now), None);
@@ -471,12 +476,24 @@ impl App {
 
     /// Makes the change that settles a tip.
     pub fn fix_tip(&mut self, i: usize) {
+        self.fix_with(i, |t| t.fix.as_ref());
+    }
+
+    /// Settles a tip and all like it at the same part.
+    pub fn fix_all_like(&mut self, i: usize) {
+        // All of them are seen best from where one is.
+        let seen = self.camera.clone();
+        self.fix_with(i, |t| t.fix_all.as_ref());
+        self.camera = seen;
+    }
+
+    fn fix_with(&mut self, i: usize, fix: fn(&Tip) -> Option<&Fix>) {
         self.show_tip(i);
         // Never fix what is not so any more.
         self.catch_up();
         let Some(tip) = self.guide.tip().and_then(|i| self.tip_at(i)).cloned() else { return };
         let same = self.guide.chosen.as_ref().is_some_and(|c| c.0 == tip.key && c.1 == tip.title);
-        let Some(fix) = tip.fix.clone().filter(|_| same) else { return };
+        let Some(fix) = fix(&tip).cloned().filter(|_| same) else { return };
         match fix.change {
             Change::Board(f) if !self.on_schematic() => {
                 self.change(&fix.label, |e| f(e).map(|()| None));

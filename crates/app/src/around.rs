@@ -303,6 +303,30 @@ impl App {
         });
     }
 
+    /// Draws a connector for all supplies that nothing feeds.
+    pub(crate) fn draw_feed(&mut self) {
+        let Some(pages) = self.doc.as_ref().and_then(|d| d.pages.as_ref()) else { return };
+        let mut pins = ecad_guide::unfed_pins(&pages.design, &pages.nets);
+        // Those of the sheet that is seen come first, as a connector is drawn on one sheet.
+        pins.sort_by_key(|p| p.0 != pages.sheet);
+        if pins.is_empty() {
+            return self.tell("Every supply is fed by something already".to_owned(), false);
+        }
+        self.draw_with(move |design| {
+            let page = design.sheets[pins[0].0].page;
+            let fed = ecad_helper::feed::feed(design, &pins)?;
+            let words = match (&fed.part, fed.left) {
+                (Some(name), _) => format!("Drew {name}, where the power comes in. Ctrl Z takes it back"),
+                (None, Some(why)) => format!("Draw it yourself: {why}"),
+                (None, None) if fed.is_grounded => "Connected to ground. Ctrl Z takes it back".to_owned(),
+                (None, None) => "Draw it yourself".to_owned(),
+            };
+            let is_drawn = fed.part.is_some() || fed.is_grounded;
+            let pages = if is_drawn { vec![page] } else { Vec::new() };
+            Ok(Outcome { pages, words, parts: fed.part.into_iter().collect() })
+        });
+    }
+
     fn draw_with(
         &mut self,
         draw: impl FnOnce(&mut Design) -> Result<Outcome, EditError> + Send + 'static,
@@ -367,10 +391,16 @@ impl App {
         let new = (0..page.symbols.len()).filter(is_new);
         let new = new.map(|s| Target::Part((page.sheets.len() + s) as u32));
         let mut all: Vec<Target> = new.collect();
-        if all.iter().all(|t| self.sees(doc.bounds_of(&[*t]))) {
+        if all.iter().all(|t| self.sees_whole(doc.bounds_of(&[*t]))) {
             return;
         }
-        all.extend(&doc.selection);
+        // With what it belongs to, or what was in view, so that one still knows where one is.
+        if !doc.selection.is_empty() {
+            all.extend(&doc.selection);
+        } else {
+            let there = (0..page.symbols.len()).map(|s| Target::Part((page.sheets.len() + s) as u32));
+            all.extend(there.filter(|t| self.sees_whole(doc.bounds_of(&[*t]))));
+        }
         let area = doc.bounds_of(&all);
         self.camera.fly(area.grown(AROUND), self.insets(), self.camera.scale());
     }

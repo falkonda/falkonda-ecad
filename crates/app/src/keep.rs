@@ -12,6 +12,8 @@ use ecad_arrange::wish::{Spot, wish};
 use ecad_arrange::{FIELD, Here, Wish};
 use ecad_board::{EditError, Footprint, Layer};
 use ecad_geom::MM;
+use ecad_edit::values::set_value;
+use ecad_schematic::Design;
 use ecad_sexpr::{Doc, NodeId};
 use std::collections::HashMap;
 
@@ -33,6 +35,35 @@ const LABEL: &str = "Say where a part has to be";
 const SIGN: f32 = 14.0;
 const SMALLEST: f32 = 12.0;
 
+/// What board and schematic both say about a part.
+#[derive(Clone, PartialEq)]
+pub(crate) enum Said {
+    Field(&'static str),
+    /// "yes" or "no".
+    Fitted,
+    Name,
+}
+
+impl Said {
+    pub(crate) fn of(s: &Setting) -> Option<Said> {
+        match s {
+            Setting::Value => Some(Said::Field("Value")),
+            Setting::Fitted => Some(Said::Fitted),
+            Setting::Reference => Some(Said::Name),
+            _ => None,
+        }
+    }
+
+    fn now(&self, design: &Design, part: &ecad_schematic::Part) -> String {
+        let symbol = design.symbol(part);
+        match self {
+            Said::Field(name) => symbol.field(name).unwrap_or_default().to_owned(),
+            Said::Fitted => if symbol.dnp { "no" } else { "yes" }.to_owned(),
+            Said::Name => part.reference.clone(),
+        }
+    }
+}
+
 /// What the schematic got with a version of the board.
 pub(crate) struct Noted {
     version: usize,
@@ -40,10 +71,13 @@ pub(crate) struct Noted {
     all: Vec<Change>,
 }
 
-/// Of a field in the schematic.
+/// Of a part in the schematic.
 #[derive(Clone)]
 struct Change {
+    said: Said,
     page: usize,
+    /// Of the sheet, as a page can be used several times.
+    path: String,
     symbol: NodeId,
     from: String,
     to: String,
@@ -127,7 +161,7 @@ impl Document {
 
     /// The symbols of these footprints, for which the schematic says something else. A page that is
     /// used several times can't say it, as each time its parts are somewhere else.
-    fn symbols_to_tell(&self, board: &Document, all: &[(NodeId, String)]) -> Vec<Change> {
+    fn symbols_to_tell(&self, board: &Document, said: &Said, all: &[(NodeId, String)]) -> Vec<Change> {
         let Some(pages) = &self.pages else { return Vec::new() };
         let design = &pages.design;
         let components = self.components();
@@ -140,9 +174,12 @@ impl Document {
             for &p in &components[link.component].parts {
                 let part = &design.parts[p];
                 let (page, symbol) = place(part);
-                let from = design.symbol(part).field(FIELD).unwrap_or_default().to_owned();
-                if uses[&(page, symbol)] == 1 && from != *to {
-                    out.push(Change { page, symbol, from, to: to.clone() });
+                let from = said.now(design, part);
+                // Each use has a name of its own.
+                let can_say = uses[&(page, symbol)] == 1 || *said == Said::Name;
+                if can_say && from != *to {
+                    let (said, path) = (said.clone(), design.sheets[part.sheet].path.clone());
+                    out.push(Change { said, page, path, symbol, from, to: to.clone() });
                 }
             }
         }
@@ -155,12 +192,17 @@ impl Document {
         let mut todo = Vec::new();
         for c in all {
             let (from, to) = if back { (&c.to, &c.from) } else { (&c.from, &c.to) };
-            let Some((_, page)) = pages.design.pages.get(c.page) else { continue };
-            let Some(symbol) = page.symbols.iter().find(|s| s.node == c.symbol) else { continue };
+            let design = &pages.design;
+            let is_it = |p: &&ecad_schematic::Part| {
+                let sheet = &design.sheets[p.sheet];
+                (sheet.page, &sheet.path, design.symbol(p).node) == (c.page, &c.path, c.symbol)
+            };
+            let Some(part) = design.parts.iter().find(is_it) else { continue };
             // Somebody may have said something else meanwhile.
-            if symbol.field(FIELD).unwrap_or_default() == from {
-                let field = symbol.fields.iter().find(|f| f.name == FIELD).map(|f| f.node);
-                todo.push((c.page, c.symbol, field, to));
+            if c.said.now(design, part) == *from {
+                let own = |f: &&ecad_schematic::Field| c.said == Said::Field(FIELD) && f.name == FIELD;
+                let field = design.symbol(part).fields.iter().find(own).map(|f| f.node);
+                todo.push((c, field, to));
             }
         }
         if todo.is_empty() {
@@ -168,11 +210,16 @@ impl Document {
         }
         // The board says it in any case, and the schematic can be told again.
         let _ = self.change_design(label, |all, _| {
-            for (page, symbol, field, to) in todo {
-                let mut e = all.page(page);
-                match field.filter(|_| to.is_empty()) {
-                    Some(field) => e.delete(&[field])?,
-                    None => e.set_field(symbol, FIELD, to)?,
+            for (c, field, to) in todo {
+                let mut e = all.page(c.page);
+                match (&c.said, field.filter(|_| to.is_empty())) {
+                    (_, Some(field)) => e.delete(&[field])?,
+                    (Said::Field(name), None) => e.set_field(c.symbol, name, to)?,
+                    (Said::Name, _) => e.set_reference(c.symbol, &c.path, to)?,
+                    (Said::Fitted, _) => {
+                        let dnp = if to == "yes" { "no" } else { "yes" };
+                        e.change(c.symbol, |doc| set_value(doc, c.symbol, "dnp", dnp))??;
+                    }
                 }
             }
             Ok(None)
@@ -340,14 +387,22 @@ impl App {
         if let Err(e) = done {
             return self.tell(format!("{label} did not work: {e}"), true);
         }
+        self.tell_schematic(label, &Said::Field(FIELD), &all);
+        self.after_change();
+    }
+
+    /// Writes into the schematic what was just said about footprints of the board, or the next update
+    /// would take it back. Gives whether something new was said there.
+    pub(crate) fn tell_schematic(&mut self, label: &str, said: &Said, all: &[(NodeId, String)]) -> bool {
+        let Some(doc) = self.doc.as_ref().filter(|d| !d.is_schematic()) else { return false };
         let version = doc.versions.now();
         self.noted.retain(|n| n.version < version);
-        if let Some(half) = self.other.as_mut().map(|o| &mut o.doc) {
-            let told = half.symbols_to_tell(doc, &all);
-            half.note_places(label, &told, false);
-            self.noted.push(Noted { version, label: label.to_owned(), all: told });
-        }
-        self.after_change();
+        let Some(half) = self.other.as_mut().map(|o| &mut o.doc) else { return false };
+        let told = half.symbols_to_tell(doc, said, all);
+        half.note_places(label, &told, false);
+        let is_new = !told.is_empty();
+        self.noted.push(Noted { version, label: label.to_owned(), all: told });
+        is_new
     }
 
     /// Which of the parts that are about to be moved by hand have a place of their own.

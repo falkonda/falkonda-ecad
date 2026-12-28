@@ -317,6 +317,22 @@ fn the_page_stays_where_it_is_once_a_part_is_placed() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The places of what is shown were looked up in libraries that were not there any more, which ended the app.
+#[test]
+fn the_libraries_can_be_read_again_while_one_looks_for_a_part() {
+    let (mut p, dir) = Person::with_schematic("reread");
+    library(&dir);
+    p.chooses('a', "bench");
+    let before = p.app.offered_parts();
+    assert!(before.contains(&"Bench:Twins".to_owned()), "{before:?}");
+    p.app.run(Command::Reload);
+    assert_eq!(p.app.offered_parts(), before);
+    p.wait(0.5);
+    p.presses(Key::Down);
+    p.wait(0.1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The libraries are forgotten at once, but the question about the changes leaves the list of parts open.
 #[test]
 fn a_file_that_is_read_again_does_not_take_the_list_of_parts_away() {

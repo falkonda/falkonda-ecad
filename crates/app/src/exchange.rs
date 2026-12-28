@@ -2,11 +2,16 @@
 
 use crate::app::App;
 use crate::document::{Document, Target};
+use crate::keep::Said;
 use crate::shelf::Fit;
 use ecad_board::Board;
 use ecad_sexpr::{Doc, NodeId};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+/// What the step is called, to undo it.
+const ONE: &str = "Change the footprint";
+const MANY: &str = "Change footprints";
 
 /// The footprints that a board has, those that are used most first.
 pub(crate) fn used(board: &Board) -> Vec<(String, usize)> {
@@ -61,7 +66,7 @@ impl Document {
         };
         let before: HashSet<(String, String)> = parts.iter().flat_map(joined).collect();
         let mut new = Vec::new();
-        let label = if parts.len() == 1 { "Change the footprint" } else { "Change footprints" };
+        let label = if parts.len() == 1 { ONE } else { MANY };
         self.change(label, |e| {
             for node in old {
                 new.push(e.replace_footprint(node, source, id)?);
@@ -88,7 +93,7 @@ impl Document {
             .collect();
         nodes.sort_unstable();
         nodes.dedup();
-        let done = self.change_design("Change the footprint", |all, _| {
+        let done = self.change_design(ONE, |all, _| {
             for (page, node) in nodes {
                 all.page(page).set_field(node, "Footprint", id)?;
             }
@@ -127,11 +132,15 @@ impl App {
             Ok(lost) => lost,
             Err(why) => return self.tell(why, true),
         };
-        let mut noted = false;
-        if let (Some(half), Some(known)) = (half, known)
+        let label = if parts.len() == 1 { ONE } else { MANY };
+        let all: Vec<_> = self.picked().into_iter().map(|n| (n, id.to_owned())).collect();
+        let mut noted = self.tell_schematic(label, &Said::Field("Footprint"), &all);
+        let half = self.other.as_mut().map(|o| &mut o.doc).filter(|d| d.is_schematic());
+        if let (Some(half), Some(known), Some(doc)) = (half, known, &self.doc)
             && !known.is_empty()
         {
-            noted = half.note_footprint(&known, id);
+            // A page that is used several times says it for all of them.
+            noted = noted || half.note_footprint(&known, id);
             // Other uses of the same page have it now as well, though not on the board.
             let components = half.components();
             let differs = |l: &ecad_update::Link| {

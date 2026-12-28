@@ -44,6 +44,7 @@
 - The list of packs and "Share them" are in the window, see [app-window](app-window.md).
 - Next: a first pack at a public address (ask before), several computers with one pack.
 - Known limits: the index of all packs is in memory and is read at the start. To `read_symbols` of a library outside loads all of it; the electrical checks read single symbols. A part that is on a board 50 times has its model 50 times in the file, as the model is in the footprint.
+- Of chips that fit a search equally well, the package that is easiest to solder comes first (`toil` in `shelf.rs`): legs, then holes, then pads below, then balls.
 - Aim: the library may grow without end while the program stays small. Common parts are in the program, all others are in packs outside. The search shows both, and a part that one picks is fetched by itself, without a question or any setup.
 - Measured: symbols, footprints and 3D bodies in the program take 22 MB together (KiCad's parts 6.7, its 3D models 14.7, our 2,986 parts 0.6). Our parts need about 250 bytes each, of which 17 are for the search. So a million parts would be about 250 MB, and what the search needs of them 17 MB.
 - The form of `pack.rs` fits already: the index comes first, and each piece (about 80 KB) is compressed by itself. A program can ask a server for only the index, later for one piece.

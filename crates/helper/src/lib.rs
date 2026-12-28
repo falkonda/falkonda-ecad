@@ -9,6 +9,7 @@
 pub mod advice;
 pub mod around;
 pub mod join;
+pub mod feed;
 mod place;
 pub mod room;
 pub mod rules;

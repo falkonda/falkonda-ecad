@@ -223,7 +223,7 @@ impl App {
         };
         let size = planned.over.map(|l| {
             let (w, h) = planned.plan.drawing.loops[l].path.bounds().size();
-            self.unit.size_of(w as i32, h as i32) + "   "
+            self.unit.sides(w as i32, h as i32) + "   "
         });
         Some(size.unwrap_or_default() + what)
     }
@@ -257,6 +257,6 @@ impl App {
         let planned = self.shaping()?.plan()?;
         let edge = planned.paths.as_ref().ok()?.first()?.bounds();
         let (w, h) = edge.size();
-        Some(self.unit.size_of(w as i32, h as i32))
+        Some(self.unit.sides(w as i32, h as i32))
     }
 }

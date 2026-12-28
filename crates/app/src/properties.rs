@@ -6,11 +6,12 @@ use crate::facts::{Link, Unit};
 use crate::icons::Icon;
 use crate::input::Key;
 use crate::joins::Joints;
-use crate::keep;
+use crate::keep::{self, Said};
 use crate::line::Line;
 use crate::settings::{Control, Setting};
 use crate::theme;
 use crate::ui::{Area, Side, id, text};
+use ecad_sexpr::NodeId;
 
 const FACT: f32 = 26.0;
 const ACTIONS: f32 = 40.0;
@@ -246,17 +247,38 @@ impl App {
             && matches!(doc.selection.as_slice(), [t] if doc.is_taken(*t, new.trim()));
         let rewired = doc.pages.as_ref().zip(before);
         let rewired = rewired.and_then(|(p, b)| b.compare(&p.design, &p.nets).words(true));
+        let label = format!("Change the {}", what.name());
+        // A variant is kept with the schematic in its own way.
+        let is_plain = self.doc.as_ref().is_some_and(|d| !d.is_schematic() && d.variant().is_empty());
+        let said = Said::of(what).filter(|_| is_plain);
+        let mut is_told = false;
+        if let Some(said) = said {
+            let all = self.said_of_picked(what);
+            is_told = self.tell_schematic(&label, &said, &all);
+        }
         self.behind |= self.on_schematic();
         self.after_change();
         if shifts {
-            self.keep_up(&format!("Change the {}", what.name()), held);
+            self.keep_up(&label, held);
         }
         if let Some(words) = rewired {
             self.tell(format!("{words}. Ctrl Z takes it back"), true);
         } else if taken {
             self.tell(format!("Another part is called {} too", new.trim()), true);
+        } else if is_told {
+            self.tell("The schematic says so too now".to_owned(), false);
         }
         true
+    }
+
+    /// What each selected part of a board says about this.
+    fn said_of_picked(&self, what: &Setting) -> Vec<(NodeId, String)> {
+        let Some(doc) = &self.doc else { return Vec::new() };
+        let part = |t: &Target| match *t {
+            Target::Part(p) => Some((doc.board.footprints[p as usize].node, doc.setting(*t, what, self.unit))),
+            _ => None,
+        };
+        doc.selection.iter().filter_map(part).collect()
     }
 
     /// Takes over what was typed. Gives `false` if that cannot be done.

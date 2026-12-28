@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// How much the next wider group counts, in designs.
 const TRUST: f64 = 1.5;
 
+/// In farads: more than this belongs to what a board drives, not to its chips, and what is offered instead.
+const MOST_STORED: f64 = 1.01e-4;
+const USUAL_STORE: f64 = 1e-5;
+
 /// What speaks for a suggestion, in numbers.
 pub const FACTS: usize = 26;
 pub type Facts = [f64; FACTS];
@@ -266,6 +270,8 @@ impl Table {
             }
             let count = if large == 1 { each } else { each * pins as f64 };
             let value = mode(&levels.map(|l| &l.values[large]));
+            // The store of an amplifier or a motor says nothing about other boards.
+            let value = value.map(|v| if v > MOST_STORED { USUAL_STORE } else { v });
             let of = |on, l: &Fed| (on, l.with[large], l.projects);
             let proof = proof([
                 of(Same::Chip, levels[4]),

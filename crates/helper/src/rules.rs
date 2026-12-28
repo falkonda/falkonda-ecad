@@ -100,6 +100,16 @@ fn clock(chip: &str, name: &str) -> Option<(String, bool)> {
     None
 }
 
+/// The crystal that most boards with this processor have, as its maker's own ones do.
+pub(crate) fn usual_clock(chip: &str, pin: &str) -> Option<f64> {
+    let pin = pin.to_uppercase();
+    if ["PC14", "PC15", "32"].iter().any(|n| pin.contains(n)) {
+        return Some(32768.0);
+    }
+    let all = [("STM32", 8e6), ("ATMEGA", 16e6), ("ATTINY", 16e6), ("RP2040", 12e6), ("RP2350", 12e6), ("ESP32", 40e6), ("ESP8266", 26e6), ("NRF52", 32e6)];
+    all.iter().find(|c| chip.starts_with(c.0)).map(|c| c.1)
+}
+
 /// The other pin of a crystal.
 pub fn clock_mate(chip: &Chip, pin: &Pin) -> Option<usize> {
     let own = clock(&chip.name, &pin.name)?;
@@ -134,9 +144,17 @@ fn is_half(chip: &Chip, pin: &Pin) -> bool {
 }
 
 /// What does not belong on a pin, however often it is found on others of the same name.
+/// Whether these are an input and its output, such as `IN1` and `OUT1`.
+fn is_through(input: &str, output: &str) -> bool {
+    let stem = |n: &str| n.trim_end_matches(|c: char| c == '#' || c.is_ascii_digit()).to_owned();
+    stem(input) == "IN" && stem(output) == "OUT"
+}
+
 pub(crate) fn is_wrong(chip: &Chip, pin: &Pin, kind: Kind, far: &Far) -> bool {
     let is_module = MODULES.iter().any(|m| chip.name.starts_with(m));
     match kind {
+        // From an output of a driver back to its input: that belongs to an amplifier, whose inputs are + and -.
+        Kind::Resistor if matches!(far, Far::Pin(p) if is_through(&pin.short, p) || is_through(p, &pin.short)) => true,
         // It would make the two halves unequal, and their line has no such resistor.
         Kind::Resistor if matches!(far, Far::Signal | Far::Pin(_)) && is_half(chip, pin) => true,
         Kind::Resistor => is_module && FEEDBACKS.contains(&pin.short.as_str()) && *far != Far::Ground,
@@ -154,7 +172,13 @@ pub fn rules(chip: &Chip, pin: &Pin) -> Vec<Rule> {
     let connector = is_connector(chip);
     let mut out = Vec::new();
 
-    if RESETS.contains(&n) && !connector && pin.kind != PinKind::Output {
+    // The reset of these is called EN, and their maker asks for both parts.
+    let is_esp = chip.name.starts_with("ESP32") && ["EN", "CHIP_PU", "CHIP_EN"].contains(&n) && !connector;
+    if is_esp {
+        out.push(rule(Resistor, Supply, 1e4, 0.97, "keeps the chip out of reset; without it, it may not start"));
+        out.push(rule(Capacitor, Ground, 1e-6, 0.97, "lets the supply settle before the chip starts"));
+    }
+    if RESETS.contains(&n) && !connector && !is_esp && pin.kind != PinKind::Output {
         out.push(rule(
             Resistor,
             Supply,
@@ -171,6 +195,7 @@ pub fn rules(chip: &Chip, pin: &Pin) -> Vec<Rule> {
         ));
     }
     if ["EN", "CE", "SHDN", "ENABLE", "NSHDN", "ON/OFF", "EN/UVLO", "STBY", "CHIP_EN"].contains(&n)
+        && !is_esp
     {
         out.push(rule(
             Resistor,
