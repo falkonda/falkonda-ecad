@@ -148,7 +148,7 @@ fn is_within(uses: Allowed, allowed: Allowed) -> bool {
 /// A size in millimetres or inches.
 fn size(f: &Facts, unit: crate::facts::Unit) -> String {
     let nm = f.size.map(|mm| (mm * 10.0).round() as i32 * 100_000);
-    unit.size_of(nm[0], nm[1])
+    unit.sides(nm[0], nm[1])
 }
 
 /// How much smaller or larger a board is than another one.

@@ -1282,6 +1282,44 @@ fn a_battery_behind_a_fuse_has_one_plus_and_one_minus() {
 }
 
 #[test]
+fn a_lamp_under_a_module_has_its_word() {
+    let part = |name: &str, lib: &str, at: &str, half: f64, pads: &str| format!(
+        r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "X" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -{half} -{half}) (end {half} {half}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab")) {pads})"#);
+    let pad = |number: &str, x: f64, y: f64, net: &str| format!(r#"(pad "{number}" smd circle (at {x} {y}) (size 0.8 0.8) (layers "F.Cu") (net "{net}"))"#);
+    // The module is held by pins in its corners.
+    let lamp = part("D9", "LED_SMD:LED_0603", "70 20", 0.8, &(pad("1", -0.8, 0.0, "GND") + &pad("2", 0.8, 0.0, "READY")));
+    let module = part("J9", "Connector:Module_Socket", "70 20", 12.0, &(pad("1", -11.0, -11.0, "GND") + &pad("2", 11.0, 11.0, "+3V3")));
+    let text = sockets(&(lamp + &module)).doc.write(Default::default()).replace("(end 45 35)", "(end 90 40)");
+    let mut board = Board::parse(text).unwrap();
+    print_words(&mut board);
+    assert!(board.texts.iter().any(|t| t.text == "READY"), "{:?}", board.texts.iter().map(|t| &t.text).collect::<Vec<_>>());
+}
+
+#[test]
+fn words_of_a_terminal_stand_outside_it_though_a_button_is_near() {
+    let part = |name: &str, lib: &str, at: &str, yard: [f64; 4], pads: &str| {
+        let [left, top, right, bottom] = yard;
+        format!(r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "X" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start {left} {top}) (end {right} {bottom}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab")) {pads})"#)
+    };
+    let pad = |number: &str, x: f64, y: f64, net: &str| format!(r#"(pad "{number}" smd rect (at {x} {y}) (size 1.8 1.2) (layers "F.Cu") (net "{net}"))"#);
+    let pins = pad("1", 0.0, 0.0, "+5V") + &pad("2", 3.5, 0.0, "/SIG") + &pad("3", 7.0, 0.0, "GND");
+    // The terminal opens to the lower edge of the board, and the pads of the button are nearer to its words than its pins.
+    let terminal = part("J9", "TerminalBlock:Block_1x03", "66 34.5", [-1.75, -3.1, 8.75, 5.4], &pins);
+    let pads = [(-3.5, "GND"), (3.5, "/RESET")].map(|(x, net)| pad("1", x, 2.0, net) + &pad("2", x, -2.0, net)).concat();
+    let button = part("SW9", "Button_Switch_SMD:SW_Push", "69.5 27", [-3.0, -2.6, 3.0, 2.6], &pads);
+    let text = sockets(&(terminal + &button)).doc.write(Default::default()).replace("(end 45 35)", "(end 90 40)");
+    let mut board = Board::parse(text).unwrap();
+    print_words(&mut board);
+    for word in ["5V", "SIG"] {
+        let own = board.texts.iter().find(|t| t.text == word).unwrap_or_else(|| panic!("no {word}"));
+        assert!(own.position.y < 31_400_000, "{word} at {:?}", own.position);
+    }
+    assert_eq!(crate::signs::strays(&board, &ecad_roles::Roles::of(&board)), []);
+}
+
+#[test]
 fn a_plus_without_its_minus_is_seen_and_completed() {
     let mut board = sockets("");
     assert_eq!(signs::half_marked(&board, &Roles::of(&board)), []);
@@ -1320,6 +1358,15 @@ fn nothing_is_printed_where_the_schematic_says_nothing() {
     let board = Board::parse(plain).unwrap();
     let j1 = node(&board, "J1");
     assert!(signs::signs(&board, &Roles::of(&board)).iter().all(|s| s.part != j1));
+}
+
+#[test]
+fn pins_on_the_other_side_of_the_board_are_not_meant() {
+    let below = r#"(footprint "Connector:Card" (layer "B.Cu") (at 9 14.5) (property "Reference" "J7" (at 0 0 0) (layer "B.Fab")) (property "Value" "X" (at 0 0 0) (layer "B.Fab"))
+        (pad "1" smd rect (at 0 0) (size 1 1) (layers "B.Cu") (net "GND")) (pad "2" smd rect (at 9 0) (size 1 1) (layers "B.Cu") (net "BAT_N")))"#;
+    let mut board = sockets(below);
+    with_texts(&mut board, &[("+", "9 14"), ("-", "11 14")]);
+    assert_eq!(signs::strays(&board, &Roles::of(&board)), []);
 }
 
 #[test]
