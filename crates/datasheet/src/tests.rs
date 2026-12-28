@@ -776,6 +776,30 @@ fn two_pin_orders_of_a_package_are_told_apart() {
     assert!(all[1].open[0].contains(" without USB pin,"));
 }
 
+/// Without a table of pins nothing is read twice, but the other order still has to be told.
+#[test]
+fn two_pin_orders_are_told_also_if_only_drawn() {
+    let mut pages = vec![page()];
+    write(&mut pages[0], 60.0, 40.0, 14.0, "XYZ1234");
+    for names in [NAMES, ["OUT", "IN+", "IN-", "EN", "GND", "VDD", "NC", "SW"]] {
+        let mut p = page();
+        drawing(&mut p, "XYZ1234 (8 LD SOIC) TOP VIEW", &names);
+        pages.push(p);
+    }
+    pages.push(sizes_page(&SIZES));
+    let all = ready(&pages, Density::default());
+    assert_eq!(all.len(), 2);
+    for r in &all {
+        assert!(r.open.iter().any(|o| o.starts_with(crate::make::ORDERS)), "{:?}", r.open);
+    }
+}
+
+#[test]
+fn a_rating_is_no_name() {
+    assert_eq!(crate::make::names_in("SGM48520 5V, 6A/4A, Low-Side 30V/2A Driver"), ["SGM48520"]);
+    assert_eq!(crate::make::names_in("1N4148 2N7002 74HC04"), ["1N4148", "2N7002", "74HC04"]);
+}
+
 /// The code of the package beside the pins says which of two packages they are for.
 #[test]
 fn a_drawing_goes_with_the_package_that_its_page_names() {

@@ -267,6 +267,43 @@ fn the_last_choice_counts_while_the_libraries_are_read() {
     assert_eq!(p.parts().len(), before + 1);
 }
 
+/// The part appears on the page, but the mouse is still on the list, so its next click is meant for the list.
+#[test]
+fn a_second_click_without_a_move_is_for_the_list() {
+    use ecad_app::input::{Button, Event};
+    let (mut p, _) = Person::with_schematic("still");
+    let before = p.parts();
+    p.wait(0.1);
+    let at = |p: &Person, part: &str| {
+        let row = p.app.ui.place(ecad_app::ui::id(("usual part", part))).expect("its row");
+        [f64::from(row.x + 20.0), f64::from(row.y + 10.0)]
+    };
+    let reads = |p: &mut Person| {
+        while p.app.is_reading_libraries() {
+            std::thread::sleep(Duration::from_millis(2));
+            p.wait(0.01);
+        }
+        p.wait(0.1);
+    };
+    // The libraries come between the press and the release on the second one.
+    let [r, led] = ["Device:R", "Device:LED"].map(|part| at(&p, part));
+    p.clicks_at(r[0], r[1]);
+    p.does(Event::Pointer(led));
+    p.does(Event::Press(Button::Left));
+    reads(&mut p);
+    p.does(Event::Release(Button::Left));
+    // And twice at the same place puts nothing on the page.
+    for _ in 0..2 {
+        p.does(Event::Press(Button::Left));
+        p.does(Event::Release(Button::Left));
+        reads(&mut p);
+    }
+    assert_eq!(p.parts(), before);
+    p.clicks(120.0, 120.0);
+    assert!(p.parts().contains(&"D1 LED".to_owned()), "{:?}", p.parts());
+    assert_eq!(p.parts().len(), before.len() + 1);
+}
+
 #[test]
 fn a_click_on_the_page_is_kept_while_the_libraries_are_read() {
     let (mut p, _) = Person::with_schematic("early");

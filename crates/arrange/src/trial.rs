@@ -57,7 +57,7 @@ impl Trial {
         let habits = 1.0 + POINT * (10.0 - self.points);
         match area(&self.proposal) {
             0.0 => self.cost() * habits,
-            area => self.cost().sqrt() * area * habits * (1.0 + NAMES * self.astray),
+            area => self.cost().sqrt() * with_names(area, self.astray) * habits,
         }
     }
 
@@ -78,8 +78,16 @@ impl Trial {
     }
 }
 
-/// How much larger a new board may be for a name that people find at its part.
+/// How much larger a new board may be for a name that people find at its part, and that in square millimetres on a small board:
+/// with less, one row fewer always won against a name, which has no room without that row.
 const NAMES: f64 = 0.02;
+const NAME: f64 = 16.0;
+
+/// The area that a new board counts with, in square millimetres, if so many of its names are not at their parts.
+pub(crate) fn with_names(area: f64, astray: f64) -> f64 {
+    area + astray * (NAMES * area).max(NAME)
+}
+
 /// How much longer all tracks may be, or how much larger a new board, for a point out of 10.
 const POINT: f64 = 0.1;
 

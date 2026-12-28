@@ -974,9 +974,11 @@ dependencies = [
  "ecad-channel",
  "ecad-classes",
  "ecad-cli",
+ "ecad-collection",
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-draft",
  "ecad-drc",
  "ecad-earlier",
  "ecad-edit",
@@ -1226,9 +1228,11 @@ dependencies = [
  "ecad-casing",
  "ecad-channel",
  "ecad-classes",
+ "ecad-collection",
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-draft",
  "ecad-drawing",
  "ecad-drc",
  "ecad-earlier",
@@ -1281,6 +1285,17 @@ dependencies = [
  "png",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-collection"
+version = "0.1.1"
+dependencies = [
+ "ecad-library",
+ "ecad-parts",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -1361,6 +1376,16 @@ dependencies = [
  "hayro-interpret",
  "hayro-syntax",
  "kurbo",
+]
+
+[[package]]
+name = "ecad-draft"
+version = "0.1.1"
+dependencies = [
+ "ecad-geom",
+ "ecad-library",
+ "ecad-package",
+ "ecad-sexpr",
 ]
 
 [[package]]

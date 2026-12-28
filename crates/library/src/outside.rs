@@ -193,6 +193,63 @@ impl Outside {
         fs::remove_dir_all(folder)
     }
 
+    /// The file that says which pack of a collection is here.
+    fn followed(&self, newest: &str) -> PathBuf {
+        self.of(newest).with_extension("newest")
+    }
+
+    /// Keeps a collection that grows. At the address `newest` is a small file with the name of the
+    /// newest pack, which lies beside it. It is asked at most once in this time. Gives `true` if there
+    /// are other parts than before. What was loaded stays here, so it is still there without a
+    /// network.
+    pub fn follow(&self, newest: &str, every: Duration) -> Result<bool> {
+        let file = self.followed(newest);
+        let now = fs::read_to_string(&file).ok();
+        let old = now.as_ref().and_then(|a| open(&self.of(a)).ok());
+        let asked = fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let is_fresh = asked.and_then(|t| t.elapsed().ok()).is_some_and(|t| t < every);
+        if is_fresh && old.is_some() {
+            return Ok(false);
+        }
+        let words = read(newest, 0, 1024)?;
+        let words = String::from_utf8_lossy(&words);
+        let name = words.lines().next().unwrap_or("").trim();
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+        if !name.ends_with(".pack") || name.starts_with('.') || !name.chars().all(is_plain) {
+            let why = format!("{newest} does not name a pack");
+            return Err(Error::new(ErrorKind::InvalidData, why));
+        }
+        let at = newest.rfind(['/', '\\']).map_or(0, |i| i + 1);
+        let address = format!("{}{name}", &newest[..at]);
+        if old.as_ref().is_some_and(|o| o.address == address) {
+            keep(&file, address.as_bytes())?;
+            return Ok(false);
+        }
+        let new = self.add(&address)?;
+        if let Some(old) = &old {
+            // Only if all of it came, the old one goes.
+            carry(old, &new).inspect_err(|_| drop(self.remove(&address)))?;
+        }
+        keep(&file, new.address.as_bytes())?;
+        if let Some(old) = old.filter(|o| o.address != new.address) {
+            self.remove(&old.address)?;
+        }
+        Ok(true)
+    }
+
+    /// The pack of a collection that is here, if there is one.
+    pub fn collection(&self, newest: &str) -> Option<Added> {
+        open(&self.of(&fs::read_to_string(self.followed(newest)).ok()?)).ok()
+    }
+
+    /// Forgets a collection and what is here of it.
+    pub fn unfollow(&self, newest: &str) -> Result<()> {
+        let file = self.followed(newest);
+        let Ok(address) = fs::read_to_string(&file) else { return Ok(()) };
+        fs::remove_file(file)?;
+        self.remove(&address)
+    }
+
     /// The packs in the order of their names, and what is wrong with others.
     pub fn all(&self) -> (Vec<Added>, Vec<String>) {
         let folders = self.folder.read_dir().into_iter().flatten();
@@ -208,6 +265,30 @@ impl Outside {
         all.sort_by_key(key);
         (all, wrong)
     }
+}
+
+/// Brings what is on this computer of an old pack into the new one that takes its place.
+fn carry(old: &Added, new: &Added) -> Result<()> {
+    for i in (0..old.far.head.count()).filter(|&i| old.far.has(i)) {
+        if let Some(j) = new.far.head.same(&old.far.head, i) {
+            keep(&new.far.folder.join(j.to_string()), &old.far.piece(i)?)?;
+            continue;
+        }
+        // Its parts are in other pieces now, together with what is new.
+        let lists = [(&old.pack.symbols, &new.pack.symbols), (&old.pack.footprints, &new.pack.footprints)];
+        for (old, new_ones) in lists {
+            for library in old {
+                let Some(there) = new_ones.iter().find(|l| l.name == library.name) else { continue };
+                let parts = library.parts.iter().filter(|p| p.piece == i);
+                for piece in parts.filter_map(|p| there.find(&p.name)).map(|p| p.piece) {
+                    if !new.far.has(piece) {
+                        new.far.piece(piece)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Opens a pack that was added. It is only read again after a change.

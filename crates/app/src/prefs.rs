@@ -33,6 +33,8 @@ pub struct Prefs {
     pub paints: Paints,
     /// The parts that a project uses are copied into its folder when it is saved.
     pub keep_parts: bool,
+    /// Whether new parts of the collection on GitHub are looked for.
+    pub new_parts: bool,
     /// How loud a running board is played, in percent.
     pub volume: u8,
     /// After so many minutes the autorouter stops, with the best that it has. `None` if it may take as long as it
@@ -55,6 +57,7 @@ impl Default for Prefs {
             shade: Shade::default(),
             paints: Paints::default(),
             keep_parts: true,
+            new_parts: true,
             volume: 80,
             route_minutes: None,
             renew: true,
@@ -96,6 +99,7 @@ impl Prefs {
                 "volume" => p.volume = value.parse().ok().filter(|v| *v <= 100).unwrap_or(p.volume),
                 "parts" => p.keep_parts = value != "elsewhere",
                 "ai" => p.lets_ai_in = value == "may ask",
+                "collection" => p.new_parts = value != "off",
                 "versions" => p.renew = value != "by hand",
                 _ => {}
             }
@@ -110,11 +114,12 @@ impl Prefs {
         let colors = format!("colors {}\n{}", self.shade.code(), self.paints.write());
         let (unit, size) = (self.unit.name(), self.size);
         let parts = if self.keep_parts { "" } else { "parts elsewhere\n" };
+        let collection = if self.new_parts { "" } else { "collection off\n" };
         let volume = self.volume;
         let renew = if self.renew { "" } else { "versions by hand\n" };
         let ai = if self.lets_ai_in { "ai may ask\n" } else { "" };
         let minutes = self.route_minutes.map_or(String::new(), |m| format!("route_minutes {m}\n"));
-        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{minutes}{films}{parts}{renew}{ai}{colors}")
+        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{minutes}{films}{parts}{collection}{renew}{ai}{colors}")
     }
 }
 
@@ -160,7 +165,7 @@ impl App {
         // In a low window what is between the title and the button scrolls.
         const AROUND: f32 = 126.0;
         let renews = self.renewal.is_some();
-        let inside = 450.0 + rows * 24.0 + if renews { 64.0 } else { 0.0 };
+        let inside = 478.0 + rows * 24.0 + if renews { 64.0 } else { 0.0 };
         let (w, h) = (520.0f32.min(window.w - 24.0), (AROUND + inside).min(window.h - 16.0));
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         // A click next to the page closes it too.
@@ -226,6 +231,10 @@ impl App {
         let label = "Keep the parts in the project, so that it opens on any computer";
         if self.ui.check("keep parts", rest.cut_top(28.0), label, new.keep_parts) {
             new.keep_parts = !new.keep_parts;
+        }
+        let label = "Find new parts in the public collection by itself";
+        if self.ui.check("new parts", rest.cut_top(28.0), label, new.new_parts) {
+            new.new_parts = !new.new_parts;
         }
 
         rest.cut_top(20.0);
@@ -337,6 +346,7 @@ mod tests {
                 shade: Shade::Light,
                 paints: Paints::File("/a b/c d.json".into()),
                 keep_parts: true,
+                new_parts: true,
                 volume: 0,
                 route_minutes: Some(5),
                 renew: false,
@@ -346,6 +356,7 @@ mod tests {
                 shade: Shade::Strong,
                 paints: Paints::KiCad,
                 keep_parts: false,
+                new_parts: false,
                 ..Prefs::default()
             },
         ] {

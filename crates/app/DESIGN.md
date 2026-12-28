@@ -172,7 +172,8 @@ picture in Dark, Light and High contrast.
 ## Start screen
 One column with what one can begin, the rest are drawings: boards one worked on, drawn from their
 files (`mini.rs`), and courses in the same form, with the finished board one gets (`courses/*.kicad_pcb`, made by the
-tests that play them). Words only name them.
+tests that play them). Words only name them: name, folder, and
+how long ago it was changed. The cross that takes a board off the list is seen only on the tile one points at.
 
 ## Schematic pages
 Green is what carries current: wires, junctions, and the names of nets. Symbols, pins and frames
