@@ -35,6 +35,8 @@ struct Found {
     open: Vec<Open>,
     wanted: usize,
     notes: Vec<String>,
+    /// Which pads areas join well, if any.
+    strong: Option<String>,
     /// Copper areas came with the tracks.
     has_ground: bool,
     /// How many fast connections are as long as they should be, and how many there are.
@@ -79,6 +81,8 @@ pub struct Outcome {
     lengths: (usize, usize),
     /// What is wrong with a wish.
     pub notes: Vec<String>,
+    /// Which pads areas join well, if any.
+    pub strong: Option<String>,
     cost: Cost,
     /// The one that was gone to last.
     shown: Option<usize>,
@@ -93,6 +97,11 @@ struct Running {
 }
 
 impl Outcome {
+    /// Whether it ended before it was done, by a person or by the time that was set.
+    pub fn is_stopped(&self) -> bool {
+        self.stopped
+    }
+
     /// What the wishes cost, once that is known.
     pub fn cost(&self) -> Option<&str> {
         match &self.cost {
@@ -143,18 +152,25 @@ fn work(
     // part moves.
     let areas = |b: &Board| b.zones.iter().filter(|z| z.keepout.is_none()).count();
     let is_bare = board.tracks.is_empty() && board.vias.is_empty() && areas(&board) == 0;
-    let was = is_bare.then(|| board.clone());
+    let mut was = is_bare.then(|| board.clone());
     if is_bare {
         let drawn = design.as_ref().map_or_else(Drawn::default, Drawn::of);
         board = ready(marked(board), &drawn, false, None)?.board;
     }
     let has_ground = is_bare && areas(&board) > 0;
+    let plain = board.clone();
+    let rules = Rules::load(&board, &Places::new(&board));
+    let strong = ecad_intent::join_strong_pads(&mut board, &rules)?;
+    if !strong.is_empty() {
+        was.get_or_insert(plain);
+    }
     let old = if again { loose_copper(&board) } else { Vec::new() };
     let mut bare = board.clone();
     if again {
         wishes.before = strip(&mut bare)?;
     }
     let rules = Rules::load(&bare, &Places::new(&bare));
+    let strong_note = (!strong.is_empty()).then(|| format!("The areas of copper join {} well, for much current or heat", strong.join(", ")));
     let found = route_as_wished(&bare, &rules, &wishes, compute, watch);
     let mut lengths = (0, 0);
     board.edit(LABEL, |e| {
@@ -178,6 +194,7 @@ fn work(
         ground_vias: found.ground_vias,
         in_pads: found.copper.vias.iter().filter(|v| v.in_pad.is_some()).count(),
         notes: found.notes,
+        strong: strong_note,
         has_ground,
         lengths,
         open: found.open,
@@ -325,6 +342,10 @@ impl App {
                 format!("Routing has stopped, as the board was changed. {keys} begins again");
             return self.tell(text, false);
         }
+        let most = self.prefs.route_minutes.map(|m| Duration::from_secs(60 * u64::from(m)));
+        if most.is_some_and(|m| running.since.elapsed() > m) {
+            running.watch.stop();
+        }
         // What is being drawn would be lost.
         if self.has_hands_full() {
             return;
@@ -368,6 +389,7 @@ impl App {
             has_ground: found.has_ground,
             lengths: found.lengths,
             notes: found.notes,
+            strong: found.strong,
             cost,
             shown: None,
         });
@@ -431,6 +453,7 @@ impl App {
         self.ui.text(rest.cut_top(22.0), Side::Left, &facts, quiet);
         let mut more: Vec<(String, Color)> =
             o.notes.iter().map(|n| (format!("{n}."), theme::WARNING)).collect();
+        more.extend(o.strong.iter().map(|n| (format!("{n}."), theme::QUIET)));
         if o.wanted == 0 && !self.doc.as_ref().is_some_and(|d| has_nets(&d.board)) {
             more.push(("Wires in the schematic say which do.".to_owned(), theme::QUIET));
         }

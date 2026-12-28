@@ -27,7 +27,7 @@ pub enum Step {
     Newest,
     /// It is fetched as soon as a person wants it.
     Found(Release),
-    /// How much of it is here, from 0 to 1.
+    /// How much of it is here, from 0 to 1. At 1 it is checked and unpacked, which is not finished yet.
     Coming(Release, f32),
     /// It takes the place of the version of now when a person wants to restart.
     Ready(Release),
@@ -233,6 +233,8 @@ impl Worker {
             }
             by_hand || self.alone.load(SeqCst)
         })?;
+        // The last hundredth is not told above, and unpacking takes a while.
+        self.say(Step::Coming(release.clone(), 1.0));
         self.place.unpack(release, &file)
     }
 }

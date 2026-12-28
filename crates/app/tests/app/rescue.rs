@@ -6,6 +6,7 @@ use ecad_app::document::Document;
 use ecad_app::input::Key;
 use ecad_app::question::{Next, Question};
 use ecad_app::rescue::Rescue;
+use ecad_finish::{ALL_NETS, Size, Sizes};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -72,6 +73,21 @@ impl Person {
         );
     }
 
+    /// Rules are kept in the project, but only once the board is saved.
+    fn changes_the_rules(&mut self) {
+        let docs = self.app.doc.iter_mut().chain(self.app.other.iter_mut().map(|o| &mut o.doc));
+        let board = docs.into_iter().find(|d| !d.is_schematic()).expect("there is a board");
+        let mut sizes = Sizes::of(&board.board).unwrap();
+        sizes.set(ALL_NETS, Size::Track, Some(0.37)).unwrap();
+        board.set_sizes(&sizes, "Change the rules");
+    }
+
+    fn width_of_tracks(&self) -> f64 {
+        let mut docs = self.app.doc.iter().chain(self.app.other.iter().map(|o| &o.doc));
+        let board = docs.find(|d| !d.is_schematic()).expect("there is a board");
+        Sizes::of(&board.board).unwrap().get(ALL_NETS, Size::Track)
+    }
+
     fn changes_the_page(&mut self) {
         assert!(self.doc().is_schematic());
         self.clicks(76.2, 50.8);
@@ -97,6 +113,7 @@ fn victim() {
     let (mut p, path) = Person::with_both("killed");
     p.keeps_work_in(Path::new(&folder));
     p.changes_both();
+    p.changes_the_rules();
     p.waits_until_kept();
     let (y, symbols) = p.work();
     println!("\nready {y} {symbols} {}", path.display());
@@ -131,6 +148,7 @@ fn work_outlives_a_killed_program() {
     p.presses(Key::Enter);
     p.waits_for_files();
     assert_eq!(p.work(), work);
+    assert_eq!(p.width_of_tracks(), 0.37);
     assert!(p.doc().is_schematic() && p.doc().is_unsaved());
     assert_eq!(std::fs::read_to_string(&board).unwrap(), before, "files are not touched");
     assert_eq!(std::fs::read_to_string(board.with_extension("kicad_sch")).unwrap(), page);
@@ -144,6 +162,7 @@ fn work_outlives_a_killed_program() {
     assert_eq!(kept(&folder), 0);
     let saved = Document::open(&board).unwrap();
     assert_eq!(saved.board.footprint("R2").unwrap().transform.translate.y, work.0);
+    assert_eq!(Sizes::of(&saved.board).unwrap().get(ALL_NETS, Size::Track), 0.37);
     let _ = std::fs::remove_dir_all(folder);
 }
 

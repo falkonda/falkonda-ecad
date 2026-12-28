@@ -84,6 +84,9 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     let Some(out) = out else { return Ok(ExitCode::SUCCESS) };
     for (i, f) in found.iter().enumerate() {
         let old = old_tracks(&board, f);
+        // Said at the end, but the board has them only now.
+        let without = without(&board, &old);
+        tell_locked(&board, &old);
         board.edit("Place parts", |e| {
             e.delete(&old)?;
             f.apply(e)
@@ -98,11 +101,19 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         with_ground(&mut placed)?;
         crate::files::save(&placed, &name)?;
         ecad_finish::keep(&mut placed, &name)?;
-        tell_locked(&board, &old);
-        println!("wrote {}{}", name.display(), if old.is_empty() { "" } else { ", without the old tracks of these parts" });
+        println!("wrote {}{without}", name.display());
         board.undo();
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// What was taken off with the parts.
+fn without(board: &Board, old: &[NodeId]) -> String {
+    let vias = board.vias.iter().filter(|v| old.contains(&v.node)).count();
+    match (old.len() - vias, vias) {
+        (0, 0) => String::new(),
+        (tracks, vias) => format!(", without {tracks} old tracks and {vias} old vias of these parts"),
+    }
 }
 
 /// Says so if copper goes that a person locked.

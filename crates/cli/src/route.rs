@@ -168,7 +168,11 @@ pub fn run(words: &[&str]) -> crate::Outcome {
         wishes.before = strip(&mut board)?;
     }
     let start = Instant::now();
-    let rules = Rules::load(&board, &Places::new(&board));
+    let mut rules = Rules::load(&board, &Places::new(&board));
+    let strong = ecad_intent::join_strong_pads(&mut board, &rules)?;
+    if !strong.is_empty() {
+        rules = Rules::load(&board, &Places::new(&board));
+    }
     let compute = Compute::new(Choice { cores });
     let (found, is_stopped) = follow(seconds, |watch| route_as_wished(&board, &rules, &wishes, &compute, watch));
     found.copper.add_to(&mut board)?;
@@ -181,6 +185,9 @@ pub fn run(words: &[&str]) -> crate::Outcome {
     crate::files::save(&board, out)?;
 
     notes.iter().chain(&found.notes).for_each(|n| println!("note: {n}"));
+    if !strong.is_empty() {
+        println!("joined well to their areas of copper, for much current or heat: {}", strong.join(", "));
+    }
     let open = found.open.len();
     println!(
         "{} of {} connections made, {:.0} mm of track and {} vias{}, in {:.1} s",

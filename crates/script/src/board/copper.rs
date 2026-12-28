@@ -242,6 +242,10 @@ impl BoardWorld<'_, '_> {
     }
 
     fn new_zone(&mut self, mut c: Call) -> Result<Datum, Refusal> {
+        let join = match c.text("join") {
+            Some(j) => JOINS[join_of(Some(j))?].1,
+            None => "",
+        };
         let net = self.net_argument(&mut c)?.unwrap_or_default();
         let layers = c.take("layer");
         let layers = self.copper_layers(layers, &[Layer::F_CU])?;
@@ -254,7 +258,7 @@ impl BoardWorld<'_, '_> {
         let priority = whole(c.num("priority").unwrap_or(0.0))?;
         let name = c.text("name").map(|n| format!("(name {})", ecad_edit::values::quoted(&n))).unwrap_or_default();
         let new = format!(
-            "(zone {} {name} (hatch edge 0.5) {} (connect_pads (clearance {})) (min_thickness {}) \
+            "(zone {} {name} (hatch edge 0.5) {} (connect_pads{join} (clearance {})) (min_thickness {}) \
              (filled_areas_thickness no) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) {outline})",
             self.zone_layers(&layers),
             if priority > 0 { format!("(priority {priority})") } else { String::new() },
@@ -413,6 +417,19 @@ impl BoardWorld<'_, '_> {
             "box" => numbers(place.box_of(&z.outline.iter().map(around).fold(Rect::EMPTY, Rect::union))),
             "layers" => list(z.layers.iter().map(|l| text(l.name()))),
             "priority" if bare => Datum::Num(z.priority as f64),
+            "join" => {
+                let doc = &self.edit.board().doc;
+                let old = doc.find(node, "connect_pads");
+                if bare {
+                    let word = old.and_then(|n| doc.arg(n, 0)).map_or("", |a| doc.raw(a));
+                    return Ok(text(JOINS.iter().find(|j| j.1.trim() == word).unwrap_or(&JOINS[1]).0));
+                }
+                let word = JOINS[join_of(c.text("to"))?].1;
+                let gap = old.and_then(|n| doc.arg(doc.find(n, "clearance")?, 0)).map_or("0.5".to_owned(), |a| doc.raw(a).to_owned());
+                let set = |doc: &mut ecad_sexpr::Doc| ecad_edit::values::set_value(doc, node, "connect_pads", &format!("{word} (clearance {gap})"));
+                self.change().change(node, set).map_err(failed)?.map_err(failed)?;
+                Datum::Thing(t)
+            }
             "net" if bare => {
                 let net = z.net;
                 self.net_or_none(net)
@@ -484,6 +501,18 @@ impl BoardWorld<'_, '_> {
         };
         Ok(format!("{what} on {layers}"))
     }
+}
+
+/// How zones join pads: the word in scripts, and in the file of a zone. Their place is the number that the file
+/// of a pad has.
+pub(super) const JOINS: [(&str, &str); 4] = [("none", " no"), ("bridges", ""), ("whole", " yes"), ("holes", " thru_hole_only")];
+
+pub(super) fn join_of(word: Option<impl AsRef<str>>) -> Result<usize, Refusal> {
+    let place = word.as_ref().and_then(|w| JOINS.iter().position(|j| j.0 == w.as_ref()));
+    let Some(place) = place else {
+        return refuse("a zone does not join pads like that", "use whole, bridges, none, or holes for bridges at pads with a hole only");
+    };
+    Ok(place)
 }
 
 fn zone_area(z: &Zone) -> PolySet {

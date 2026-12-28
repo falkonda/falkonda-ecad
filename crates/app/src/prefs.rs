@@ -35,6 +35,9 @@ pub struct Prefs {
     pub keep_parts: bool,
     /// How loud a running board is played, in percent.
     pub volume: u8,
+    /// After so many minutes the autorouter stops, with the best that it has. `None` if it may take as long as it
+    /// likes.
+    pub route_minutes: Option<u32>,
     /// New versions of the app are looked for and fetched by itself.
     pub renew: bool,
 }
@@ -51,6 +54,7 @@ impl Default for Prefs {
             paints: Paints::default(),
             keep_parts: true,
             volume: 80,
+            route_minutes: None,
             renew: true,
         }
     }
@@ -79,6 +83,7 @@ impl Prefs {
                 "keys" => p.origin = Origin::ALL.into_iter().find(|o| o.code() == value),
                 "size" => p.size = value.parse().ok().filter(|s| SIZES.contains(s)).unwrap_or(100),
                 "cores" => p.compute.cores = value.parse().ok(),
+                "route_minutes" => p.route_minutes = value.parse().ok().filter(|m| *m > 0),
                 "pictures" => p.films = Films::ALL.into_iter().find(|f| f.name() == value),
                 "colors" => {
                     let shade = Shade::ALL.into_iter().find(|s| s.code() == value);
@@ -103,7 +108,8 @@ impl Prefs {
         let parts = if self.keep_parts { "" } else { "parts elsewhere\n" };
         let volume = self.volume;
         let renew = if self.renew { "" } else { "versions by hand\n" };
-        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{films}{parts}{renew}{colors}")
+        let minutes = self.route_minutes.map_or(String::new(), |m| format!("route_minutes {m}\n"));
+        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{minutes}{films}{parts}{renew}{colors}")
     }
 }
 
@@ -282,21 +288,11 @@ impl App {
     pub(crate) fn one_of<T: Copy + PartialEq>(
         &mut self,
         name: &str,
-        mut area: Area,
+        area: Area,
         choices: &[(String, T)],
         now: T,
     ) -> Option<T> {
-        self.ui.frame(area, theme::SMALL_RADIUS, theme::FIELD, theme::PANEL_EDGE);
-        area = area.inset(3.0, 3.0);
-        let w = area.w / choices.len() as f32;
-        let mut chosen = None;
-        for (label, value) in choices {
-            let place = area.cut_left(w);
-            if self.ui.button(&format!("{name} {label}"), place, label, *value == now) {
-                chosen = Some(*value);
-            }
-        }
-        chosen
+        self.ui.one_of(name, area, choices, now)
     }
 
     /// A number with a button on each side. Gives the new place in `range`.
@@ -337,6 +333,7 @@ mod tests {
                 paints: Paints::File("/a b/c d.json".into()),
                 keep_parts: true,
                 volume: 0,
+                route_minutes: Some(5),
                 renew: false,
             },
             Prefs {

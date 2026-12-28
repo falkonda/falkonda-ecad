@@ -1,4 +1,4 @@
-# Keys
+# Keys for circuit boards
 
 `Ctrl K` finds everything by name, so you need none of these. Pointing at a tool shows its key.
 
@@ -11,7 +11,7 @@ Falkonda's own.
 | --- | --- |
 | `Ctrl K` | search for a part, net or command |
 | `?` | what is this, and why? |
-| `F1` | the guide |
+| `F1` | show or hide the next step |
 | `Tab` | between schematic and board |
 | `Home` | see everything |
 | `Z` | zoom to the selection |
@@ -72,6 +72,7 @@ Falkonda's own.
 | `L` | match the lengths of tracks |
 | `P`, `B` | draw a copper area, fill all again |
 | `I` | what I want of the tracks |
+| `Shift I` | widths, gaps, vias and net classes |
 | `O` | shape and size of the board |
 | `Shift K` | keep this part here |
 | `Shift L` | lock |

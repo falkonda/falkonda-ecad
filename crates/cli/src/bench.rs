@@ -12,7 +12,8 @@ use std::process::ExitCode;
 #[derive(Default)]
 struct Options<'a> {
     supplies: Vec<(&'a str, f64)>,
-    loads: Vec<(&'a str, f64)>,
+    /// Their last field: whether these are watts.
+    loads: Vec<(&'a str, f64, bool)>,
     around: Option<f64>,
     wind: f64,
     picture: Option<&'a str>,
@@ -42,7 +43,9 @@ impl<'a> Options<'a> {
                     rest
                 }
                 ["--load", load, rest @ ..] => {
-                    out.loads.push(pair(load)?);
+                    let bare = load.trim_end_matches(['W', 'w']);
+                    let (name, value) = pair(bare)?;
+                    out.loads.push((name, value, bare.len() < load.len()));
                     rest
                 }
                 ["--around", celsius, rest @ ..] => {
@@ -90,10 +93,14 @@ impl<'a> Options<'a> {
         for &(name, volts) in &self.supplies {
             out.volts.push((net(name).ok_or_else(|| format!("there is no net {name}"))?, volts));
         }
-        for &(name, amps) in &self.loads {
+        for &(name, amount, is_heat) in &self.loads {
             match (net(name), part(name)) {
-                (Some(net), _) => out.loads.push((net, amps)),
-                (_, Some(part)) => out.parts.push((part as u32, amps)),
+                (_, Some(part)) if is_heat => out.heat.push((part as u32, amount)),
+                (Some(_), _) if is_heat => {
+                    return Err(format!("{name} is a net: tell what is taken from it in amperes, as in {name}=0.5"));
+                }
+                (Some(net), _) => out.loads.push((net, amount)),
+                (_, Some(part)) => out.parts.push((part as u32, amount)),
                 _ => return Err(format!("there is no net or part {name}")),
             }
         }

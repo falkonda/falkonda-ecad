@@ -6,6 +6,7 @@
 //! from net classes that name an impedance, such as `90ohm`.
 
 mod amps;
+mod bridges;
 mod bus;
 mod chain;
 mod ends;
@@ -17,12 +18,13 @@ mod memory;
 mod source;
 mod words;
 
+pub use bridges::{Reason, Strong, is_told, join_strong_pads, join_well};
 pub use bus::{Bus, Needs, Ohms};
 pub use chain::Chain;
 pub use link::Link;
 pub use memory::{Duty, Lane, Memory, MemoryKind, MemoryPin};
 pub use feeds::{fuse_amps, is_load_switch, regulator_amps};
-pub use words::{is_clock, volts};
+pub use words::{is_clock, says_volts, volts};
 
 use ecad_board::{Board, NetId};
 use ecad_roles::{BondKind, Kind, NetKind, PadRef, Roles};

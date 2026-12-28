@@ -117,6 +117,11 @@ const ROUTE: &[Entry] = &[
         "Layers, order, nets to leave alone. Nothing has to be set",
     ),
     run(
+        Command::Rules,
+        "Rules of this board",
+        "Track widths, gaps, vias, net classes, and who can make it",
+    ),
+    run(
         Command::Track,
         "Lay a track by hand",
         "Click on a pad and lead the track to the other one",

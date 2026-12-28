@@ -65,7 +65,7 @@ missing(net:net|str=) list
 overlaps() list
 track(*points:list|pad|via|path,net:net|str=,w:num=,layer:str=) +list
 via(x:num|list|pad,y:num=,net:net|str=,d:num=,drill:num=) +via
-zone(shape:shape,net:net|str,layer:str|list=,priority:num=,clearance:num=,w:num=,name:str=) +zone
+zone(shape:shape,net:net|str,layer:str|list=,priority:num=,clearance:num=,w:num=,name:str=,join:str=) +zone
 keepout(shape:shape,layer:str|list=,no:str|list=,name:str=) +zone
 edge(shape:shape) +none
 draw(what:shape|path,layer:str=,w:num=,fill:bool=) +list
@@ -116,6 +116,7 @@ via.d(to:num=) num/same
 via.drill(to:num=) num/same
 zone.outline() shape|list
 zone.priority(to:num=) num/same
+pad|zone.join(to:str=) str/same
 label.text(to:str=) str/same
 
 net.name() str
