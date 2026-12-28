@@ -1,5 +1,5 @@
 <!-- 0.2.0 -->
-Falkonda for circuit boards has learned a lot since 0.1.1. The main app is now [Falkonda](https://github.com/falkonda/falkonda), with circuit boards and 3D parts in one window. This one stays for those who want circuit boards alone.
+Falkonda for circuit boards has learned a lot since 0.1.1. The main app is now [Falkonda](https://github.com/falkonda/falkonda/releases/latest), with circuit boards and 3D parts in one window. This one stays for those who want circuit boards alone.
 
 **New**
 

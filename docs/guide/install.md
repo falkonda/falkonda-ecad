@@ -3,7 +3,7 @@
 Falkonda runs on Linux and Windows. On Windows it is new, and was only tried on test machines so far. macOS has never
 been tried.
 
-This is the Falkonda for circuit boards alone. [The main app](https://github.com/falkonda/falkonda) has the same circuit
+This is the Falkonda for circuit boards alone. [The main app](https://github.com/falkonda/falkonda/releases/latest) has the same circuit
 boards and 3D parts in one window. Each of the two gets its own new versions. On Windows you can have one of them at a
 time: the installer asks before this one takes the place of the main app. Your designs stay either way.
 

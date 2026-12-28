@@ -31,7 +31,8 @@ fn with_new_version(name: &str) -> (Person, PathBuf) {
     )
     .unwrap();
     let about = r#"{"version":"9.9.9","notes":"* A faster router by @x in https://github.com/a/b/pull/1",
-        "bytes":47000000,"name":"ecad-linux.tar.xz","address":"","sha256":""}"#;
+        "bytes":47000000,"name":"ecad-linux.tar.xz","sha256":"",
+        "address":"https://api.github.com/repos/falkonda/falkonda-ecad/releases/assets/1"}"#;
     std::fs::write(home.join("next/about.json"), about).unwrap();
     let place = Place {
         home: home.clone(),

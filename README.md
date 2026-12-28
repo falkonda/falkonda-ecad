@@ -105,7 +105,7 @@ board whose own pads break its rules. [How it was measured](docs/notes/autoroute
 
 ## Quick start
 
-> **Which one?** [Falkonda](https://github.com/falkonda/falkonda) is the main app: circuit boards and 3D parts, such as the case, in one
+> **Which one?** [Falkonda](https://github.com/falkonda/falkonda/releases/latest) is the main app: circuit boards and 3D parts, such as the case, in one
 > window. This one has the same circuit boards alone, and is smaller.
 
 [**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
