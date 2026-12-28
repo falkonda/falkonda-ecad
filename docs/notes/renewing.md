@@ -8,6 +8,8 @@
 - **Where:** in the folder the program is installed in (`~/.local/share/ecad`, `%LOCALAPPDATA%\Programs\Falkonda`): `next/`
   (the new one), `before/` (the one before), `news.json` (what was new in this one), `renewal` (what is remembered) and
   `renewal.lock` (one window at a time). A program that was not installed never renews itself.
+- **Who may see it:** it asks without showing who it is. Only if GitHub refuses that, as it does for a private repository, a `Source` with a
+  `key` asks once more with it (the combined app: the sign-in of `gh`).
 - **Linux:** the new program puts itself in place (`--install`), so each version decides itself how it is installed. If it does
   not even run here, it says so, and the old one stays.
 - **Windows:** a program that runs can't be replaced there. The setup is started silently, waits up to 30 seconds for the end of the
