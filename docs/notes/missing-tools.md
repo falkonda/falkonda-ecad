@@ -12,7 +12,7 @@ Worked off from the top. One is finished, with window, command, guide and tests,
 | --- | --- | --- | --- |
 | 1 | Blind, buried and laser vias as a choice, with what they gain and cost | all | Laid by hand and checked, with a choice where they may be; the autorouter doesn't use them yet. See [short-vias](short-vias.md) |
 | 3 | Drawings that one can change: more views, own sizes and notes | Altium (Draftsman), Allegro | Factory and assembly drawings are made by themselves; nothing on them can be moved or added |
-| 7 | Panels: several boards on one sheet, V-cuts, tabs, fiducials | Altium, Allegro, Xpedition | Missing |
+| 7 | Several different boards on one sheet | Altium, Allegro, Xpedition | Copies of one board work (`ecad panel`); different boards on one sheet don't |
 | 8 | Compare two versions, and merge them | Altium, KiCad 11 | Earlier versions can be brought back, not compared |
 | 9 | Line up and spread parts evenly; find and replace; change many things at once | all | Missing |
 | 10 | Swap pins, gates and pairs, and tell the schematic | all | Missing |

@@ -405,6 +405,8 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Print, &[], &["PDF", "SVG", "Save as picture", "Plot the schematic", "Paper"]),
     (Command::Print, &[Altium], &["Smart PDF"]),
     (Command::Make, &[], &["Gerber files", "Drill files", "Fabrication", "Order the board"]),
+    (Command::Many, &[], &["Panel", "Panelize", "V-cut", "V-score", "Mouse bites", "Tabs", "Array", "Fiducials"]),
+    (Command::Many, &[Altium], &["Embedded Board Array"]),
     (Command::Make, &[KiCad], &["Plot"]),
     (Command::Make, &[Altium], &["Fabrication Outputs", "Output Job"]),
     (Command::Make, &[Eagle], &["CAM Processor"]),
