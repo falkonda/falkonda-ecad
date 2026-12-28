@@ -316,3 +316,22 @@ fn the_page_stays_where_it_is_once_a_part_is_placed() {
     assert_eq!(at(&p), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The libraries are forgotten at once, but the question about the changes leaves the list of parts open.
+#[test]
+fn a_file_that_is_read_again_does_not_take_the_list_of_parts_away() {
+    let (mut p, dir) = Person::with_schematic("list-reload");
+    library(&dir);
+    p.chooses('a', "quizzical");
+    p.presses(Key::Enter);
+    p.clicks(63.5, 120.65);
+    p.presses(Key::Escape);
+    p.chooses('a', "twins");
+    let offered = p.app.offered_parts();
+    assert!(!offered.is_empty());
+    p.app.run(Command::Reload);
+    p.wait(0.05);
+    assert!(p.app.is_choosing_part());
+    assert_eq!(p.app.offered_parts(), offered);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -153,6 +153,7 @@ impl App {
         }
         let mut low = Area { h: area.h - 8.0, ..area };
         let prefs = low.cut_bottom(theme::HEAD_ROW);
+        let newer = low.cut_bottom(theme::HEAD_ROW);
         let colors = low.cut_bottom(theme::HEAD_ROW);
         let keys = low.cut_bottom(theme::HEAD_ROW);
         if keys.y < rest.y {
@@ -164,6 +165,12 @@ impl App {
         }
         if self.line(colors, "Colours", self.shade().name()) {
             click = Some(Click::Run(Command::Colors));
+        }
+        if self.waiting().is_some() {
+            self.ui.fill(newer, 0.0, theme::PRESSED);
+        }
+        if self.line(newer, "New versions", &self.newer_note()) {
+            click = Some(Click::Run(Command::Newer));
         }
         if self.line(prefs, "Preferences", "Ctrl ,") {
             click = Some(Click::Run(Command::Preferences));

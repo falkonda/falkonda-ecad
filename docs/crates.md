@@ -31,6 +31,7 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `arrange` | Finds good places for the parts: searches many layouts at once and gives the best few, with a reason for each part. New boards get an outline, connectors at its edge and holes in its corners. Circuits that repeat are laid out alike, also without a repeated sheet, radio parts go under their metal shield, and knobs and connectors stand in rows. The names of the parts go where they can be read. Can route the best few to see which one really is the best |
 | `outline` | The shape of a board: rectangle, round corners, circle, ring or L with typed sizes, found again on any board, or an outline with holes from a DXF drawing of the case |
 | `mend` | Repairs mistakes on a board: works each repair out on a copy, checks everything again, and only offers what works. In the list of mistakes and as `ecad repair` |
+| `renew` | Finds, fetches and checks new versions of the program, puts them in place, and goes back to the one before |
 | `earlier` | Keeps what a board or schematic was before it is saved over, and goes back to it: in the window and as `ecad earlier` |
 | `guide` | What a design still needs and why: open points as tips, short [lessons](../crates/guide/lessons/en), and courses that build a real board |
 | `fab` | Files for making the board: Gerbers, drill files and part positions |

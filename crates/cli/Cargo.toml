@@ -54,6 +54,7 @@ ecad-project.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true
 ecad-render.workspace = true
+ecad-renew.workspace = true
 ecad-intent.workspace = true
 ecad-isolation.workspace = true
 ecad-shape.workspace = true
