@@ -116,6 +116,21 @@ fn a_chip_says_what_it_needs_and_one_key_draws_it() {
 }
 
 #[test]
+fn a_supply_that_nothing_feeds_gets_a_connector() {
+    let mut p = person();
+    p.clicks(76.2, 76.2);
+    p.app.run(Command::Around);
+    p.waits_for_the_helper();
+    p.app.run(Command::Feed);
+    p.waits_for_the_helper();
+    assert!(p.joined(("J1", "1"), ("U1", "1")) && p.joined(("J1", "2"), ("U1", "6")), "{:?}", p.parts());
+    let count = p.parts().len();
+    p.app.run(Command::Feed);
+    p.waits_for_the_helper();
+    assert_eq!(p.parts().len(), count, "it is fed now");
+}
+
+#[test]
 fn two_chips_are_joined_the_right_way_round() {
     let mut p = person();
     p.clicks(76.2, 76.2);

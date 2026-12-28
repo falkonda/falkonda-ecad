@@ -159,3 +159,42 @@ fn some_parts_never_belong_on_a_pin() {
     assert!(far("REG9000").len() > 1);
     assert!(!on(&with_chip("REG9000", "", &pins), Kind::Capacitor, "MGTRREF"));
 }
+
+/// Where a pin of the first part ends.
+fn end_of(d: &Design, number: &str) -> (usize, ecad_geom::Pt) {
+    (0, d.pins(&d.parts[0]).find(|p| p.pin.number == number).unwrap().at)
+}
+
+#[test]
+fn a_connector_brings_the_power_in() {
+    let mut d = design("");
+    // First what belongs around the chip, so that the supply has a name.
+    let all = missing(&d);
+    add(&mut d, &all).unwrap();
+    let before = d.pages[0].1.doc.write(Default::default()).to_string();
+    let pins = [end_of(&d, "1"), end_of(&d, "8")];
+    let added = ecad_helper::feed::feed(&mut d, &pins).unwrap();
+    assert_eq!(added.part.as_deref(), Some("J1"));
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(has("J1.1", "U1.1") && has("J1.2", "U1.8") && !has("J1.1", "J1.2"), "{now:?}");
+    d.undo().unwrap();
+    assert_eq!(d.pages[0].1.doc.write(Default::default()), before);
+    // Without a pin there is nothing to do.
+    assert_eq!(ecad_helper::feed::feed(&mut d, &[]).unwrap(), Default::default());
+}
+
+#[test]
+fn pins_that_are_still_open_get_power_too() {
+    let mut d = design("");
+    let pins = [end_of(&d, "1"), end_of(&d, "8")];
+    let ground = ecad_helper::feed::feed(&mut d, &pins[1..]).unwrap();
+    // Ground alone needs no connector.
+    assert_eq!((ground.part, ground.is_grounded), (None, true));
+    d.undo().unwrap();
+    let added = ecad_helper::feed::feed(&mut d, &pins).unwrap();
+    assert_eq!((added.part.as_deref(), added.is_grounded), (Some("J1"), true));
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(has("J1.1", "U1.1") && has("J1.2", "U1.8") && !has("J1.1", "J1.2"), "{now:?}");
+}

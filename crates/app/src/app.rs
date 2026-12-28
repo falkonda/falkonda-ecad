@@ -244,6 +244,7 @@ commands! {
     Usual "Choose the usual footprints for all parts" "Shift U",
     Tidy "Tidy up the page" "Shift T",
     Around "Draw what a chip needs, or join two" "Shift A",
+    Feed "Draw a connector for the power" "",
     Blocks "Make or place a block" "Shift B",
     Variants "Choose or make a variant" "Shift V",
     Update "Update the board from the schematic" "F8",
@@ -296,7 +297,7 @@ impl Command {
     pub(crate) fn is_for_schematic(self) -> bool {
         use Command::*;
         matches!(self, Fields | Part | Power | Wire | Bus | Label | Unused | Text)
-            || matches!(self, Number | Tidy | Usual | Around | Signal | Blocks)
+            || matches!(self, Number | Tidy | Usual | Around | Feed | Signal | Blocks)
     }
 
     /// The name that fits what is open.
@@ -1010,6 +1011,16 @@ impl App {
         (left..w - right).contains(&x) && (top..h - bottom).contains(&y) && size >= least
     }
 
+    /// Whether all of it is in view and not under a panel.
+    pub(crate) fn sees_whole(&self, area: Rect) -> bool {
+        let [left, top, right, bottom] = self.insets();
+        let [w, h] = self.camera.size();
+        [area.min, area.max].iter().all(|p| {
+            let [x, y] = self.camera.to_screen([p.x as f64, p.y as f64]);
+            (left..=w - right).contains(&x) && (top..=h - bottom).contains(&y)
+        })
+    }
+
     pub(crate) fn zoom_to_selection(&mut self) {
         if self.in_space() {
             return self.look_at_selection();
@@ -1178,6 +1189,7 @@ impl App {
             Command::Number => self.number_parts(),
             Command::Tidy => self.tidy_page(),
             Command::Around => self.draw_around(),
+            Command::Feed => self.draw_feed(),
             Command::Blocks => self.open_blocks(),
             Command::Variants => self.open_variants(),
             Command::Usual => self.usual_footprints(),

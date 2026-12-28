@@ -200,7 +200,7 @@ pub fn connect(design: &mut Design, link: &Link) -> Result<(), EditError> {
     }
     let mut plans: Vec<Plan> = things
         .into_iter()
-        .map(|(sheet, things)| Plan { sheet, things, joins: Vec::new() })
+        .map(|(sheet, things)| Plan { sheet, things, joins: Vec::new(), names: Default::default() })
         .collect();
     if let Some(first) = plans.first_mut() {
         first.joins = joins;

@@ -154,7 +154,13 @@ pub fn rules(chip: &Chip, pin: &Pin) -> Vec<Rule> {
     let connector = is_connector(chip);
     let mut out = Vec::new();
 
-    if RESETS.contains(&n) && !connector && pin.kind != PinKind::Output {
+    // The reset of these is called EN, and their maker asks for both parts.
+    let is_esp = chip.name.starts_with("ESP32") && ["EN", "CHIP_PU", "CHIP_EN"].contains(&n) && !connector;
+    if is_esp {
+        out.push(rule(Resistor, Supply, 1e4, 0.97, "keeps the chip out of reset; without it, it may not start"));
+        out.push(rule(Capacitor, Ground, 1e-6, 0.97, "lets the supply settle before the chip starts"));
+    }
+    if RESETS.contains(&n) && !connector && !is_esp && pin.kind != PinKind::Output {
         out.push(rule(
             Resistor,
             Supply,
@@ -171,6 +177,7 @@ pub fn rules(chip: &Chip, pin: &Pin) -> Vec<Rule> {
         ));
     }
     if ["EN", "CE", "SHDN", "ENABLE", "NSHDN", "ON/OFF", "EN/UVLO", "STBY", "CHIP_EN"].contains(&n)
+        && !is_esp
     {
         out.push(rule(
             Resistor,

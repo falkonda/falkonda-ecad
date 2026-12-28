@@ -15,6 +15,16 @@ const SYMBOLS: &str = r##"
     (pin passive line (at 3.81 0 180) (length 2.54) (name "A") (number "2"))))
 (symbol "Test:Chip" (property "Reference" "U" (at 0 0 0))
   (symbol "Chip_1_1" (pin power_in line (at 0 0 0) (length 0) (name "VCC") (number "1"))))
+(symbol "Test:Pad" (property "Reference" "U" (at 0 0 0))
+  (symbol "Pad_1_1"
+    (pin power_in line (at 0 0 0) (length 0) (name "GND") (number "8"))
+    (pin passive line (at 0 0 0) (length 0) (hide yes) (name "GND") (number "21"))))
+(symbol "Test:Many" (property "Reference" "U" (at 0 0 0))
+  (symbol "Many_1_1"
+    (pin power_in line (at 0 0 0) (length 0) (name "VCC") (number "1"))
+    (pin input line (at 0 -2.54 0) (length 0) (name "A") (number "2"))
+    (pin input line (at 0 -5.08 0) (length 0) (name "B") (number "3"))
+    (pin bidirectional line (at 0 -7.62 0) (length 0) (name "C") (number "4"))))
 (symbol "power:+BATT" (power) (property "Reference" "#PWR" (at 0 0 0)) (property "Value" "+BATT" (at 0 0 0))
   (symbol "+BATT_1_1" (pin power_in line (at 0 0 90) (length 0) (hide yes) (name "+BATT") (number "1"))))
 (symbol "power:PWR_FLAG" (power) (property "Reference" "#FLG" (at 0 0 0)) (property "Value" "PWR_FLAG" (at 0 0 0))
@@ -93,6 +103,21 @@ fn open_pins_are_told_and_can_be_marked_with_one_click() {
     };
     d.edit(page, "Mark as unused", |e| change(e)).unwrap();
     assert_eq!(path(&d, None).step(Stage::Schematic).done, 1);
+}
+
+#[test]
+fn pins_that_a_chip_does_not_need_are_marked_in_one_go() {
+    let mut d = design(&[part("Test:Many", "U1", "chip", (110.0, 50.0), "")]);
+    let p = path(&d, None);
+    let tips = &p.step(Stage::Schematic).tips;
+    let all: Vec<_> = tips.iter().filter_map(|t| Some((&t.title, t.fix_all.as_ref()?))).collect();
+    // Not the one that takes power.
+    assert_eq!(all.len(), 3, "{tips:?}");
+    assert_eq!(all[0].1.label, "Mark all 3 of U1");
+    let Change::Page(page, change) = all[0].1.change.clone() else { panic!() };
+    d.edit(page, "Mark", |e| change(e)).unwrap();
+    let left = path(&d, None).step(Stage::Schematic).tips.clone();
+    assert_eq!(left.iter().map(|t| &t.title[..]).collect::<Vec<_>>(), ["Pin 1 (VCC) of U1 is open"]);
 }
 
 #[test]
@@ -284,6 +309,20 @@ fn power_may_come_through_a_resistor_or_from_outside() {
     // A line of a plug that is only pulled up feeds nobody.
     assert!(!feeds(&with(&[&jack, &to_jack])));
     assert!(feeds(&with(&[&flag])));
+}
+
+/// Chips have their ground on several pins that lie on each other. Joined to each other alone, they are open.
+#[test]
+fn ground_on_two_pins_of_one_chip_is_open_until_something_joins_it() {
+    let is_open = |items: &[String]| {
+        let tips = path(&design(items), None);
+        tips.steps[0].tips.iter().any(|t| t.title == "Pin 8 (GND) of U1 is open")
+    };
+    let chip = part("Test:Pad", "U1", "chip", (110.0, 50.0), "");
+    let p = path(&design(&[chip.clone()]), None);
+    assert!(is_open(&[chip.clone()]), "{:?}", p.steps[0].tips.iter().map(|t| &t.title).collect::<Vec<_>>());
+    let jack = part(CONNECTOR, "J1", "Battery", (40.0, 50.0), "");
+    assert!(!is_open(&[chip, jack, wire([(45.08, 50.0), (110.0, 50.0)])]));
 }
 
 #[test]

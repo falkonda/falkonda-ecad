@@ -36,12 +36,12 @@ pub(crate) enum Thing {
     Wire(Vec<Pt>),
 }
 
-const UP: Pt = Pt { x: 0, y: -1 };
-const DOWN: Pt = Pt { x: 0, y: 1 };
-const LEFT: Pt = Pt { x: -1, y: 0 };
-const RIGHT: Pt = Pt { x: 1, y: 0 };
+pub(crate) const UP: Pt = Pt { x: 0, y: -1 };
+pub(crate) const DOWN: Pt = Pt { x: 0, y: 1 };
+pub(crate) const LEFT: Pt = Pt { x: -1, y: 0 };
+pub(crate) const RIGHT: Pt = Pt { x: 1, y: 0 };
 
-fn steps(d: Pt, n: i32) -> Pt {
+pub(crate) fn steps(d: Pt, n: i32) -> Pt {
     pt(d.x * n * STEP, d.y * n * STEP)
 }
 
@@ -50,36 +50,40 @@ fn width(text: &str) -> Nm {
     text.chars().count() as Nm * 1_150_000 + 500_000
 }
 
-struct Drawer<'a> {
+pub(crate) struct Drawer<'a> {
     design: &'a Design,
     nets: &'a Nets,
-    view: View,
+    pub(crate) view: View,
     net_of: HashMap<(usize, usize), usize>,
-    things: Vec<Thing>,
+    pub(crate) things: Vec<Thing>,
     /// Labels that were made up for nets that had none, by net or by part and pin.
-    made: HashMap<(usize, usize, usize), String>,
-    ground: String,
+    made: HashMap<(usize, usize, usize), Tip>,
+    pub(crate) ground: String,
     /// Pins of one supply that nothing connected yet, by part and pin.
-    joins: Vec<Vec<(usize, usize)>>,
+    pub(crate) joins: Vec<Vec<(usize, usize)>>,
     /// The room on each sheet that is drawn on.
-    rooms: BTreeMap<usize, Room>,
+    pub(crate) rooms: BTreeMap<usize, Room>,
+    /// Chips whose names are in the way of a symbol, and are put somewhere else.
+    pub(crate) names: BTreeSet<usize>,
+    /// Which of `joins` is that of ground.
+    ground_join: Option<usize>,
 }
 
 /// A pin of a chip on the page.
 #[derive(Clone, Copy)]
-struct At {
-    part: usize,
+pub(crate) struct At {
+    pub(crate) part: usize,
     index: usize,
-    net: Option<usize>,
+    pub(crate) net: Option<usize>,
     /// A place in `View::kinds`, where supplies that are not connected yet go together.
-    group: Option<usize>,
-    tip: Pt,
+    pub(crate) group: Option<usize>,
+    pub(crate) tip: Pt,
     /// Away from the chip.
     out: Pt,
 }
 
 impl<'a> Drawer<'a> {
-    fn new(design: &'a Design, nets: &'a Nets) -> Drawer<'a> {
+    pub(crate) fn new(design: &'a Design, nets: &'a Nets) -> Drawer<'a> {
         let mut net_of = HashMap::new();
         for (n, net) in nets.all.iter().enumerate() {
             for (_, item) in &net.items {
@@ -109,6 +113,8 @@ impl<'a> Drawer<'a> {
             ground,
             joins: Vec::new(),
             rooms: BTreeMap::new(),
+            names: BTreeSet::new(),
+            ground_join: None,
         }
     }
 
@@ -116,7 +122,7 @@ impl<'a> Drawer<'a> {
         self.pin_of(a.part, number)
     }
 
-    fn pin_of(&self, part: usize, number: &str) -> Option<At> {
+    pub(crate) fn pin_of(&self, part: usize, number: &str) -> Option<At> {
         let chip = self.view.chips.iter().find(|c| c.part == part)?;
         for &part in &chip.units {
             let p = &self.design.parts[part];
@@ -135,7 +141,7 @@ impl<'a> Drawer<'a> {
     }
 
     /// How to reach a net without a wire. It gets a label at the pin if it has no name yet.
-    fn tip(&mut self, at: At) -> Tip {
+    pub(crate) fn tip(&mut self, at: At) -> Tip {
         let sheet = self.design.parts[at.part].sheet;
         if let Some(n) = at.net {
             if let Some(name) = power_name(self.design, self.nets, n) {
@@ -159,8 +165,8 @@ impl<'a> Drawer<'a> {
             }
         }
         let key = at.group.or(at.net).map_or((usize::MAX, at.part, at.index), |n| (n, 0, 0));
-        if let Some(name) = self.made.get(&key) {
-            return Tip::Label(LabelKind::Local, name.clone());
+        if let Some(tip) = self.made.get(&key) {
+            return tip.clone();
         }
         let part = &self.design.parts[at.part];
         let pin = self.design.pins(part).find(|p| p.index == at.index);
@@ -171,15 +177,13 @@ impl<'a> Drawer<'a> {
             .collect();
         let base = format!("{}_{clean}", part.reference.trim_end_matches('?'));
         let taken = |name: &String| {
-            self.made.values().any(|m| m == name)
+            self.made.values().any(|m| matches!(m, Tip::Power(n) | Tip::Label(_, n) if n == name))
                 || self.nets.all.iter().any(|n| n.name.rsplit('/').next() == Some(name))
         };
-        let name = std::iter::once(base.clone())
+        let label = std::iter::once(base.clone())
             .chain((2..).map(|k| format!("{base}_{k}")))
             .find(|n| !taken(n));
-        let name = name.unwrap_or(base);
-        self.made.insert(key, name.clone());
-        let tip = Tip::Label(LabelKind::Local, name);
+        let label = label.unwrap_or(base);
         // All pins of a supply that is not connected yet get the label.
         let chip = self.view.chips.iter().find(|c| c.units.contains(&at.part));
         let is_new = at.group.is_some_and(|g| g >= self.nets.all.len());
@@ -193,7 +197,30 @@ impl<'a> Drawer<'a> {
         if places.is_empty() {
             places.push(at);
         }
+        // A supply with a name that everybody knows gets its symbol, if that stands well.
+        let symbol = [clean.clone(), format!("+{clean}")].into_iter().find(|n| symbol("power", n).is_some());
+        let symbol = symbol.filter(|n| is_new && !taken(n) && self.is_row(&mut places));
+        let tip = match symbol {
+            Some(name) => Tip::Power(name),
+            None => Tip::Label(LabelKind::Local, label),
+        };
+        self.made.insert(key, tip.clone());
         self.joins.push(places.iter().map(|p| (p.part, p.index)).collect());
+        if let Tip::Power(_) = tip {
+            // One symbol for all, on the pin in the middle.
+            self.things.extend(places.windows(2).map(|w| Thing::Wire(vec![w[0].tip, w[1].tip])));
+            let middle = places[places.len() / 2];
+            let area = tip_box(&tip, middle.tip, UP);
+            if let Some(room) = self.rooms.get_mut(&sheet) {
+                let shape = Shape { boxes: vec![area], anchors: vec![middle.tip], ..Shape::default() };
+                if room.cost(&shape).is_none() {
+                    self.names.insert(middle.part);
+                }
+                room.take(&Shape { boxes: vec![area], ..Shape::default() });
+            }
+            self.things.push(Thing::Tip { tip: tip.clone(), at: middle.tip, out: UP, ground: false });
+            return tip;
+        }
         let mut seen = BTreeSet::new();
         for p in places {
             if seen.insert((p.tip.x, p.tip.y)) {
@@ -212,6 +239,23 @@ impl<'a> Drawer<'a> {
             }
         }
         tip
+    }
+
+    /// Whether pins stand side by side at the top of a chip, with no other one between them. Sorts them.
+    fn is_row(&self, pins: &mut Vec<At>) -> bool {
+        pins.sort_by_key(|p| p.tip.x);
+        pins.dedup_by_key(|p| p.tip);
+        let is_next = |a: &At, b: &At| {
+            let is_between = |p: Pt| p.y == a.tip.y && p.x > a.tip.x && p.x < b.tip.x;
+            let is_near = (a.part, a.tip.y) == (b.part, b.tip.y) && b.tip.x - a.tip.x <= 4 * STEP;
+            is_near && !self.design.pins(&self.design.parts[a.part]).any(|q| is_between(q.at))
+        };
+        pins.iter().all(|p| p.out == UP) && pins.windows(2).all(|w| is_next(&w[0], &w[1]))
+    }
+
+    /// The first unit of the chip that a part belongs to.
+    pub(crate) fn first_of(&self, part: usize) -> usize {
+        self.view.chips.iter().find(|c| c.units.contains(&part)).map_or(part, |c| c.part)
     }
 
     fn ground_of(&self, a: &Advice) -> Tip {
@@ -570,17 +614,18 @@ impl Drawer<'_> {
     }
 
     /// Ground symbols for the ground pins of chips that were only just placed.
-    fn ground_pins(&mut self, part: usize) {
+    pub(crate) fn ground_pins(&mut self, part: usize) {
         let Some(chip) = self.view.chips.iter().find(|c| c.part == part) else { return };
         let is_loose = |n: usize| n >= self.nets.all.len() && self.view.kinds[n] == NetKind::Ground;
         let pins = chip.pins.iter().filter(|p| p.net.is_some_and(is_loose));
-        let pins: Vec<At> =
-            pins.filter_map(|p| self.pin_of(part, &p.number)).filter(|p| p.out == DOWN).collect();
-        if pins.is_empty() {
+        let pins: Vec<At> = pins.filter_map(|p| self.pin_of(part, &p.number)).collect();
+        let (pins, beside): (Vec<At>, Vec<At>) = pins.into_iter().partition(|p| p.out == DOWN);
+        let tip = Tip::Power(self.ground.clone());
+        let beside = self.ground_beside(beside, &tip);
+        if pins.is_empty() && beside.is_empty() {
             return;
         }
-        let tip = Tip::Power(self.ground.clone());
-        let mut join: Vec<(usize, usize)> = pins.iter().map(|p| (p.part, p.index)).collect();
+        let mut join: Vec<(usize, usize)> = pins.iter().chain(&beside).map(|p| (p.part, p.index)).collect();
         // They join the ground that is there.
         let there = (0..self.nets.all.len())
             .find(|n| power_name(self.design, self.nets, *n).as_ref() == Some(&self.ground));
@@ -590,7 +635,14 @@ impl Drawer<'_> {
                 _ => None,
             },
         ));
-        self.joins.push(join);
+        // Ground is one, also for several chips at once.
+        match self.ground_join {
+            Some(i) => self.joins[i].extend(join),
+            None => {
+                self.ground_join = Some(self.joins.len());
+                self.joins.push(join);
+            }
+        }
         // Neighbours share one symbol, as their names would run into each other.
         let mut pins = pins;
         pins.sort_by_key(|p| (p.part, p.tip.y, p.tip.x));
@@ -615,6 +667,48 @@ impl Drawer<'_> {
             );
             self.things.push(Thing::Tip { tip: tip.clone(), at: p.tip, out: DOWN, ground: true });
         }
+    }
+
+    /// Ground for pins at the side of a chip: a short wire out, and the symbol below its end, if no other pin
+    /// needs that room. Gives the pins that got one.
+    fn ground_beside(&mut self, mut pins: Vec<At>, tip: &Tip) -> Vec<At> {
+        // From below, as pins right above each other share the symbol of the lowest one.
+        pins.retain(|p| p.out.y == 0);
+        pins.sort_by_key(|p| (p.part, p.tip.x, std::cmp::Reverse(p.tip.y)));
+        pins.dedup_by_key(|p| (p.part, p.tip.x, p.tip.y));
+        let mut done: Vec<At> = Vec::new();
+        for p in pins {
+            let below = |far: i32| {
+                let mut own = self.design.pins(&self.design.parts[p.part]);
+                own.any(|q| q.at.x == p.tip.x && (p.tip.y + 1..=p.tip.y + far).contains(&q.at.y))
+            };
+            let mate = done.last().filter(|l| {
+                let gap = l.tip.y - p.tip.y;
+                (l.part, l.tip.x) == (p.part, p.tip.x) && gap <= 4 * STEP && !below(gap - 1)
+            });
+            if let Some(l) = mate {
+                self.things.push(Thing::Wire(vec![p.tip, l.tip]));
+                done.push(p);
+                continue;
+            }
+            if below(6 * STEP) {
+                continue;
+            }
+            let side = p.tip + steps(p.out, 2);
+            let end = side + steps(DOWN, 1);
+            let shape = Shape {
+                boxes: vec![tip_box(tip, end, DOWN)],
+                lines: vec![[p.tip, side], [side, end]],
+                anchors: vec![p.tip],
+            };
+            let sheet = self.design.parts[p.part].sheet;
+            let Some(room) = self.rooms.get_mut(&sheet).filter(|r| r.cost(&shape).is_some()) else { continue };
+            room.take(&shape);
+            self.things.push(Thing::Wire(vec![p.tip, side, end]));
+            self.things.push(Thing::Tip { tip: tip.clone(), at: end, out: DOWN, ground: true });
+            done.push(p);
+        }
+        done
     }
 
     fn draw(&mut self, advice: &[Advice]) -> Vec<(usize, &'static str)> {
@@ -783,7 +877,7 @@ impl Drawer<'_> {
     }
 }
 
-fn width_of(t: &Tip) -> Nm {
+pub(crate) fn width_of(t: &Tip) -> Nm {
     match t {
         Tip::Power(name) => width(name),
         Tip::Label(kind, name) => {
@@ -834,6 +928,8 @@ pub(crate) struct Plan {
     pub things: Vec<Thing>,
     /// Pins, by part and place in its symbol, that the drawing connects.
     pub joins: Vec<Vec<(usize, usize)>>,
+    /// Parts whose names are put anew.
+    pub names: BTreeSet<usize>,
 }
 
 /// Draws parts on the page of their chip and connects them, in one step that can be undone.
@@ -856,7 +952,7 @@ pub fn add(design: &mut Design, advice: &[Advice]) -> Result<Added, EditError> {
         let own: Vec<Advice> = all.iter().map(|i| advice[*i].clone()).collect();
         let mut drawer = Drawer::new(design, &nets);
         left.extend(drawer.draw(&own).into_iter().map(|(i, why)| (all[i], why)));
-        plans.push(Plan { sheet, things: drawer.things, joins: drawer.joins });
+        plans.push(Plan { sheet, things: drawer.things, joins: drawer.joins, names: drawer.names });
     }
     left.sort();
     plans.retain(|p| p.things.iter().any(|t| matches!(t, Thing::Part { .. })));
@@ -892,10 +988,12 @@ pub(crate) fn carry_out(
         before = rest.into_iter().collect();
     }
     let pages: Vec<usize> = plans.iter().map(|p| design.sheets[p.sheet].page).collect();
+    let names: Vec<Vec<NodeId>> =
+        plans.iter().map(|p| p.names.iter().map(|i| design.symbol(&design.parts[*i]).node).collect()).collect();
     design.edit_all(title, |all| {
         let mut new = Vec::new();
-        for (plan, page) in plans.iter().zip(&pages) {
-            new.extend(apply(all, *page, &plan.things)?.into_iter().map(|n| (plan.sheet, n)));
+        for ((plan, page), names) in plans.iter().zip(&pages).zip(&names) {
+            new.extend(apply(all, *page, &plan.things, names)?.into_iter().map(|n| (plan.sheet, n)));
         }
         let now = all.refresh();
         let nets = Nets::new(now);
@@ -910,7 +1008,7 @@ pub(crate) fn carry_out(
     })
 }
 
-fn apply(all: &mut EditAll, page: usize, things: &[Thing]) -> Result<Vec<NodeId>, EditError> {
+fn apply(all: &mut EditAll, page: usize, things: &[Thing], names: &[NodeId]) -> Result<Vec<NodeId>, EditError> {
     let missing = |_| EditError::Stopped;
     let mut parts = Vec::new();
     let mut powers = Vec::new();
@@ -965,5 +1063,8 @@ fn apply(all: &mut EditAll, page: usize, things: &[Thing]) -> Result<Vec<NodeId>
     let new: Vec<NodeId> = parts.iter().chain(&powers).copied().collect();
     all.number_symbols(page, &new, Renumber::New)?;
     ecad_scene::place_fields(all, page, &parts, false)?;
+    if !names.is_empty() {
+        ecad_scene::place_fields(all, page, names, true)?;
+    }
     Ok(parts)
 }
