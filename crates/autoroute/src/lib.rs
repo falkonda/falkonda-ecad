@@ -141,9 +141,14 @@ fn route_plans(board: &Board, rules: &Rules, wishes: &Wishes, compute: &Compute,
         let count = plans.len();
         for (i, plan) in plans.into_iter().enumerate() {
             let plan = Arc::new(plan);
-            let task = Task::planned(&board, rules, &Places::new(&board), plan.clone());
+            let mut task = Task::planned(&board, rules, &Places::new(&board), plan.clone());
             if task.layers.is_empty() || task.pins.is_empty() {
                 break;
+            }
+            if i == 0 && let Some((with, again, first)) = with_first_ways(&board, &task, rules) {
+                board = Cow::Owned(with);
+                task = again;
+                out.copper = first;
             }
             let is_short = is_short && task.nets.iter().zip(0..).any(|(n, i)| n.pins.len() > 1 && task.widest_gap(i) >= task.plan.through());
             let found = route_with(task, &board, rules, watch, false, is_short);
@@ -165,6 +170,17 @@ fn route_plans(board: &Board, rules: &Rules, wishes: &Wishes, compute: &Compute,
         }
         out
     })
+}
+
+/// A board and its task with the [first vias](stitch::first_ways_down) of pads that need several, and these.
+pub fn with_first_ways(board: &Board, task: &Task, rules: &Rules) -> Option<(Board, Task, Copper)> {
+    let first = stitch::first_ways_down(board, task, rules);
+    let mut with = board.clone();
+    if first.vias.is_empty() || first.add_to(&mut with).is_err() {
+        return None;
+    }
+    let task = Task::planned(&with, rules, &Places::new(&with), task.plan.clone());
+    Some((with, task, first))
 }
 
 /// Vias between the ground areas of all layers of a board that is routed already, unless its project

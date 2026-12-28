@@ -178,7 +178,10 @@ impl Search<'_> {
 
     /// Gives each pad on one side a way to an area on another layer that is as short as can be. A plane is
     /// of no use to a chip or its capacitors if their current has to look for a way there first.
-    fn serve(&mut self, areas: &Areas) {
+    ///
+    /// With `is_early`, before anything is routed, only pads that one via is not enough for get their first one.
+    /// Between it and everything else there stays room for a track.
+    fn serve(&mut self, areas: &Areas, is_early: bool) {
         /// So far from the edge of a pad, in which steps and directions it looks.
         const FAR: f64 = 3_000_000.0;
         const STEP: f64 = 100_000.0;
@@ -188,9 +191,11 @@ impl Search<'_> {
         let net = areas.net;
         let own = &self.task.nets[net as usize];
         let size = self.task.class(net as usize).via;
-        let pins = own.pins.iter().map(|&p| &self.task.pins[p as usize]).filter(|p| p.is_pad && p.layers().count_ones() == 1);
+        let pins = own.pins.iter().map(|&p| &self.task.pins[p as usize]).filter(|p| p.is_pad && p.layers().count_ones() == 1 && (!is_early || p.ways_down > 1));
         // Each gets one first, then those that need more get another one.
-        let most = pins.clone().map(|p| p.ways_down).max().unwrap_or(0);
+        let most = if is_early { 1 } else { pins.clone().map(|p| p.ways_down).max().unwrap_or(0) };
+        let spare = if is_early { own.neck.iter().copied().fold(0.0, f64::max) + self.task.between[own.class][own.class].track } else { 0.0 };
+        let wide = ViaSize { width: size.width + 2.0 * spare, ..size };
         for (count, pin) in (1..=most).flat_map(|k| pins.clone().filter(move |p| p.ways_down >= k).map(move |p| (k, p))) {
             let Some((layers, solid)) = pin.copper.first() else { continue };
             let layer = layers.trailing_zeros() as usize;
@@ -211,13 +216,19 @@ impl Search<'_> {
                 let turn = std::f64::consts::TAU * t as f64 / TURNS as f64;
                 (pin.center + Vec2::new(turn.cos(), turn.sin()).scaled(r as f64 * STEP)).round().vec()
             });
-            let place = |at: Vec2| {
+            let place = |at: Vec2, size: ViaSize, wide: ViaSize| {
                 let away = solid.distance(at, FAR);
                 let is_good = away >= size.width / 2.0 && away < FAR && areas.layers(at, size.width / 2.0) & !layers != 0;
-                (is_good && self.has_room(net, at, size)).then(|| ways(&self.world, at)).flatten().map(|corner| (at, corner))
+                (is_good && self.has_room(net, at, wide)).then(|| ways(&self.world, at)).flatten().map(|corner| (at, corner, size))
             };
-            let found = places.into_iter().find_map(place);
-            if let Some((at, corner)) = found
+            // Rather a tight place close by than one far away.
+            const CLOSE: f64 = 1_000_000.0;
+            let found = places.clone().filter(|&at| !is_early || solid.distance(at, FAR) < CLOSE).find_map(|at| place(at, size, wide));
+            let found = found.or_else(|| places.clone().filter(|&at| is_early && solid.distance(at, FAR) < CLOSE).find_map(|at| place(at, size, size)));
+            // Such as between the two rows of a small chip.
+            let small = self.task.class(net as usize).small_via.filter(|_| pin.ways_down > 1 && self.task.class(net as usize).small_in.is_empty());
+            let found = found.or_else(|| small.and_then(|s| places.filter(|&at| solid.distance(at, FAR) < CLOSE).find_map(|at| place(at, s, s))));
+            if let Some((at, corner, size)) = found
                 && self.take(net, at, size)
                 && !areas.reach(layer, solid, at)
             {
@@ -284,6 +295,28 @@ impl Search<'_> {
     }
 }
 
+fn copper_of(found: &[Found], task: &Task) -> Copper {
+    let mut copper = Copper::default();
+    for f in found {
+        f.track.iter().for_each(|p| copper.add(p, task));
+        copper.vias.push(NewVia { at: f.at.round(), width: f.size.width as i32, drill: f.size.drill as i32, net: NetId(f.net), in_pad: None });
+    }
+    copper
+}
+
+/// The first via of each pad that needs several, as close as it goes, before tracks take its place: grounds of
+/// switching regulators, of their capacitors and of surge protectors.
+pub fn first_ways_down(board: &Board, task: &Task, rules: &Rules) -> Copper {
+    if task.plan.no_ground_vias || task.plan.is_for_parts() || !task.pins.iter().any(|p| p.ways_down > 1) || task.planes.is_empty() {
+        return Copper::default();
+    }
+    let mut through = Through::default();
+    board.vias.iter().for_each(|v| through.add(v.net.0, v.position.vec()));
+    let mut search = Search { task, world: World::new(task), through, found: Vec::new() };
+    areas(&filled(board, rules).0, task).iter().for_each(|a| search.serve(a, true));
+    copper_of(&search.found, task)
+}
+
 /// Adds them to what was routed on a board. Those that were there before come first, also if there is
 /// no time for more. Connections that were made stay so.
 pub fn add_ground_vias(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &Watch, out: &mut Outcome) {
@@ -313,7 +346,7 @@ pub fn add_ground_vias(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &W
     }
     if adds_more {
         all.iter().for_each(|a| search.cool(a));
-        all.iter().for_each(|a| search.serve(a));
+        all.iter().for_each(|a| search.serve(a, false));
         let fastest = task.nets.iter().filter_map(|n| n.edge).fold(f64::INFINITY, f64::min);
         for ground in all.iter().filter(|a| task.nets[a.net as usize].is_ground) {
             search.beside_signals(&routed, ground);
@@ -321,14 +354,7 @@ pub fn add_ground_vias(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &W
         }
     }
     let mut found: Vec<Found> = search.found;
-    let copper = |found: &[Found]| {
-        let mut copper = Copper::default();
-        for f in found {
-            f.track.iter().for_each(|p| copper.add(p, &task));
-            copper.vias.push(NewVia { at: f.at.round(), width: f.size.width as i32, drill: f.size.drill as i32, net: NetId(f.net), in_pad: None });
-        }
-        copper
-    };
+    let copper = |found: &[Found]| copper_of(found, &task);
     // They cut the planes of other nets a bit, which must not take a connection.
     for round in 0.. {
         const ROUNDS: usize = 5;

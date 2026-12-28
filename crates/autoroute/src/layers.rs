@@ -21,6 +21,17 @@ pub fn prices(task: &Task, roles: &Roles) -> Vec<f32> {
     prices
 }
 
+/// The layers that have no plane right beside them, as long as others have one.
+pub fn alone(task: &Task, roles: &Roles) -> u32 {
+    let ground = covered(task, |net| roles.kind(net) == NetKind::Ground);
+    let other = covered(task, |net| roles.kind(net) != NetKind::Ground);
+    let last = task.layers.len() - 1;
+    let is_filled = |l: usize| ground[l] + other[l] >= MOST;
+    let has_one = |l: usize| l > 0 && is_filled(l - 1) || l < last && is_filled(l + 1);
+    let alone: u32 = (0..=last).filter(|&l| !has_one(l)).fold(0, |all, l| all | 1 << l);
+    if alone.count_ones() as usize > last { 0 } else { alone }
+}
+
 /// The part of the board that some nets fill on each layer.
 fn covered(task: &Task, counts: impl Fn(NetId) -> bool) -> Vec<f64> {
     const ACROSS: usize = 40;

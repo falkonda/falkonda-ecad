@@ -36,6 +36,13 @@ fn main() {
         let count = away.len();
         let (mean, most) = (away.iter().sum::<f64>() / count.max(1) as f64, away.last().unwrap_or(&0.0));
         println!("  {count} pads on ground, {mean:.1} mm from a way down, at most {most:.1}, {} more than 3", away.iter().filter(|a| **a > 3.0).count());
+        let needy = task.pins.iter().filter(|p| p.ways_down > 1 && p.is_pad && p.layers().count_ones() == 1 && task.nets[p.net as usize].is_ground);
+        for p in needy {
+            let mut far: Vec<f64> = board.vias.iter().filter(|v| v.net.0 == p.net).map(|v| p.copper[0].1.distance(v.position.vec(), 1e9) / 1e6).collect();
+            far.sort_by(f64::total_cmp);
+            let close = far.iter().filter(|f| **f < 1.5).count();
+            println!("  ({:.1}, {:.1}) wants {} vias and has {close} within 1.5 mm, the nearest at {:.1}", p.center.x / 1e6, p.center.y / 1e6, p.ways_down, far.first().unwrap_or(&-1.0));
+        }
         sum.iter().for_each(|((net, layer, reason), long)| println!("  {long:5.1} mm of {net} on {layer}: {reason}"));
     }
 }

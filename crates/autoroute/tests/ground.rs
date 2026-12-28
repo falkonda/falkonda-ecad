@@ -4,10 +4,10 @@ use ecad_autoroute::quiet::{Reason, length_inside};
 use ecad_autoroute::solid::side_to_side;
 use ecad_autoroute::task::Task;
 use ecad_autoroute::wishes::Wishes;
-use ecad_autoroute::{NewVia, Outcome, ground_vias, real::gaps, route_as_wished, strip};
+use ecad_autoroute::{NewVia, Outcome, ground_vias, real::gaps, route_as_wished, strip, with_first_ways};
 use ecad_board::Board;
 use ecad_compute::{Compute, Watch};
-use ecad_geom::Pt;
+use ecad_geom::{Pt, Vec2};
 use ecad_rules::Rules;
 use ecad_shape::Places;
 
@@ -276,6 +276,22 @@ fn surges_have_several_ways_to_ground() {
     assert!(on_ground(&b, &found.copper.vias).filter(|v| v.at.distance(pad) < 2_500_000.0).count() >= 3, "{:?}", found.copper.vias);
 }
 
+/// The first one stands there before any track can take its place.
+#[test]
+fn first_ways_down_come_before_the_tracks() {
+    let tvs = part("D1", "Diode_SMD:D_SMA_TVS", 10.0, 10.0, &[(0.0, 0.0, "A"), (4.0, 0.0, "GND")]).replace(r#"(pad "1""#, r#"(property "Value" "SMAJ5.0A" (at 0 0) (layer "F.Fab")) (pad "1""#);
+    let b = board(r#""F.Cu" "B.Cu""#, &(tvs + &signal()));
+    let rules = Rules::load(&b, &Places::new(&b));
+    let task = Task::new(&b, &rules, &Places::new(&b));
+    let (with, _, first) = with_first_ways(&b, &task, &rules).unwrap();
+    let pad = b.footprints[0].pads[1].position;
+    assert_eq!((first.vias.len(), with.vias.len()), (1, 1));
+    assert!(first.vias[0].at.distance(pad) < 1_500_000.0, "{:?}", first.vias);
+    // It stays, once.
+    let found = routed(&b, &Wishes::default()).copper.vias;
+    assert_eq!(found.iter().filter(|v| v.at == first.vias[0].at).count(), 1);
+}
+
 /// Copper spreads the heat by itself, so more holes than these carry no more of it.
 #[test]
 fn very_large_pads_have_few_holes() {
@@ -287,4 +303,57 @@ fn very_large_pads_have_few_holes() {
     // They reach into all corners.
     let far = inside.iter().map(|v| (v.x - middle.x).min(v.y - middle.y)).max().unwrap();
     assert!(far > 4_000_000, "{inside:?}");
+}
+
+/// Radio modules can be a bit smaller than 10 mm. Their name tells what they are.
+#[test]
+fn small_modules_are_known_by_their_name() {
+    let module = |name: &str| {
+        let pads: String = (0..12)
+            .map(|i| {
+                let (x, y) = (if i < 6 { -4.4 } else { 4.4 }, (i % 6) as f64 * 1.76 - 4.4);
+                format!(r#"(pad "{i}" smd rect (at {x} {y}) (size 1 0.7) (layers "F.Cu" "F.Mask") (net "{}") (uuid "m{i}"))"#, if i < 2 { "GND" } else { "A" })
+            })
+            .collect();
+        let part = format!(r#"(footprint "{name}" (layer "F.Cu") (uuid "m") (at 20 15) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) {pads})"#);
+        let b = board(r#""F.Cu" "B.Cu""#, &part);
+        let places = Places::new(&b);
+        Task::new(&b, &Rules::load(&b, &places), &places).quiet.iter().filter(|q| q.reason == Reason::Module).count()
+    };
+    assert_eq!([module("RF_Module:Small"), module("Package_SO:Small")], [1, 0]);
+}
+
+/// The current of a fast signal comes back in the ground beside it, so others don't take that ground away.
+#[test]
+fn others_leave_the_ground_beside_fast_signals() {
+    let hole = |name: &str, x: f64| {
+        format!(r#"(footprint "R" (layer "F.Cu") (uuid "{name}") (at {x} 15) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS"))
+        (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask") (net "SLOW") (uuid "{name}1")))"#)
+    };
+    // The shortest way of the slow one is straight below the fast one.
+    let fast = |name: &str, x: f64| part(name, "R", x, 15.0, &[(0.0, 0.0, "SD_CLK"), (0.0, 3.0, "GND")]);
+    // Large pads on both sides of it leave the slow one only the back.
+    let walls = r#"(footprint "R" (layer "F.Cu") (uuid "W") (at 20 15) (property "Reference" "W" (at 0 0) (layer "F.SilkS"))
+        (pad "1" smd rect (at 0 -7) (size 22 13.2) (layers "F.Cu") (net "GND") (uuid "W1")) (pad "2" smd rect (at 0 7) (size 22 13.2) (layers "F.Cu") (net "GND") (uuid "W2")))"#;
+    let mut b = board(r#""F.Cu" "B.Cu""#, &[hole("J1", 3.0), hole("J2", 37.0), fast("R1", 8.0), fast("R2", 32.0), walls.into()].concat());
+    routed(&b, &Wishes::default()).copper.add_to(&mut b).unwrap();
+    let of = |net: &str| b.tracks.iter().filter(|t| b.nets[t.net.0 as usize] == net).collect::<Vec<_>>();
+    let (fast, slow) = (of("SD_CLK"), of("SLOW"));
+    let (mut all, mut below) = (0, 0);
+    for t in fast {
+        let steps = (t.start.distance(t.end) / 1e5) as usize;
+        for i in 0..steps {
+            let at = t.start.vec() + (t.end.vec() - t.start.vec()).scaled(i as f64 / steps as f64);
+            all += 1;
+            below += slow.iter().any(|s| s.layer != t.layer && away(at, s.start.vec(), s.end.vec()) < 5e5) as usize;
+        }
+    }
+    assert!(below * 10 < all, "{below} of {all}");
+}
+
+/// How far a point is from a line.
+fn away(at: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let along = b - a;
+    let t = ((at - a).dot(along) / along.dot(along).max(1.0)).clamp(0.0, 1.0);
+    (at - a - along.scaled(t)).length()
 }

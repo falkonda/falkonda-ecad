@@ -72,18 +72,23 @@ designs from Altium, Eagle, EasyEDA, Allegro, OrCAD and PADS. [The whole list](d
 
 ## Measured, not promised
 
-We took the tracks off 41 boards from KiCad's demos and tests and let the autorouter lay them again: 12,088
-connections, all boards together in 19 minutes.
+We took the tracks off 44 boards from KiCad's demos and tests and let the autorouter lay them again: 12,065
+connections, all boards together in about 21 minutes on three processor cores.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/router-on-dark.svg">
-  <img src="docs/pictures/router-on-light.svg" alt="Connections left open: 381 as people laid them, 6 with Falkonda. Rule violations: 1,650 and 4. Track: 138.0 m and 110.5 m. Vias: 12,524 and 7,244.">
+  <img src="docs/pictures/router-on-light.svg" alt="Connections left open: 388 as people laid them, 6 with Falkonda. Rule violations: 1,666 and 4. Track: 138.6 m and 111.1 m. Vias: 12,505 and 7,278.">
 </picture>
 
 Some of these boards were never finished, and people add ground vias and even out lengths on purpose, so fewer is
 not always better. For 9 boards the rules were worked out from the old tracks. All 6 open connections are on one
 board whose own pads break its rules. [How it was measured](docs/notes/autorouter-tests.md)
 
+- **Another router on the same boards:** Freerouting 2.6, with up to 5 minutes for each board on one core, connected
+  everything on 12 of the 44; Falkonda did on 43, with three cores and at most 4 min 9 s.
+  [Details](docs/notes/autorouter-tests.md)
+- **Ground beside fast signals:** 806 of 7,485 mm have no copper beside them for the current to come back; as people
+  laid them, 1,314 of 9,271 mm.
 - **Design check:** 77 of KiCad's 78 kinds; about 562,000 findings on 471 boards are the same as KiCad's.
   [More](docs/notes/design-checks.md)
 - **Simulation:** 25 boards at rest within 0.14 % of ngspice. [More](docs/notes/board-simulation.md)

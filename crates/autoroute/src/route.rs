@@ -296,6 +296,75 @@ impl<'a> Router<'a> {
         self.improve_all(&nets);
     }
 
+    /// Moves tracks of others that cut the ground beside fast signals, where another way is not much longer:
+    /// the current of such a signal comes back right there. Crossing it the short way stays cheap.
+    fn keep_ground_whole(&mut self, nets: &[u32]) {
+        const AROUND: f64 = MM;
+        const PRICE: f32 = 3.0;
+        let task = self.task;
+        // A layer that is a plane is free of tracks anyway, and one whole plane is enough.
+        let last = task.layers.len() - 1;
+        let beside = |l: usize| [l.checked_sub(1), (l < last).then_some(l + 1)].into_iter().flatten();
+        let filled = |l: usize| task.planes.iter().filter(move |p| p.layers >> l & 1 == 1);
+        let looks: Vec<Vec<usize>> = (0..=last)
+            .map(|l| if beside(l).any(|b| task.prices[b] > 1.0) { Vec::new() } else { beside(l).filter(|&b| filled(b).next().is_some()).collect() })
+            .collect();
+        let fast: Vec<u32> = nets.iter().copied().filter(|&n| task.nets[n as usize].edge.is_some()).collect();
+        if fast.is_empty() || looks.iter().all(Vec::is_empty) || self.watch.is_stopped() {
+            return;
+        }
+        let others: Vec<u32> = nets.iter().copied().filter(|n| !fast.contains(n)).collect();
+        let plain = self.bias.clone();
+        let reach = (AROUND / self.maps.grid.step).ceil() as i64;
+        let (columns, rows) = (self.maps.grid.columns as i64, self.maps.grid.rows as i64);
+        for _ in 0..2 {
+            // The signals themselves first: rather where there is copper beside them.
+            const BARE: f32 = 1.0;
+            let mut has_copper: Vec<bool> = vec![false; plain.len()];
+            for net in self.nets().into_iter().filter(|&n| self.has_planes(n)) {
+                let Some(islands) = self.work(net, |_, own| self.islands(net, Some(own))) else { continue };
+                for (l, y, from, to) in islands.runs(&vec![true; islands.sizes.len()], [0, rows as usize]) {
+                    (from..to).for_each(|x| has_copper[self.maps.history_at(l, x, y)] = true);
+                }
+            }
+            let mut bare = plain.clone();
+            for (l, looks) in looks.iter().enumerate().filter(|l| !beside(l.0).any(|b| task.prices[b] > 1.0)) {
+                let block = |i: usize| self.maps.history_at(i, 0, 0);
+                for k in 0..block(1) {
+                    if !looks.iter().any(|&b| has_copper[block(b) + k]) {
+                        bare[block(l) + k] += BARE;
+                    }
+                }
+            }
+            self.maps.set_history(&bare);
+            self.price_again();
+            self.improve(&fast);
+            self.mend(nets);
+            let mut dear = plain.clone();
+            for w in fast.iter().flat_map(|&n| &self.routes[n as usize].wires) {
+                for &node in &w.nodes {
+                    let ((x, y), at) = (self.place(node), self.maps.grid.point(node as usize % self.maps.grid.sheet));
+                    for &l in looks[self.layer(node)].iter().filter(|&&l| filled(l).any(|p| p.outline.contains(at))) {
+                        for (dx, dy) in (-reach..=reach).flat_map(|dy| (-reach..=reach).map(move |dx| (dx, dy))) {
+                            let (x, y) = (x as i64 + dx, y as i64 + dy);
+                            if dx * dx + dy * dy <= reach * reach && (0..columns).contains(&x) && (0..rows).contains(&y) {
+                                let i = self.maps.history_at(l, x as usize, y as usize);
+                                dear[i] = dear[i].max(PRICE);
+                            }
+                        }
+                    }
+                }
+            }
+            self.maps.set_history(&dear);
+            self.bias = dear;
+            self.price_again();
+            let before = self.cost();
+            self.improve(&others);
+            self.mend(nets);
+            self.say(|| format!("ground kept whole: {before:.0} to {:.0}, {:.0} mm", self.cost(), self.length()));
+        }
+    }
+
     fn improve_all(&mut self, nets: &[u32]) {
         // What all tries did not find is not found after this either, but with another order it often is.
         if self.effort.is_repeated.load(Relaxed) && self.missing() > self.hopeless() {
@@ -315,6 +384,7 @@ impl<'a> Router<'a> {
                 break;
             }
         }
+        self.keep_ground_whole(nets);
         self.rescue(nets);
     }
 
@@ -539,8 +609,12 @@ impl<'a> Router<'a> {
     /// What steps cost for a net that some layers are better for than others.
     pub(crate) fn own_costs(&self, net: u32) -> Option<Costs> {
         let dear = &self.task.nets[net as usize].dear;
-        let layers = self.costs.layers.iter().zip(dear).map(|(costs, times)| costs.map(|c| c * times)).collect();
-        (!dear.is_empty()).then(|| Costs { layers, ..self.costs })
+        /// A step where a fast signal has no plane beside it.
+        const ALONE: f32 = 2.0;
+        let alone = self.task.nets[net as usize].alone;
+        let times = |l: usize| dear.get(l).copied().unwrap_or(if alone >> l & 1 == 1 { ALONE } else { 1.0 });
+        let layers = self.costs.layers.iter().enumerate().map(|(l, costs)| costs.map(|c| c * times(l))).collect();
+        (!dear.is_empty() || alone != 0).then(|| Costs { layers, ..self.costs })
     }
 
     /// Finds what the wires cost with the current costs.
