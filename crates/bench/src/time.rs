@@ -542,11 +542,14 @@ impl Bench<'_> {
                 }
                 // Chips that switch a supply on do so slowly.
                 Does::Switch { ohms } if self.is_slow(e) => {
+                    let most = self.gated.iter().find(|g| g.element == i).and_then(|g| g.most);
                     let _ = writeln!(
                         out,
                         "Bs{i} 0 s{i} I=1e-6*min(1,50*max(0,tanh(5*(v({a})-1)))-50*v(s{i}))/{:e}\n\
-                         Cs{i} s{i} 0 1u\nB{i} {a} {b} I=max(0,v({a})*v(s{i})-v({b}))/{ohms}",
+                         Cs{i} s{i} 0 1u\nB{i} {a} {b} I={}max(0,v({a})*v(s{i})-v({b}))/{ohms}{}",
                         START[0] / 2.0,
+                        most.map_or(String::new(), |amps| format!("min({amps:e},")),
+                        if most.is_some() { ")" } else { "" },
                         a = n[0],
                         b = n[1]
                     );
@@ -585,7 +588,7 @@ impl Bench<'_> {
 
     /// Whether an element is a chip that switches a supply on.
     fn is_slow(&self, e: &Element) -> bool {
-        e.part != NOBODY && self.view().part_kind(e.part) == Kind::Regulator
+        e.part != NOBODY && matches!(self.view().part_kind(e.part), Kind::Regulator | Kind::Transistor)
     }
 
     pub(crate) fn volts_of(&self, state: &State, end: End) -> f64 {

@@ -71,7 +71,7 @@ pub use live::{
     is_program, programs_near, Lack, Program, Python, Script, is_python, program_changed,
 };
 pub use noise::{ABOVE, Hum, Noise, Quiet, Ripple};
-pub use note::{During, Note};
+pub use note::{During, Note, degrees};
 pub use pins::pins;
 pub use report::{Fed, Hot, Rail, Report, Runs, all_pins, filled};
 pub use made::By;
@@ -179,6 +179,7 @@ pub struct Bench<'a> {
     /// Parts whose heat is told, with their watts normally and at most.
     pub heat: Vec<(u32, f64, f64)>,
     sets: Vec<spread::Set>,
+    gated: Vec<drive::Gated>,
     rails: Rails,
 }
 
@@ -192,7 +193,7 @@ impl<'a> Bench<'a> {
         let view = View { board, roles, intent };
         let plain = Stand { grade: Grade::Value, says: String::new() };
         let parts = vec![plain; roles.parts.len()];
-        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new(), heat: Vec::new(), sets: Vec::new(), is_loose: false };
+        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new(), heat: Vec::new(), sets: Vec::new(), gated: Vec::new(), leads: Vec::new(), is_loose: false };
         let count = roles.parts.len() as u32;
         // Modules with a processor are plugged into connectors.
         let is_chip = |part: u32| match view.part_kind(part) {
@@ -216,6 +217,7 @@ impl<'a> Bench<'a> {
         }
         b.join_batteries();
         b.lead_as_diodes();
+        b.lead_as_switches();
         for &(net, amps) in &settings.loads {
             let does = Does::Load { normal: amps, most: amps, volts: 1.0 };
             b.add(input::NOBODY, does, [End::Net(net), End::Ground]);
@@ -225,6 +227,9 @@ impl<'a> Bench<'a> {
         for part in 0..count {
             let is_regulator = view.part_kind(part) == Kind::Regulator;
             if !is_regulator && !is_chip(part) || view.is_absent(part) || view.ready(part).is_some() {
+                continue;
+            }
+            if b.leads.contains(&part) {
                 continue;
             }
             let found = feed::outputs(&view, &rails, part);
@@ -249,6 +254,7 @@ impl<'a> Bench<'a> {
             }
             loop {
                 let before = waiting.len();
+                b.learn_gated(&mut rails);
                 waiting = b.regulators(&mut rails, waiting, &mut conflicts, guess);
                 if waiting.len() == before {
                     break;
@@ -276,7 +282,7 @@ impl<'a> Bench<'a> {
                 *volts = (above - at(e.ends[1]).unwrap_or(0.0)).abs().max(0.5);
             }
         }
-        let Builder { elements, parts, off, heat, sets, .. } = b;
+        let Builder { elements, parts, off, heat, sets, gated, .. } = b;
         Bench {
             board,
             roles,
@@ -291,6 +297,7 @@ impl<'a> Bench<'a> {
             switched,
             heat,
             sets,
+            gated,
             rails,
         }
     }

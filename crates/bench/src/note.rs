@@ -372,10 +372,12 @@ impl Bench<'_> {
         let by = own.max_by(|&a, &b| self.celsius(most, a).total_cmp(&self.celsius(most, b)))?;
         let air = if self.wind > 0.0 { "" } else { ", without moving air or a heat sink" };
         let text = format!(
-            "The board itself gets up to {hottest:.0} °C when all chips take their most without \
-             pause{air}. {} is the warmest, from {}.",
+            "The board itself gets {} warm when all chips take their most without \
+             pause{air}. {} is the warmest, from {}{}.",
+            degrees(hottest),
             self.view().name(by),
-            watts(most.watts[by as usize])
+            watts(most.watts[by as usize]),
+            burns(hottest, &self.parts[by as usize].says)
         );
         (hottest > HOT_BOARD).then_some(Note {
             part: Some(by),
@@ -466,8 +468,10 @@ impl Bench<'_> {
                     && self.parts[part as usize].grade != Grade::Guess
                 {
                     let text = format!(
-                        "{name} gets about {celsius:.0} °C warm, from {}",
-                        self::watts(watts)
+                        "{name} gets {} warm, from {}{}",
+                        degrees(celsius),
+                        self::watts(watts),
+                        burns(celsius, &self.parts[part as usize].says)
                     );
                     add(Some(part), None, text);
                 }
@@ -564,9 +568,10 @@ impl Bench<'_> {
             let celsius = self.celsius(state, part);
             if celsius > HOT {
                 let text = format!(
-                    "{} would get about {celsius:.0} °C warm while it charges, from {}. Most chargers \
+                    "{} would get {} warm while it charges, from {}. Most chargers \
                      then charge slower instead.",
                     view.name(part),
+                    degrees(celsius),
                     self::watts(state.watts[part as usize])
                 );
                 out.push(Note { part: Some(part), net: None, during: None, is_bad: false, text });
@@ -580,6 +585,24 @@ impl Bench<'_> {
 }
 
 /// `35 mW`, `1.2 W`.
+/// Solder melts at 220 °C, and no chip works at more than this. What is calculated beyond says that
+/// something burns or is taken for the wrong thing, but not how hot it gets.
+const REAL: f64 = 300.0;
+
+/// How warm something gets, in words.
+pub fn degrees(celsius: f64) -> String {
+    if celsius > REAL { format!("over {REAL} °C") } else { format!("about {celsius:.0} °C") }
+}
+
+/// What to say about a part that would get warmer than anything can.
+fn burns(celsius: f64, says: &str) -> String {
+    if celsius <= REAL {
+        return String::new();
+    }
+    let model = if says.is_empty() { String::new() } else { format!(" ({says})") };
+    format!(". Nothing gets that hot: either it burns, or it is taken for something that it isn't{model}")
+}
+
 pub(crate) fn watts(watts: f64) -> String {
     amps(watts).replace('A', "W")
 }

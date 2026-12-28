@@ -230,7 +230,8 @@ fn course_of(report: &Report, net: NetId) -> Option<(&Story, &Course)> {
 }
 
 fn degrees(celsius: f64) -> String {
-    format!("{celsius:.0} °C")
+    // Beyond what is real, the number says nothing.
+    ecad_bench::degrees(celsius).replace("about ", "").replace("over ", "> ")
 }
 
 fn on_scale(celsius: f64, (low, high): (f64, f64)) -> Color {

@@ -340,7 +340,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
             part(h.part),
             watts(h.normal),
             format!("at most {}", watts(h.most)),
-            format!("up to about {:.0} °C", h.celsius),
+            ecad_bench::degrees(h.celsius),
         ]
     }).collect();
     table(&rows);
@@ -348,7 +348,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
     if let Some(((at, celsius), layer)) = warmest.into_iter().flatten().max_by(|a, b| a.0.1.total_cmp(&b.0.1)) {
         let mm = |v: i32| three(f64::from(v) * 1e-6);
         println!(
-            "  The board itself gets up to {celsius:.0} °C, at {}, {} on {}, from {} in all.",
+            "  The board itself gets {} warm, at {}, {} on {}, from {} in all.", ecad_bench::degrees(celsius),
             mm(at.x), mm(at.y), layer.name(), watts(warmth.watts)
         );
     }

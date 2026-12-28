@@ -485,7 +485,7 @@ impl Bench<'_> {
                 steps.push(Step { act: Act::Volts, title, text, net: Some(net), tips: reach.tips(net), range: Some((low, high)), wrong, parts: Vec::new() });
             }
             let hot: Vec<_> = self.hot(runs).into_iter().filter(|h| h.celsius > WARM).take(6).collect();
-            let list: Vec<String> = hot.iter().map(|h| format!("{} up to {:.0} °C", view.name(h.part), h.celsius)).collect();
+            let list: Vec<String> = hot.iter().map(|h| format!("{} {}", view.name(h.part), crate::degrees(h.celsius))).collect();
             let text = match list.is_empty() {
                 true => "Let it run for five minutes. No part should get more than warm: you can keep a finger on 50 °C for some seconds.".to_owned(),
                 false => format!("Let it run for five minutes. With all at their most, these may get warm inside: {}. Hold your hand a bit above first, or use a thermal camera.", list.join(", ")),
