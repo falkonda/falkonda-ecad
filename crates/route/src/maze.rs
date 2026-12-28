@@ -7,15 +7,16 @@
 use crate::chain::Chain;
 use crate::dir::{CornerMode, Dir, Turn, is_one_of};
 use crate::guide::{Guide, Squares};
-use crate::item::Item;
+use crate::item::{Item, Kinds};
 use crate::line::Line;
 use crate::seg::distance_sq;
-use crate::world::{NodeId, Search, World};
+use crate::world::{Filter, ItemId, NodeId, Search, World};
 use ecad_geom::{Nm, Pt, Rect, pt};
 use ecad_poly::Segment;
 use rayon::prelude::*;
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
+use std::sync::Arc;
 
 /// Where a way may start or end.
 #[derive(Clone, Copy, Debug)]
@@ -33,6 +34,8 @@ pub struct Path {
     /// None if it gets to none of them.
     pub end: Option<usize>,
     pub chain: Chain,
+    /// With all that made places more expensive.
+    pub cost: u32,
 }
 
 /// The ways between places next to each other are smooth: they turn by 45 degrees at most.
@@ -74,6 +77,9 @@ pub struct Maze<'a> {
     /// How many steps it goes straight on after a turn, level and diagonal.
     runs: [i32; 2],
 }
+
+/// The places that things cover, with the distance that is kept from them.
+pub type Known = HashMap<(ItemId, Nm), Arc<Vec<u32>>>;
 
 /// The ways from ports to the grid, on both sides.
 pub struct Links {
@@ -169,6 +175,37 @@ impl<'a> Maze<'a> {
         places: impl Iterator<Item = Pt>,
         fineness: Fineness,
     ) -> Maze<'a> {
+        let mut maze = Maze::around(world, node, search, line, places, fineness, 2);
+        maze.blocked = vec![false; maze.size()];
+        maze.block();
+        maze
+    }
+
+    /// The same with no more room around the places than the margin, and without marking what is in
+    /// the way.
+    pub fn close_around(
+        world: &'a World<'a>,
+        node: NodeId,
+        search: Search<'a>,
+        line: &'a Line,
+        places: impl Iterator<Item = Pt>,
+        fineness: Fineness,
+    ) -> Maze<'a> {
+        let mut maze = Maze::around(world, node, search, line, places, fineness, Nm::MAX);
+        maze.blocked = vec![false; maze.size()];
+        maze
+    }
+
+    /// The room around the places is at least their size divided by `part`.
+    fn around(
+        world: &'a World<'a>,
+        node: NodeId,
+        search: Search<'a>,
+        line: &'a Line,
+        places: impl Iterator<Item = Pt>,
+        fineness: Fineness,
+        part: Nm,
+    ) -> Maze<'a> {
         let run = fineness.run;
         let mut places = places.peekable();
         let first = places.peek().copied().unwrap_or(pt(0, 0));
@@ -177,13 +214,13 @@ impl<'a> Maze<'a> {
             max: pt(r.max.x.max(p.x), r.max.y.max(p.y)),
         });
         let size = area.max - area.min;
-        let margin = (size.x.max(size.y) / 2).max(fineness.margin);
+        let margin = (size.x.max(size.y) / part).max(fineness.margin);
         let size = pt(size.x + 2 * margin, size.y + 2 * margin);
         let step = fineness.finest.max(size.x.max(size.y) / fineness.most).max(1);
         // The first place is on the grid, so that narrow ways straight ahead are not missed.
         let before = |from: Nm, first: Nm| first - (first - from + margin) / step * step;
         let origin = pt(before(area.min.x, first.x), before(area.min.y, first.y));
-        let mut maze = Maze {
+        Maze {
             world,
             node,
             search,
@@ -196,14 +233,43 @@ impl<'a> Maze<'a> {
             extra: Vec::new(),
             second: Vec::new(),
             runs: [run / step + 1, run * 10 / 14 / step + 1],
-        };
-        maze.blocked = vec![false; (maze.across * maze.down) as usize];
-        maze.block();
-        maze
+        }
     }
 
     /// Marks all places where the line can't be.
     fn block(&mut self) {
+        let mut known = HashMap::new();
+        for (cells, _) in self.in_way(self.search, &|_| false, &mut known) {
+            cells.iter().for_each(|&c| self.blocked[c as usize] = true);
+        }
+    }
+
+    /// Marks the places where the line can't be, and gives a price to those where something is that
+    /// is `loose`. `counts` tells what is looked at, and `known` keeps what each thing covers, for lines of the same width on this grid.
+    pub fn block_or_price(
+        &mut self,
+        counts: Filter<'_>,
+        loose: &dyn Fn(ItemId) -> bool,
+        price: u32,
+        known: &mut Known,
+    ) -> Vec<u32> {
+        let search = Search { filter: Some(counts), ..Search::any(Kinds::ANY) };
+        let mut prices = vec![0; self.size()];
+        for (cells, is_loose) in self.in_way(search, loose, known) {
+            for &c in cells.iter() {
+                if is_loose { prices[c as usize] = price } else { self.blocked[c as usize] = true }
+            }
+        }
+        prices
+    }
+
+    /// The places that each thing in the way covers.
+    fn in_way(
+        &self,
+        search: Search<'_>,
+        loose: &dyn Fn(ItemId) -> bool,
+        known: &mut Known,
+    ) -> Vec<(Arc<Vec<u32>>, bool)> {
         let to = self.place((self.across * self.down - 1) as usize);
         let middle = self.origin.y + (to.y - self.origin.y) / 2;
         let row = Segment { a: pt(self.origin.x, middle), b: pt(to.x, middle) };
@@ -211,8 +277,15 @@ impl<'a> Maze<'a> {
         let all = Item::segment(row, to.y - self.origin.y, self.line.net, layer);
         // Between two places, a line gets nearer to a corner than at the places.
         let extra = self.step * 3 / 10 + 1;
-        let search = Search { limit: None, ..self.search };
+        let search = Search { limit: None, ..search };
+        let mut out = Vec::new();
         for hit in self.world.hits(self.node, &(&all).into(), &search) {
+            let is_loose = loose(hit.item);
+            if let Some(cells) = known.get(&(hit.item, hit.clearance)) {
+                out.push((cells.clone(), is_loose));
+                continue;
+            }
+            let mut cells = Vec::new();
             let hull = self.world.hull(hit.item, hit.clearance + extra, self.line.width, layer);
             let r = hull.bounds();
             let cell = |v: Nm, from: Nm, count: i32| ((v - from) / self.step).clamp(0, count - 1);
@@ -223,16 +296,43 @@ impl<'a> Maze<'a> {
             {
                 for x in columns.clone() {
                     let i = (y * self.across + x) as usize;
-                    self.blocked[i] = self.blocked[i] || hull.contains(self.place(i));
+                    if hull.contains(self.place(i)) {
+                        cells.push(i as u32);
+                    }
                 }
             }
+            let cells = Arc::new(cells);
+            known.insert((hit.item, hit.clearance), cells.clone());
+            out.push((cells, is_loose));
         }
+        out
     }
 
     /// Makes places cost more, one number for each. The largest number closes them.
     pub fn set_extra(&mut self, extra: &[u32]) {
         self.extra.clear();
         self.extra.extend_from_slice(extra);
+    }
+
+    /// The places of the grid nearest to a track, in order.
+    pub fn beside(&self, side: &Segment) -> Vec<usize> {
+        let by = side.b - side.a;
+        let steps = (by.x.abs().max(by.y.abs()) / self.step).max(1);
+        let cells = (0..=steps).filter_map(|i| {
+            let part = |v: Nm| (v as i64 * i as i64 / steps as i64) as Nm;
+            let p = side.a + pt(part(by.x), part(by.y)) - self.origin;
+            let near = |v: Nm| (v + self.step / 2).div_euclid(self.step);
+            self.cell(near(p.x), near(p.y))
+        });
+        let mut cells: Vec<usize> = cells.collect();
+        cells.dedup();
+        cells
+    }
+
+    /// As [`Maze::find_between`], where each start costs so much more. Only ways that cost no more
+    /// than `most`.
+    pub fn find_from(&self, links: &Links, more: &[u32], to: Pt, most: u32) -> Option<Path> {
+        self.find_with(links, to, &self.extra, &links.left, more, most)
     }
 
     /// Keeps ways near to what a person has drawn.
@@ -246,7 +346,7 @@ impl<'a> Maze<'a> {
     }
 
     pub fn size(&self) -> usize {
-        self.blocked.len()
+        (self.across * self.down) as usize
     }
 
     pub fn step(&self) -> Nm {
@@ -314,6 +414,15 @@ impl<'a> Maze<'a> {
         self.world.line_hit(self.node, &self.line.along(chain.clone()), &self.search).is_none()
     }
 
+    /// Whether nothing at all is near a short line, which is quick to tell.
+    fn is_open(&self, chain: &Chain) -> bool {
+        let r = chain.bounds();
+        let cell = |v: Nm, from: Nm| (v - from).div_euclid(self.step);
+        let columns = cell(r.min.x, self.origin.x)..=cell(r.max.x, self.origin.x) + 1;
+        (cell(r.min.y, self.origin.y)..=cell(r.max.y, self.origin.y) + 1)
+            .all(|y| columns.clone().all(|x| self.cell(x, y).is_some_and(|c| !self.blocked[c])))
+    }
+
     /// The short ways from a port to the grid.
     fn links(&self, port: usize, from: &Port, turn_cost: i64, out: &mut Vec<Link>) {
         let near = from.at - self.origin;
@@ -341,7 +450,7 @@ impl<'a> Maze<'a> {
                 });
                 // It goes on as it started, so turns don't follow each other too closely.
                 let goes_on = !from.dir.is_some() || dir == from.dir;
-                if !is_smooth || !goes_on || (chain.sides() > 0 && !self.is_free(&chain)) {
+                if !is_smooth || !goes_on || (chain.sides() > 0 && !self.is_open(&chain) && !self.is_free(&chain)) {
                     continue;
                 }
                 let cost = (from.cost + chain.length() + turns * turn_cost) as u32;
@@ -372,6 +481,11 @@ impl<'a> Maze<'a> {
     /// for each of the mazes from its starts to its ends. None if there is no way at all for one.
     /// `extra` is what each place always costs more, if not empty.
     pub fn prepare(mazes: &[Maze], ports: &[[Vec<Port>; 2]], extra: &[u32]) -> Option<Vec<Links>> {
+        Maze::prepare_each(mazes, ports, extra).into_iter().collect()
+    }
+
+    /// The same with None for those that have no way.
+    pub fn prepare_each(mazes: &[Maze], ports: &[[Vec<Port>; 2]], extra: &[u32]) -> Vec<Option<Links>> {
         let links = mazes.iter().zip(ports).map(|(m, [from, into])| m.links_between(from, into));
         let all: Vec<(Room, Links)> = mazes.iter().map(Maze::room).zip(links).collect();
         let whole = all.into_par_iter().map(|(room, mut links)| {
@@ -388,16 +502,16 @@ impl<'a> Maze<'a> {
     /// As [`Maze::find`], but between places that were prepared.
     pub fn find_between(&self, links: &Links, to: Pt) -> Option<Path> {
         if self.second.is_empty() {
-            return self.find_with(links, to, &self.extra, &links.left);
+            return self.find_with(links, to, &self.extra, &links.left, &[], u32::MAX);
         }
         // Along a drawn line there is a way to the end or none.
         [&self.extra, &self.second].into_iter().find_map(|extra| {
             let left = self.room().left_to_end(links, extra)?;
-            self.find_with(links, to, extra, &left).filter(|path| path.end.is_some())
+            self.find_with(links, to, extra, &left, &[], u32::MAX).filter(|path| path.end.is_some())
         })
     }
 
-    fn find_with(&self, links: &Links, to: Pt, extra: &[u32], known: &[u32]) -> Option<Path> {
+    fn find_with(&self, links: &Links, to: Pt, extra: &[u32], known: &[u32], more: &[u32], most: u32) -> Option<Path> {
         let turn_cost = self.turn_cost();
         let Links { from, into, is_near_end, .. } = links;
 
@@ -418,11 +532,11 @@ impl<'a> Maze<'a> {
             // The diagonal is a little shorter than it is, so this is never too long.
             (x.max(y) + x.min(y) * 41 / 100) as u32
         };
-        let mut flood = Flood::new(self, from, &left, extra);
+        let mut flood = Flood::new(self, from, &left, extra, more);
         let mut nearest: Option<(i64, usize)> = None;
         let mut found: Option<(u32, usize, usize)> = None;
         while let Some((sum, cost, state)) = flood.next() {
-            if found.is_some_and(|f| f.0 <= sum) {
+            if sum > most || found.is_some_and(|f| f.0 <= sum) {
                 break;
             }
             let (cell, dir) = (state / DIRS, state % DIRS);
@@ -460,7 +574,7 @@ impl<'a> Maze<'a> {
             chain.append(&last.chain.reversed());
         }
         chain.simplify(0);
-        Some(Path { start, end: last.map(|l| l.port), chain })
+        Some(Path { start, end: last.map(|l| l.port), chain, cost: found.map_or(u32::MAX, |f| f.0) })
     }
 
     /// Whether the line can be at a place and go straight on for a while.
@@ -486,7 +600,7 @@ impl<'a> Maze<'a> {
     pub fn exits(&self, starts: &[Port], wide: &Maze, run: Nm) -> Vec<Path> {
         const LONGER: u32 = 3;
         let from = self.links_from(starts);
-        let mut flood = Flood::new(self, &from, &|_| 0, &self.extra);
+        let mut flood = Flood::new(self, &from, &|_| 0, &self.extra, &[]);
         let mut found = Vec::new();
         let mut is_known = [false; DIRS];
         let mut most = u32::MAX;
@@ -497,7 +611,7 @@ impl<'a> Maze<'a> {
                 most = most.min(cost.saturating_mul(LONGER));
                 let (start, mut chain) = flood.way_to(state);
                 chain.simplify(0);
-                found.push(Path { start, end: None, chain });
+                found.push(Path { start, end: None, chain, cost });
             }
             flood.go_on(cost, state);
         }
@@ -537,14 +651,16 @@ impl<'a> Flood<'a> {
         from: &'a [Link],
         left: &'a dyn Fn(usize) -> u32,
         extra: &'a [u32],
+        more: &[u32],
     ) -> Flood<'a> {
         let count = maze.blocked.len() * DIRS;
         let (best, before) = (vec![u32::MAX; count], vec![NOWHERE; count]);
         let mut flood = Flood { maze, from, left, extra, best, before, open: BinaryHeap::new() };
         for (i, link) in from.iter().enumerate() {
+            let cost = link.cost.saturating_add(more.get(link.port).copied().unwrap_or(0));
             // A port right on the grid may have no direction yet.
             for dir in (0..DIRS).filter(|&d| link.dir.number().is_none_or(|own| own == d)) {
-                flood.offer(link.cell * DIRS + dir, link.cost, (count + i) as u32);
+                flood.offer(link.cell * DIRS + dir, cost, (count + i) as u32);
             }
         }
         flood
@@ -624,7 +740,7 @@ fn chain_is_straight(a: Pt, b: Pt) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::item::{Kinds, Layers, Net, Thing};
+    use crate::item::{Layers, Net, Thing};
     use crate::world::{ROOT, Rules};
     use ecad_shape::Shape;
 

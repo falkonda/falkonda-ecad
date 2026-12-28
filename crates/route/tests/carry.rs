@@ -139,3 +139,54 @@ fn new_tracks_are_as_wide_as_the_old_ones() {
     });
     assert_eq!(wrong.count(), 0);
 }
+
+/// J2 with a row of so many pads, which is part 2, and tracks straight on to the same row at J1.
+fn bus(count: i32) -> Board {
+    let row = |name: &str, x: i32| {
+        let pad = |i: i32| {
+            let y = f64::from(i) / 2.0;
+            format!(r#"(pad "{i}" smd rect (at 0 {y}) (size 1.2 0.3) (layers "F.Cu") (net "D{i}") (uuid "p{name}{i}"))"#)
+        };
+        let pads: String = (0..count).map(pad).collect();
+        format!(
+            r#"(footprint "P" (layer "F.Cu") (uuid "f{name}") (at {x} 10)
+  (property "Reference" "{name}" (at 0 0) (layer "F.SilkS") (uuid "r{name}")) {pads})"#
+        )
+    };
+    let track = |i: i32| {
+        let y = 10.0 + f64::from(i) / 2.0;
+        format!(r#"(segment (start 10 {y}) (end 30 {y}) (width 0.2) (layer "F.Cu") (net "D{i}") (uuid "s{i}"))"#)
+    };
+    let tracks: String = (0..count).map(track).collect();
+    let text = format!(
+        r#"(kicad_pcb (version 20260710) (generator "x")
+(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user) (5 "F.SilkS" user))
+(gr_rect (start 0 0) (end 60 50) (stroke (width 0.1) (type solid)) (fill none) (layer "Edge.Cuts") (uuid "d"))
+{} (footprint "N" (layer "F.Cu") (uuid "n") (at 55 5)) {} {tracks})"#,
+        row("J1", 10),
+        row("J2", 30)
+    );
+    Board::parse(&text).unwrap()
+}
+
+#[test]
+fn a_bus_stays_a_bus() {
+    const COUNT: usize = 20;
+    let board = bus(COUNT as i32);
+    for by in [pt(0, 9 * MM), pt(-3 * MM, -4 * MM), pt(5 * MM, 6_300_000)] {
+        let m = moved(&board, by);
+        assert!(m.is_ok, "{by:?}: {} open, {} in the way", m.open, m.clashes);
+        let new = after(&board, &m.changes, by);
+        if let Ok(dir) = std::env::var("ROUTE_SAVE") {
+            std::fs::write(format!("{dir}/bus-{}.kicad_pcb", by.y), new.doc.write(Default::default())).unwrap();
+        }
+        assert_eq!(faults(&new), Vec::<String>::new(), "{by:?}");
+        assert_eq!(new.vias.len(), 0, "{by:?}");
+        // One slope each, and perhaps a small step at a pad.
+        assert!(new.tracks.len() <= 4 * COUNT, "{by:?}: {} tracks", new.tracks.len());
+        let long: f64 = new.tracks.iter().map(|t| t.start.distance(t.end)).sum::<f64>() / COUNT as f64;
+        let (x, y) = (f64::from(20 * MM + by.x), f64::from(by.y.abs()));
+        let best = x + y * (2f64.sqrt() - 1.0);
+        assert!(long < 1.03 * best, "{by:?}: {long} on average, {best} would do");
+    }
+}

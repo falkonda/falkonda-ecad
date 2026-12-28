@@ -122,6 +122,7 @@ fn number(name: &str, or: usize) -> usize {
 /// far at most in tenths of a millimetre, `ROUTE_TURN` turns every part by 90 degrees too,
 /// `ROUTE_FLIP` puts it on the other side, `ROUTE_AROUND` turns pushing off, `ROUTE_TALK` lists the
 /// faults, `ROUTE_ONLY=n` repeats one move, `ROUTE_SAVE=dir` saves the boards before and after,
+/// `ROUTE_PADS` takes only parts with at least so many joined pads,
 /// `ROUTE_PATIENCE` is how many milliseconds a move may take, and `ROUTE_AGAIN` joins again what
 /// the areas do not reach any more once they are filled.
 #[test]
@@ -135,6 +136,7 @@ fn parts_take_their_tracks_along() {
     let patience = Duration::from_millis(number("ROUTE_PATIENCE", 500) as u64);
     let mut times: Vec<Duration> = Vec::new();
     let mut more = 0.0;
+    let (mut open_ends, mut vias) = (0, 0);
     let mut all = [0usize; 8];
     for file in files.lines().filter(|l| !l.is_empty()) {
         let board = Board::open(std::path::Path::new(file)).unwrap();
@@ -145,11 +147,21 @@ fn parts_take_their_tracks_along() {
         let mut sums = [0usize; 8];
         let settings = Settings { mode, ..Settings::default() };
         let mut router = Router::new(rules.on(&board, &places), settings);
-        for _ in 0..moves * 10 {
+        // Parts with many pads are few, so each of them has its turns.
+        let least = number("ROUTE_PADS", 1);
+        let joined = |part: usize| {
+            let is_joined = |p: Pt| board.tracks.iter().any(|t| t.start == p || t.end == p);
+            board.footprints[part].pads.iter().filter(|p| is_joined(p.position)).count()
+        };
+        let big: Vec<usize> = (0..board.footprints.len()).filter(|&i| least > 1 && joined(i) >= least).collect();
+        for turn in 0..moves.max(big.len()) * 10 {
             if sums[0] == moves || board.footprints.is_empty() {
                 break;
             }
-            let part = dice.below(board.footprints.len());
+            let part = match big.len() {
+                0 => dice.below(board.footprints.len()),
+                many => big[turn % many],
+            };
             let f = &board.footprints[part];
             let mut some = || (dice.below(2 * far + 1) as i32 - far as i32) * 100_000;
             let by = pt(some(), some());
@@ -157,7 +169,7 @@ fn parts_take_their_tracks_along() {
             let pose = Pose { about: f.transform.translate, is_flipped: is_set("ROUTE_FLIP"), turn, by };
             let is_joined = |p: Pt| board.tracks.iter().any(|t| t.start == p || t.end == p);
             let joined = f.pads.iter().filter(|p| is_joined(p.position)).count();
-            if f.locked || joined == 0 || pose.is_start() || !has_room(&board, part, &pose) {
+            if f.locked || joined < least || pose.is_start() || !has_room(&board, part, &pose) {
                 continue;
             }
             sums[0] += 1;
@@ -170,6 +182,7 @@ fn parts_take_their_tracks_along() {
             let time = clock.elapsed();
             times.push(time);
             let open = router.open_ends().len();
+            open_ends += open;
             let clashes = router.clashes().len();
             let changes = router.changes();
             router.cancel();
@@ -194,6 +207,8 @@ fn parts_take_their_tracks_along() {
                 _ => 0.0,
             };
             more += changes.shown().map(long).sum::<f64>() - changes.hidden().map(old).sum::<f64>();
+            vias += changes.shown().filter(|c| matches!(c, Copper::Via(_))).count() as i64;
+            vias -= changes.hidden().filter(|p| matches!(p, Place::Via(_))).count() as i64;
             let mut new = board.clone();
             let node = f.node;
             new.edit("Move", |e| {
@@ -250,7 +265,7 @@ fn parts_take_their_tracks_along() {
     if let Some(last) = times.len().checked_sub(1) {
         let part = |part: usize| times[last * part / 100];
         println!("half {:.1?}, 90% {:.1?}, slowest {:.1?}", part(50), part(90), part(100));
-        println!("copper: {more:.1} mm more, with 2.5 mm for a via");
+        println!("copper: {more:.1} mm more, with 2.5 mm for a via; {vias} vias more; {open_ends} open ends");
     }
 }
 

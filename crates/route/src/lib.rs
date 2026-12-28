@@ -19,6 +19,7 @@ mod fan;
 mod gates;
 mod guide;
 mod hash;
+mod herd;
 mod hull;
 mod index;
 mod item;
