@@ -20,7 +20,8 @@ const SMALL_CARD: &str = "ECAD_SMALL_CARD";
 pub fn run(file: Option<PathBuf>, looks_only: bool) -> Result<(), window::Error> {
     let look = looks_only.then(|| OsString::from("--look"));
     let args: Vec<OsString> = look.into_iter().chain(file.clone().map(PathBuf::into)).collect();
-    watch(&args).unwrap_or_else(|| window::run(file, looks_only))
+    let end = watch(&args).unwrap_or_else(|| window::run(file, looks_only));
+    crate::newer::settle(ecad_renew::installed().as_ref(), end, &args)
 }
 
 /// Starts this program again with these arguments and watches over it, for any program with this
@@ -59,9 +60,19 @@ pub(crate) fn note(text: &str) {
     }
 }
 
+/// Where this program is. If a new version has taken its place, that one.
+fn own_program() -> std::io::Result<PathBuf> {
+    let own = std::env::current_exe()?;
+    let name = own.to_string_lossy();
+    Ok(match name.strip_suffix(" (deleted)") {
+        Some(path) if !own.exists() => path.into(),
+        _ => own,
+    })
+}
+
 /// Another window is not part of this one: it is watched by itself.
 pub(crate) fn another() -> std::io::Result<Command> {
-    let mut call = Command::new(std::env::current_exe()?);
+    let mut call = Command::new(own_program()?);
     call.env_remove(SHOWN);
     Ok(call)
 }
@@ -98,7 +109,7 @@ fn watched(folder: &Path, args: &[OsString]) -> Result<(), window::Error> {
     let mut result = Ok(());
     for way in ways() {
         let _ = std::fs::remove_file(&seen);
-        let mut call = Command::new(std::env::current_exe()?);
+        let mut call = Command::new(own_program()?);
         call.args(args).env(SHOWN, &seen).stderr(File::create(&log)?);
         call.envs(way.set.map(|name| (name, way.value)));
         for name in way.without {
@@ -146,6 +157,17 @@ fn last_lines(text: &str) -> String {
     lines[lines.len().saturating_sub(12)..].join("\n")
 }
 
+/// Writes down what went wrong, to pass it on. Gives the text, and the file if it could be made.
+pub(crate) fn keep(problem: &str) -> (String, Option<PathBuf>) {
+    let file = own_file("problem.txt", "XDG_STATE_HOME", ".local/state");
+    let text = format!("{}\n\n{}", problem.trim_end(), computer());
+    let kept = file.filter(|f| {
+        f.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+            && std::fs::write(f, &text).is_ok()
+    });
+    (text, kept)
+}
+
 /// Shows what went wrong to someone who has no terminal, and keeps it in a file to pass on.
 pub fn report(problem: &str) {
     // Nobody may be listening any more, which must not stop the rest.
@@ -154,12 +176,7 @@ pub fn report(problem: &str) {
     if is_watched() || !cfg!(any(target_os = "linux", windows)) || std::io::stderr().is_terminal() {
         return;
     }
-    let file = own_file("problem.txt", "XDG_STATE_HOME", ".local/state");
-    let text = format!("{}\n\n{}", problem.trim_end(), computer());
-    let kept = file.filter(|f| {
-        f.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
-            && std::fs::write(f, &text).is_ok()
-    });
+    let (text, kept) = keep(problem);
     let text = match &kept {
         Some(f) => format!("{text}\nThis text is also in {}", f.display()),
         None => text,
@@ -186,7 +203,7 @@ pub fn report(problem: &str) {
 /// What one has to know about a computer to find the reason.
 #[cfg(windows)]
 fn computer() -> String {
-    format!("Version: {}\nSystem: {}\n", crate::VERSION, crate::windows::version())
+    format!("Version: {}\nSystem: {}\n", crate::version(), crate::windows::version())
 }
 
 /// What one has to know about a computer to find the reason.
@@ -198,7 +215,7 @@ fn computer() -> String {
     let var = |name| std::env::var(name).unwrap_or_else(|_| "unknown".to_owned());
     let mut out = format!(
         "Version: {}\nSystem: {}\nDesktop: {}, {}\n",
-        crate::VERSION,
+        crate::version(),
         system.trim_matches('"'),
         var("XDG_CURRENT_DESKTOP"),
         var("XDG_SESSION_TYPE"),

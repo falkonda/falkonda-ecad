@@ -10,6 +10,28 @@ pub const VERSION: &str = match option_env!("ECAD_BUILD") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+static WHOLE: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+
+/// For a program that has this app inside and a version of its own. Call it before anything else.
+pub fn part_of(version: &'static str) {
+    let _ = WHOLE.set(version);
+}
+
+/// The version as people read it. Inside another program it begins with that one's.
+pub fn version() -> String {
+    says_version(WHOLE.get().copied())
+}
+
+fn says_version(whole: Option<&str>) -> String {
+    whole.map_or_else(|| VERSION.to_owned(), |v| format!("{v} (circuit boards {VERSION})"))
+}
+
+#[test]
+fn a_program_around_this_one_is_named_first() {
+    assert_eq!(says_version(None), VERSION);
+    assert!(says_version(Some("7.8.9")).starts_with("7.8.9 (circuit boards "));
+}
+
 mod about;
 pub mod earlier;
 mod add_parts;
@@ -82,6 +104,7 @@ mod moving;
 pub mod names;
 mod naming;
 mod neat;
+pub mod newer;
 mod noise;
 mod notices;
 pub mod number;

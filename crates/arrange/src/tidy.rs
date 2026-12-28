@@ -17,10 +17,14 @@ const WORTH: f64 = 0.8;
 /// The same for each small part that is in line with at least one other. A part in line with none looks untidy,
 /// and a second line makes up for little of that.
 const FIRST: f64 = 0.8;
+/// People see that two small parts are in line over a gap of up to this, in nanometres.
+const SEEN: Nm = 4_000_000;
 const OVERLAP: f64 = 1e5;
 
 struct Lines {
     near: Nm,
+    /// The same for the line that counts for `first`.
+    seen: Nm,
     /// In millimetres of track.
     worth: f64,
     first: f64,
@@ -34,11 +38,12 @@ impl Lines {
         sizes.sort_unstable_by(f64::total_cmp);
         let is_small = problem.parts.iter().map(|p| p.kind.is_passive() && p.pads.len() == 2).collect();
         let typical = sizes.get(sizes.len() / 2).copied().unwrap_or(1.0).clamp(0.5, 10.0);
-        Lines { near: (typical * NEAR * 1e6) as Nm, worth: typical * WORTH, first: FIRST / WORTH, is_small }
+        let near = (typical * NEAR * 1e6) as Nm;
+        Lines { near, seen: near.max(SEEN), worth: typical * WORTH, first: FIRST / WORTH, is_small }
     }
 
     /// How well two neighbours are in line, and 0 for parts that are no neighbours.
-    fn pair(&self, a: (&Rect, &Rect), b: (&Rect, &Rect)) -> f64 {
+    fn pair(near: Nm, a: (&Rect, &Rect), b: (&Rect, &Rect)) -> f64 {
         let gap = |a_min: Nm, a_max: Nm, b_min: Nm, b_max: Nm| (b_min - a_max).max(a_min - b_max);
         let gaps = (
             gap(a.0.min.x, a.0.max.x, b.0.min.x, b.0.max.x),
@@ -55,9 +60,9 @@ impl Lines {
             }
         };
         // Side by side, or one above the other.
-        if gaps.0 >= -SAME && gaps.0 <= self.near && gaps.1 < 0 {
+        if gaps.0 >= -SAME && gaps.0 <= near && gaps.1 < 0 {
             line(a.1.min.y, a.1.max.y, b.1.min.y, b.1.max.y)
-        } else if gaps.1 >= -SAME && gaps.1 <= self.near && gaps.0 < 0 {
+        } else if gaps.1 >= -SAME && gaps.1 <= near && gaps.0 < 0 {
             line(a.1.min.x, a.1.max.x, b.1.min.x, b.1.max.x)
         } else {
             0.0
@@ -71,10 +76,10 @@ impl Lines {
             return 0.0;
         }
         all.near.clear();
-        all.bounds.find(&own.extent.grown(self.near + SAME + 1), &mut all.near);
+        all.bounds.find(&own.extent.grown(self.seen + SAME + 1), &mut all.near);
         let others = all.near.iter().filter(|&&j| j != i && self.is_small[j as usize]).map(|&j| &all.list[j as usize]);
         let others = others.filter(|o| !o.is_empty && o.side == own.side);
-        others.map(|o| self.pair((&own.extent, &own.copper), (&o.extent, &o.copper))).fold(0.0, f64::max)
+        others.map(|o| Lines::pair(self.seen, (&own.extent, &own.copper), (&o.extent, &o.copper))).fold(0.0, f64::max)
     }
 
     /// Adds the small parts around a change, that may gain or lose their only line.
@@ -85,7 +90,7 @@ impl Lines {
                 continue;
             }
             all.near.clear();
-            all.bounds.find(&own.extent.grown(self.near + SAME + 1), &mut all.near);
+            all.bounds.find(&own.extent.grown(self.seen + SAME + 1), &mut all.near);
             out.extend(all.near.iter().filter(|&&j| self.is_small[j as usize]));
         }
     }
@@ -105,7 +110,7 @@ impl Lines {
                 if j == i || other.is_empty || own.side != other.side || change[..k].contains(&j) {
                     continue;
                 }
-                sum += self.pair((&own.extent, &own.copper), (&other.extent, &other.copper));
+                sum += Lines::pair(self.near, (&own.extent, &own.copper), (&other.extent, &other.copper));
             }
         }
         sum

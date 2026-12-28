@@ -11,7 +11,8 @@
 - It draws with Vulkan or DirectX 12. `start.rs` watches it as on Linux, and shows a message if no way works.
 - The icon: `cargo run -p xtask --features icon -- icon`, after a change of `crates/app/linux/ecad-app.svg`.
 - `windows.yml` runs on main and on pull requests that touch what is only for Windows. Its job `try` installs the setup on
-  a clean machine, makes a board with `ecad`, opens it and keeps a picture of the screen (artifact `picture`).
+  a clean machine, makes a board with `ecad`, opens it and keeps a picture of the screen (artifact `picture`), and lets it
+  renew itself ([renewing](renewing.md)).
 - To see quickly whether code fits Windows, on Linux: `apt install gcc-mingw-w64-x86-64`, then
   `cargo check -p ecad-app -p ecad-cli --all-targets --target x86_64-pc-windows-gnu`.
 - Traps: real paths come from `dunce::canonicalize`, as those of `std` begin with `\\?\`, which other programs don't take.

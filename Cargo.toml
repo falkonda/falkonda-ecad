@@ -24,6 +24,7 @@ ecad-text = { path = "crates/text" }
 ecad-teardrop = { path = "crates/teardrop" }
 ecad-scene = { path = "crates/scene" }
 ecad-render = { path = "crates/render" }
+ecad-renew = { path = "crates/renew" }
 ecad-fab = { path = "crates/fab" }
 ecad-paper = { path = "crates/paper" }
 ecad-poly = { path = "crates/poly" }

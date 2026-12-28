@@ -218,6 +218,7 @@ fn the_start_screen_fits_any_window() {
         Some(Command::Search),
         Some(Command::Preferences),
         Some(Command::About),
+        Some(Command::Newer),
     ] {
         let mut p = at_board(&file);
         p.app.run(Command::Start);

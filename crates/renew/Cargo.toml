@@ -1,0 +1,20 @@
+[package]
+name = "ecad-renew"
+description = "Finds new versions of an installed program, fetches them, puts them in place and goes back"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz", "optimization"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }
+
+[dev-dependencies]
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz", "encoder"] }
+
+[lints]
+workspace = true
