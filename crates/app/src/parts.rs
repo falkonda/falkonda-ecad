@@ -539,6 +539,15 @@ impl App {
         self.choose(if power { Kind::Power } else { Kind::Part }, used);
     }
 
+    /// The first thing that an empty schematic needs is a part, so the libraries are read already.
+    pub(crate) fn expect_parts(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        if doc.pages.as_ref().is_some_and(|p| p.design.parts.is_empty()) {
+            let folder = doc.path.parent().map(Path::to_owned).unwrap_or_default();
+            self.shelves.want(&folder, self.own_parts.as_deref(), false, &self.compute, &self.wake);
+        }
+    }
+
     /// Hangs a part on the pointer as soon as the libraries have been read.
     pub(crate) fn take_part(&mut self, id: &str) {
         self.take_named(id, false);
@@ -784,7 +793,10 @@ impl App {
     }
 
     pub(crate) fn show_chooser(&mut self, window: Area) {
-        let Some(mut c) = self.chooser.take() else { return };
+        let Some(mut c) = self.chooser.take() else {
+            self.shelves.arrive();
+            return;
+        };
         if self.shelves.arrive() {
             let chosen = c.hit().map(|h| h.at);
             let shelf = self.shelves.shelf(&c.kind);

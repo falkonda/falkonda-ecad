@@ -630,6 +630,7 @@ impl App {
         self.ui.head(rest.cut_top(theme::HEAD_ROW), "Parts", &all.len().to_string());
         rest.cut_top(4.0);
         let mut go = None;
+        let is_plain = self.origin() != crate::origin::Origin::KiCad;
         self.ui.scrolled("parts list", rest, |ui, at| {
             for (i, (name, part)) in all.iter().enumerate() {
                 let row = Area::new(at.x, at.y + i as f32 * theme::ROW, at.w, theme::ROW);
@@ -646,7 +647,11 @@ impl App {
                 let mut inner = row.inset(theme::PADDING, 0.0);
                 ui.text(inner.cut_left(52.0), Side::Left, name, text(theme::BODY, theme::TEXT));
                 let value = unescape(&part.value);
-                ui.text(inner, Side::Left, &value, text(theme::BODY, theme::QUIET));
+                // The search called it by a plain name, and so does this until it gets a value.
+                let id = &design.symbol(part).lib_id;
+                let is_own = !id.ends_with(&format!(":{value}"));
+                let plain = (is_plain && !is_own).then(|| crate::usual::plain_name(id)).flatten();
+                ui.text(inner, Side::Left, plain.as_deref().unwrap_or(&value), text(theme::BODY, theme::QUIET));
             }
             all.len() as f32 * theme::ROW
         });

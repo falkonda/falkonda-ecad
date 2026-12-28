@@ -46,7 +46,7 @@ pub fn board() -> String {
 
 impl Person {
     /// Opens the schematic and has the board ready.
-    fn with_project(name: &str) -> (Person, PathBuf) {
+    pub fn with_project(name: &str) -> (Person, PathBuf) {
         let (mut p, path) = Person::with_schematic(name);
         let path = path.with_extension("kicad_pcb");
         std::fs::write(&path, board()).unwrap();
