@@ -31,6 +31,8 @@ pub enum BondKind {
     Protection,
     /// A resistor of some ohms in a signal, at the pin that drives it. There it takes the echo from the far end.
     Series,
+    /// A fuse, diode or filter through which the power of a plug passes.
+    Entry,
 }
 
 /// Two pads that should be near each other.
@@ -49,6 +51,8 @@ pub struct Bond {
 const SAME_PIN: f64 = 1.3 * MM as f64;
 /// Capacitors from here on hold energy for a whole supply rather than for one pin.
 const LARGE: f64 = 3.9e-6;
+/// Signals have no capacitors from here on to ground, so there is power on the net.
+const MUCH: f64 = 0.9e-6;
 /// Resistors up to here measure a current, in ohms.
 const SHUNT: f64 = 0.25;
 /// Resistors that make a pin as strong as its track, in ohms.
@@ -75,6 +79,7 @@ pub(crate) fn find(roles: &Roles, drawn: &Drawn) -> Vec<Bond> {
     finder.capacitors();
     finder.filters();
     finder.protection();
+    finder.entries();
     finder.bonds
 }
 
@@ -541,6 +546,38 @@ impl<'a> Finder<'a> {
                 if nets.insert(self.net(own)) {
                     self.join(BondKind::Protection, own, r);
                 }
+            }
+        }
+    }
+
+    /// Puts the first part behind a power plug near the plug, and also the last one before a plug that gives
+    /// power away. On the net between them is nothing but small parts.
+    fn entries(&mut self) {
+        let is_small = |k: Kind| k.is_passive() || matches!(k, Kind::Led | Kind::TestPoint);
+        for part in self.parts(|k| matches!(k, Kind::Fuse | Kind::Diode | Kind::Ferrite | Kind::Inductor)) {
+            let mut nets: Vec<NetId> = self.pads(part).map(|p| self.net(p)).filter(|&n| n != NetId::NONE).collect();
+            nets.sort_unstable_by_key(|n| n.0);
+            nets.dedup();
+            let &[a, b] = nets.as_slice() else { continue };
+            if self.taken.contains(&part) || [a, b].iter().any(|&n| self.roles.kind(n) == NetKind::Ground) {
+                continue;
+            }
+            let is_power = |n: NetId| {
+                let is_store = |r: &PadRef| self.roles.is_to_ground(r.part) && self.roles.parts[r.part as usize].value.is_some_and(|v| v >= MUCH);
+                self.roles.kind(n) == NetKind::Supply || self.on(n).iter().any(is_store)
+            };
+            let plug = |net: NetId| {
+                let (plugs, others): (Vec<PadRef>, Vec<PadRef>) =
+                    self.on(net).iter().filter(|r| r.part != part).partition(|r| self.kind(r.part) == Kind::Connector);
+                let first = *plugs.first()?;
+                let is_only = plugs.iter().all(|r| r.part == first.part) && others.iter().all(|r| is_small(self.kind(r.part)));
+                let has_ground = self.pads(first.part).any(|p| self.net_kind(p) == NetKind::Ground);
+                (is_only && has_ground).then_some(first)
+            };
+            let found = [(a, b), (b, a)].into_iter().find_map(|(near, far)| plug(near).filter(|_| is_power(far)).map(|p| (near, p)));
+            if let Some((net, pin)) = found {
+                let own = self.pads(part).find(|&p| self.net(p) == net).expect("a pad on its net");
+                self.join(BondKind::Entry, own, pin);
             }
         }
     }
