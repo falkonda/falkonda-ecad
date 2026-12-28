@@ -1,7 +1,7 @@
 # Names and marks printed on the board
 Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is printed beside C5. KiCad and Altium do not check this.
 
-## State (2026-12-26)
+## State (2026-12-28)
 - `ecad_advice::names(board, roles)` (`crates/advice/src/names.rs`) gives tips, most with a fix. Used by `ecad names BOARD [--fix] [-o FILE]`, `ecad drc` (a wrong name or mark counts as an error for the exit code; JSON key `printed`), `ecad make`, and the window's tips for a board (`places`).
 
 | Kind | Level | What | Fix |
@@ -13,12 +13,12 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 | `half-marked` | tip | A connector with a plus and no minus, or the other way round (`signs::half_marked`) | Prints the missing sign |
 | `no-words` | tip | Connectors, buttons and LEDs at which nothing is printed | Prints + and -, BAT, GND, TX, RESET and so on |
 | `name-beside-other` | tip | A name nearer to another part with the same letters than to its own | Moves it with `ecad_arrange`'s names |
+| `name-unseen` | tip | A name under another part, or over 4 mm from its own and beside another one | Moves it, if there is a better place |
 | `no-name` | tip | Parts without a printed name, on boards where most have one | none |
 
+- `name-unseen` on 40 boards of professionals and KiCad: 17 have such names, of the mixer R10 is 53 mm from its part, of the tinytapeout board J18 25 mm. A module that lies over the part itself does not count.
 - Few false alarms count more than every odd case. So left out: names beside parts with other letters, plus signs drawn as two lines, dots of packages whose pin 1 is in the middle of a side.
 - How near counts as misleading is in `crates/arrange/src/labels.rs` (`seems_of`). The placement uses the same measure as a cost (`MISTAKEN`), so our own boards rarely have it.
-
-- Not told yet: a name that stands behind another part than its own.
 
 ## Words at connectors, buttons, test points and LEDs (`crates/arrange/src/signs.rs`)
 - `signs` finds the words: names of nets (without what the pins of a part have in common), behind a fuse, diode or resistor if the net has no name, the pin of the chip there, and the value of the part ("SOLAR 5V 1W" gives "SOLAR 5V"). Order numbers and names of symbols say nothing, and then nothing is printed.
