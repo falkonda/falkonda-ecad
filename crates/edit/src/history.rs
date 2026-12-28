@@ -16,13 +16,31 @@ struct Change {
     label: String,
     nodes: Changes,
     items: HashSet<NodeId>,
+    /// Things beside the file that changed with it, by numbers that only their owner knows.
+    beside: Vec<usize>,
 }
 
 impl History {
     /// Adds a change that was just made. `items` are the items it touched.
     pub fn push(&mut self, label: String, nodes: Changes, items: HashSet<NodeId>) {
-        self.undo.push(Change { label, nodes, items });
+        self.undo.push(Change { label, nodes, items, beside: Vec::new() });
         self.redo.clear();
+    }
+
+    /// Adds a change of something beside the file, which its owner knows by `number`.
+    pub fn push_beside(&mut self, label: String, number: usize) {
+        self.push(label, Changes::default(), HashSet::new());
+        self.undo.last_mut().expect("just added").beside.push(number);
+    }
+
+    /// What changed beside the file with the change that is taken back next, in the order to go through.
+    pub fn beside_undo(&self) -> Vec<usize> {
+        self.undo.last().map_or(Vec::new(), |c| c.beside.iter().rev().copied().collect())
+    }
+
+    /// The same for the change that is made again next.
+    pub fn beside_redo(&self) -> Vec<usize> {
+        self.redo.last().map_or(Vec::new(), |c| c.beside.clone())
     }
 
     /// Makes a change that was just made a part of the one before it, so that both are taken back
@@ -45,6 +63,7 @@ impl History {
         for change in last {
             all.nodes.then(change.nodes);
             all.items.extend(change.items);
+            all.beside.extend(change.beside);
         }
         all.label = label.to_owned();
         self.undo.push(all);

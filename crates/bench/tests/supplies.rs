@@ -140,3 +140,97 @@ fn something_outside_takes_from_a_net() {
         bench.notes(&normal, &most, None);
     });
 }
+
+/// A half bridge for a motor at 48 V, with a divider that a chip measures its supply with.
+fn bridge(plug: &str, load: &str, more: &[String]) -> Board {
+    let transistor = part(
+        "Package_TO_SOT_SMD:TDSON-8-1",
+        "Q1",
+        "BSC040N10NS5",
+        &[("1", "/PHASE", "S", "passive"), ("4", "/GATE", "G", "input"), ("5", "VBUS", "D", "passive")],
+    );
+    let field = format!(r#"(property "Load" "{load}" (at 0 0) (layer "F.Fab")) (pad "1""#);
+    let mut mcu = chip("U1", "STM32G431", "100mA", &["+3V3"]);
+    let sense = r#"(pad "5" smd rect (at 3 0) (size 0.5 0.5) (layers "F.Cu") (net "VBUS_M") (pinfunction "PA0") (pintype "bidirectional"))"#;
+    mcu = mcu.replacen(r#"(pad "1""#, &format!(r#"{sense} (pad "1""#), 1);
+    let mut parts = vec![
+        part(
+            "Connector:Conn_1x02_P2.54mm",
+            "J1",
+            plug,
+            &[("1", "VBUS", "Pin_1", "passive"), ("2", "GND", "Pin_2", "passive")],
+        ),
+        transistor.replacen(r#"(pad "1""#, &field, 1),
+        two("Resistor_SMD:R_0603_1608Metric", "R1", "200k", "VBUS", "VBUS_M"),
+        two("Resistor_SMD:R_0603_1608Metric", "R2", "10k", "VBUS_M", "GND"),
+        two("Capacitor_SMD:C_0603_1608Metric", "C1", "10nF", "VBUS_M", "GND"),
+        two("Capacitor_SMD:C_1210_3225Metric", "C2", "10uF", "VBUS", "GND"),
+        mcu,
+        part(
+            "Package_SO:SOIC-8",
+            "U2",
+            "LMR16006XDDC",
+            &[
+                ("1", "VBUS", "VIN", "power_in"),
+                ("2", "GND", "GND", "power_in"),
+                ("3", "+3V3", "VOUT", "power_out"),
+            ],
+        ),
+    ];
+    parts.extend_from_slice(more);
+    board(&parts)
+}
+
+fn powered(board: &Board, look: impl FnOnce(&Bench, &State, &dyn Fn(&str) -> NetId, &dyn Fn(&str) -> usize)) {
+    let roles = Roles::of(board);
+    let intent = Intent::of(board, &roles, &Rules::load(board, &NoShapes));
+    let bench = Bench::new(board, &roles, &intent, &Settings::default());
+    let state = bench.run(Work::Normal).unwrap();
+    let net = |name: &str| NetId(board.nets.iter().position(|n| n == name).unwrap() as u32);
+    let part = |name: &str| roles.parts.iter().position(|p| p.reference == name).unwrap();
+    look(&bench, &state, &net, &part);
+}
+
+#[test]
+fn the_middle_of_a_divider_is_no_supply() {
+    powered(&bridge("48V", "", &[]), |bench, state, net, _| {
+        assert_eq!(bench.inputs.len(), 1, "{:?}", bench.inputs);
+        assert!((at(state, net("VBUS")) - 48.0).abs() < 0.1);
+        assert!((at(state, net("VBUS_M")) - 48.0 / 21.0).abs() < 0.01, "{}", at(state, net("VBUS_M")));
+    });
+}
+
+#[test]
+fn a_bus_of_motors_is_not_that_of_usb() {
+    // Nothing tells its voltage, so it is a guess, and says so.
+    powered(&bridge("XT30", "", &[]), |bench, _, _, _| {
+        assert!(bench.inputs.iter().all(|i| i.is_guess), "{:?}", bench.inputs);
+    });
+}
+
+#[test]
+fn heat_of_a_transistor_can_be_told() {
+    powered(&bridge("48V", "2.6W", &[]), |bench, state, _, part| {
+        assert!((state.watts[part("Q1")] - 2.6).abs() < 1e-9);
+        assert!(bench.parts[part("Q1")].says.contains("makes 2.6W of heat"), "{:?}", bench.parts[part("Q1")]);
+    });
+    // Amperes say nothing about it, and that isn't kept quiet.
+    powered(&bridge("48V", "2A", &[]), |bench, _, _, part| {
+        assert!(bench.parts[part("Q1")].says.contains("only heat"), "{:?}", bench.parts[part("Q1")]);
+    });
+}
+
+#[test]
+fn what_hangs_on_a_connector_can_be_told() {
+    let mut out = part(
+        "Connector:Conn_1x02_P2.54mm",
+        "J2",
+        "Fan",
+        &[("1", "+3V3", "Pin_1", "passive"), ("2", "GND", "Pin_2", "passive")],
+    );
+    out = out.replacen(r#"(pad "1""#, r#"(property "Load" "3V3=0.25A" (at 0 0) (layer "F.Fab")) (pad "1""#, 1);
+    powered(&bridge("48V", "", &[out]), |bench, state, net, _| {
+        let own = bench.supplies(state).into_iter().find(|s| s.net == net("+3V3")).unwrap();
+        assert!((own.amps - 0.35).abs() < 0.01, "{}", own.amps);
+    });
+}

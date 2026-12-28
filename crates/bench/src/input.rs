@@ -24,6 +24,8 @@ pub struct Input {
     pub cells: u32,
     /// Whether these are the mains, taken as a voltage that stays.
     pub is_mains: bool,
+    /// The lowest and the highest voltage, if its connector tells both: `24-52V`. Then the highest counts.
+    pub span: Option<(f64, f64)>,
 }
 
 /// Resistors up to this many ohms still pass power on.
@@ -170,6 +172,17 @@ fn holder(text: &str) -> Option<(f64, u32)> {
             _ => return None,
         };
         Some((volts, count))
+    })
+}
+
+/// The lowest and the highest voltage in a value such as `24-52V`, `9..36V` or `7V-12V`.
+pub(crate) fn span(value: &str) -> Option<(f64, f64)> {
+    value.split_whitespace().find_map(|word| {
+        let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric()).strip_suffix(['V', 'v'])?;
+        let (low, high) = bare.split_once("..").or_else(|| bare.split_once('-'))?;
+        let low = low.trim_end_matches(['V', 'v']).parse::<f64>().ok()?;
+        let high = high.trim_start_matches('.').parse::<f64>().ok()?;
+        (0.0 < low && low < high && high <= 1000.0).then_some((low, high))
     })
 }
 
@@ -354,10 +367,12 @@ impl Builder<'_> {
         let told = rails.volts[rail as usize].or_else(|| {
             (about.contains("USB") && is_called(&v.pin(r), &["VBUS", "VCC", "V+"])).then_some(5.0)
         });
-        // A socket that says "12V 7A".
-        let told = told.or_else(|| {
-            let is_socket = v.part(r.part).kind == Kind::Connector;
-            is_socket.then(|| ecad_intent::volts(v.footprint(r.part).value())).flatten().filter(|v| *v > 0.0)
+        // A socket that says "12V 7A", or "24-52V".
+        let is_socket = v.part(r.part).kind == Kind::Connector;
+        let value = v.footprint(r.part).value();
+        let span = if is_socket && told.is_none() { span(value) } else { None };
+        let told = told.or(span.map(|s| s.1)).or_else(|| {
+            is_socket.then(|| ecad_intent::volts(value)).flatten().filter(|v| *v > 0.0)
         });
         let volts =
             told.unwrap_or_else(|| guess(self, rails, rail, Some((v.part(r.part).kind, &about))));
@@ -377,7 +392,7 @@ impl Builder<'_> {
         } else {
             0
         };
-        inputs.push(Input { element, net, part, volts, is_guess: told.is_none(), cells, is_mains });
+        inputs.push(Input { element, net, part, volts, is_guess: told.is_none(), cells, is_mains, span });
     }
 
     /// Connects power at every connector that seems to bring it. `is_last`: whatever still has none
@@ -479,6 +494,7 @@ impl Builder<'_> {
                 is_guess: told.is_none(),
                 cells: 0,
                 is_mains: behind(self, rails, rail).is_mains,
+                span: None,
             });
             fed.insert(rail);
             spread(self, rails, &mut fed);
@@ -491,7 +507,17 @@ pub(crate) const NOBODY: u32 = u32::MAX;
 
 #[cfg(test)]
 mod tests {
-    use super::holder;
+    use super::{holder, span};
+
+    #[test]
+    fn reads_spans() {
+        assert_eq!(span("XT30PW-M 24-52V"), Some((24.0, 52.0)));
+        assert_eq!(span("7V-12V 2A"), Some((7.0, 12.0)));
+        assert_eq!(span("9..36V"), Some((9.0, 36.0)));
+        for other in ["12V 7A", "JST-02V", "1x02-5V", "DC-005 5V", "52-24V"] {
+            assert_eq!(span(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn reads_holders() {

@@ -41,6 +41,13 @@ It also lists all that you can press, plug in or set, such as `set U3.Temperatur
 **Power and heat** (`F10`) shows how warm each chip gets, where voltage is lost, and what happens in the first
 microseconds after you plug it in. As a command: `ecad simulate board.kicad_pcb`.
 
+It also compares every part with what it is made for: a capacitor for 16 V at 24 V, a transistor with too much at its gate,
+a thin contact with a large current. **Closest to what they are made for** lists them, and **Buy capacitors for this
+voltage or more** tells what to order where the drawing says nothing. Write the voltage into the value, `10uF 50V`, and it is checked.
+
+No part has exactly its value. **How far off they can be** tells what each supply can be on real boards, and which parts are
+the cause. If a supply can get too high for a chip, it says so. Write `10k 0.1%` into a value for a better resistor.
+
 It lists the values that nobody has checked against a data sheet. Give it the ones you know:
 `--supply VIN=12`, `--load +3V3=0.5`.
 

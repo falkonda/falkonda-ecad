@@ -26,6 +26,9 @@ const REST: f64 = 1.5;
 /// A folder without anything in it may be one that a program is just setting up.
 const FRESH: Duration = Duration::from_secs(3600);
 const NAMES: [&str; 2] = ["board", "schematic"];
+/// In the names of kept rules: whether a person set them or the app made them.
+const SET: &str = "set";
+const MADE: &str = "made";
 
 /// A state of a document. Holding on to it keeps another state from getting the same address.
 enum State {
@@ -175,8 +178,16 @@ fn keep(
     match work {
         Unsaved::Board(board) => {
             let text = board.doc.write(Style::Normal);
+            let beside = board.beside.clone();
             drop(board);
             files.push((stamp, path.to_owned(), format!("{count}.kicad_pcb"), text));
+            // Rules that are not in the project yet, with a mark if a person has set them.
+            let kind = if beside.is_set { SET } else { MADE };
+            for (text, end) in [(beside.settings, "kicad_pro"), (beside.rules, "kicad_dru")] {
+                if let Some(text) = text {
+                    files.push((None, path.with_extension(end), format!("{count}-{kind}.{end}"), text.to_string()));
+                }
+            }
         }
         Unsaved::Pages(pages) => {
             for (i, (original, stamp, doc)) in pages.into_iter().enumerate() {
@@ -443,7 +454,16 @@ impl Document {
         let read = |copy: &Path| fs::read_to_string(copy).map_err(|e| e.to_string());
         if lost.path.extension().is_none_or(|e| e != "kicad_sch") {
             let (stamp, _, copy) = lost.files.first().ok_or("nothing was kept")?;
-            let board = Board::open_as(&lost.path, read(copy)?).map_err(|e| e.to_string())?;
+            let mut board = Board::open_as(&lost.path, read(copy)?).map_err(|e| e.to_string())?;
+            for (_, original, copy) in &lost.files[1..] {
+                let text = Some(read(copy)?.into());
+                match original.extension() {
+                    Some(e) if e == "kicad_pro" => board.beside.settings = text,
+                    _ => board.beside.rules = text,
+                }
+                let name = copy.file_stem().unwrap_or_default().to_string_lossy();
+                board.beside.is_set |= name.ends_with(SET);
+            }
             let mut doc = Document::new(lost.path.clone(), board);
             doc.versions = Versions::unsaved();
             doc.versions.stamp = *stamp;

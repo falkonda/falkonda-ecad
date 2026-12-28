@@ -103,6 +103,38 @@ impl Board {
         (result, nodes, items)
     }
 
+    /// The settings and rules that the board goes by, also if they are those of the files next to it.
+    pub fn beside_now(&self) -> Beside {
+        if self.beside.settings.is_some() {
+            return self.beside.clone();
+        }
+        let has_file = !self.path.as_os_str().is_empty();
+        let settings = has_file.then(|| ecad_project::settings_beside(&self.path)).flatten();
+        let settings = settings.map_or("{}".to_owned(), |s| s.to_string());
+        let rules = has_file.then(|| std::fs::read_to_string(self.path.with_extension("kicad_dru")).ok()).flatten();
+        Beside { settings: Some(settings.into()), rules: Some(rules.unwrap_or_default().into()), is_set: false }
+    }
+
+    /// Goes by other net classes and limits, as one change that can be undone. They are written to the files next
+    /// to the board when it is saved.
+    pub fn set_beside(&mut self, label: impl Into<String>, settings: String) {
+        let old = Beside { is_set: true, ..self.beside_now() };
+        self.beside = Beside { settings: Some(settings.into()), ..old.clone() };
+        self.besides.push(old);
+        self.history.push_beside(label.into(), self.besides.len() - 1);
+        self.swaps.after = None;
+    }
+
+    fn exchange_beside(&mut self, numbers: &[usize]) {
+        for &i in numbers {
+            // The files may have been written since, so it counts what they say now.
+            let now = Beside { is_set: true, ..self.beside_now() };
+            if let Some(kept) = self.besides.get_mut(i) {
+                self.beside = std::mem::replace(kept, now);
+            }
+        }
+    }
+
     /// Takes the last change back and gives its name.
     pub fn undo(&mut self) -> Option<String> {
         if self.history.is_empty()
@@ -113,6 +145,8 @@ impl Board {
             self.swaps.after = Some(Arc::new(Swap { label: label.clone(), board: new }));
             return Some(label);
         }
+        let beside = self.history.beside_undo();
+        self.exchange_beside(&beside);
         self.step(History::undo)
     }
 
@@ -126,6 +160,8 @@ impl Board {
             self.swaps.before = Some(Arc::new(Swap { label: label.clone(), board: old }));
             return Some(label);
         }
+        let beside = self.history.beside_redo();
+        self.exchange_beside(&beside);
         self.step(History::redo)
     }
 

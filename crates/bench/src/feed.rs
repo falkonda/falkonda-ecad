@@ -4,6 +4,7 @@ use crate::element::{Curve, Does, End};
 use crate::figures::{Loss, USUAL};
 use crate::known::{self, Way};
 use crate::module::Makes;
+use crate::spread::Set;
 use crate::stand::{Builder, is_supply};
 use crate::view::{Rails, View, is_called};
 use crate::{Conflict, Grade};
@@ -450,6 +451,11 @@ impl Builder<'_> {
             self.off.push((part, o.sense));
             return true;
         }
+        let (own, is_told) = v.accuracy(part);
+        // If its net is called otherwise, the resistors didn't decide.
+        let is_set = divided.is_some_and(|d| (d - volts).abs() < 1e-9);
+        let by = if is_set { self.set_by(rails, o, known) } else { Vec::new() };
+        self.sets.push(Set { element: self.elements.len(), own, is_told, by });
         self.add(part, does, [End::Pad(input), o.out, v.ground(part), End::Net(o.sense)]);
         if let Some((normal, most)) = v.idle(part).filter(|_| is_linear && !is_chip) {
             self.add(part, Does::Load { normal, most, volts: 1.0 }, [End::Pad(input), v.ground(part)]);
@@ -459,6 +465,46 @@ impl Builder<'_> {
             self.say(part, grade, format!("{way}, makes {} V, {why}", crate::three(volts)));
         }
         true
+    }
+
+    /// The resistors that set the voltage of a regulator, and by which part of it that changes if one of
+    /// them does.
+    fn set_by(&mut self, rails: &Rails, o: &Output, known: Option<known::Regulator>) -> Vec<(u32, f64)> {
+        /// So much each is changed, to see what happens.
+        const STEP: f64 = 1e-3;
+        let Some(known) = known else { return Vec::new() };
+        let volts = |b: &Builder| match known.way {
+            Way::Set => by_current(b, o, known),
+            _ => by_feedback(b, rails, o, known),
+        };
+        let Some(before) = volts(self) else { return Vec::new() };
+        let v = self.view;
+        // Those at pins of the regulator that are no supply, and their neighbours.
+        let mut near: Vec<NetId> = v.pads(o.part).map(|r| v.net(r)).collect();
+        near.retain(|&n| n != NetId::NONE && v.roles.kind(n) == NetKind::Signal);
+        let mut found: Vec<usize> = Vec::new();
+        for _ in 0..2 {
+            for (i, e) in self.elements.iter().enumerate() {
+                let ends = || e.ends.iter().filter_map(|end| end.net(&v));
+                let is_new = matches!(e.does, Does::Resistor { .. }) && !found.contains(&i);
+                if is_new && ends().any(|n| near.contains(&n)) {
+                    found.push(i);
+                    near.extend(ends().filter(|n| v.roles.kind(*n) == NetKind::Signal));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for i in found {
+            let Does::Resistor { ohms } = self.elements[i].does else { continue };
+            self.elements[i].does = Does::Resistor { ohms: ohms * (1.0 + STEP) };
+            let after = volts(self);
+            self.elements[i].does = Does::Resistor { ohms };
+            let slope = after.map_or(0.0, |a| (a / before - 1.0) / STEP);
+            if slope.abs() > 1e-3 {
+                out.push((self.elements[i].part, slope));
+            }
+        }
+        out
     }
 
     /// A chip whose use isn't known gets a load by its size. One that turns out to feed other chips is

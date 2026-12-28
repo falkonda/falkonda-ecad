@@ -12,7 +12,7 @@ mod write;
 
 pub use group::Group;
 pub use lines::{Class, Line, Smallest};
-pub use write::{set_block, set_classes};
+pub use write::{is_ours, set_block, set_classes, up_to_date};
 
 use ecad_advice::Advisor;
 use ecad_board::{Beside, Board, NetId};
@@ -118,7 +118,7 @@ impl Plan {
         });
         let rules = ours.change_rules(old.as_deref()).or(old).map(Into::into);
         ours.change_settings(&mut json);
-        board.beside = Beside { settings: Some(json.to_string().into()), rules };
+        board.beside = Beside { settings: Some(json.to_string().into()), rules, ..board.beside };
     }
 }
 

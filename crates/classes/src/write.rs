@@ -25,7 +25,7 @@ const WIDEST_GAP: f64 = 100.0;
 const PICOSECOND: f64 = 1e6;
 
 /// Whether a class has a name that only a plan gives.
-pub(crate) fn is_ours(class: &str) -> bool {
+pub fn is_ours(class: &str) -> bool {
     let name = class.strip_suffix(" pair").unwrap_or(class);
     let ohms = name.strip_suffix(" ohm").and_then(|n| n.rsplit_once(' '));
     let is_line = ohms.is_some_and(|(_, ohms)| ohms.parse::<u32>().is_ok());
@@ -307,6 +307,14 @@ impl Plan {
 
 fn is_before(a: ecad_board::Layer, b: ecad_board::Layer) -> bool {
     a.copper_depth() < b.copper_depth()
+}
+
+/// Brings the net settings in the content of a `.kicad_pro` file to the format that KiCad 11 has.
+pub fn up_to_date(json: &mut Value) {
+    if !json.is_object() {
+        *json = json!({});
+    }
+    bring_up_to_date(&mut json["net_settings"]);
 }
 
 /// Net settings of KiCad 6 to 10 as KiCad 11 has them.

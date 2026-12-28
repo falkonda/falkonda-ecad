@@ -1,12 +1,14 @@
 //! What a part takes, as the person who draws it writes it in its field `Load`: `2A`, `5W`, `0.8A 2A`
-//! for what it takes normally and at most, or `+1V0=3A +1V8=0.4A 1A` for each of its supplies.
+//! for what it takes normally and at most, or `+1V0=3A +1V8=0.4A 1A` for each of its supplies. For a
+//! transistor and others that take nothing by themselves, `2.6W` is the heat that they make.
 
-use crate::element::Does;
+use crate::element::{Does, End};
 use crate::Grade;
 use crate::stand::Builder;
 use crate::view::Rails;
 use ecad_board::NetId;
 use ecad_roles::value::number;
+use ecad_roles::{Kind, PadRef};
 
 /// The field that says it.
 pub(crate) const FIELD: &str = "Load";
@@ -59,6 +61,55 @@ fn plain(net: &str) -> String {
     net.rsplit('/').next().unwrap_or("").trim_start_matches('+').to_uppercase()
 }
 
+/// The field of a part that takes no current from a supply by itself. Watts are the heat that it makes,
+/// such as that of a transistor which switches. At a connector it is what hangs on it from outside.
+fn without_load(b: &mut Builder, rails: &Rails, part: u32, text: &str, told: Option<Vec<Told>>) {
+    let v = b.view;
+    let kind = v.part_kind(part);
+    let plus = |b: &mut Builder, says: String| {
+        let own = &mut b.parts[part as usize].says;
+        let before = std::mem::take(own);
+        *own = if before.is_empty() { says } else { format!("{before}; {says}") };
+    };
+    // Loudspeakers have such a field as well, for something else.
+    if crate::sounder::of(&v, part).is_some() {
+        return;
+    }
+    let Some(told) = told else {
+        return plus(b, format!("its field Load says \"{text}\", which can't be read as 2A or 5W"));
+    };
+    if kind == Kind::Connector {
+        // That of a terminal alone often tells what it is made for.
+        if told.iter().all(|t| t.net.is_none()) {
+            return plus(b, format!("its field Load says {text}, but not from which supply, as in +5V=2A"));
+        }
+        for t in &told {
+            let is_it = |r: &PadRef| t.net.as_deref().is_some_and(|n| plain(n) == plain(v.net_name(v.net(*r))));
+            let Some(pad) = v.pads(part).find(is_it) else {
+                plus(b, format!("nothing of {} is at it", t.net.as_deref().unwrap_or("that")));
+                continue;
+            };
+            let volts = rails.volts(v.net(pad)).unwrap_or(3.3).abs().max(0.5);
+            let amps = |amount: Amount| match amount {
+                Amount::Amps(amps) => amps,
+                Amount::Watts(watts) => watts / volts,
+            };
+            let (normal, most) = (amps(t.normal), amps(t.most).max(amps(t.normal)));
+            // It isn't the heat of this part.
+            let does = Does::Load { normal, most, volts: 1.0 };
+            b.add(crate::input::NOBODY, does, [End::Pad(pad), v.ground(part)]);
+        }
+        return plus(b, format!("what hangs on it takes {text}, as its field Load says"));
+    }
+    match told[..] {
+        [Told { net: None, normal: Amount::Watts(normal), most: Amount::Watts(most) }] => {
+            b.heat.push((part, normal, most.max(normal)));
+            plus(b, format!("makes {text} of heat, as its field Load says"));
+        }
+        _ => plus(b, format!("its field Load says {text}, but only heat can be told for it, as in 2.6W")),
+    }
+}
+
 /// Gives each part the loads that its field tells.
 pub(crate) fn take(b: &mut Builder, rails: &Rails) {
     let v = b.view;
@@ -77,11 +128,12 @@ pub(crate) fn take(b: &mut Builder, rails: &Rails) {
                 _ => None,
             })
             .collect();
-        // Loudspeakers and terminals have such a field as well, for something else.
+        let told = read(&text);
         if mine.is_empty() {
+            without_load(b, rails, part, &text, told);
             continue;
         }
-        let Some(told) = read(&text) else {
+        let Some(told) = told else {
             let says = format!("its field Load says \"{text}\", which can't be read as 2A or 5W");
             b.say(part, Grade::Guess, says);
             continue;

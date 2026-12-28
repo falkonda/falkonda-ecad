@@ -183,6 +183,7 @@ impl Board {
             names: Names::default(),
             history: History::default(),
             swaps: Swaps::default(),
+            besides: Vec::new(),
             pictures: Pictures::default(),
             doc,
         };
