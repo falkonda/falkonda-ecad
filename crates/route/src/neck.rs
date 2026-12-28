@@ -629,13 +629,15 @@ impl<L: Legs> Necked<L> {
             self.begin(world, Start::Narrow(sizes));
             return self.go(world, to, target, leads);
         }
+        let is_guided = leads && self.base.lay.is_guided();
         if let Some(target) = target
+            && !is_guided
             && !ends.is_empty()
             && self.enter(world, (to, target), &ends)
         {
             return true;
         }
-        if leads && ends.is_empty() {
+        if leads && !is_guided && ends.is_empty() {
             self.begin_best(world, to);
             if self.go(world, to, target, false) && self.lay.ends().1 == to {
                 return true;
@@ -801,6 +803,10 @@ impl<L: Legs> Lay for Necked<L> {
 
     fn is_placing_via(&self) -> bool {
         self.with_via
+    }
+
+    fn is_guided(&self) -> bool {
+        self.lay.is_guided()
     }
 
     fn is_done(&self) -> bool {

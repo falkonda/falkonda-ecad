@@ -127,7 +127,7 @@ Commands keep what they write over: `ecad earlier FILE` lists it, `--back N` bri
 
 After a change of the schematic: `update --write`, then `arrange` and `route` again. `arrange` leaves
 connectors on the board where they are, unless `--all`. To lay all tracks anew: `route --again`.
-Single things by hand: `ecad track`, `ecad drag`, `ecad fanout X.kicad_pcb U1` (leads all pads of a chip out), or a script for boards (`ecad script --guide`).
+Single things by hand: `ecad track`, `ecad along X.kicad_pcb U1 20,8 40,8 J1` (all that connects two parts, along a rough line), `ecad drag`, `ecad fanout X.kicad_pcb U1` (leads all pads of a chip out), or a script for boards (`ecad script --guide`).
 
 **All in one go:** `ecad make X.kicad_sch` does all of this and writes the factory files, if nothing is
 left to do. `ecad layouts X.kicad_sch` makes several finished boards: smallest, cheapest, coolest. Large

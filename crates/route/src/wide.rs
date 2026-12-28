@@ -7,6 +7,7 @@
 use crate::chain::Chain;
 use crate::dir::{CornerMode, Dir, is_one_of};
 use crate::gates::{Ends, Gate, Gates, SMOOTH, coupling};
+use crate::guide::Guide;
 use crate::item::Kinds;
 use crate::line::Line;
 use crate::maze::{Fineness, Maze, Path, Port};
@@ -37,6 +38,8 @@ pub struct Wide<'a> {
     pub clearance: Override<'a>,
     /// Has the nets, the layer, the sizes and the vias.
     pub pair: &'a Pair,
+    /// What a person has drawn, to go along it.
+    pub guide: Option<&'a Guide>,
 }
 
 /// How bad a pair is: long, with parts that are not coupled, or with lines of different length.
@@ -225,12 +228,17 @@ impl Wide<'_> {
         let mut begins: Vec<Port> = starts.iter().map(port).collect();
         let goals = ends.unwrap_or_default().iter().map(port);
         let places = begins.iter().map(|b| b.at).chain(goals.clone().map(|g| g.at)).chain([to]);
+        let drawn = self.guide.map_or(&[][..], |g| g.points()).iter().copied();
+        let places = places.chain(drawn);
         let finest = self.pair.dims.pitch() / FINE;
         // The line on the inside of two turns by 45 degrees loses a little less than that.
         let run = self.pair.dims.pitch() * 9 / 20;
         let search = self.search_wide();
-        let fineness = Fineness { finest, most: MOST, margin: 8 * line.width, run };
-        let maze = Maze::new(self.world, self.node, search, &line, places, fineness);
+        let fineness = Fineness { finest, most: self.most(), margin: 8 * line.width, run };
+        let mut maze = Maze::new(self.world, self.node, search, &line, places, fineness);
+        if let Some(guide) = self.guide {
+            maze.follow(guide);
+        }
         let mut goals: Vec<Port> = goals.collect();
         let mut is_whole = true;
         if ends.is_none() {
@@ -376,7 +384,15 @@ impl Wide<'_> {
         self.world.line_hit(self.node, line, &self.search_wide()).is_none()
     }
 
+    /// How many steps a side of the grid may have. A drawn line is looked for once, and may be long.
+    fn most(&self) -> Nm {
+        if self.guide.is_some() { 6 * MOST } else { MOST }
+    }
+
     fn shortened(&self, start: &Exit, end: Option<&Exit>, line: &Line) -> Option<Pair> {
+        if self.guide.is_some() {
+            return self.split(start, end, &line.chain);
+        }
         let mut shorter = line.clone();
         let effort = Effort { merge: true, ..Effort::default() };
         let mut optimizer = Optimizer::new(self.world, self.node, effort);

@@ -135,6 +135,11 @@ const ROUTE: &[Entry] = &[
     ),
     run(Command::Pair, "Lay a pair by hand", "Two lines side by side, as USB needs them"),
     run(
+        Command::Stroke,
+        "Draw a line for many tracks",
+        "From one part to another. All that connects them goes along your line",
+    ),
+    run(
         Command::Lengths,
         "Match the lengths of tracks",
         "For signals that have to arrive together",
