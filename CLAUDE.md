@@ -79,5 +79,5 @@ What other programs have and we don't, ranked: [missing-tools](docs/notes/missin
 | Importers | The rest of PADS (its own files, schematics, libraries), then others by use |
 | Factory files | Searchable text on boards |
 | Window | Where the current of a fast signal flows |
-| Not started | Factory check with panels and cost, compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex, test and bring-up helper |
+| Not started | Panels, compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex, test and bring-up helper |
 | Never tried | Windows on a real PC, macOS |

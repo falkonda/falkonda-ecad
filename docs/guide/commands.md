@@ -19,6 +19,7 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad simulate BOARD` | volts, amps and heat |
 | `ecad live BOARD STEP...` | run the board |
 | `ecad draw FILE PICTURE.png` | a picture of a board or a page |
+| `ecad factory BOARD` | who can make the board, where it is too fine, and what makes it dearer |
 | `ecad fab BOARD FOLDER` | files for the factory |
 | `ecad parts buy SCHEMATIC` | what the parts cost and who has them, and a list to order by |
 | `ecad notices` | whose work is in Falkonda, and the licences |

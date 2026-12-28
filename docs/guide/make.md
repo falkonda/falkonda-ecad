@@ -10,6 +10,30 @@ Falkonda makes the files for both.
    come back.
 3. Click **Make the files**, then **Show the folder**.
 
+## Who can make it
+
+The page lists some factories under **Who can make it**. Falkonda measures the copper and the holes of your board and
+compares them with what each factory says on its own page:
+
+| It says | That means |
+| --- | --- |
+| can make it | everything is within its limits, without extra cost for small sizes |
+| costs more | it makes it, but something on your board makes it dearer |
+| outside its limits | something is finer or larger than its page allows. Ask before you order there |
+| not known | its page says nothing about boards with so many layers |
+
+1. Click a factory to see the reasons, each with the size that would cost nothing extra.
+2. Click **Show** beside a reason to see the places on the board.
+3. To keep to a factory from the start, take its limits as [rules of your board](routing-rules.md). Then the check and
+   the autorouter hold them too.
+
+The limits were read on the day that stands below the list, and factories change them. Look at the factory's page
+before you order.
+
+As a command: `ecad factory board.kicad_pcb`, or `ecad factory board.kicad_pcb JLCPCB` for one of them.
+
+## The files
+
 They are in the folder `fabrication` beside your board:
 
 | File | What it is for |

@@ -11,7 +11,7 @@
 | **Simulation** | Whole boards without setup: supplies, heat, start-up, buttons, lamps, displays, sensors, motors and sound; programs for ATmega328P, STM32F103 and ESP32-C6, with MicroPython and Wi-Fi on the last one; SPICE |
 | **3D** | Real bodies with colours, in any colour of solder mask |
 | **Import** | Altium, Eagle, EasyEDA (Standard and Pro), Allegro, OrCAD, PADS boards, and KiCad back to version 4 |
-| **Factory** | Gerbers, drill files, part positions, parts list, electrical test, PDF |
+| **Factory** | Gerbers, drill files, part positions, parts list, electrical test, PDF, and which factories can make the board |
 | **Earlier versions** | What each save replaces is kept, and comes back with one click or `ecad earlier` |
 | **Automation** | Scripts in [PartScript](https://github.com/falkonda/PartScript), and a server (MCP) and a [skill](https://github.com/falkonda/falkonda-ecad/blob/main/.claude/skills/ecad/SKILL.md) for language models |
 

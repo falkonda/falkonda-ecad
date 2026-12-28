@@ -54,6 +54,7 @@ mod shift;
 mod signals;
 mod simulate;
 mod step;
+mod suits;
 mod tidy;
 mod trace;
 mod track;
@@ -93,6 +94,8 @@ ecad: tools for KiCad boards and schematics
       --no-frame                boards without the page frame and title block
   ecad drawing BOARD OUT.pdf    drawings for the board house and for assembly: sizes, layers, holes, notes, and
                                 where each part goes; OUT.svg makes a file for each sheet
+  ecad factory BOARD [NAME]     which factory can make what is on the board, what is outside its limits, and what
+                                costs extra
   ecad ipc2581 BOARD OUT.xml    the whole board in one file for a factory (IPC-2581 C): copper, holes, layers,
                                 nets and parts
   ecad odb BOARD OUT.tgz        the same in the format ODB++
@@ -477,6 +480,8 @@ pub fn run() -> ExitCode {
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
+        ["factory", file] => suits::run(file, None),
+        ["factory", file, name] => suits::run(file, Some(name)),
         ["odb", file, out, options @ ..] => exchange::odb(file, out, options),
         ["drawing", file, out, options @ ..] => drawing::run(file, out, options),
         ["step", file, out, options @ ..] => step::run(file, out, options),

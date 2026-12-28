@@ -4,10 +4,11 @@
 use crate::app::{App, Command, Request};
 use crate::facts::Unit;
 use crate::input::Key;
+use crate::icons::Icon;
 use crate::theme::{self, Color};
-use crate::ui::{Area, Side, text};
+use crate::ui::{Area, Side, Ui, id, text};
 use ecad_board::Board;
-use ecad_finish::{About, Doubt, Output, doubts, files};
+use ecad_finish::{About, Doubt, Output, Sizes, Suits, doubts, files, suits};
 use ecad_guide::{Stage, State};
 use ecad_shape::closed::board_area;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,10 @@ const ROW: f32 = 28.0;
 /// Between the lines of one doubt, and how many it may have.
 const STEP: f32 = 18.0;
 const MOST: usize = 5;
+/// A row of a factory or a file.
+const SMALL_ROW: f32 = 22.0;
+/// For a button at the end of a row.
+const BUTTON: f32 = 60.0;
 
 /// Everything there is to know about a board before it is made.
 struct Order {
@@ -37,6 +42,10 @@ struct Order {
     pressing: Option<String>,
     doubts: Vec<Doubt>,
     files: Vec<Output>,
+    /// How each factory suits the board, or why nobody can tell.
+    suits: Result<Vec<Suits>, String>,
+    /// The one whose limits the board has, or else the first that can make it.
+    best: &'static str,
 }
 
 /// The page with the files for the board house.
@@ -47,6 +56,8 @@ pub struct Making {
     writing: Option<Receiver<Result<(), String>>>,
     /// They are on the disk.
     written: bool,
+    /// The factory that a person opened, or none if all were closed.
+    opened: Option<Option<&'static str>>,
 }
 
 fn count(n: usize, one: &str, many: &str) -> String {
@@ -54,7 +65,8 @@ fn count(n: usize, one: &str, many: &str) -> String {
 }
 
 fn order(board: &Board, name: &str, old: bool) -> Order {
-    let (mut doubts, files) = rayon::join(|| doubts(board, old), || files(board, name));
+    let ((mut doubts, files), suits) =
+        rayon::join(|| rayon::join(|| doubts(board, old), || files(board, name)), || suits(board));
     for d in doubts.iter_mut().filter(|d| d.about == About::Rules && !d.nodes.is_empty()) {
         d.text += ". F7 lists them";
     }
@@ -63,17 +75,51 @@ fn order(board: &Board, name: &str, old: bool) -> Order {
     let parts = places.map_or(0, |f| f.bytes.iter().filter(|b| **b == b'\n').count() - 1);
     let edge = board_area(board, CURVES).area;
     let drilled = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| p.drill.is_some());
+    let layers = board.layers.iter().filter(|l| l.layer.is_copper()).count();
+    let sizes = Sizes::of(board).ok();
+    let all = suits.as_deref().unwrap_or(&[]);
+    let chosen = all.iter().find(|s| sizes.as_ref().is_some_and(|z| s.factory.is_chosen(z, layers)));
+    let cheapest = || all.iter().filter(|s| s.can()).min_by_key(|s| s.dearer.len());
+    let best = chosen.or_else(cheapest).or(all.first()).map_or("", |s| s.factory.name);
     Order {
         size: (!edge.is_empty()).then(|| {
             let (w, h) = edge.bounds().size();
             [w, h]
         }),
-        layers: board.layers.iter().filter(|l| l.layer.is_copper()).count(),
+        layers,
         holes: drilled.count() + board.vias.len(),
         parts,
         pressing: ecad_stackup::Pressing::of(board).says(),
         doubts,
         files,
+        suits,
+        best,
+    }
+}
+
+/// A row with a dot before it and buttons after it, and as many lines as its words need.
+struct Told {
+    lines: Vec<String>,
+    height: f32,
+}
+
+impl Told {
+    fn new(ui: &mut Ui, words: &str, room: f32) -> Told {
+        let lines = ui.wrapped(words, room, MOST, text(theme::BODY, theme::TEXT));
+        let height = ROW + lines.len().saturating_sub(1) as f32 * STEP;
+        Told { lines, height }
+    }
+
+    /// Draws the words and gives what is left of the first line for buttons.
+    fn draw(&self, ui: &mut Ui, area: Area, dot: Color) -> Area {
+        let mut row = Area { h: ROW, ..area };
+        let place = row.cut_left(18.0);
+        ui.fill(Area::new(place.x + 1.0, place.y + 11.0, 6.0, 6.0), 3.0, dot);
+        for (n, line) in self.lines.iter().enumerate() {
+            let place = Area { y: row.y + n as f32 * STEP, ..row };
+            ui.text(place, Side::Left, line, text(theme::BODY, theme::TEXT));
+        }
+        row
     }
 }
 
@@ -116,7 +162,7 @@ impl App {
         let folder = doc.path.parent().map_or(PathBuf::new(), |p| p.join(FOLDER));
         self.palette = None;
         let (order, looking, writing) = (None, None, None);
-        self.making = Some(Making { folder, order, looking, writing, written: false });
+        self.making = Some(Making { folder, order, looking, writing, written: false, opened: None });
     }
 
     /// Works out in the background what belongs on the page, once the copper is as it will be.
@@ -155,6 +201,11 @@ impl App {
     /// What does not look finished, once it was looked for.
     pub fn doubts(&self) -> Option<&[Doubt]> {
         Some(&self.making.as_ref()?.order.as_ref()?.doubts)
+    }
+
+    /// How each factory suits the board, once that was looked for.
+    pub fn suits(&self) -> Option<&[Suits]> {
+        self.making.as_ref()?.order.as_ref()?.suits.as_deref().ok()
     }
 
     /// Whether the files on the disk are those of the board as it is now.
@@ -243,19 +294,41 @@ impl App {
         let w = 600.0f32.min(window.w - 24.0);
         let body = text(theme::BODY, theme::TEXT);
         let can_fill = |d: &Doubt| d.about == About::Copper && !making.written;
-        let mut wrapped = |d: &Doubt| {
-            let buttons = f32::from(u8::from(!d.nodes.is_empty()) + u8::from(can_fill(d))) * 60.0;
-            self.ui.wrapped(&d.text, w - 48.0 - 18.0 - 6.0 - buttons, MOST, body)
+        let mut told = Vec::new();
+        for d in doubts {
+            let buttons = u8::from(!d.nodes.is_empty()) + u8::from(can_fill(d));
+            let room = w - 48.0 - 18.0 - 6.0 - f32::from(buttons) * BUTTON;
+            told.push(Told::new(&mut self.ui, &d.text, room));
+        }
+        let suits = order.and_then(|o| o.suits.as_deref().ok()).unwrap_or(&[]);
+        let opened = making.opened.unwrap_or(order.map(|o| o.best));
+        // What the opened factory says, and whether that is outside of its limits.
+        let mut points = Vec::new();
+        for s in suits.iter().filter(|s| Some(s.factory.name) == opened) {
+            let all = s.no.iter().map(|p| (p, true)).chain(s.dearer.iter().map(|p| (p, false)));
+            for (p, is_no) in all {
+                points.push((p, is_no, Told::new(&mut self.ui, &p.text, w - 48.0 - 36.0 - 6.0 - BUTTON)));
+            }
+        }
+        let read = suits.first().map(|s| {
+            format!("From their own pages, read on {}. Look there before you order.", s.factory.read)
+        });
+        let makers = if suits.is_empty() {
+            0.0
+        } else {
+            let points: f32 = points.iter().map(|p| p.2.height).sum();
+            14.0 + 2.0 * SMALL_ROW + suits.len() as f32 * SMALL_ROW + points
         };
-        let told: Vec<Vec<String>> = doubts.iter().map(&mut wrapped).collect();
-        let more: usize = told.iter().map(|lines| lines.len() - 1).sum();
-        let lists =
-            doubts.len().max(1) as f32 * ROW + more as f32 * STEP + files.len().max(1) as f32 * ROW;
+        let told_height = told.iter().map(|t| t.height).sum::<f32>().max(ROW);
+        let lists = told_height + makers + 14.0 + files.len().max(1) as f32 * SMALL_ROW;
         let pressing = order.and_then(|o| o.pressing.as_deref()).unwrap_or("");
         let small = text(theme::SMALL, theme::QUIET);
         let pressing = self.ui.wrapped(pressing, w - 48.0, MOST, small);
         let pressing: Vec<String> = pressing.into_iter().filter(|l| !l.is_empty()).collect();
-        let h = 36.0 + 22.0 + 22.0 + pressing.len() as f32 * STEP + 14.0 + lists + 14.0 + 10.0 + 20.0 + 24.0 + 20.0 + 34.0;
+        // The lists scroll if the window is too low for them.
+        let around = 36.0 + 22.0 + 22.0 + pressing.len() as f32 * STEP + 14.0 + 10.0 + 20.0 + 24.0 + 20.0 + 34.0;
+        let shown = lists.min((window.h - 16.0 - around).max(ROW));
+        let h = around + shown;
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         self.ui.panel(area);
         let mut rest = area.inset(24.0, 18.0);
@@ -273,45 +346,82 @@ impl App {
         rest.cut_top(14.0);
 
         let (mut show, mut fill) = (None, false);
-        for (i, (d, lines)) in doubts.iter().zip(&told).enumerate() {
-            let mut row = rest.cut_top(ROW);
-            let color = if d.about == About::Isolation { theme::ERROR } else { theme::WARNING };
-            let dot = row.cut_left(18.0);
-            self.ui.fill(Area::new(dot.x + 1.0, dot.y + 11.0, 6.0, 6.0), 3.0, color);
-            if !d.nodes.is_empty() {
-                let place = row.cut_right(60.0).inset(0.0, 1.0);
-                if self.ui.button(&format!("show doubt {i}"), place, "Show", false) {
-                    show = Some(d.nodes.clone());
+        let mut press = None;
+        let light = self.ui.light;
+        self.ui.scrolled("making", rest.cut_top(shown), |ui, inside| {
+            let mut rest = Area { h: lists, ..inside };
+            for (i, (d, told)) in doubts.iter().zip(&told).enumerate() {
+                let color = if d.about == About::Isolation { theme::ERROR } else { theme::WARNING };
+                let mut row = told.draw(ui, rest.cut_top(told.height), color);
+                if !d.nodes.is_empty() {
+                    let place = row.cut_right(BUTTON).inset(0.0, 1.0);
+                    if ui.button(&format!("show doubt {i}"), place, "Show", false) {
+                        show = Some(d.nodes.clone());
+                    }
+                }
+                if can_fill(d) {
+                    let place = row.cut_right(BUTTON).inset(0.0, 1.0);
+                    fill |= ui.button(&format!("fill {i}"), place, "Fill", false);
                 }
             }
-            if can_fill(d) {
-                let place = row.cut_right(60.0).inset(0.0, 1.0);
-                fill |= self.ui.button(&format!("fill {i}"), place, "Fill", false);
+            if doubts.is_empty() {
+                let row = rest.cut_top(ROW);
+                if order.is_some() {
+                    let lines = vec!["Everything is connected, and the outline is closed".to_owned()];
+                    Told { lines, height: ROW }.draw(ui, row, light);
+                }
             }
-            for (n, line) in lines.iter().enumerate() {
-                let place = Area::new(row.x, row.y + n as f32 * STEP, row.w, row.h);
-                self.ui.text(place, Side::Left, line, body);
+
+            if !suits.is_empty() {
+                rest.cut_top(14.0);
+                ui.text(rest.cut_top(SMALL_ROW), Side::Left, "Who can make it", quiet.semibold());
             }
-            rest.cut_top((lines.len() - 1) as f32 * STEP);
-        }
-        if doubts.is_empty() {
-            let mut row = rest.cut_top(ROW);
-            if order.is_some() {
-                let dot = row.cut_left(18.0);
-                self.ui.fill(Area::new(dot.x + 1.0, dot.y + 11.0, 6.0, 6.0), 3.0, self.ui.light);
-                let words = "Everything is connected, and the outline is closed";
-                self.ui.text(row, Side::Left, words, body);
+            for s in suits {
+                let name = s.factory.name;
+                let is_open = opened == Some(name);
+                let mut row = rest.cut_top(SMALL_ROW);
+                let sign = row.cut_left(18.0);
+                if !s.no.is_empty() || !s.dearer.is_empty() {
+                    let whole = Area { x: sign.x, w: sign.w + row.w, ..row };
+                    let r = ui.sense(id(("factory", name)), whole);
+                    if r.clicked {
+                        press = Some((!is_open).then_some(name));
+                    }
+                    if r.hovered {
+                        ui.fill(whole, theme::SMALL_RADIUS, theme::HOVER);
+                    }
+                    let icon = if is_open { Icon::Below } else { Icon::After };
+                    ui.icon(Area { x: sign.x - 3.0, w: 14.0, ..sign }, icon, 12.0, theme::QUIET);
+                }
+                let color = if s.can() { theme::QUIET } else { theme::WARNING };
+                ui.text(row, Side::Right, s.word(), text(theme::BODY, color));
+                ui.text(row, Side::Left, name, body);
+                for (i, (p, is_no, told)) in points.iter().enumerate().filter(|_| is_open) {
+                    let mut place = rest.cut_top(told.height);
+                    place.cut_left(18.0);
+                    let dot = if *is_no { theme::WARNING } else { theme::CONTROL };
+                    let mut row = told.draw(ui, place, dot);
+                    let place = row.cut_right(BUTTON).inset(0.0, 1.0);
+                    if !p.nodes.is_empty() && ui.button(&format!("show point {i}"), place, "Show", false) {
+                        show = Some(p.nodes.clone());
+                    }
+                }
             }
-        }
-        rest.cut_top(14.0);
-        for f in files {
-            let mut row = rest.cut_top(ROW);
-            let room = self.ui.width(f.about, small) + 12.0;
-            self.ui.text(row.cut_right(room), Side::Right, f.about, small);
-            self.ui.text(row, Side::Left, &f.name, body);
-        }
-        if files.is_empty() {
-            rest.cut_top(ROW);
+            if let Some(read) = &read {
+                ui.text(rest.cut_top(SMALL_ROW), Side::Left, read, small);
+            }
+
+            rest.cut_top(14.0);
+            for f in files {
+                let mut row = rest.cut_top(SMALL_ROW);
+                let room = ui.width(f.about, small) + 12.0;
+                ui.text(row.cut_right(room), Side::Right, f.about, small);
+                ui.text(row, Side::Left, &f.name, body);
+            }
+            lists
+        });
+        if let Some(now) = press {
+            making.opened = Some(now);
         }
         rest.cut_top(10.0);
         let place = rest.cut_top(20.0);
