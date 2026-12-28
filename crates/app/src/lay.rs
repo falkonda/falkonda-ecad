@@ -14,7 +14,7 @@ use ecad_arrange::review::{Review, review};
 use ecad_arrange::{
     Form, Options, Proposal, arrange, old_tracks, place_and_route_from, try_out_with,
 };
-use ecad_board::{Board, EditError};
+use ecad_board::{Board, EditError, Layer, NetId, Track};
 use ecad_compute::Compute;
 use ecad_finish::{
     About, Doubt, Ready, complete, count_open, doubts, marked, ready, trim_print, with_open_edge,
@@ -54,6 +54,8 @@ struct Layout {
     /// Width and height of the board in millimetres.
     size: [f64; 2],
     placed: Made,
+    /// Where its pads are, to find those that nobody can tell apart.
+    look: Vec<(i64, i64, NetId, bool)>,
     /// Once the router has tried it.
     routed: Option<Routed>,
     /// What is wrong with it, once that is known.
@@ -86,7 +88,7 @@ impl Own {
         (!board.tracks.is_empty()).then(|| Own {
             size: size_of(board),
             mini: Mini::of_board(board),
-            length: board.tracks.iter().map(track_length).sum::<f64>() / 1e6,
+            length: length_of(&board.tracks),
             vias: board.vias.len(),
             doubts: None,
             review: None,
@@ -184,16 +186,25 @@ impl Choice {
     }
 
     /// Whether somebody would want a layout. Not if it is the board as it was, or if it is not finished
-    /// while another one is.
+    /// while another one is, or if it looks like one that is shown already.
     fn is_offered(&self, i: usize) -> bool {
+        let is_chosen = |i: usize| i == self.chosen && !self.is_own();
+        let is_twin = |k: usize| {
+            let [a, b] = [&self.all[k], &self.all[i]];
+            k != i && a.has_new_edge == b.has_new_edge && looks_like(a, b)
+        };
+        let is_seen = |k: usize| is_chosen(k) || k < i && self.is_wanted(k);
+        is_chosen(i) || self.is_wanted(i) && !(0..self.all.len()).any(|k| is_twin(k) && is_seen(k))
+    }
+
+    fn is_wanted(&self, i: usize) -> bool {
         let is_open = |l: &Layout| l.routed.as_ref().is_some_and(|r| r.open > 0);
         let is_whole = |l: &Layout| l.routed.as_ref().is_some_and(|r| r.open == 0);
         let own = self.own.as_ref().and_then(|o| o.doubts.as_ref());
         let own_is_whole = own.is_some_and(|d| d.iter().all(|d| d.about != About::Connections));
         let l = &self.all[i];
-        i == self.chosen && !self.is_own()
-            || !(self.own.is_some() && l.is_as_before)
-                && !(is_open(l) && (own_is_whole || self.all.iter().any(is_whole)))
+        !(self.own.is_some() && l.is_as_before)
+            && !(is_open(l) && (own_is_whole || self.all.iter().any(is_whole)))
     }
 
     /// What each of the layouts is best at, once the router has tried them.
@@ -370,7 +381,7 @@ fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Lay
     let gone = was.tracks.iter().filter(|t| !left.contains(&t.node));
     let left_vias: HashSet<NodeId> = placed.board.vias.iter().map(|v| v.node).collect();
     let vias = was.vias.iter().filter(|v| !left_vias.contains(&v.node)).count();
-    let lost = (gone.map(track_length).sum::<f64>() / 1e6, vias);
+    let lost = (length_of(gone), vias);
     let places = |b: &Board| -> Vec<_> {
         b.footprints.iter().map(|f| (f.node, f.transform, f.side)).collect()
     };
@@ -379,6 +390,7 @@ fn layout(own: &Start, proposal: Proposal, routed: Option<Routed>) -> Result<Lay
     let review = review(&placed.board, own.ready.roles.clone());
     Ok(Layout {
         size,
+        look: look_of(&placed.board),
         review,
         placed,
         proposal,
@@ -395,6 +407,24 @@ fn others(mut all: Vec<Layout>) -> Vec<Layout> {
     if all.iter().any(|l| !l.is_as_before) {
         all.retain(|l| !l.is_as_before);
     }
+    all
+}
+
+/// In millimetres. The sum of nothing is a zero with a minus otherwise.
+fn length_of<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> f64 {
+    0.0 + tracks.into_iter().map(track_length).sum::<f64>() / 1e6
+}
+
+/// The pads as they are seen from the corner of the board, in tenths of a millimetre.
+fn look_of(board: &Board) -> Vec<(i64, i64, NetId, bool)> {
+    let corner = ecad_shape::closed::board_area(board, 10_000).area.bounds().min;
+    let step = |nm: i32, from: i32| (i64::from(nm) - i64::from(from) + 50_000).div_euclid(100_000);
+    let pads = board.footprints.iter().flat_map(|f| f.pads.iter().map(move |p| (f, p)));
+    let mut all: Vec<_> = pads
+        .map(|(f, p)| (p.position, p.net, f.side == Layer::B_CU))
+        .map(|(at, net, is_back)| (step(at.x, corner.x), step(at.y, corner.y), net, is_back))
+        .collect();
+    all.sort_unstable();
     all
 }
 
@@ -436,7 +466,7 @@ fn try_all(
         let routed = Routed {
             open: count_open(&board),
             wanted: r.wanted,
-            length: board.tracks.iter().map(track_length).sum::<f64>() / 1e6,
+            length: length_of(&board.tracks),
             vias: board.vias.len(),
             made: Made { mini: Mini::of_board(&board), board },
         };
@@ -476,6 +506,16 @@ fn try_all(
     let is_known = last.len() == found.len()
         && last.iter().zip(&known(&found)).all(|(a, b)| is_same(&a.0, &b.0) && a.1 == b.1);
     if is_known { Ok(Vec::new()) } else { all_finished(&found) }
+}
+
+/// Whether nobody could tell two layouts apart: every pad lies within a hair of the same place.
+fn looks_like(a: &Layout, b: &Layout) -> bool {
+    let is_near = |p: &(i64, i64, NetId, bool), q: &(i64, i64, NetId, bool)| {
+        (p.0 - q.0).abs() <= 3 && (p.1 - q.1).abs() <= 3 && (p.2, p.3) == (q.2, q.3)
+    };
+    a.look.len() == b.look.len()
+        && a.size.iter().zip(&b.size).all(|(a, b)| (a - b).abs() < 0.6)
+        && a.look.iter().zip(&b.look).all(|(p, q)| is_near(p, q))
 }
 
 /// Whether two proposals put every part to the same place.
@@ -1338,6 +1378,11 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_tracks_are_zero_long() {
+        assert_eq!(format!("{:.0} mm", length_of(&[])), "0 mm");
+    }
 
     #[test]
     fn each_layout_is_called_by_what_it_is_best_at() {

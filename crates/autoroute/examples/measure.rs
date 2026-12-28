@@ -71,7 +71,17 @@ fn main() {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let sum = |board: &Board| (board.tracks.iter().map(|t| t.start.distance(t.end)).sum::<f64>() / 1e6, board.vias.len());
         let all = sum(&board);
-        let tracks = strip(&mut board).unwrap();
+        let only = std::env::var("ONLY").ok();
+        let tracks = match &only {
+            None => strip(&mut board).unwrap(),
+            Some(names) => {
+                let is_meant = |net: ecad_board::NetId| board.nets[net.0 as usize].starts_with(&names[..]);
+                let tracks = board.tracks.iter().filter(|t| is_meant(t.net)).map(|t| t.node);
+                let nodes: Vec<_> = tracks.chain(board.vias.iter().filter(|v| is_meant(v.net)).map(|v| v.node)).collect();
+                board.edit("Remove tracks", |e| e.delete(&nodes)).unwrap();
+                Default::default()
+            }
+        };
         let kept = sum(&board);
         let human = (all.0 - kept.0, all.1 - kept.1);
         let nodes = board.tracks.iter().map(|t| t.node).chain(board.vias.iter().map(|v| v.node));
@@ -90,6 +100,7 @@ fn main() {
         // Wishes come from the environment, by the names that projects have for them.
         let wishes = VARIABLES.map(|v| std::env::var(v).unwrap_or_default());
         let (mut wishes, wrong) = Wishes::read(&wishes.each_ref().map(|w| &w[..]));
+        wishes.only.extend(only.map(|names| format!("{names}*")));
         // What the old tracks tell, as when a person routes a board again.
         if std::env::var("BEFORE").is_ok_and(|b| b == "1") {
             wishes.before = tracks;

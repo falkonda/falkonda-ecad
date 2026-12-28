@@ -73,6 +73,15 @@ struct Counts {
     /// Steps of any kind, always the same for the same work, and with how many it has to end.
     steps: AtomicU64,
     limit: Option<Arc<AtomicU64>>,
+    /// The work that this is a part of. It stops with that.
+    above: Option<Arc<Counts>>,
+}
+
+impl Counts {
+    /// This and all that it is a part of.
+    fn line(&self) -> impl Iterator<Item = &Counts> {
+        std::iter::successors(Some(self), |c| c.above.as_deref())
+    }
 }
 
 /// Several works that do the same in different ways, at once. When one succeeds, the others get some more
@@ -92,7 +101,7 @@ impl Race {
 
     /// For one of the works. It is a [part](Watch::part) of the whole.
     pub fn part(&self, whole: &Watch) -> Watch {
-        let own = Counts { limit: Some(self.limit.clone()), ..Counts::default() };
+        let own = Counts { limit: Some(self.limit.clone()), above: Some(whole.own.clone()), ..Counts::default() };
         Watch { own: Arc::new(own), ..whole.part() }
     }
 
@@ -110,7 +119,8 @@ impl Watch {
     /// For one of several works that run at once. Its progress counts for the whole, and it stops
     /// with the whole.
     pub fn part(&self) -> Watch {
-        Watch { own: Arc::default(), whole: Some(self.own.clone()), is_quiet: false }
+        let own = Counts { above: Some(self.own.clone()), ..Counts::default() };
+        Watch { own: Arc::new(own), whole: Some(self.own.clone()), is_quiet: false }
     }
 
     /// For a small step of a work that counts in other units. It stops with the whole, and nothing
@@ -125,9 +135,13 @@ impl Watch {
     }
 
     pub fn is_stopped(&self) -> bool {
-        let is_late = |c: &Arc<Counts>| c.limit.as_ref().is_some_and(|l| c.steps.load(Relaxed) > l.load(Relaxed));
-        let is_stopped = |c: &Arc<Counts>| c.stopped.load(Relaxed) || is_late(c);
-        is_stopped(&self.own) || self.whole.as_ref().is_some_and(is_stopped)
+        let is_late = |c: &Counts| c.limit.as_ref().is_some_and(|l| c.steps.load(Relaxed) > l.load(Relaxed));
+        self.own.line().any(|c| c.stopped.load(Relaxed) || is_late(c))
+    }
+
+    /// Whether this belongs to a [`Race`], where other works want the cores too.
+    pub fn is_in_race(&self) -> bool {
+        self.own.line().any(|c| c.limit.is_some())
     }
 
     /// Counts steps of the work, for a [`Race`].
@@ -213,6 +227,11 @@ mod tests {
         assert_eq!([&quick, &slow].map(Watch::is_stopped), [false, false]);
         slow.took(11);
         assert_eq!([&quick, &slow, &whole].map(Watch::is_stopped), [false, true, false]);
+        let part = quick.part();
+        assert_eq!([&quick, &part, &whole].map(Watch::is_in_race), [true, true, false]);
+        // A part of a part stops with the whole, too.
+        whole.stop();
+        assert!(part.is_stopped());
         assert!(race.is_too_slow(slow.steps()) && !race.is_too_slow(quick.steps()));
         whole.stop();
         assert!(quick.is_stopped());

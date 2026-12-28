@@ -4,6 +4,9 @@
 //! bag, `STM32H743ZIT6` or `LM358DR`. All of these find the right part.
 
 use crate::SymbolInfo;
+use crate::usual::usual;
+use std::collections::HashSet;
+use std::sync::OnceLock;
 
 /// What people call things, and what libraries call them.
 const ALSO: [(&str, &[&str]); 36] = [
@@ -45,6 +48,9 @@ const ALSO: [(&str, &[&str]); 36] = [
     ("fuse", &["polyfuse"]),
 ];
 
+/// More points than any words can bring together.
+pub const FIRST: i32 = 100_000;
+
 /// What a search looks at, all in lower case.
 #[derive(Clone, Debug, Default)]
 pub struct Searchable {
@@ -58,12 +64,16 @@ pub struct Searchable {
     usual: i32,
     /// Names such as `STM32H743ZITx` leave places open.
     is_open: bool,
+    /// Of our own, or added by a person: its keywords hold order numbers.
+    is_ours: bool,
 }
 
 /// What was typed.
 #[derive(Clone, Debug, Default)]
 pub struct Query {
     words: Vec<Word>,
+    /// What a plain word means, as `Library:Name`.
+    first: &'static [&'static str],
     is_loose: bool,
 }
 
@@ -74,6 +84,16 @@ struct Word {
     also: &'static [&'static str],
     /// Letters and digits, as part numbers have.
     is_number: bool,
+}
+
+/// Whether KiCad has a library with this name, in lower case.
+fn is_kicads(library: &str) -> bool {
+    static NAMES: OnceLock<HashSet<String>> = OnceLock::new();
+    let names = || {
+        let pack = crate::pack::of_kicad();
+        pack.symbols.iter().chain(&pack.footprints).map(|l| l.name.to_lowercase()).collect()
+    };
+    NAMES.get_or_init(names).contains(library)
 }
 
 fn squeeze(text: &str) -> String {
@@ -102,6 +122,8 @@ impl Searchable {
             _ if has("_0805_") => 55,
             _ if has("_0402_") => 50,
             _ if has("_1206_") => 45,
+            // Easier to solder than the bare chip.
+            "rf_module" => 40,
             _ => 0,
         };
         let shouts = !info.name.bytes().any(|b| b.is_ascii_lowercase() && b != b'x');
@@ -110,6 +132,7 @@ impl Searchable {
             squeezed: squeeze(&name),
             is_open: shouts && info.name.contains('x') && is_number(&name),
             name,
+            is_ours: !is_kicads(&library),
             usual,
             library,
             keywords: format!("{} {}", info.keywords, info.footprint).to_lowercase(),
@@ -126,12 +149,19 @@ impl Query {
             let also = ALSO.iter().find(|(name, _)| *name == text).map_or(&[][..], |(_, a)| *a);
             Word { is_number: is_number(&squeezed), text, squeezed, also }
         };
-        Query { words: text.split_whitespace().map(word).collect(), is_loose: false }
+        let first = usual(&squeeze(&text.to_lowercase()));
+        Query { words: text.split_whitespace().map(word).collect(), first, is_loose: false }
     }
 
     /// Also accepts slips of the finger. For when nothing else was found.
     pub fn loose(self) -> Query {
         Query { is_loose: true, ..self }
+    }
+
+    /// Whether it is a plain word that has a usual part, and the name of this one begins with it.
+    pub fn begins(&self, s: &Searchable) -> bool {
+        let typed: String = self.words.iter().map(|w| w.squeezed.as_str()).collect();
+        !self.first.is_empty() && s.squeezed.starts_with(&typed)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -140,6 +170,13 @@ impl Query {
 
     /// How well something fits all words, or `None` if one of them does not.
     pub fn score(&self, s: &Searchable) -> Option<i32> {
+        let is_it = |id: &&str| {
+            let (library, name) = id.split_once(':').unwrap_or_default();
+            s.name.eq_ignore_ascii_case(name) && s.library.eq_ignore_ascii_case(library)
+        };
+        if let Some(at) = self.first.iter().position(is_it) {
+            return Some(FIRST - at as i32);
+        }
         let mut sum = s.usual - (s.name.len() as i32).min(60);
         for w in &self.words {
             let also = |a: &&str| {
@@ -197,7 +234,7 @@ impl Word {
         };
         // Parts of our own have their order numbers among the keywords. Such a number says the
         // package too, so it comes before a name that only begins alike.
-        if self.is_number && s.keywords.split_whitespace().any(|k| k == self.text) {
+        if self.is_number && s.is_ours && s.keywords.split_whitespace().any(|k| k == self.text) {
             best = Some(990);
         }
         if self.is_number {

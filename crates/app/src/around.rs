@@ -262,12 +262,16 @@ impl App {
             let symbols =
                 |d: &Design| d.pages.iter().map(|p| p.1.symbols.len()).collect::<Vec<_>>();
             let before = symbols(design);
-            let added = ecad_helper::add(design, &chosen)?;
+            let mut added = ecad_helper::add(design, &chosen)?;
+            added.parts.sort_by(|a, b| ecad_schematic::natural_order(a, b));
             let count = added.parts.len();
             let mut words = match count {
                 0 => String::new(),
                 1 => format!("Drew {}. Ctrl Z takes it back", added.parts[0]),
-                2..=4 => format!("Drew {}. Ctrl Z takes them back", added.parts.join(", ")),
+                2..=4 => {
+                    let (last, first) = (&added.parts[count - 1], added.parts[..count - 1].join(", "));
+                    format!("Drew {first} and {last}. Ctrl Z takes them back")
+                }
                 _ => format!("Drew {count} parts. Ctrl Z takes them back"),
             };
             if let Some((i, reason)) = added.left.first() {

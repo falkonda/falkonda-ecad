@@ -304,6 +304,22 @@ impl<'a> Checker<'a> {
         self.eval_part(kind, a, b, layer, Part::Copper)
     }
 
+    /// How the conditions of all rules of some kinds see an item, apart from its net class. Two nets of a class whose
+    /// planned tracks look alike get the same answers from [`Checker::eval`], so asking for one of them is enough.
+    /// `None` if a rule compares both items, so that every two nets can differ.
+    pub fn looks(&self, kinds: &[Kind], item: Item<'a>, layer: Option<Layer>) -> Option<Vec<bool>> {
+        let rules = self.rules;
+        let mut seen: Vec<usize> = kinds.iter().flat_map(|&k| &rules.by_kind[k as usize]).filter(|e| e.class.is_none()).map(|e| e.rule).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        let mut atoms = Vec::new();
+        for condition in seen.into_iter().filter_map(|r| rules.all[r].condition.as_ref()) {
+            condition.atoms(&mut atoms);
+        }
+        let cx = self.context(kinds[0], item, Some(item), layer, Part::Copper);
+        atoms.into_iter().map(|a| a.is_about_one().then(|| cx.number(a) != 0.0)).collect()
+    }
+
     /// Whether the hole of an item may be there.
     pub fn eval_hole(&self, a: Item<'a>, layer: Option<Layer>) -> Option<Limit<'a>> {
         self.eval_part(Kind::Disallow, a, None, layer, Part::Hole)

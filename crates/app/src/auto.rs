@@ -5,7 +5,7 @@ use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
 use ecad_autoroute::wishes::{Sum, Wishes};
 use ecad_autoroute::{Open, Why, loose_copper, route_as_wished, strip};
-use ecad_board::{Board, EditError};
+use ecad_board::{Board, EditError, NetId};
 use ecad_compute::Compute;
 use ecad_compute::Watch;
 use ecad_finish::{marked, ready};
@@ -14,6 +14,7 @@ use ecad_roles::Drawn;
 use ecad_rules::Rules;
 use ecad_schematic::Design;
 use ecad_shape::Places;
+use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -382,6 +383,9 @@ impl App {
         };
         self.ui.text(rest.cut_top(26.0), Side::Left, &words, title);
         let facts = match o.wanted {
+            0 if !self.doc.as_ref().is_some_and(|d| has_nets(&d.board)) => {
+                "No pads belong together yet.".to_owned()
+            }
             0 => "Every pad has its connection already.".to_owned(),
             _ => {
                 let (length, vias) = (o.sum.length.abs(), o.sum.vias);
@@ -391,6 +395,9 @@ impl App {
         self.ui.text(rest.cut_top(22.0), Side::Left, &facts, quiet);
         let mut more: Vec<(String, Color)> =
             o.notes.iter().map(|n| (format!("{n}."), theme::WARNING)).collect();
+        if o.wanted == 0 && !self.doc.as_ref().is_some_and(|d| has_nets(&d.board)) {
+            more.push(("Wires in the schematic say which do.".to_owned(), theme::QUIET));
+        }
         if o.has_ground {
             let words = "Ground copper fills the free room, as short ways back make a quiet board.";
             more.push((words.to_owned(), theme::QUIET));
@@ -503,4 +510,11 @@ impl App {
         let closest = 60.0 * self.ui.scale as f64 / 1e6;
         self.camera.fly(area, self.insets(), closest);
     }
+}
+
+/// Whether there are pads that belong together.
+fn has_nets(board: &Board) -> bool {
+    let mut seen = HashSet::new();
+    let pads = board.footprints.iter().flat_map(|f| &f.pads);
+    pads.filter(|p| p.net != NetId::NONE).any(|p| !seen.insert(p.net))
 }

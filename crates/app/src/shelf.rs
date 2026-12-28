@@ -128,7 +128,13 @@ impl Known {
 
     /// How well it fits all words, or `None` if one of them does not.
     fn score(&self, words: &Query) -> Option<i32> {
-        Some(words.score(&self.text)? + if self.used > 0 { 300 } else { 0 })
+        let points = words.score(&self.text)?;
+        Some(match self.used {
+            0 => points,
+            // What the design has already comes before what is usual, if its name begins alike.
+            _ if words.begins(&self.text) => points + ecad_library::search::FIRST,
+            _ => points + 300,
+        })
     }
 }
 
@@ -669,6 +675,21 @@ mod tests {
         ] {
             assert_eq!(matches(pattern, name), fits, "{pattern} {name}");
         }
+    }
+
+    #[test]
+    fn what_the_design_has_comes_before_what_is_usual() {
+        let known = |id: &str, used| {
+            let info = SymbolInfo { name: id.split_once(':').unwrap().1.into(), ..Default::default() };
+            Known::new(Origin::Nowhere, id.into(), info, used)
+        };
+        let points = |k: &Known, q: &str| k.score(&Query::new(q)).unwrap_or(0);
+        let usual = known("RF_Module:ESP32-WROOM-32E", 0);
+        let used = known("RF_Module:ESP32-C3-WROOM-02", 1);
+        assert!(points(&used, "esp32") > points(&usual, "esp32"));
+        // A part that only has the word somewhere in its name does not.
+        let encoder = known("Device:RotaryEncoder_Switch", 1);
+        assert!(points(&known("Switch:SW_SPST", 0), "switch") > points(&encoder, "switch"));
     }
 
     #[test]

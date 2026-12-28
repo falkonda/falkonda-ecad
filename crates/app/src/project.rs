@@ -4,6 +4,7 @@ use crate::app::{App, Command};
 use crate::camera::Pose;
 use crate::document::{Document, Goal, Target};
 use crate::link::across;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
@@ -59,6 +60,48 @@ pub(crate) fn file_of(path: PathBuf) -> PathBuf {
     }
     let files: Vec<PathBuf> = endings.iter().map(|e| path.with_extension(e)).collect();
     files.iter().find(|f| f.is_file()).unwrap_or(&files[0]).clone()
+}
+
+/// How far above a sheet its project may lie, in folders.
+const UP: usize = 2;
+
+/// The schematic of the project that has this file as one of its sheets, unless the file is a
+/// project of its own.
+pub(crate) fn whole_of(sheet: &Path) -> Option<PathBuf> {
+    if sheet.extension()? != ENDINGS[0] || sheet.with_extension("kicad_pro").is_file() {
+        return None;
+    }
+    // Folders as they were named, as on Windows the other form is hard to read.
+    let named = std::path::absolute(sheet).ok()?;
+    let sheet = sheet.canonicalize().ok()?;
+    named.ancestors().skip(1).take(1 + UP).find_map(|folder| {
+        let files = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path());
+        let is_project = |p: &PathBuf| p.extension().is_some_and(|e| e == "kicad_pro");
+        let mut tops: Vec<PathBuf> =
+            files.filter(is_project).map(|p| p.with_extension(ENDINGS[0])).collect();
+        tops.sort();
+        tops.into_iter().find(|top| has_sheet(top, &sheet))
+    })
+}
+
+/// Whether a schematic leads to this file, over any number of sheets.
+fn has_sheet(top: &Path, sheet: &Path) -> bool {
+    let (mut next, mut seen) = (vec![top.to_owned()], HashSet::new());
+    while let Some(file) = next.pop() {
+        let Ok(file) = file.canonicalize() else { continue };
+        if file == sheet {
+            return true;
+        }
+        if !seen.insert(file.clone()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let names = ["\"Sheetfile\" \"", "\"Sheet file\" \""].map(|key| text.split(key).skip(1));
+        let folder = file.parent().unwrap_or(Path::new(""));
+        let all = names.into_iter().flatten().filter_map(|rest| rest.split('"').next());
+        next.extend(all.map(|name| folder.join(name)));
+    }
+    false
 }
 
 impl App {

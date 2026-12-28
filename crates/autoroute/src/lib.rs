@@ -18,6 +18,7 @@
 
 pub mod grid;
 pub mod bridge;
+pub mod chain;
 pub mod current;
 pub mod cuts;
 pub mod exits;
@@ -54,7 +55,9 @@ use ecad_sexpr::NodeId;
 use ecad_shape::Places;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::ops::Range;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 use crate::pairs::Link;
 use crate::route::{Effort, Router};
 use crate::task::{Task, ViaSize};
@@ -181,18 +184,55 @@ pub fn route_task(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
 }
 
 fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, is_short: bool) -> Outcome {
-    let mut best: Option<Outcome> = None;
+    const COUNT: usize = task::VIA_PRICES.len();
+    let trial = Trial { task: &task, board, rules, log };
     let effort = Arc::new(Effort::new(is_short));
-    for (i, via_price) in task::VIA_PRICES.into_iter().enumerate() {
-        // On full boards much depends on what goes first. Another price leads to another order.
+    // On full boards much depends on what goes first. Another price leads to another order.
+    let is_last = effort.is_over();
+    let (mut best, mut is_done) = trial.run(0, is_last, watch, &effort);
+    let mut take = |found: Vec<(Outcome, bool)>| {
+        for (out, _) in &found {
+            if out.open.len() < best.open.len() {
+                best = out.clone();
+            }
+        }
+        found.iter().any(|f| f.1)
+    };
+    if !is_done && !is_last {
+        if !effort.is_over() {
+            is_done = take(trial.run_some(1..COUNT - 1, watch, &effort));
+        }
+        if !is_done {
+            is_done = take(vec![trial.run(COUNT - 1, true, watch, &effort)]);
+        }
+    }
+    best.is_cut_short = is_short && !is_done;
+    find_reasons(&task, &mut best.open, watch);
+    best
+}
+
+/// A board that is routed with one price for vias after the other.
+#[derive(Clone, Copy)]
+struct Trial<'a> {
+    task: &'a Task,
+    board: &'a Board,
+    rules: &'a Rules,
+    log: bool,
+}
+
+impl Trial<'_> {
+    /// Takes one of the prices, and says whether all is connected that can be.
+    fn run(self, i: usize, is_last: bool, watch: &Watch, effort: &Arc<Effort>) -> (Outcome, bool) {
+        let Trial { task, board, rules, log } = self;
+        let via_price = task::VIA_PRICES[i];
         // A wished price is changed by as much.
         let via_price = task.plan.via_price.map_or(via_price, |p| p * via_price / task::VIA_PRICES[0]);
         let mut task = Task { via_price, ..task.clone() };
         if i > 0 {
             task.make_tight();
         }
-        let is_last = i + 1 == task::VIA_PRICES.len() || effort.is_over();
-        let (out, hopeless) = with_pairs(task, board, rules, watch, log, &effort, is_last).unwrap_or_else(|task| {
+        effort.is_repeated.store(!is_last, Relaxed);
+        let (out, hopeless) = with_pairs(task, board, rules, watch, log, effort, is_last).unwrap_or_else(|task| {
             let mut router = Router::new(&task, task.grid_step(), watch);
             (router.log, router.effort) = (log, effort.clone());
             router.run();
@@ -201,19 +241,53 @@ fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool
             (out, hopeless)
         });
         let is_done = out.open.len() <= hopeless || watch.is_stopped();
-        if best.as_ref().is_none_or(|b| out.open.len() < b.open.len()) {
-            best = Some(out);
-        }
-        if let Some(best) = best.as_mut().filter(|_| is_short) {
-            best.is_cut_short = !is_done;
-        }
-        if is_done || is_last {
-            break;
-        }
+        (out, is_done)
     }
-    let mut best = best.unwrap_or_default();
-    find_reasons(&task, &mut best.open, watch);
-    best
+
+    /// Takes several prices, each on a core of its own, and gives what came out up to the first one that connects
+    /// all. That is the same as one after the other. A single router has little use for more cores.
+    fn run_some(self, which: Range<usize>, watch: &Watch, effort: &Arc<Effort>) -> Vec<(Outcome, bool)> {
+        let one = |i: usize, watch: &Watch| self.run(i, false, watch, &Arc::new(effort.copy()));
+        let cores = if watch.is_in_race() { 1 } else { rayon::current_num_threads().min(which.len()) };
+        if cores == 1 || self.task.is_huge() {
+            let mut out = Vec::new();
+            for i in which {
+                out.push(one(i, watch));
+                if out.last().is_some_and(|o| o.1) {
+                    break;
+                }
+            }
+            return out;
+        }
+        let watches: Vec<Watch> = which.clone().map(|_| watch.quiet_part()).collect();
+        let found: Vec<OnceLock<(Outcome, bool)>> = which.clone().map(|_| OnceLock::new()).collect();
+        let next = AtomicUsize::new(0);
+        let work = || {
+            // Cores that wait for each other's work would take a whole router in between.
+            let Ok(own) = rayon::ThreadPoolBuilder::new().num_threads(1).build() else { return };
+            while let Some(k) = Some(next.fetch_add(1, Relaxed)).filter(|&k| k < watches.len()) {
+                if watches[k].is_stopped() {
+                    continue;
+                }
+                let out = own.install(|| one(which.start + k, &watches[k]));
+                if out.1 {
+                    watches[k + 1..].iter().for_each(Watch::stop);
+                }
+                let _ = found[k].set(out);
+            }
+        };
+        std::thread::scope(|s| (0..cores).for_each(|_| drop(s.spawn(work))));
+        let mut out = Vec::new();
+        for (found, own) in found.into_iter().zip(&watches) {
+            let Some(found) = found.into_inner() else { break };
+            watch.took(own.steps());
+            out.push(found);
+            if out.last().is_some_and(|o| o.1) {
+                break;
+            }
+        }
+        out
+    }
 }
 
 /// Finds out which connections cannot be made only because of rules for areas or wide gaps.

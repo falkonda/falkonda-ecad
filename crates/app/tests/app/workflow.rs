@@ -258,3 +258,24 @@ fn on_any_board() {
     let wrong = wanders(&mut p, seed, steps);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[test]
+fn a_single_part_is_not_offered_twice_in_the_same_place() {
+    let part = r#"(kicad_pcb (version 20241229) (generator "test") (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (1 "F.Mask" user) (25 "Edge.Cuts" user))
+  (net 0 "")
+  (footprint "Lib:R" (layer "F.Cu") (uuid "a") (at 10 10) (attr smd)
+    (property "Reference" "R1" (at 0 -1.65) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+    (pad "1" smd rect (at -0.9 0) (size 1 1.4) (layers "F.Cu" "F.Mask"))
+    (pad "2" smd rect (at 0.9 0) (size 1 1.4) (layers "F.Cu" "F.Mask"))))"#;
+    let board = ecad_board::Board::parse(part.to_owned()).unwrap();
+    let mut p = Person::at(Document::new("one.kicad_pcb".into(), board));
+    p.app.run(Command::Arrange);
+    p.waits_until("the part is placed", |p| p.app.layouts_there().is_some());
+    p.waits_for_it();
+    p.wait(0.05);
+    let all = p.app.layouts_there().unwrap().0;
+    let seen = (0..all).filter(|i| p.app.place_of_layout(*i).is_some()).count();
+    // Lying and standing. Turned by half a turn or put elsewhere by a hair, nobody sees another one.
+    assert!((1..=2).contains(&seen), "{seen} of {all}");
+}

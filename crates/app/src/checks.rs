@@ -87,6 +87,8 @@ const STEP: f32 = 19.0;
 const GAP: f32 = 7.0;
 /// Of a kind, as long as nobody asks for more.
 const FEW: usize = 8;
+/// Of all in a schematic, for the guide.
+const MOST_TIPS: usize = 50;
 /// What is shown around a place on a board that has nothing to select, in nanometres.
 const NEAR: i32 = 3_000_000;
 
@@ -255,8 +257,32 @@ fn name_of(f: &Finding) -> String {
         (Some(pin), [part]) => format!("{part}, no pad {}", pin.split(" (").next().unwrap_or(pin)),
         (_, []) => f.message.clone(),
         // Names have commas of their own.
-        _ => names.join("  ·  "),
+        (_, [one]) => one.clone(),
+        // Of two things that meet, those that have no net would only make the line long.
+        _ => names.iter().map(|n| n.trim_end_matches(", not connected")).collect::<Vec<_>>().join("  ·  "),
     }
+}
+
+/// By how much a rule is broken, and which one, such as "It is 0.2 mm here. Net class usb wants at least 0.25 mm".
+fn size_words(f: &Finding) -> Option<String> {
+    let (is, wants) = f.actual.zip(f.wanted)?;
+    let mm = |v: i32| crate::facts::Unit::Millimetre.length((f64::from(v) / 1e2).round() * 1e2);
+    let after = |key: &str| f.message.split(key).nth(1)?.split('\'').next().filter(|n| !n.is_empty());
+    let who = match (after("netclass '"), after("rule '")) {
+        (_, Some(rule)) => format!("Rule {rule} wants"),
+        (Some(class), _) if class != "Default" => format!("Net class {class} wants"),
+        _ => "The rules of the board want".to_owned(),
+    };
+    let limit = if is < wants { "at least" } else { "at most" };
+    Some(format!("It is {} here. {who} {limit} {}", mm(is), mm(wants)))
+}
+
+/// What the guide says about a mistake: where it is, by how much, and what helps.
+fn says_of(f: &Finding) -> String {
+    let name = name_of(f).replace("  ·  ", " and ");
+    let off = off_words(f).is_none().then(|| size_words(f)).flatten().map_or(String::new(), |w| format!("{w}. "));
+    let help = remedy_of(f).unwrap_or_default();
+    format!("{name}. {off}{help}").trim_end().to_owned()
 }
 
 impl Looked {
@@ -628,7 +654,7 @@ impl App {
                 (list.running, list.found, list.shown) = (None, Some(new.found), None);
                 (list.fine, list.hidden, list.trouble) = (new.fine, new.hidden, new.trouble);
                 checks.wanted = new.wanted.or(checks.wanted.take());
-                self.guide.is_checked |= !doc.is_schematic();
+                self.guide.is_checked = true;
             }
             None => {}
         }
@@ -676,7 +702,37 @@ impl App {
     }
 
     /// What the way to a finished board says about mistakes on it: one tip for each kind.
-    pub(crate) fn mistakes(&self) -> Option<Checked> {
+    pub(crate) fn mistakes(&self) -> Checked {
+        Checked { page: self.mistakes_on_page(), board: self.mistakes_on_board() }
+    }
+
+    fn mistakes_on_page(&self) -> Vec<Tip> {
+        use OnPage::*;
+        let found = self.checks.page.found.as_deref().unwrap_or_default();
+        let is_pin = |f: &&Finding| f.kind == Kind::Page(PinNotConnected);
+        let open_at: HashSet<_> = found.iter().filter(is_pin).map(|f| (f.sheet, f.at)).collect();
+        let is_new = |f: &&Finding| {
+            let is_told = matches!(
+                f.kind,
+                Kind::Page(PinNotConnected | PowerPinNotDriven | PinToPin | Unannotated | DuplicateReference)
+            );
+            f.severity == Severity::Error && !is_told && !open_at.contains(&(f.sheet, f.at))
+        };
+        let tip = |f: &Finding| {
+            let key = match f.kind {
+                Kind::Page(k) => k.key(),
+                _ => "join",
+            };
+            let mut tip = Tip::new(key, Level::Problem, f.kind.title()).lesson("checks");
+            tip.says = says_of(f);
+            tip.nodes = f.items.iter().map(|i| i.node).collect();
+            (tip.sheet, tip.at) = (f.sheet, Some(f.at));
+            tip
+        };
+        found.iter().filter(is_new).take(MOST_TIPS).map(tip).collect()
+    }
+
+    fn mistakes_on_board(&self) -> Option<(Vec<Tip>, usize)> {
         let found = self.checks.board.found.as_ref()?;
         // The step for placing the parts tells already where the board is behind the schematic.
         let is_told = |f: &Finding| {
@@ -689,12 +745,11 @@ impl App {
             let is_error = first.severity == Severity::Error;
             let level = if is_error { Level::Problem } else { Level::Advice };
             let title = match group.len() {
-                1 => kind.title().to_owned(),
-                n => format!("{}, {n} times", kind.title()),
+                1 => first.kind.title().to_owned(),
+                n => format!("{}, {n} times", first.kind.title()),
             };
-            let help = remedy_of(first).unwrap_or_default();
             let mut tip = Tip::new(kind.key(), level, title).lesson("checks");
-            tip.says = format!("{}. {help}", first.message);
+            tip.says = says_of(first);
             tip.nodes = first.items.iter().map(|i| i.node).collect();
             tip.at = Some(first.at);
             Some(tip)
@@ -1008,10 +1063,11 @@ impl App {
                         // On a board the message has the sizes.
                         let words = match (remedy_of(f), kind) {
                             (Some(r), Kind::Board(_) | Kind::Join(_) | Kind::Wish(_)) => {
-                                format!("{}. {r}", f.message)
+                                let size = size_words(f).unwrap_or_else(|| f.message.clone());
+                                format!("{size}. {r}")
                             }
                             (Some(r), _) => r.to_owned(),
-                            (None, _) => f.message.clone(),
+                            (None, _) => size_words(f).unwrap_or_else(|| f.message.clone()),
                         };
                         if these.len() > 1 {
                             let which = one - these.start + 1;
@@ -1265,6 +1321,23 @@ mod tests {
         let pad = |n: &str| of("Footprint J1", &format!("No pad found for pin {n} in schematic"));
         let all = [via(), via(), via(), of("Via [B] on F.Cu - B.Cu", "x"), pad("1"), pad("2")];
         assert_eq!(alike(&all), [0..3, 3..4, 4..5, 5..6]);
+    }
+
+    #[test]
+    fn sizes_are_told_in_plain_words() {
+        let of = |is: i32, wants: i32, message: &str| {
+            let kind = Kind::Board(OnBoard::Clearance);
+            let mut f = Finding::new(kind, Severity::Error, message.to_owned(), ecad_geom::pt(0, 0));
+            (f.actual, f.wanted) = (Some(is), Some(wants));
+            size_words(&f).unwrap()
+        };
+        let by = |who: &str| format!("Clearance violation ({who} clearance 0.2500 mm; actual 0.2000 mm)");
+        let small = "It is 0.2 mm here. Net class usb wants at least 0.25 mm";
+        assert_eq!(of(200_000, 250_000, &by("netclass 'usb'")), small);
+        let large = "It is 0.6 mm here. Rule thin wants at most 0.5 mm";
+        assert_eq!(of(600_000, 500_000, &by("rule 'thin'")), large);
+        let usual = "It is 0 mm here. The rules of the board want at least 0.25 mm";
+        assert_eq!(of(0, 250_000, &by("netclass 'Default'")), usual);
     }
 
     #[test]

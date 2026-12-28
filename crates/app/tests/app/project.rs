@@ -313,5 +313,37 @@ fn jobs_of_the_board_can_be_asked_for_in_the_schematic() {
         let begins = ["There are no parts yet", "The board is still empty"];
         assert!(begins.iter().any(|b| says.starts_with(b)), "{c:?}: {says}");
     }
+    // The key for the running board asks for the same, not for a place for each part.
+    p.app.notice = None;
+    p.presses(Key::F(10));
+    p.wait(0.1);
+    let says = p.app.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default();
+    assert!(says.starts_with("The board is still empty"), "{says}");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_command_of_the_other_side_says_where_it_works() {
+    use ecad_app::app::Command;
+    let (mut p, _) = Person::with_project("other-side");
+    let says = |p: &mut Person, c: Command| {
+        p.app.notice = None;
+        p.app.run(c);
+        p.app.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default()
+    };
+    assert_eq!(says(&mut p, Command::Track), "“Lay a track” works on the board. Tab goes there");
+    assert_eq!(says(&mut p, Command::ZoomToSelection), "Select something first");
+    assert!(!p.sees_board());
+    p.presses(Key::Tab);
+    p.wait(0.1);
+    p.app.notice = None;
+    p.presses(Key::Letter('a'));
+    let told = p.app.notice.as_ref().map(|n| n.text.as_str());
+    assert_eq!(told, Some("“Place a part” works in the schematic. Tab goes there"));
+    // Hidden lines are not forgotten.
+    assert_eq!(says(&mut p, Command::Loose), "Open connections are hidden. K shows them again");
+    assert_eq!(says(&mut p, Command::Loose), "Open connections are shown");
+    p.does(Event::Paste(String::new()));
+    let told = p.app.notice.as_ref().map(|n| n.text.as_str());
+    assert_eq!(told, Some("Nothing to paste. Copy parts, wires or tracks first"));
 }

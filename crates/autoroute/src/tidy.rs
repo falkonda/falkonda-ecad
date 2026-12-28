@@ -740,7 +740,7 @@ impl<'a> Tidy<'a> {
 
     /// What a part of a track costs.
     fn full_cost(&self, s: &Strand, points: &[Vec2]) -> f64 {
-        cost(points, s.half) + quiet::price(self.task, s.net, points)
+        cost(points, s.half) + quiet::price(self.task, s.net, s.layer, points)
     }
 
     /// Replaces parts of a track by ones with one corner.
