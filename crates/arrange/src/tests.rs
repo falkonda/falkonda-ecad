@@ -1345,6 +1345,15 @@ fn nothing_is_printed_where_the_schematic_says_nothing() {
 }
 
 #[test]
+fn pins_on_the_other_side_of_the_board_are_not_meant() {
+    let below = r#"(footprint "Connector:Card" (layer "B.Cu") (at 9 14.5) (property "Reference" "J7" (at 0 0 0) (layer "B.Fab")) (property "Value" "X" (at 0 0 0) (layer "B.Fab"))
+        (pad "1" smd rect (at 0 0) (size 1 1) (layers "B.Cu") (net "GND")) (pad "2" smd rect (at 9 0) (size 1 1) (layers "B.Cu") (net "BAT_N")))"#;
+    let mut board = sockets(below);
+    with_texts(&mut board, &[("+", "9 14"), ("-", "11 14")]);
+    assert_eq!(signs::strays(&board, &Roles::of(&board)), []);
+}
+
+#[test]
 fn a_plus_beside_a_ground_test_point_is_a_mistake() {
     let mut board = sockets("");
     // Two millimetres from the test point, six from the battery.

@@ -3,7 +3,7 @@
 
 use super::{Reader, Sign, is_for_people, sign};
 use crate::labels::GAP;
-use crate::loose::{Label, Piece, around, from_pin, is_sign, pad_room, pin_rooms, side_of, Taken};
+use crate::loose::{Label, Piece, around, from_pin, is_seen, is_sign, pad_room, pin_rooms, side_of, Taken};
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, NetId, Text};
 use ecad_geom::{Angle, MM, Nm, Rect};
@@ -68,7 +68,7 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
                 let own = s.pins.iter().find(|w| w.0 == p.node || same(&w.0)).map(|w| &w.1);
                 own.or(s.title.as_ref().filter(|_| roles.parts[i].kind == Kind::TestPoint)).map(|w| plain(w))
             });
-            let rooms = [0, 1].map(|side| pin_rooms(f, p.node, side));
+            let rooms = [0, 1].map(|side| if is_seen(p, side) { pin_rooms(f, p.node, side) } else { vec![Rect::EMPTY] });
             pins.push(Pin { part: f.node, pad: p.node, net: p.net, rooms, word, is_for_people });
         }
     }

@@ -186,6 +186,11 @@ pub(crate) fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
     own.map_or(Rect::EMPTY, |p| pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds())))
 }
 
+/// Whether people see a pad on this side of the board.
+pub(crate) fn is_seen(p: &ecad_board::Pad, side: usize) -> bool {
+    p.layers.contains(COPPER[side])
+}
+
 /// Where people read a word for a pin: at its pad, and straight out from there to the edge of the body if no other
 /// pin is in between. A word right outside a terminal belongs to the pin behind it, also if a part across is nearer
 /// to it than that pin. The word of a button is for all of it, so its pads count alone.
@@ -350,7 +355,7 @@ fn mistakes(board: &Board, l: &Label, side: usize, near: &Rect) -> Vec<Mistake> 
         if !is_for_people && !is_sign {
             continue;
         }
-        let others = f.pads.iter().filter(|p| p.net != own.net || p.net == NetId::NONE && p.node != own.node);
+        let others = f.pads.iter().filter(|p| is_seen(p, side) && (p.net != own.net || p.net == NetId::NONE && p.node != own.node));
         out.extend(others.flat_map(|p| pin_rooms(f, p.node, side)).filter(|r| r.touches(near)).map(|room| Mistake { room, is_for_people }));
     }
     out

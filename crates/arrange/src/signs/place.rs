@@ -2,7 +2,7 @@
 
 use super::{Sign, is_for_people};
 use crate::labels::{self, GAP, LINES, body, gap, names_of};
-use crate::loose::{Label, ON_PRINT, Piece, Place, Taken, around, from_pin, half_of, overlap, pad_room, pin_rooms, side_of, smaller};
+use crate::loose::{Label, ON_PRINT, Piece, Place, Taken, around, from_pin, half_of, is_seen, overlap, pad_room, pin_rooms, side_of, smaller};
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
 use ecad_edit::values::quoted;
@@ -306,7 +306,7 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         for (others, body) in around.others.iter_mut().zip(body(f)) {
             others.extend(Some(body).filter(|b| !b.is_empty()));
         }
-        let pads = |side: usize| f.pads.iter().map(move |p| (p.node, p.net, pin_rooms(f, p.node, side))).filter(|p| !p.2[0].is_empty());
+        let pads = |side: usize| f.pads.iter().filter(move |p| is_seen(p, side)).map(move |p| (p.node, p.net, pin_rooms(f, p.node, side))).filter(|p| !p.2[0].is_empty());
         if !is_for_people(f, role.kind) && role.kind != Kind::Led {
             for side in 0..2 {
                 around.small[side].extend(pads(side).map(|p| (p.1, p.2)));
