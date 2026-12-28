@@ -104,7 +104,7 @@ pub struct Mend {
     tips: Vec<(Pt, i16, Net)>,
     /// Stand for loose ends of tracks.
     marks: Vec<ItemId>,
-    until: Instant,
+    pub until: Instant,
 }
 
 /// How long a track may be for the price of a via.

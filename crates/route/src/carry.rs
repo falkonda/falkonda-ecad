@@ -9,9 +9,10 @@
 use crate::bent::Bent;
 use crate::bundle::{too_close_to, way_out};
 use crate::chain::Chain;
-use crate::dir::CornerMode;
+use crate::dir::{CornerMode, Dir};
 use crate::drag::Moved;
 use crate::guide::Guide;
+use crate::herd::{Herd, Tail};
 use crate::item::{Item, Kinds, LOCKED, Layers, Net, Origin, Thing};
 use crate::joints::{Joints, is_fixed, place_of};
 use crate::tips::{is_idle, take_off, trim};
@@ -584,13 +585,19 @@ impl Carry {
         mend.may_take = pushes;
         let mut held = self.hold_ends(world, shove.current(), &mend, &holders);
         if pushes {
+            // What is still there after this time is taken off and joined again in the end.
+            let soon = Instant::now() + patience / 4;
+            mend.until = soon;
             for newcomer in &new {
-                self.clear(world, &mut shove, &mut mend, newcomer, &settings, until);
+                self.clear(world, &mut shove, &mut mend, newcomer, &settings, soon);
             }
+            mend.until = until;
         }
         // Short ones have the least choice.
         let mut order: Vec<usize> = (0..self.strands.len()).collect();
         order.sort_by_key(|&i| self.strands[i].line.chain.length());
+        let has_way = self.lead_together(world, &mut shove, &mut mend, &mut held, &holders, pose, &settings, until);
+        order.retain(|&i| !has_way[i]);
         for i in order {
             let strand = &self.strands[i];
             // Its pad can be on the other side now.
@@ -605,7 +612,11 @@ impl Carry {
             let ends = own.anchor.map(|fixed| [Anchor::Thing(holder), fixed]);
             let settings = pushes.then_some(&settings);
             // What finds no way here is looked at once more below.
-            self.lay_strand(world, &mut shove, &mut mend, strand, ends, can_be, pose, settings, until);
+            // One without a way must not take the time of all others.
+            let soon = until.min(Instant::now() + patience / 15);
+            mend.until = soon;
+            self.lay_strand(world, &mut shove, &mut mend, strand, ends, can_be, pose, settings, soon);
+            mend.until = until;
         }
         if pushes {
             for newcomer in &new {
@@ -624,6 +635,7 @@ impl Carry {
         if pushes {
             shove.tidy(world, &settings);
         }
+        self.smooth(world, shove.current(), pose);
         mend.drop_marks(world, shove.current());
         let node = shove.current();
         // What went along may not be needed any more, one after another.
@@ -634,6 +646,12 @@ impl Carry {
         }
         self.moved.extend(along.into_iter().map(|a| a.shown));
         self.trim(world, node, &mend);
+        if pushes {
+            // Pushing and tidying can leave pieces that lead nowhere now.
+            for net in changed_nets(world, node) {
+                self.clear_rests(world, node, &mend, net);
+            }
+        }
         // They were only held for the others.
         for id in rigid {
             if world.exists(id) {
@@ -657,9 +675,7 @@ impl Carry {
         shove: &mut Shove,
         mend: &mut Mend,
     ) -> Vec<(Net, Pt)> {
-        let (gone, new) = world.changes(shove.current());
-        let nets = gone.iter().chain(&new).map(|id| world.item(*id).net).filter(|n| n.is_some());
-        let nets: BTreeSet<Net> = nets.collect();
+        let nets = changed_nets(world, shove.current());
         let pads = |world: &World, node: NodeId, net: Net| {
             let all = world.in_net(node, net, Kinds::ANY).into_iter();
             all.filter(|&id| !id.is_hole() && is_fixed(world.item(id))).collect::<Vec<ItemId>>()
@@ -764,6 +780,226 @@ impl Carry {
                 world.remove(node, id);
             }
         }
+    }
+
+    /// Lays the tracks that run side by side all at once. Tells which of them are there.
+    #[expect(clippy::too_many_arguments)]
+    fn lead_together(
+        &self,
+        world: &mut World,
+        shove: &mut Shove,
+        mend: &mut Mend,
+        held: &mut [Held],
+        holders: &[ItemId],
+        pose: &Pose,
+        settings: &Settings,
+        until: Instant,
+    ) -> Vec<bool> {
+        let mut has_way = vec![false; self.strands.len()];
+        let start = Instant::now().min(until);
+        let pushes = self.settings.mode == Mode::Shove;
+        if !matches!(self.settings.corners, CornerMode::Mitered45) {
+            return has_way;
+        }
+        for group in self.herds(world, holders, held, pose) {
+            let half = Instant::now() + until.saturating_duration_since(Instant::now()) / 2;
+            let ways = self.herd_ways(world, shove.current(), &group, pose, pushes, half);
+            let mut new: Vec<(usize, Line)> = Vec::new();
+            for (&i, chain) in group.iter().zip(ways) {
+                let Some(chain) = chain else { continue };
+                let strand = &self.strands[i];
+                let line = strand.line.along(chain);
+                if self.is_held_up(world, shove.current(), strand, &line, Kinds::SOLID) {
+                    continue;
+                }
+                if !pushes && self.is_held_up(world, shove.current(), strand, &line, Kinds::ANY) {
+                    continue;
+                }
+                new.push((i, line));
+            }
+            for (i, line) in &mut new {
+                let mark = held[*i].mark.take();
+                if let Some(mark) = mark.filter(|&m| held.iter().all(|h| h.mark != Some(m))) {
+                    world.remove(shove.current(), mark);
+                }
+                world.add_line(shove.current(), line, false);
+                line.links.iter().for_each(|&id| world.item_mut(id).marker |= LOCKED);
+                has_way[*i] = true;
+            }
+            for (i, line) in &new {
+                let clear = Newcomer::Line(line.clone());
+                if pushes {
+                    let soon = until.min(Instant::now() + (until - start) / 15);
+                    mend.until = soon;
+                    self.clear(world, shove, mend, &clear, settings, soon);
+                    mend.until = until;
+                }
+                let strand = &self.strands[*i];
+                if self.is_held_up(world, shove.current(), strand, line, Kinds::ANY) {
+                    line.links.iter().for_each(|&id| world.remove(shove.current(), id));
+                    has_way[*i] = false;
+                }
+            }
+            for id in new.iter().flat_map(|(_, line)| &line.links) {
+                world.item_mut(*id).marker &= !LOCKED;
+            }
+        }
+        has_way
+    }
+
+    /// Takes out the small steps that come from the grid, once all others are there.
+    fn smooth(&self, world: &mut World, node: NodeId, pose: &Pose) {
+        // What one line leaves is room for the next one, so all have more turns, from both sides.
+        for turn in 0..3 {
+            let count = self.strands.len();
+            for i in 0..count {
+                let strand = &self.strands[if turn % 2 == 0 { i } else { count - 1 - i }];
+                let to = pose.point(strand.line.chain.last());
+                let Some(joint) = world.joint(node, to, strand.line.layer(), strand.line.net) else { continue };
+                let tracks: Vec<ItemId> =
+                    joint.links.iter().copied().filter(|&id| world.item(id).is_track()).collect();
+                for id in tracks {
+                    if !world.shows(node, id) || world.item(id).is_locked() {
+                        continue;
+                    }
+                    let mut line = world.line_with(node, id, &Along::default()).0;
+                    if world.has_locked(&line) || line.chain.sides() < 2 {
+                        continue;
+                    }
+                    if let Some(chain) = self.smoothed(world, node, strand, &line) {
+                        let mut new = line.along(chain);
+                        new.links.clear();
+                        world.replace_line(node, &mut line, &mut new, false);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A line with fewer corners, as long as it turns by 45 degrees at most. What is left of the
+    /// old track stays as it is, and so do places where something else is joined.
+    fn smoothed(&self, world: &World, node: NodeId, strand: &Strand, line: &Line) -> Option<Chain> {
+        const MOST: usize = 14;
+        const ROUNDING: i64 = 1000;
+        if !matches!(self.settings.corners, CornerMode::Mitered45) || !line.chain.arcs().is_empty() {
+            return None;
+        }
+        let is_other = |id: ItemId| !line.links.contains(&id);
+        let taps = taps(world, node, line, &is_other);
+        let is_old = |s: &Segment| strand.line.chain.contains(s.a) && strand.line.chain.contains(s.b);
+        let mut points = line.chain.points().to_vec();
+        let mut has_changed = false;
+        let mut i = 0;
+        'next: while i + 2 < points.len() {
+            for k in (i + 2..points.len().min(i + 1 + MOST)).rev() {
+                let old: Chain = points[i..=k].iter().copied().collect();
+                let ends = [points[i], points[k]];
+                let has_tap = taps.iter().any(|t| !ends.contains(t) && old.has_on_edge(*t, 5));
+                if has_tap || old.iter().all(|s| is_old(&s)) {
+                    continue;
+                }
+                for new in slopes(&points[i..=k]) {
+                    let around: Vec<Pt> = i.checked_sub(1).map(|b| points[b]).into_iter()
+                        .chain(new.points().iter().copied())
+                        .chain(points.get(k + 1).copied())
+                        .collect();
+                    let dirs: Vec<Dir> = around.windows(2).map(|w| Dir::between(w[0], w[1])).collect();
+                    let is_smooth = dirs.windows(2).all(|w| w[0] == w[1] || w[0].is_obtuse(w[1]));
+                    if new.sides() >= old.sides() || new.length() > old.length() + ROUNDING || !is_smooth {
+                        continue;
+                    }
+                    if self.is_held_up(world, node, strand, &line.along(new.clone()), Kinds::ANY) {
+                        continue;
+                    }
+                    points.splice(i..=k, new.points().iter().copied());
+                    has_changed = true;
+                    i = i.saturating_sub(1);
+                    continue 'next;
+                }
+            }
+            i += 1;
+        }
+        has_changed.then(|| points.into_iter().collect())
+    }
+
+    /// Strands that end beside each other on one layer.
+    fn herds(&self, world: &World, holders: &[ItemId], held: &[Held], pose: &Pose) -> Vec<Vec<usize>> {
+        /// Pads next to each other are no further apart than this.
+        const NEAR: Nm = 3_000_000;
+        const MANY: usize = 12;
+        let mut left: Vec<usize> = (0..self.strands.len())
+            .filter(|&i| {
+                let s = &self.strands[i];
+                world.item(holders[s.holder]).layers.has(s.line.layer()) && held[i].mark.is_some()
+            })
+            .collect();
+        let end = |i: usize| pose.point(self.strands[i].line.chain.last());
+        let mut out = Vec::new();
+        while let Some(first) = left.pop() {
+            let mut group = vec![first];
+            let mut next = 0;
+            while next < group.len() {
+                let (i, own) = (group[next], &self.strands[group[next]].line);
+                let is_beside = |k: &usize| {
+                    let other = &self.strands[*k].line;
+                    (other.width, other.layer()) == (own.width, own.layer())
+                        && distance(end(i), end(*k)) <= NEAR
+                };
+                let (more, rest): (Vec<usize>, Vec<usize>) = left.iter().partition(|&k| is_beside(k));
+                group.extend(more);
+                left = rest;
+                next += 1;
+            }
+            // At small parts one or two find their way as well by themselves, and sooner.
+            if group.len() > 2 || self.strands.len() >= MANY {
+                out.push(group);
+            }
+        }
+        out.sort_by_key(|g| std::cmp::Reverse(g.len()));
+        out
+    }
+
+    fn herd_ways(
+        &self,
+        world: &World,
+        node: NodeId,
+        group: &[usize],
+        pose: &Pose,
+        pushes: bool,
+        until: Instant,
+    ) -> Vec<Option<Chain>> {
+        let lines: Vec<&Line> = group.iter().map(|&i| &self.strands[i].line).collect();
+        let part = |line: &Line| line.track(seg(line.chain.first(), line.chain.first()));
+        let parts: Vec<Item> = lines.iter().map(|l| part(l)).collect();
+        let search = Search::default();
+        let pairs = (0..parts.len()).flat_map(|a| (0..a).map(move |b| (a, b)));
+        let pairs = pairs.filter(|&(a, b)| parts[a].net != parts[b].net);
+        let gap = pairs.map(|(a, b)| world.clearance(&(&parts[a]).into(), &(&parts[b]).into(), &search));
+        let gap = gap.max().unwrap_or(0).max(0);
+        let is_known = |i: usize, id: ItemId| self.strands[i].too_close.contains(&world.item(id.whole()).uid);
+        let is_loose = |id: ItemId| {
+            let whole = world.item(id.whole());
+            pushes && whole.kind != Kinds::SOLID && !whole.is_locked()
+        };
+        type Tell<'a> = Box<dyn Fn(ItemId, &Thing) -> bool + 'a>;
+        let counts: Vec<Tell> =
+            group.iter().map(|&i| -> Tell { Box::new(move |id, _| !is_known(i, id)) }).collect();
+        let fixed: Vec<Tell> = group
+            .iter()
+            .map(|&i| -> Tell { Box::new(move |id, _| !is_loose(id) && !is_known(i, id)) })
+            .collect();
+        let to = |i: usize| pose.point(self.strands[i].line.chain.last());
+        let tails = group.iter().enumerate().map(|(k, &i)| Tail {
+            line: lines[k],
+            to: to(i),
+            fixed: &*fixed[k],
+            counts: &*counts[k],
+            loose: &is_loose,
+        });
+        let far = group.iter().map(|&i| distance(self.strands[i].line.chain.last(), to(i))).max();
+        let pitch = lines[0].width + gap;
+        let reach = 2 * i64::from(far.unwrap_or(0)) + group.len() as i64 * i64::from(pitch) + 2_000_000;
+        Herd { world, node, tails: tails.collect(), pitch, reach, until }.find()
     }
 
     /// Finds out what the fixed ends of the strands are joined to. Until a strand is there again,
@@ -1030,6 +1266,38 @@ impl Carry {
     pub fn clashes(&self) -> &[ItemId] {
         &self.clashes
     }
+}
+
+fn changed_nets(world: &World, node: NodeId) -> BTreeSet<Net> {
+    let (gone, new) = world.changes(node);
+    gone.iter().chain(&new).map(|id| world.item(*id).net).filter(|n| n.is_some()).collect()
+}
+
+/// The ways from the first of these points to the last one with one slope of 45 degrees, which is
+/// at one of the ends or where a corner was.
+fn slopes(points: &[Pt]) -> Vec<Chain> {
+    let (from, to) = (points[0], points[points.len() - 1]);
+    let by = to - from;
+    let is_level = by.x.abs() >= by.y.abs();
+    let (long, short) = if is_level { (by.x, by.y) } else { (by.y, by.x) };
+    let straight = long.abs() - short.abs();
+    // How far each point went straight on, without what its slopes took.
+    let gone = points.iter().map(|&p| {
+        let off = p - from;
+        let (a, b) = if is_level { (off.x, off.y) } else { (off.y, off.x) };
+        (a * long.signum() - b * short.signum()).clamp(0, straight)
+    });
+    let mut before: Vec<Nm> = gone.chain([0, straight]).collect();
+    before.sort_unstable();
+    before.dedup();
+    let along = |a: Nm, b: Nm| if is_level { from + pt(a, b) } else { from + pt(b, a) };
+    let way = |d: Nm| {
+        let slope = [along(d * long.signum(), 0), along((d + short.abs()) * long.signum(), short)];
+        let mut chain: Chain = [from, slope[0], slope[1], to].into_iter().collect();
+        chain.simplify(0);
+        chain
+    };
+    before.into_iter().map(way).collect()
 }
 
 /// Whether something that goes along with a part is not on what stays.
