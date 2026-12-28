@@ -202,8 +202,17 @@ impl<'a> Router<'a> {
         Router::with_maps(task, Maps::new(task, step, None), watch)
     }
 
+    /// Gives the memory of its searches back while another router works. The next search takes it again.
+    fn forget_searches(&self) {
+        if self.task.is_huge() {
+            self.say(|| format!("{} maps of tracks and {} of vias, {:.1} GB each", self.maps.tracks.len(), self.maps.vias.len(), self.maps.shift.len() as f64 * 4e-9));
+            self.workers.iter().for_each(|w| *w.lock().unwrap() = Worker::default());
+        }
+    }
+
     /// A router for nearly the same task as another one, whose ways fit into it.
     pub fn after(old: &Router<'_>, task: &'a Task, watch: &'a Watch) -> Router<'a> {
+        old.forget_searches();
         let mut new = Router::with_maps(task, Maps::new(task, old.maps.grid.step, Some(&old.maps)), watch);
         new.log = old.log;
         new.effort = old.effort.clone();
@@ -283,6 +292,7 @@ impl<'a> Router<'a> {
     }
 
     pub fn run(&mut self) {
+        self.ease_vias();
         let nets = self.nets();
         self.wanted = nets.iter().map(|&n| self.connections(n)).sum();
         self.watch.set(0, self.wanted);
@@ -396,6 +406,7 @@ impl<'a> Router<'a> {
 
     /// Finds ways for the pairs, and for all others only as far as it shows where there is room.
     pub fn plan(&mut self, links: &[u32]) {
+        self.ease_vias();
         self.is_planning = true;
         let nets = self.nets();
         self.wanted = nets.iter().map(|&n| self.connections(n)).sum();
@@ -407,6 +418,7 @@ impl<'a> Router<'a> {
 
     /// Like [`Router::plan`], but goes on from the ways that another router found.
     pub fn plan_from(&mut self, old: &Router<'_>, links: &[u32]) {
+        self.ease_vias();
         self.is_planning = true;
         let kept = self.kept_of(old);
         self.route(&kept);
@@ -513,7 +525,16 @@ impl<'a> Router<'a> {
         self.prices.update(&mut self.maps, &self.costs);
     }
 
+    /// On boards with such chips there is little room on any layer, so all vias are cheap while nets still look
+    /// for it. Later on those that save nothing go again.
+    fn ease_vias(&mut self) {
+        if self.task.nets.iter().any(|n| n.goes_down) {
+            self.costs.via = self.costs.via.min((crate::balls::PRICE * MM / self.maps.grid.step) as f32);
+        }
+    }
+
     fn price_planes(&mut self) {
+        self.costs.via = (self.task.via_price * MM / self.maps.grid.step) as f32;
         for (l, costs) in self.costs.layers.iter_mut().enumerate() {
             *costs = wished_way(self.task, l).unwrap_or([self.task.prices[l]; 3]);
         }
@@ -614,7 +635,9 @@ impl<'a> Router<'a> {
         let alone = self.task.nets[net as usize].alone;
         let times = |l: usize| dear.get(l).copied().unwrap_or(if alone >> l & 1 == 1 { ALONE } else { 1.0 });
         let layers = self.costs.layers.iter().enumerate().map(|(l, costs)| costs.map(|c| c * times(l))).collect();
-        (!dear.is_empty() || alone != 0).then(|| Costs { layers, ..self.costs })
+        let goes_down = self.task.nets[net as usize].goes_down;
+        let via = if goes_down { self.costs.via.min((crate::balls::PRICE * MM / self.maps.grid.step) as f32) } else { self.costs.via };
+        (!dear.is_empty() || alone != 0 || goes_down).then(|| Costs { via, layers, ..self.costs })
     }
 
     /// Finds what the wires cost with the current costs.
@@ -629,7 +652,7 @@ impl<'a> Router<'a> {
                     let ((ax, ay), (bx, by)) = (self.place(s[0]), self.place(s[1]));
                     if layer != l {
                         let in_pad = if self.maps.is_in_pad(s[0] as usize % self.maps.grid.sheet) { crate::search::VIA_IN_PAD } else { 1.0 };
-                        return in_pad * self.costs.via * if thin { crate::search::SMALL_VIA } else { 1.0 } * (1.0 + self.maps.history[self.maps.history_at(self.maps.grid.layers, ax, ay)]);
+                        return in_pad * costs.via * if thin { crate::search::SMALL_VIA } else { 1.0 } * (1.0 + self.maps.history[self.maps.history_at(self.maps.grid.layers, ax, ay)]);
                     }
                     let long = (ax as f32 - bx as f32).hypot(ay as f32 - by as f32);
                     long * costs.layers[layer][0] * if thin { self.maps.narrow[net as usize] } else { 1.0 } * (1.0 + self.maps.history[self.maps.history_at(layer, bx, by)])

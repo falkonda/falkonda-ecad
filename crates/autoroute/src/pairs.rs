@@ -267,13 +267,13 @@ impl Task {
             let limit = MUCH_WIDER * fat_on(0).min(fat_on(last));
             let good: Vec<usize> = (0..=last).filter(|&l| l == 0 || l == last || fat_on(l) <= limit || is_wished(l)).collect();
             let own = &self.nets[pair.nets[0] as usize];
-            let (dear, alone, no_vias) = (own.dear.clone(), own.alone, own.no_vias);
+            let (dear, alone, goes_down, no_vias) = (own.dear.clone(), own.alone, own.goes_down, own.no_vias);
             let barred = (0..=last).filter(|l| !good.contains(l)).fold(own.barred, |b, l| b | 1 << l);
             let fat: Vec<f64> = (0..=last).map(|l| if good.contains(&l) { fat_on(l) } else { fat_on(0) }).collect();
             let pitch = good.iter().map(|&l| pair.pitch(l)).fold(0.0, f64::max);
             let class = *classes.entry((base, fat.iter().map(|f| f.to_bits()).collect(), pitch.to_bits())).or_insert_with(|| self.add_class(base, &fat, pitch));
             let net = self.nets.len() as u32;
-            self.nets.push(Net { class, width: fat.clone(), neck: fat, narrow: 1.5, barred, dear, alone, no_vias, of_pair: Some(i), ..Default::default() });
+            self.nets.push(Net { class, width: fat.clone(), neck: fat, narrow: 1.5, barred, dear, alone, goes_down, no_vias, of_pair: Some(i), ..Default::default() });
             plans.push((i, net, stations));
         }
         let world = World::new(self);
