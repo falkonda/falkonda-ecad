@@ -1,6 +1,8 @@
 //! Resistors, capacitors and inductors by what people type: `10k 0603 1%`, `100nF 0402 16V X7R`.
 //! They get their footprint and, where a maker's order numbers follow a rule, that too.
 
+mod capacitor;
+
 /// A part that a value and a few words describe.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Passive {
@@ -13,6 +15,8 @@ pub struct Passive {
     /// Fields for the symbol, such as `Tolerance`.
     pub fields: Vec<(&'static str, String)>,
     pub order: Option<Order>,
+    /// What the ordered part is where nobody said it: `X7R, 50 V`.
+    pub is_like: Option<String>,
     /// What to know before using it.
     pub note: Option<String>,
 }
@@ -95,7 +99,45 @@ impl Passive {
                 part.order = yageo(inch, ohms, tolerance);
             }
         }
+        if kind == "C"
+            && let Some((inch, ..)) = size
+            && let Some(farads) = capacitor::farads(value)
+        {
+            let of = |name: &str| part.fields.iter().find(|f| f.0 == name).map(|f| f.1.clone());
+            let (volts, material) = (of("Voltage"), of("Dielectric"));
+            let volts = volts.map(|v| v.trim_end_matches('V').parse().unwrap_or(f64::INFINITY));
+            let found = capacitor::yageo(inch, farads, volts, material.as_deref(), tolerance);
+            part.order = found.map(|(order, name, volts)| {
+                part.is_like = Some(format!("{name}, {volts} V"));
+                order
+            });
+        }
         Some((part, others))
+    }
+
+    /// The same for a part of a design: `C5`, `100nF 16V` and `C_0402_1005Metric`. Words that say
+    /// something unknown, such as `tantalum`, leave it without an order number.
+    pub fn of_design(reference: &str, value: &str, package: &str) -> Option<Passive> {
+        let kind = reference.trim_end_matches(|c: char| c.is_ascii_digit() || c == '?');
+        let mut words = value.split([' ', '/', ',', ';']).filter(|w| !w.is_empty());
+        let value = words.next()?;
+        let mut words: Vec<&str> = words.collect();
+        let digits: Vec<&str> = package.split(|c: char| !c.is_ascii_digit()).collect();
+        let has = |s: &str| digits.contains(&s);
+        let is_small = |s: &&(&str, &str, &str)| s.2.contains(kind);
+        // `0603` alone means inches, as almost everywhere.
+        let size = SIZES.iter().filter(is_small);
+        let size = size.clone().find(|s| has(s.0)).or(size.clone().find(|s| has(s.1)))?;
+        // Arrays, tantalum and wired parts have such digits, too.
+        let is_odd = ["ARRAY", "TANTAL", "ELEC", "THT", "MELF", "CP_", "NETWORK"];
+        if is_odd.iter().any(|w| package.to_uppercase().contains(w)) {
+            return None;
+        }
+        if !words.iter().any(|w| SIZES.iter().any(|s| s.0 == *w)) {
+            words.push(size.0);
+        }
+        let (part, others) = Passive::read(kind, value, &words)?;
+        (others.is_empty() && part.order.is_some()).then_some(part)
     }
 
     /// Everything but the value, in the order in which people say it.
@@ -260,7 +302,21 @@ mod tests {
         assert_eq!(odd.note.as_deref(), Some("Not a usual value at 1 %. The nearest is 4.99k"));
         let five = read("R", "4.99k", "0603 5%");
         assert_eq!(five.note.as_deref(), Some("Not a usual value at 5 %. The nearest is 5.1k"));
-        assert!(read("C", "100nF", "0402").order.is_none());
+        assert!(read("C", "120nF", "0402").order.is_none());
+        assert!(read("C", "100nF", "").order.is_none());
+    }
+
+    #[test]
+    fn parts_of_a_design_get_numbers() {
+        let of = |r: &str, v: &str, p: &str| Passive::of_design(r, v, p).and_then(|p| p.order).map(|o| o.number);
+        assert_eq!(of("R3", "4.7K 1%", "R_0402_1005Metric").as_deref(), Some("RC0402FR-074K7L"));
+        assert_eq!(of("C14", "0.1uF 100V", "2012_C").as_deref(), Some("CC0805KKX7R0BB104"));
+        assert_eq!(of("C2", "100nF/16V", "C_0603_1608Metric").as_deref(), Some("CC0603KRX7R7BB104"));
+        assert_eq!(of("C3", "10uF tantalum", "C_1206_3216Metric"), None);
+        assert_eq!(of("C3", "10uF", "CP_EIA-3216-18_Kemet-A"), None);
+        assert_eq!(of("RN1", "10k", "R_Array_Convex_4x0603"), None);
+        assert_eq!(of("R1", "NTC", "R_0603_1608Metric"), None);
+        assert_eq!(of("R1", "10k", "R_Axial_DIN0207_L6.3mm"), None);
     }
 
     #[test]

@@ -65,6 +65,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Signal => (3.6, "Lights the way of a signal, through all it passes.", signal),
         Command::MakePart => (4.0, "Drop the PDF, and the pins are read from it.", make_part),
         Command::AddParts => (3.6, "Choose the files, or drop them on the window.", add_parts),
+        Command::Buy => (4.2, "Each part with its price, from the shop that has it.", buy),
         Command::Packs => (3.8, "A pack holds many parts in one file.", packs),
         _ => return None,
     })
@@ -900,6 +901,34 @@ fn add_parts(s: &mut Stage) {
     }
     let near = s.since(2.7, 0.4);
     tick(s, [70.0, 82.0], near);
+}
+
+/// Parts go from a list into two parcels, each to the shop that has them.
+fn buy(s: &mut Stage) {
+    for i in 0..4usize {
+        let y = 20.0 + 17.0 * i as f32;
+        s.field([10.0, y - 5.0], [18.0, y + 5.0], 0.5, front());
+        s.line(&[[24.0, y], [48.0, y]], 2.4, theme::CONTROL);
+        let known = s.since(0.5 + 0.3 * i as f32, 0.3);
+        if known > 0.0 {
+            s.line(&[[56.0, y], [56.0 + 14.0 * known, y]], 2.4, good());
+        }
+    }
+    let side = Color::hex(0xB08A55);
+    for (k, y) in [26.0, 66.0].into_iter().enumerate() {
+        for i in (0..4usize).filter(|i| i % 2 == k) {
+            let from = 1.9 + 0.3 * i as f32;
+            let gone = s.since(from, 0.6);
+            if s.t >= from && gone < 1.0 {
+                let [x, y] = mix([14.0, 20.0 + 17.0 * i as f32], [112.0, y], gone);
+                s.field([x - 4.0, y - 5.0], [x + 4.0, y + 5.0], 0.5, front());
+            }
+        }
+        s.field([98.0, y - 13.0], [128.0, y + 13.0], 1.0, side);
+        s.line(&[[113.0, y - 13.0], [113.0, y + 13.0]], 3.0, side.mix(Color::hex(0), 0.25));
+        let is_full = s.since(3.5, 0.3);
+        tick(s, [113.0, y], is_full);
+    }
 }
 
 fn packs(s: &mut Stage) {

@@ -181,6 +181,11 @@ const MAKE: &[Entry] = &[
         "Save it as a STEP file",
         "The board with all parts, for whoever draws its case",
     ),
+    run(
+        Command::Buy,
+        "Parts to buy",
+        "What they cost, who has them, and lists to order by",
+    ),
     run(Command::Print, "Print or export a PDF", "The schematic, or layers of the board"),
     run(Command::Variants, "Choose or make a variant", "The same board with other parts on it"),
 ];
