@@ -420,8 +420,9 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
             best = Some(out);
         }
     };
+    let mut kept = None;
     while !made.is_empty() {
-        let Some(out) = laid::around(&router, &made, board, rules, hopeless) else { break };
+        let Some(out) = laid::around(&router, &made, board, rules, hopeless, &mut kept) else { break };
         let out = match out {
             Ok(out) => out,
             Err(stuck) if laid::elsewhere(&mut router, &mut made, &stuck) => continue,
@@ -429,6 +430,12 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         };
         let open = out.open.clone();
         better(out);
+        if watch.is_stopped()
+            && let Some(kept) = kept.take_if(|k| k.missing < open.len())
+        {
+            router.say(|| format!("{} were missing before, which is better", kept.missing));
+            laid::finish(&router, kept, board, rules).into_iter().for_each(&mut better);
+        }
         if open.len() <= hopeless || watch.is_stopped() {
             return Ok((best.unwrap(), hopeless));
         }

@@ -564,6 +564,14 @@ impl<'a> Router<'a> {
         self.say(|| format!("{} missing after the pairs, {} shut in, {:.0} mm", self.missing(), self.hopeless(), self.length()));
     }
 
+    /// Starts with ways that a router for the same task had found.
+    pub fn take_back(&mut self, routes: Vec<NetRoute>) {
+        self.wanted = self.nets().iter().map(|&n| self.connections(n)).sum();
+        self.price_planes();
+        self.costs.conflict = f32::INFINITY;
+        self.restore(routes);
+    }
+
     /// Makes room for everything, so that nothing crosses any more, as long as each try helps. Says which
     /// one would be next.
     pub fn settle(&mut self) -> usize {
