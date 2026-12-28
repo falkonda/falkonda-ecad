@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-advice"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-arrange",
  "ecad-board",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-air"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aes",
  "ecad-mcu",
@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-altium"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-import",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-antenna"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-board",
@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "bytemuck",
@@ -1044,7 +1044,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-arrange"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-autoroute",
  "ecad-bench",
@@ -1071,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-autoroute"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-board",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-barcode"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "datamatrix",
  "qrcode",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-bench"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-air",
  "ecad-board",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-blocks"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-edit",
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-board"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-barcode",
  "ecad-edit",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-cadence"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-casing"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "earcut",
  "ecad-barcode",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-channel"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-board",
@@ -1195,11 +1195,11 @@ dependencies = [
 
 [[package]]
 name = "ecad-chips"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "ecad-classes"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-board",
@@ -1217,7 +1217,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-cli"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-antenna",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-collection"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-library",
  "ecad-parts",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-compare"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -1327,21 +1327,21 @@ dependencies = [
 
 [[package]]
 name = "ecad-compute"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "rayon",
 ]
 
 [[package]]
 name = "ecad-congest"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
 ]
 
 [[package]]
 name = "ecad-connect"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-copper"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-datasheet"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-casing",
  "ecad-library",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-draft"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-library",
@@ -1392,7 +1392,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-drawing"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-fab",
@@ -1405,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-drc"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -1425,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-eagle"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-import",
@@ -1437,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-earlier"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "flate2",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-easyeda"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-edit"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-sexpr",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-erc"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-finding",
  "ecad-geom",
@@ -1483,7 +1483,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-exchange"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-fab"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-barcode",
  "ecad-board",
@@ -1520,7 +1520,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-fields"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-signal",
  "ecad-sim",
@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-fill"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-finding"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-sexpr",
@@ -1552,7 +1552,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-finish"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-arrange",
@@ -1592,7 +1592,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-formats"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-altium",
@@ -1610,11 +1610,11 @@ dependencies = [
 
 [[package]]
 name = "ecad-geom"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "ecad-guide"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -1629,7 +1629,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-heat"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-copper",
@@ -1645,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-helper"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-edit",
  "ecad-finding",
@@ -1662,7 +1662,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-import"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -1678,7 +1678,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-instead"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-library",
@@ -1689,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-intent"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-edit",
@@ -1702,7 +1702,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-isolation"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-bench",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-legacy"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-project",
@@ -1734,7 +1734,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-library"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-legacy",
  "ecad-project",
@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-mcu"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aes",
  "flate2",
@@ -1760,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-mend"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-autoroute",
  "ecad-board",
@@ -1777,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-migrate"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-altium",
@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-models"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-solid",
  "ruzstd",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-neat"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-edit",
  "ecad-geom",
@@ -1811,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-noise"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-board",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-outline"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-package"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-library",
  "ecad-sexpr",
@@ -1852,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-pads"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-panel"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-edit",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-paper"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-fab",
@@ -1891,7 +1891,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-parts"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-formats",
  "ecad-library",
@@ -1903,7 +1903,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-pins"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-edit",
@@ -1917,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-player"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "pollster 0.4.0",
@@ -1926,7 +1926,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-poly"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "clipper2-rust",
  "ecad-geom",
@@ -1934,7 +1934,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-project"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-geom",
@@ -1949,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-render"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "ecad-board",
@@ -1965,7 +1965,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-render3d"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "ecad-board",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-renew"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -1997,7 +1997,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-roles"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-route"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "earcut",
  "ecad-board",
@@ -2027,7 +2027,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-rules"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-scene"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "earcut",
  "ecad-barcode",
@@ -2057,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-schematic"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-edit",
@@ -2070,7 +2070,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-script"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -2089,14 +2089,14 @@ dependencies = [
 
 [[package]]
 name = "ecad-sexpr"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "memchr",
 ]
 
 [[package]]
 name = "ecad-shape"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-shops"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "calamine",
  "ecad-board",
@@ -2124,7 +2124,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-signal"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -2133,14 +2133,14 @@ dependencies = [
 
 [[package]]
 name = "ecad-sim"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-spice",
 ]
 
 [[package]]
 name = "ecad-simulate"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-library",
@@ -2154,7 +2154,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-solid"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "earcut",
  "flate2",
@@ -2167,7 +2167,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-space"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "earcut",
@@ -2188,11 +2188,11 @@ dependencies = [
 
 [[package]]
 name = "ecad-spice"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "ecad-stackup"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-geom",
@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-step"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-compute",
@@ -2222,7 +2222,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-teardrop"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-text"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "memchr",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-trace"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-neat",
@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-tune"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-connect",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-update"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-edit",
@@ -2291,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-vna"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-advice",
  "ecad-antenna",
@@ -2308,7 +2308,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-wave"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-signal",
@@ -6573,7 +6573,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ecad-library",

@@ -21,6 +21,10 @@ pub(crate) struct Ready {
     /// Somebody wants to do it later. Then only the icon stays, until the next start.
     later: Option<Version>,
     pub(crate) is_open: bool,
+    /// Whether only the icon has room. Stays as it is while somebody points at the bar or the panel
+    /// is open, or the sign would slip away from under the pointer.
+    is_small: bool,
+    is_held: bool,
     /// Where the sign stands.
     place: Area,
     /// A few points of what is new.
@@ -29,6 +33,7 @@ pub(crate) struct Ready {
 
 impl App {
     pub(crate) fn follow_ready(&mut self, bar: Area) {
+        self.ready.is_held = self.ready.is_open || self.ui.hovers(bar);
         let now = self.waiting();
         if now == self.ready.shown || self.ui.blocked || self.takes_text() || self.ui.hovers(bar) {
             return;
@@ -65,7 +70,10 @@ impl App {
         let words = format!("New version {version}");
         let style = text(theme::BODY, theme::TEXT).medium();
         let full = 26.0 + self.ui.width(&words, style) + 10.0;
-        let is_small = self.ready.later == Some(version) || !is_enough(self, row.w - full - 8.0);
+        if !self.ready.is_held {
+            self.ready.is_small = !is_enough(self, row.w - full - 8.0);
+        }
+        let is_small = self.ready.later == Some(version) || self.ready.is_small || row.w < full + 8.0;
         let w = if is_small { 30.0 } else { full };
         let mut place = row.cut_right(w + 8.0);
         place.w = w;

@@ -203,6 +203,24 @@ fn a_new_version_comes_and_the_old_one_comes_back() {
 }
 
 #[test]
+fn what_another_program_fetched_is_not_offered() {
+    let (server, p) = (Server::new(), installed("other"));
+    let file = new_version(&p, "0.2.0");
+    server.publish("0.2.0", &file, &file);
+    let r = Renewal::new(server.source(), p.clone(), true, Arc::new(|| {}));
+    r.look();
+    until(&r, |s| matches!(s, Step::Ready(_)));
+    let first = |repository| {
+        let source = Source { repository, ..server.source() };
+        Renewal::new(source, p.clone(), false, Arc::new(|| {})).step()
+    };
+    assert!(matches!(first("us/app"), Step::Ready(_)));
+    // Two programs in the same folder, one after the other, as on Windows. The names may begin alike.
+    assert_eq!((first("us/ap"), first("us/app-more")), (Step::Quiet, Step::Quiet));
+    std::fs::remove_dir_all(&p.home).unwrap();
+}
+
+#[test]
 fn a_version_that_works_is_trusted() {
     let p = installed("proof");
     Memory::change(&p.home, |m| m.proving = Some(p.now)).unwrap();

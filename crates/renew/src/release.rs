@@ -181,6 +181,11 @@ impl Release {
         Ok(self)
     }
 
+    /// Whether it is a version of the program that has its versions there.
+    pub(crate) fn is_of(&self, source: &Source) -> bool {
+        self.address.contains(&format!("/repos/{}/releases/", source.repository))
+    }
+
     /// Gets the file. `step` is told how much is here, and stops it by saying `false`.
     pub(crate) fn fetch(
         &self,

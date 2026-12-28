@@ -105,9 +105,12 @@ board whose own pads break its rules. [How it was measured](docs/notes/autoroute
 
 ## Quick start
 
+> **Which one?** [Falkonda](https://github.com/falkonda/falkonda/releases/latest) is the main app: circuit boards and 3D parts, such as the case, in one
+> window. This one has the same circuit boards alone, and is smaller.
+
 [**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
-(47 MB), unpack it, and double-click **Install Falkonda**. Or
-[**download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe) (54 MB) and open it.
+(48 MB), unpack it, and double-click **Install Falkonda**. Or
+[**download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe) (56 MB) and open it.
 Neither asks for a password. Windows warns about an unknown publisher: click *More info*, then *Run anyway*.
 New versions [come by themselves](docs/guide/install.md#new-versions).
 There is [the command alone](docs/guide/install.md#without-a-window) too, for servers.
