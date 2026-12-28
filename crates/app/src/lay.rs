@@ -1478,10 +1478,10 @@ impl App {
                 let row = Area::new(at.x, y, at.w, lines.len() as f32 * STEP + 8.0);
                 y += row.h;
                 let seen = ui.sense(id(("remark", i)), row);
-                if seen.hovered {
+                if seen.hovered && !r.parts.is_empty() {
                     ui.fill(row, 0.0, theme::HOVER);
                 }
-                if seen.clicked {
+                if seen.clicked && !r.parts.is_empty() {
                     go = doc.map(|d| d.targets_of(&r.parts));
                 }
                 let mut inner = row.inset(theme::PADDING, 4.0);

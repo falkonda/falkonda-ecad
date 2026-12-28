@@ -8,6 +8,7 @@
 //! how those do.
 
 use crate::Options;
+use crate::frame::least_area;
 use crate::problem::{PinShape, Place, Problem, shifted};
 use crate::state::{State, middle};
 use ecad_board::Board;
@@ -39,12 +40,14 @@ pub enum Habit {
     SameWay,
     /// Small parts are in line with their neighbours.
     InLine,
+    /// The board is no larger than its parts, plugs and tracks need.
+    Size,
 }
 
 impl Habit {
-    pub const ALL: [Habit; 10] = [
+    pub const ALL: [Habit; 11] = [
         Habit::Fits, Habit::Helpers, Habit::Strays, Habit::Openings, Habit::EdgeRoom, Habit::Quiet, Habit::Channels,
-        Habit::Rows, Habit::SameWay, Habit::InLine,
+        Habit::Rows, Habit::SameWay, Habit::InLine, Habit::Size,
     ];
 
     pub fn name(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Habit {
             Habit::Rows => "Rows for hands",
             Habit::SameWay => "Marks the same way",
             Habit::InLine => "In line",
+            Habit::Size => "No larger than needed",
         }
     }
 
@@ -75,6 +79,7 @@ impl Habit {
             Habit::Rows => "knobs, buttons and sockets are easy to find",
             Habit::SameWay => "a part that is soldered in the wrong way round meets the eye",
             Habit::InLine => "a tidy board is easier to read, to build and to repair",
+            Habit::Size => "people pay for the area of a board, and a small one fits into more cases",
         }
     }
 
@@ -84,7 +89,7 @@ impl Habit {
         match self {
             Habit::Fits | Habit::Helpers => 3.0,
             Habit::Strays | Habit::Openings | Habit::Quiet => 2.0,
-            Habit::EdgeRoom | Habit::Channels | Habit::Rows => 1.0,
+            Habit::EdgeRoom | Habit::Channels | Habit::Rows | Habit::Size => 1.0,
             Habit::SameWay | Habit::InLine => 0.5,
         }
     }
@@ -189,6 +194,11 @@ const QUIET: (f64, f64) = (5.0, 1.0);
 const IN_LINE: f64 = 0.06;
 const NEIGHBOUR: f64 = 6.0;
 
+/// How much of a board the least one for its parts covers. Three of four boards of engineers have more than the first.
+const COVERED: (f64, f64) = (0.4, 0.1);
+/// Boards with fewer parts are often coils, antennas or adapters, where the copper decides how large they are.
+const FEW: usize = 10;
+
 /// 1 up to the first limit, and then down to 0 at the second one. That may also be the lower one.
 fn graded(value: f64, (good, bad): (f64, f64)) -> f64 {
     ((bad - value) / (bad - good)).clamp(0.0, 1.0)
@@ -262,10 +272,20 @@ pub fn review(board: &Board, roles: Roles) -> Review {
     judge.rows();
     judge.same_way();
     judge.in_line();
+    judge.size();
     Review { checks: judge.checks }
 }
 
 impl Judge<'_> {
+    fn size(&mut self) {
+        let Some(outline) = self.outline.as_ref().filter(|_| self.problem.parts.len() >= FEW) else { return };
+        let area = outline.area() / f64::from(MM).powi(2);
+        let covered = least_area(&self.problem.parts) / area.max(1.0);
+        let good = graded(covered, COVERED);
+        let says = format!("The board could be smaller: its parts need only about {:.0} % of it, unless a case decides its size", 100.0 * covered);
+        self.add(Habit::Size, vec![Remark { parts: Vec::new(), good, says }]);
+    }
+
     fn add(&mut self, habit: Habit, all: Vec<Remark>) {
         if all.is_empty() {
             return;
