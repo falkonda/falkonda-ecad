@@ -15,6 +15,8 @@
 - Tip `open-power`: an open pin that takes power, where it is clear from where. It comes before other open pins and offers "Connect the power". Several pins of one name on top of each other count as one open pin (`is_open_pin`), but only if they take power: the coil pins of a converter are joined and lead nowhere on purpose. On 279 sheets of KiCad's demos that tells 3 sheets more, all looked at alone.
 - Tip `power-unit`: the power pins of an LM358 are a symbol of their own, and nothing on the page shows that it is missing. "Add its power pins" puts it beside the chip.
 - Tip `no-supply`: more supply pins on top of the first are passive in symbols. They counted as somebody who feeds the net, so that an ATmega328 without power was not told.
+- Tip `idle-regulator` (advice): nothing but its own capacitors is on the output of a regulator, though there are chips. It says which voltage the chip needs instead, if none fits (`ecad_roles::supply`). A supply pin that no regulator fits is never offered to be marked as unused. On 36 KiCad demos: no tip.
+- Tip `no-supply` for ground says that ground reaches no connector; "Nothing feeds GND" confused.
 - `Tip::fix_all` settles all like it at the same part: "Mark all 15 of U1", never the pins that take power.
 - Tip `bridged`: both pins of a resistor, capacitor, coil or diode are on one net. No false alarm on 38 schematics (KiCad's demos and test files).
 - Window: `guide.rs` (works in the background), `guide_view.rs` (line above the foot, row with the next step, marks), `lessons.rs`, `welcome.rs` (start screen, courses), `kept.rs` (what is remembered).

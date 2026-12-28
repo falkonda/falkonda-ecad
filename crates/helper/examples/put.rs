@@ -34,6 +34,9 @@ fn main() {
                 Ok(a) => {
                     parts += a.parts.len();
                     left += a.left.len();
+                    if !a.runs.is_empty() {
+                        println!("  {}", ecad_helper::rail::words(&a.runs));
+                    }
                 }
                 Err(e) => {
                     errors += 1;

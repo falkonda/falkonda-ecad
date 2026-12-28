@@ -4,13 +4,15 @@ use crate::place::{At, DOWN, Drawer, LEFT, Plan, Thing, RIGHT, Tip, UP, carry_ou
 use crate::room::{Room, STEP};
 use ecad_edit::EditError;
 use ecad_geom::{Nm, Pt, Rect, pt};
+use crate::rail::Runs;
 use ecad_roles::NetKind;
+use ecad_roles::supply::source;
 use ecad_schematic::{Design, Nets};
 
 /// Supplies that one connector brings in. What is left waits for the next one.
 const MOST: usize = 7;
 /// What was drawn.
-#[derive(Clone, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, PartialEq, Default, Debug)]
 pub struct Fed {
     /// The connector.
     pub part: Option<String>,
@@ -18,6 +20,10 @@ pub struct Fed {
     pub is_grounded: bool,
     /// Why there is no connector.
     pub left: Option<&'static str>,
+    /// Chips that a regulator feeds now, so that they need no pin of the connector.
+    pub runs: Vec<Runs>,
+    /// Why others don't run from a regulator that is there, in whole sentences without a full stop.
+    pub notes: Vec<String>,
 }
 /// From its pins to the end of its body, with its name beside it.
 const BODY: i32 = 14;
@@ -64,7 +70,6 @@ pub fn feed(design: &mut Design, pins: &[(usize, Pt)]) -> Result<Fed, EditError>
     if takers.is_empty() && ground.is_none() && open.is_empty() {
         return Ok(Fed::default());
     }
-    takers.truncate(MOST);
     drawer.rooms.insert(sheet, Room::new(design, sheet));
     let mut chips: Vec<usize> = open.iter().map(|p| drawer.first_of(p.part)).collect();
     chips.dedup();
@@ -72,18 +77,40 @@ pub fn feed(design: &mut Design, pins: &[(usize, Pt)]) -> Result<Fed, EditError>
         drawer.ground_pins(chip);
     }
     let is_grounded = !drawer.things.is_empty();
+    takers.retain(|t| !drawer.runs_from(*t));
+    let mut notes: Vec<String> = Vec::new();
+    // Such a chip gets no pin of the connector, as it is clear where its power comes from.
+    takers.retain(|t| {
+        let Some((chip, rail)) = drawer.fits(*t) else { return true };
+        notes.push(format!(
+            "{chip} can run from {} ({} V), but there is no room to draw that. Move them apart, or draw a wire",
+            rail.reference, rail.volts
+        ));
+        false
+    });
+    takers.truncate(MOST);
+    let runs = std::mem::take(&mut drawer.runs);
+    for t in &takers {
+        let net = t.group.or(t.net);
+        for c in &drawer.view.chips {
+            let own = c.pins.iter().filter(|p| net.is_some() && p.net == net);
+            notes.extend(own.map(|p| source(design, c.part, &p.name)).find_map(|s| s.why_not(&c.reference)));
+        }
+    }
     let Some(first) = takers.first().copied() else {
         // Ground alone brings no power in.
-        if is_grounded {
+        if is_grounded || !runs.is_empty() {
             let plan = Plan { sheet, things: drawer.things, joins: drawer.joins, names: drawer.names };
-            carry_out(design, "Connect to ground", &nets, &[plan])?;
+            let title = if runs.is_empty() { "Connect to ground" } else { "Connect the power" };
+            carry_out(design, title, &nets, &[plan])?;
         }
         let left = match (is_grounded, open.is_empty()) {
             (true, _) => None,
+            _ if !runs.is_empty() || !notes.is_empty() => None,
             (false, false) => Some("there is no room for ground beside the pin"),
             (false, true) => Some("ground has to reach the place where the power comes in"),
         };
-        return Ok(Fed { is_grounded, left, ..Fed::default() });
+        return Ok(Fed { is_grounded, left, runs, notes, ..Fed::default() });
     };
     let mut tips: Vec<Tip> = takers.iter().map(|t| drawer.tip(*t)).collect();
     tips.dedup();
@@ -149,5 +176,5 @@ pub fn feed(design: &mut Design, pins: &[(usize, Pt)]) -> Result<Fed, EditError>
     }
     let plan = Plan { sheet, things: drawer.things, joins: drawer.joins, names: drawer.names };
     let parts = carry_out(design, "Add a connector for the power", &nets, &[plan])?;
-    Ok(Fed { part: parts.into_iter().next(), is_grounded, left: None })
+    Ok(Fed { part: parts.into_iter().next(), is_grounded, left: None, runs, notes })
 }

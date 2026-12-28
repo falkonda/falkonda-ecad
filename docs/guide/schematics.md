@@ -27,6 +27,11 @@ U5 pin 2 VCC: capacitor 100nF to ground
 **Connect the power** is offered when a chip takes power but nothing feeds it. It draws one connector for all
 such supplies, the ground symbols and all wires. `ecad feed FILE --add` does the same.
 
+**A regulator feeds what fits.** Put an AMS1117-3.3 and an ATtiny85 on a page and draw what each of them needs:
+the chip gets +3V3 from the regulator, and a line says so: "U2 runs from U1 (3.3 V)". An ESP32 beside a 5 V
+regulator is not joined, as it takes 3 to 3.6 V, and Falkonda says that too. It knows the common chips from
+their datasheets. For others it asks you to look, and never guesses.
+
 **Mark all** says of all other open pins of a chip that they stay unused.
 
 ## Order

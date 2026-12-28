@@ -3,6 +3,7 @@
 use crate::tip::{Basis, Fix, Level, Mark, Tip};
 use ecad_geom::{Pt, Rect, format_mm, pt};
 use ecad_roles::NetKind;
+use ecad_roles::supply::{Source, rails, source};
 use ecad_schematic::{Component, Design, Item, Net, Nets, Node, Part, PinKind, Power, unescape};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -66,6 +67,11 @@ impl<'a> Places<'a> {
         self.powers(net).any(|v| v != "PWR_FLAG")
     }
 
+    /// Where a supply pin can get its power from.
+    fn source(&self, n: &Node) -> Source {
+        self.of(n).map_or(Source::None, |(part, _)| source(self.design, part, &unescape(&n.name)))
+    }
+
     /// Points a tip at a pin.
     fn point(&self, tip: Tip, n: &Node) -> Tip {
         let Some((part, at)) = self.of(n) else { return tip };
@@ -102,10 +108,15 @@ pub(crate) fn open_points(design: &Design, nets: &Nets) -> Vec<Tip> {
             tip.says = "The chip takes its power there, and nothing is connected to it.".to_owned();
             tip.fix = None;
             tip.lesson = Some(if is_ground(n, nets) { "ground" } else { "power" });
+        } else if let Some(why) = places.source(n).why_not(&n.reference).filter(|_| n.kind == PinKind::PowerIn) {
+            tip.says = format!("The chip takes its power there. {why}.");
+            tip.fix = None;
+            tip.lesson = Some("power");
         }
     }
     // Without power nothing else matters.
     pins.sort_by_key(|t| t.key != "open-power");
+    tips.extend(idle(nets, &places));
     tips.extend(without_power_unit(design));
     tips.extend(pins);
     tips.extend(bridged(design, nets));
@@ -211,13 +222,64 @@ fn unfed(net: &Net, nets: &Nets, places: &Places) -> Option<Tip> {
         return None;
     }
     let name = short(&net.name);
-    let title = format!("Nothing feeds {name}");
-    let says = format!(
-        "{} takes power from {name}, but no connector, battery or regulator is on this net.",
-        taker.reference
-    );
+    let (title, mut says) = if is_ground(taker, nets) {
+        let says = format!(
+            "Current goes back through ground to where it came from, but no connector, battery or regulator is on {name}."
+        );
+        (format!("{name} reaches no connector"), says)
+    } else {
+        let says = format!(
+            "{} takes power from {name}, but no connector, battery or regulator is on this net.",
+            taker.reference
+        );
+        (format!("Nothing feeds {name}"), says)
+    };
+    if let Some(why) = places.source(taker).why_not(&taker.reference) {
+        says += &format!(" {why}.");
+    }
     let tip = Tip::new("no-supply", Level::Problem, title).says(says).lesson("power");
     Some(places.point(tip, taker))
+}
+
+/// Regulators that nothing runs from, though there are chips that take power.
+fn idle(nets: &Nets, places: &Places) -> Vec<Tip> {
+    let design = places.design;
+    let is_chip = |n: &Node| {
+        let library = places.of(n).map(|(part, _)| &design.symbol(&design.parts[part]).lib_id);
+        n.kind == PinKind::PowerIn && !is_ground(n, nets) && library.is_some_and(|l| !l.starts_with("Regulator_"))
+    };
+    let chips: Vec<&Node> = nets.all.iter().flat_map(|n| &n.nodes).filter(|n| is_chip(n)).collect();
+    if chips.is_empty() {
+        return Vec::new();
+    }
+    // The first chip that wants another voltage than all of them make.
+    let other = chips.iter().find_map(|n| match places.source(n) {
+        Source::Unfit(range, _) => Some(format!("{} needs {}", n.reference, range.words())),
+        _ => None,
+    });
+    let tip = |rail: ecad_roles::supply::Rail| {
+        let is_out = |n: &Node| n.reference == rail.reference && n.pin == rail.pin;
+        let net = nets.all.iter().find(|n| n.nodes.iter().any(is_out))?;
+        let own = |n: &Node| n.reference == rail.reference || ["C", "R"].iter().any(|s| is_stem(&n.reference, s));
+        let is_meant = net.nodes.iter().any(|n| n.no_connect) || !net.members.is_empty();
+        if is_meant || !net.nodes.iter().all(own) || net.name.starts_with('/') && !design.sheets[1..].is_empty() {
+            return None;
+        }
+        let title = format!("Nothing runs from {}", rail.reference);
+        let says = match &other {
+            Some(other) => format!(
+                "It makes {} V, but {other}. Take a regulator that makes that, or connect a chip for {} V to this one.",
+                rail.volts, rail.volts
+            ),
+            None => format!(
+                "It makes {} V, but no chip is connected to its output. Connect the ones that run from that.",
+                rail.volts
+            ),
+        };
+        let tip = Tip::new("idle-regulator", Level::Advice, title).says(says).lesson("power");
+        Some(places.point(tip, net.nodes.iter().find(|n| is_out(n))?))
+    };
+    rails(design).into_iter().filter_map(tip).collect()
 }
 
 /// Whether a pin of a chip is its ground. Beside a `GND`, and without a `VDD`, `VSS` is a supply, such as the
@@ -234,12 +296,13 @@ fn is_ground(n: &Node, nets: &Nets) -> bool {
 }
 
 /// Whether it is clear where an open pin gets its power from: ground is one for all, and what comes in from
-/// outside goes to the only one that takes it. Behind a regulator, only a person knows which supply is meant.
+/// outside goes to the only one that takes it. Behind a regulator it is clear if its voltage fits the chip;
+/// otherwise only a person knows which supply is meant.
 fn to_feed(open: &Node, nets: &Nets, places: &Places) -> bool {
     if open.kind != PinKind::PowerIn {
         return false;
     }
-    if is_ground(open, nets) {
+    if is_ground(open, nets) || matches!(places.source(open), Source::From(_)) {
         return true;
     }
     let mut makers = nets.all.iter().flat_map(|n| &n.nodes).filter(|n| n.kind == PinKind::PowerOut).peekable();

@@ -3,11 +3,13 @@
 use ecad_geom::{MM, Nm, Pt, Rect, pt};
 use ecad_neat::picture::{What, passes, pieces};
 use ecad_schematic::Design;
+use ecad_sexpr::NodeId;
 
 /// Half the usual distance of pins. Everything here is laid out in these.
 pub const STEP: Nm = 1_270_000;
 
 /// What is on a page, and what is going to be.
+#[derive(Clone)]
 pub struct Room {
     boxes: Vec<Rect>,
     lines: Vec<[Pt; 2]>,
@@ -70,6 +72,15 @@ impl Room {
         let title =
             Rect { min: pt(size[0] - 120 * MM, size[1] - 45 * MM), max: pt(size[0], size[1]) };
         Room { boxes, lines, spots, exits: Vec::new(), page: sheet, title }
+    }
+
+    /// Forgets labels and symbols that are going to be taken off the page.
+    pub fn free(&mut self, design: &Design, sheet: usize, nodes: &[NodeId]) {
+        for piece in pieces(design, sheet).into_iter().filter(|p| nodes.contains(&p.owner)) {
+            if let Some(i) = self.boxes.iter().position(|b| *b == piece.area) {
+                self.boxes.swap_remove(i);
+            }
+        }
     }
 
     /// Keeps the way free in front of a pin.

@@ -144,6 +144,46 @@ fn a_supply_that_nothing_feeds_gets_a_connector() {
 }
 
 #[test]
+fn a_chip_beside_a_regulator_runs_from_it_and_that_is_said() {
+    let empty = r#"(kicad_sch (version 20250114) (generator "eeschema") (uuid "10000000-0000-0000-0000-000000000000") (paper "A4") (lib_symbols))"#;
+    let says = |p: &Person, words: &str| p.app.notice.as_ref().is_some_and(|n| n.text.contains(words));
+    let beside = |regulator: &str, chip: &str| {
+        let mut design = Design::new("chips.kicad_sch".as_ref(), Page::parse(empty.to_owned()).unwrap());
+        let libraries = ecad_library::Libraries::for_project(".".as_ref());
+        for (id, x) in [(regulator, 101_600_000), (chip, 177_800_000)] {
+            let doc = libraries.symbol(id).unwrap().doc;
+            let place = |all: &mut ecad_schematic::EditAll| {
+                let node = all.page(0).add_symbol(&doc, id, ecad_geom::pt(x, 76_200_000), 1)?;
+                all.number_symbols(0, &[node], ecad_schematic::Renumber::New)?;
+                ecad_scene::place_fields(all, 0, &[node], false)
+            };
+            design.edit_all("Add", place).unwrap();
+        }
+        let mut p = Person::at(Document::schematic("chips.kicad_sch".into(), design));
+        for x in [101.6, 177.8] {
+            p.clicks(x, 76.2);
+            p.app.run(Command::Around);
+            p.waits_for_the_helper();
+        }
+        p
+    };
+    let mut p = beside("Regulator_Linear:AMS1117-3.3", "MCU_Microchip_ATtiny:ATtiny85-20S");
+    assert!(p.joined(("U1", "2"), ("U2", "8")), "{:?} {:?}", p.parts(), p.app.notice.as_ref().map(|n| &n.text));
+    assert!(says(&p, "U2 runs from U1 (3.3 V)"));
+    // The connector brings in only what the regulator takes.
+    p.app.run(Command::Feed);
+    p.waits_for_the_helper();
+    assert!(p.joined(("J1", "1"), ("U1", "3")) && p.joined(("J1", "2"), ("U2", "4")), "{:?}", p.parts());
+    assert!(!["1", "2"].iter().any(|n| p.joined(("J1", n), ("U2", "8"))));
+
+    let mut p = beside("Regulator_Linear:L7805", "RF_Module:ESP32-C3-WROOM-02");
+    p.app.run(Command::Feed);
+    p.waits_for_the_helper();
+    assert!(!p.joined(("U1", "3"), ("U2", "1")));
+    assert!(says(&p, "U2 needs 3 to 3.6 V, but U1 makes 5 V"));
+}
+
+#[test]
 fn two_chips_are_joined_the_right_way_round() {
     let mut p = person();
     p.clicks(76.2, 76.2);

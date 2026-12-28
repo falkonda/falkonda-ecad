@@ -28,6 +28,15 @@ const SYMBOLS: &str = r##"
     (pin input line (at 0 -2.54 0) (length 0) (name "A") (number "2"))
     (pin input line (at 0 -5.08 0) (length 0) (name "B") (number "3"))
     (pin bidirectional line (at 0 -7.62 0) (length 0) (name "C") (number "4"))))
+(symbol "Regulator_Linear:AMS1117-3.3" (property "Reference" "U" (at 0 0 0))
+  (symbol "AMS1117-3.3_1_1"
+    (pin power_in line (at 0 0 0) (length 0) (name "GND") (number "1"))
+    (pin power_out line (at 0 -2.54 0) (length 0) (name "VO") (number "2"))
+    (pin power_in line (at 0 -5.08 0) (length 0) (name "VI") (number "3"))))
+(symbol "Interface_UART:MAX485E" (property "Reference" "U" (at 0 0 0))
+  (symbol "MAX485E_1_1" (pin power_in line (at 0 0 0) (length 0) (name "VCC") (number "8"))))
+(symbol "Sensor:BME280" (property "Reference" "U" (at 0 0 0))
+  (symbol "BME280_1_1" (pin power_in line (at 0 0 0) (length 0) (name "VDD") (number "8"))))
 (symbol "power:+BATT" (power) (property "Reference" "#PWR" (at 0 0 0)) (property "Value" "+BATT" (at 0 0 0))
   (symbol "+BATT_1_1" (pin power_in line (at 0 0 90) (length 0) (hide yes) (name "+BATT") (number "1"))))
 (symbol "power:PWR_FLAG" (power) (property "Reference" "#FLG" (at 0 0 0)) (property "Value" "PWR_FLAG" (at 0 0 0))
@@ -374,4 +383,38 @@ fn a_chip_whose_power_pins_are_on_no_page_gets_them_with_one_click() {
     assert_eq!(units, [("U1", 1), ("U1", 2)]);
     assert_ne!(d.symbol(&d.parts[0]).at, d.symbol(&d.parts[1]).at);
     assert!(find(&d).is_none());
+}
+
+#[test]
+fn a_regulator_that_nothing_runs_from_is_told_and_what_it_can_feed() {
+    let regulator = part("Regulator_Linear:AMS1117-3.3", "U1", "AMS1117-3.3", (60.0, 50.0), "");
+    let told = |d: &Design, key: &str| {
+        let all = path(d, None).steps.into_iter().flat_map(|s| s.tips);
+        all.filter(|t| t.key == key).map(|t| format!("{}. {}", t.title, t.says)).collect::<Vec<_>>()
+    };
+    let is_fed_by_a_click = |d: &Design, at: (f64, f64)| {
+        let pins = ecad_guide::unfed_pins(d, &Nets::new(d));
+        pins.iter().any(|p| (f64::from(p.1.x) / 1e6, f64::from(p.1.y) / 1e6) == at)
+    };
+    // Alone it is only the first part.
+    let alone = design(std::slice::from_ref(&regulator));
+    assert!(told(&alone, "idle-regulator").is_empty());
+
+    let sensor = part("Sensor:BME280", "U2", "BME280", (110.0, 52.54), "");
+    let mut all = vec![regulator.clone(), sensor];
+    let fits = design(&all);
+    assert!(told(&fits, "idle-regulator")[0].contains("It makes 3.3 V, but no chip is connected"));
+    assert!(is_fed_by_a_click(&fits, (110.0, 52.54)));
+    all.push(wire([(60.0, 52.54), (110.0, 52.54)]));
+    assert!(told(&design(&all), "idle-regulator").is_empty());
+
+    let other = part("Interface_UART:MAX485E", "U2", "MAX485E", (110.0, 50.0), "");
+    let apart = design(&[regulator, other]);
+    assert!(!is_fed_by_a_click(&apart, (110.0, 50.0)));
+    let idle = told(&apart, "idle-regulator");
+    assert!(idle[0].contains("It makes 3.3 V, but U2 needs 4.75 to 5.25 V. Take a regulator"), "{idle:?}");
+    // Its supply is not offered to be marked as unused.
+    let pins = path(&apart, None).steps.into_iter().flat_map(|s| s.tips);
+    let pin = pins.into_iter().find(|t| t.title.contains("(VCC) of U2")).unwrap();
+    assert!(pin.says.contains("U2 needs 4.75 to 5.25 V, but U1 makes 3.3 V.") && pin.fix.is_none(), "{pin:?}");
 }
