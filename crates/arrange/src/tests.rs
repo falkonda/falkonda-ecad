@@ -1032,6 +1032,30 @@ fn loose_tracks_under_a_part_that_moved_are_laid_again() {
     assert_eq!(old, [board.tracks[0].node]);
 }
 
+/// Vias that join two areas of ground belong to no part, so they stay where parts of ground move.
+#[test]
+fn vias_between_areas_stay_when_parts_move() {
+    let mut board = settled();
+    let areas = r#"(zone (net "GND") (layers "F.Cu" "B.Cu") (polygon (pts (xy 0 0) (xy 60 0) (xy 60 60) (xy 0 60))))"#;
+    board.edit("Ground", |e| e.add(areas).map(|_| ())).unwrap();
+    let at = pad(&board, "C1", "2");
+    let (x, y) = at.split_once(' ').unwrap();
+    let out = format!("{x} {}", y.parse::<f64>().unwrap() + 0.6);
+    // One in the middle of nowhere, one that is led to the capacitor, one in its pad, and one on another net.
+    with_copper(&mut board, &[(&at, &out, "GND", false)], &[("20 25", "GND", false), (&out, "GND", false), (&at, "GND", false), ("22 27", "VCC", false)]);
+    let options = Options { only: Some([node(&board, "C1")].into()), ..Options::default() };
+    let mut plan = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+    plan.moves[0].to = plan.moves[0].from + pt(MM, 0);
+    let vias: Vec<NodeId> = board.vias.iter().map(|v| v.node).collect();
+    let old = old_tracks(&board, &plan);
+    assert!(!old.contains(&vias[0]) && old.contains(&vias[1]) && old.contains(&vias[2]), "{old:?} {vias:?}");
+    // It goes if the part comes to stand on it, also with a pad on the same net.
+    let c = board.footprints.iter().find(|f| f.reference() == "C1").unwrap();
+    let from = c.pads.iter().find(|p| p.number == "2").unwrap().position;
+    (plan.moves[0].to, plan.moves[0].angle) = (plan.moves[0].from + pt(20 * MM - from.x, 25 * MM - from.y), plan.moves[0].from_angle);
+    assert!(old_tracks(&board, &plan).contains(&vias[0]));
+}
+
 /// The board with these texts printed on the front.
 fn with_texts(board: &mut Board, texts: &[(&str, &str)]) {
     board.edit("Texts", |e| {
