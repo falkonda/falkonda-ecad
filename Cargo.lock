@@ -1183,6 +1183,7 @@ dependencies = [
  "ecad-intent",
  "ecad-roles",
  "ecad-rules",
+ "ecad-schematic",
  "ecad-shape",
  "ecad-signal",
  "ecad-wave",

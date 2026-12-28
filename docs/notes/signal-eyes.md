@@ -13,6 +13,7 @@
 - Signals are worked out one by one, neighbours are added to first order by reciprocity. Neighbours of the same byte or the same commands switch at the same time, all others at the worst one.
 - `changes` guesses nothing: it takes the part, the stub or the neighbour away and works out the eye again.
 - Parts marked as not fitted are left out. A way that nothing gets through is not listed.
+- A chip whose pins on a line are all inputs, such as a sensor at the clock of its bus, sends nothing there. So the clock comes from the processor and through the resistor beside it, also in `ecad noise`. Where every chip on the line only listens, the symbols are wrong, and both ways are shown.
 - PCI Express at 2.5 and 5 GT/s and USB 3 send repeated bits 3.5 dB softer.
 - DDR5, LPDDR5, USB 3, HDMI, SATA and DisplayPort have no limit that we have read in a source. They get numbers without a verdict.
 - Commands of DDR3 and DDR4 have limits of their own. A line that only its name takes for one of a memory gets no verdict, as nothing says whether it is data or a command.
