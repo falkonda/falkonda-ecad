@@ -766,6 +766,11 @@ impl App {
 
 /// The folder in which models are kept once they are read, as that can take seconds.
 pub fn models_folder() -> Option<PathBuf> {
+    Some(caches()?.join("models"))
+}
+
+/// Where the app keeps what it can make again.
+pub(crate) fn caches() -> Option<PathBuf> {
     let dir = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let base = if cfg!(windows) {
         dir("LOCALAPPDATA")?
@@ -774,5 +779,5 @@ pub fn models_folder() -> Option<PathBuf> {
     } else {
         dir("XDG_CACHE_HOME").or_else(|| Some(dir("HOME")?.join(".cache")))?
     };
-    Some(base.join("ecad").join("models"))
+    Some(base.join("ecad"))
 }
