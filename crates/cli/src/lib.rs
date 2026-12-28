@@ -99,6 +99,7 @@ ecad: tools for KiCad boards and schematics
                                 a model get one that is common for their kind
       --supply VIN=12           a voltage that you know better
       --load +3V3=0.5           a current that something outside takes, or a part: U1=80m
+                                Q1=2.6W is the heat of a part that takes nothing by itself
                                 (a field Load of the part keeps it: 2A, 5W, 1A 3A or +1V0=3A +1V8=1A)
       --around 40  --wind 1     the temperature around the board, and moving air in m/s
       --picture WARM.png        a picture of how warm both sides get
