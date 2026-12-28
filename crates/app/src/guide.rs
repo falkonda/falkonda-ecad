@@ -381,6 +381,11 @@ impl App {
         }
     }
 
+    /// After a whole job there is nothing to wait for, and the old path would speak of what it has just done.
+    pub(crate) fn look_at_once(&mut self) {
+        self.look_now(From::Kept(self.guide.advice.clone()));
+    }
+
     fn look_now(&mut self, advice: From) {
         let is_early = matches!(advice, From::Kept(_));
         (self.guide.due, self.guide.asked) = (is_early.then_some(self.now), None);

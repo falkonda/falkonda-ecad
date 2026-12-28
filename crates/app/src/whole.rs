@@ -415,6 +415,7 @@ impl App {
         self.whole.made.push((version, again));
         self.agree_on_variant();
         self.after_change();
+        self.look_at_once();
         if on_board {
             self.run(Command::Fit);
         }
