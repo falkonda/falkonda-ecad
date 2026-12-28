@@ -23,6 +23,10 @@ leaves the board too. If you draw it again, it gets its old place and tracks bac
 what it gains and what it costs. You say what may be given up for a smaller one, such as parts that are easy to
 solder by hand. As a command: `ecad layouts my-board.kicad_sch`.
 
+**Parts on both sides?** If small parts on the back make a new board clearly smaller, *Choose a layout* shows such a
+board too, with how many parts go there and what soldering both sides costs more. Plugs, buttons, lamps and large parts
+stay on top. *Top only* hides it.
+
 ## How good is it?
 
 While it searches, it says which try it is ("Try 3 of at most 12") and how long it takes at most. You can take a layout
