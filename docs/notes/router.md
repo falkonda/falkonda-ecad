@@ -11,6 +11,7 @@
 - Tracks and pairs that are wider than a pad get narrower there (`neck.rs`).
 - Length tuning has its own note: [length-tuning](length-tuning.md).
 - All pads of a chip can be led out at once: in the window (X, or the button at a chosen chip) and as `ecad fanout BOARD U1`, see below.
+- Tracks along a line that is drawn roughly: in the window (Q) and as `ecad along BOARD U1 20,8 40,8 J1`, see below.
 - Next: whole buses at once when a big chip moves.
 - Most votes in KiCad's tracker: thick tracks that enter pads smartly (#8027, done), several tracks side by side (#2186, done), dragging pairs (#2005, done), pushing while parts are placed or dragged (#5291, #4214, done), dragging several tracks (#15766, done), BGA fanout (#9568, done).
 - Not done: filling areas again after a track in the window; new teardrops after a drag; tracks that get narrower in the middle, such as between two pins; vias that are pushed out of the area of their net; tuning the length of a pair's line again after a drag.
@@ -87,6 +88,16 @@
 - Half of the moves take 1 to 29 ms, by the board; 9 in 10 under 10 ms to 1.5 s. What is left open is mostly dense: chips with 60 to 160 pads in full memory buses, where time runs out (100 pads: 106 open after 1.5 s, 22 after 15 s).
 - KiCad 11 checked 87 of these boards: nothing new is too close or touches. It finds the same open connections, and one more between two poured areas.
 - Next here: fewer searches for big chips, such as leading a whole bus at once.
+
+## Along a drawn line
+- `Router::meaning` (`sketch.rs`) tells what a line connects. From a whole part to another: all that is open between them, or if nothing is, what is joined already, to lead it anew. From a pad: only that one. Grounds and supplies are left out unless there is nothing else.
+- `Router::follow_sketch` lays it. First all as one ribbon. If that does not work, the group is parted where its pads are furthest apart, down to single tracks. What is left then goes through `mend.rs`, which may change layers and take up others.
+- `Settings::guide` (`guide.rs`) makes all searches keep near the line: each step costs more the further it is away, up to 10 times. A first try closes places where the way would jump from one leg of the line to another, so a line around a chip is not cut short through it, and those far away. Nothing is shortened afterwards.
+- With a guide, `Maze` first works out what is left to the end from each place, costs included. So it sees at once if there is no way.
+- Where the pads are on another layer than the line, vias are added near them. Where the line changes its layer, there is a row of vias.
+- In the window (`crates/app/src/stroke.rs`): drawn with the button held, or click by click. It is put on the board at once, as one step. A choice in the panel undoes and lays it again, as long as nothing else was changed since. A pad counts for itself only if it is 9 points large on the screen; otherwise its part is meant.
+- Checked with `crates/route/tests/sketch.rs`, which takes tracks off 14 demo boards of KiCad and draws a shaky line where one of them was: 294 of 301 are laid, and the design checks find nothing new. Half of the lines take 5 ms, 9 in 10 under 0.1 s, the slowest 10 s (31 tracks). What is left was mostly drawn narrower than its net class, such as at a crystal.
+- Next here: blind and buried vias, pairs kept together inside of a larger group.
 
 ## Pads led out
 - `Router::escape` (`escape/`) leads pads of one part out: supplies with a via to the copper that fills a layer, all others with a track past the last pads. Pads with a track already, and those connected to nothing, stay as they are. It is for BGAs, but also for pads in rows and connectors.

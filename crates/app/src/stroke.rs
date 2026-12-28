@@ -63,6 +63,8 @@ struct How {
 struct Line {
     from: End,
     to: End,
+    /// Starts at a pad, but is for all that connects its part with the other one.
+    is_for_all: bool,
     strokes: Vec<Stroke>,
 }
 
@@ -155,6 +157,10 @@ fn work(board: &Board, asked: &Receiver<Ask>, tell: &mut dyn FnMut(Heard, usize)
                 Heard::Meant(looks.meaning(&from, &to, &is_supply).map(|m| shown(&looks, &m)))
             }
             Ask::Lay(line, how) => {
+                let mut line = *line;
+                if line.is_for_all {
+                    line.from.things.clear();
+                }
                 Heard::Laid(looks.meaning(&line.from, &line.to, &is_supply).map(|meant| {
                     let shown = shown(&looks, &meant);
                     let mut sketch = Sketch {
@@ -415,7 +421,7 @@ impl App {
             if !d.chosen.is_empty() {
                 from.things.clone_from(&d.chosen);
             }
-            d.line = Some(Line { from, to: end, strokes: vec![Stroke { layer, points }] });
+            d.line = Some(Line { from, to: end, is_for_all: false, strokes: vec![Stroke { layer, points }] });
             (d.shown, d.asked) = (None, None);
             return;
         };
@@ -675,7 +681,15 @@ impl App {
                 (None, Some(p)) => doc.board.footprints[p as usize].reference().to_owned(),
                 (None, None) => "a free end".to_owned(),
             };
-            format!("{} to {}", name(&line.from), name(&line.to))
+            let [mut from, mut to] = [line.from.clone(), line.to.clone()];
+            if line.is_for_all {
+                from.things.clear();
+            }
+            // From a whole part, the line goes to a whole part.
+            if from.things.is_empty() && to.part.is_some() {
+                to.things.clear();
+            }
+            format!("{} to {}", name(&from), name(&to))
         };
         let quiet = theme::QUIET;
         let (head, mut says, nets) = match (&d.line, &d.lays, &d.last) {
@@ -734,6 +748,12 @@ impl App {
             }
             names.push(list(&shown.nets));
         }
+        // A line that began at a pad may have been meant for all of its part.
+        let scope = d.last.as_ref().filter(|_| d.line.is_none() && d.lays.is_none()).and_then(|l| {
+            let [from, to] = [&l.line.from, &l.line.to];
+            let is_one = from.things.len() == 1 && from.part.is_some();
+            (is_one && to.part.is_some() && to.part != from.part).then_some(l.line.is_for_all)
+        });
         let layer = doc.layer_name(self.stroke_layer()).to_owned();
         let width = self.habits.ways.wish.width;
         let shown_width = match width.or(self.usual_width()) {
@@ -772,6 +792,15 @@ impl App {
             self.lay_again();
         }
 
+        if let Some(is_all) = scope {
+            let labels = ["Only from this pad", "All between them"];
+            if let Some(i) = self.two(&mut rest, "What it connects", labels, is_all) {
+                if let Some(last) = self.drawn_mut().and_then(|d| d.last.as_mut()) {
+                    last.line.is_for_all = i == 1;
+                }
+                self.lay_again();
+            }
+        }
         let mode = self.habits.ways.mode;
         let modes = [(Mode::Shove, "Push"), (Mode::WalkAround, "Go around")];
         let is_around = mode == Mode::WalkAround;

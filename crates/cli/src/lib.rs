@@ -1,6 +1,7 @@
 //! The command `ecad`: everything that the window can do, without one.
 
 mod advice;
+mod along;
 mod around;
 mod block;
 mod arrange;
@@ -346,6 +347,17 @@ ecad: tools for KiCad boards and schematics
       --layer NAME              where to start if the first pad goes through the board
       --around                  don't push anything
       -o FILE  --try            save it there, or nothing
+  ecad along BOARD FROM POINT... TO  lay tracks for all that connects two parts along a rough line,
+                                as in U1 20,8 40,8 J1, side by side, and push others aside. From
+                                a pad such as U1.3 or several such as U1.3,U1.4 only for those.
+                                \"via\" after a point changes the layer, as for tracks. Supplies and
+                                grounds are left out
+      --layer NAME              where the line starts, the front if left out
+      --near MM                 how far from the line does not matter, 1 if left out
+      --width MM                another width than the signals or currents need
+      --same-layer              leave open what has no way on the layers of the line
+      --around                  don't push anything
+      -o FILE  --try            save it there, or nothing
   ecad drag BOARD FROM TO       drag the track or via at a point, as in 120.5,80 120.5,82, and
                                 push others aside; or 120.5,80 by 0,2. Its ends stay connected
       --with POINT              and this one too, which keeps its distance; can be repeated
@@ -464,6 +476,7 @@ pub fn run() -> ExitCode {
         ["upgrade", options @ ..] => upgrade::run(options),
         ["route", words @ ..] if !words.is_empty() => route::run(words),
         ["track", board, words @ ..] => track::run(board, words),
+        ["along", board, words @ ..] => along::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),
         ["move", board, words @ ..] => shift::run(board, words),
         ["fanout", board, words @ ..] => fanout::run(board, words),

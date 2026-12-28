@@ -128,6 +128,26 @@ fn v_leads_the_line_to_the_other_side() {
 }
 
 #[test]
+fn from_a_pad_it_is_one_track_until_all_are_asked_for() {
+    let mut p = person();
+    p.presses(Key::Letter('q'));
+    // Close to the third pad of the left chip, and with the whole board in view to its end.
+    p.app.camera.zoom_now(4.0, p.app.camera.to_screen([1e7, 1.85e7]));
+    p.clicks(10.0, 18.5);
+    p.presses(Key::Home);
+    p.wait(1.0);
+    p.clicks(50.0, 20.0);
+    p.waits_for_the_router();
+    assert_eq!(laid(&p), ["D2"]);
+    p.clicks_button("All between them");
+    p.waits_for_the_router();
+    assert_eq!(laid(&p).len(), 7);
+    // It is still one step.
+    p.command('z');
+    assert!(p.doc().board.tracks.is_empty());
+}
+
+#[test]
 fn pads_that_were_selected_are_what_the_line_is_for() {
     let mut p = person();
     let doc = p.doc();

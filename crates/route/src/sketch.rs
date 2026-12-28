@@ -115,7 +115,8 @@ struct Leg {
 }
 
 impl Router<'_> {
-    /// What a line from here to there connects. `is_supply` tells which nets are grounds and
+    /// What a line from here to there connects. Where it starts says how much: at a pad only that
+    /// one, on a part all that it shares with the part at the other end. `is_supply` tells which nets are grounds and
     /// supplies. Between whole parts they are left out, unless there is nothing else.
     pub fn meaning(
         &self,
@@ -133,8 +134,8 @@ impl Router<'_> {
             return self.ties_from(from, to).map(found);
         }
         let part = from.part.ok_or(NoTie::Nowhere)?;
-        if !to.things.is_empty() {
-            // One pad there says which of the many here.
+        if !to.things.is_empty() && to.part.is_none() {
+            // A track or via there says which of the many pads here.
             let back = End { at: from.at, things: Vec::new(), part: from.part };
             let ties = self.ties_from(to, &back)?;
             return Ok(Meaning { ties, is_reversed: !is_reversed, ..Meaning::default() });

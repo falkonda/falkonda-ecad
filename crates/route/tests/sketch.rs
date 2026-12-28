@@ -183,8 +183,11 @@ fn lays_what_was_drawn() {
                 }
                 if let Some(dir) = &save {
                     let name = std::path::Path::new(file).file_stem().unwrap().to_string_lossy();
-                    let text = after.doc.write(Default::default());
-                    std::fs::write(format!("{dir}/{name}-{number}.kicad_pcb"), text).unwrap();
+                    for (when, board) in [("before", &bare), ("after", &after)] {
+                        let text = board.doc.write(Default::default());
+                        std::fs::write(format!("{dir}/{name}-{number}-{when}.kicad_pcb"), text)
+                            .unwrap();
+                    }
                 }
                 if talks || !broken.is_empty() {
                     let name = |f: u32| board.footprints[f as usize].reference().to_owned();
