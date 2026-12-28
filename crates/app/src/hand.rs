@@ -118,7 +118,7 @@ impl App {
 
     /// What the mouse does counts where it is, also if it did not move since the cross came. A part that was
     /// taken from a list is shown on the page, but a second click is still meant for the list.
-    pub(crate) fn to_mouse(&mut self) {
+    pub(crate) fn follow_mouse(&mut self) {
         let Some(p) = self.mouse else { return };
         self.drop_hand();
         let k = self.ui.scale;

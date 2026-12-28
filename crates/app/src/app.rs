@@ -1482,7 +1482,7 @@ impl App {
         match e {
             Event::Pointer(p) => {
                 self.mouse = Some(p);
-                self.to_mouse();
+                self.follow_mouse();
             }
             Event::PointerLeft => {
                 self.mouse = None;
@@ -1490,11 +1490,11 @@ impl App {
                 self.ui.input.pointer = None;
             }
             Event::Press(b) => {
-                self.to_mouse();
+                self.follow_mouse();
                 self.ui.input.pressed = Some(b);
             }
             Event::Release(b) => {
-                self.to_mouse();
+                self.follow_mouse();
                 self.ui.input.released = Some(b);
             }
             Event::Wheel(notches) => {
