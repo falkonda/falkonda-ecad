@@ -129,7 +129,6 @@ fn title_of(value: &str) -> Option<String> {
 /// What is known about the net at a pin.
 #[derive(Clone, Debug)]
 struct Wire {
-    net: NetId,
     kind: NetKind,
     /// In capitals, and nothing if nobody gave it a name.
     name: String,
@@ -143,7 +142,7 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn own(&self, net: NetId) -> Option<Wire> {
         let name = own_name(self.board.nets.get(net.0 as usize)?).map(|n| plain(&n)).filter(|n| !n.is_empty())?;
-        Some(Wire { net, kind: self.roles.nets[net.0 as usize].kind, name })
+        Some(Wire { kind: self.roles.nets[net.0 as usize].kind, name })
     }
 
     /// The net at a pin, or if it has no name of its own, what is behind a fuse, a diode or a resistor or
@@ -160,7 +159,7 @@ impl Reader<'_> {
             });
             let mut series = others().filter(|(p, _)| p.pads.len() == 2 && matches!(p.kind, Kind::Resistor | Kind::Ferrite | Kind::Fuse | Kind::Diode | Kind::Inductor));
             let behind = |(p, pad): (&Part, usize)| self.own(p.pads[1 - pad].net).filter(|w| w.kind != NetKind::Ground);
-            let named = chips.find(|n| n.starts_with(|c: char| c.is_ascii_alphabetic())).map(|name| Wire { net, kind: self.roles.nets[net.0 as usize].kind, name });
+            let named = chips.find(|n| n.starts_with(|c: char| c.is_ascii_alphabetic())).map(|name| Wire { kind: self.roles.nets[net.0 as usize].kind, name });
             let mut far = series.by_ref().filter_map(behind);
             // A pin such as VIN says less than the name of the supply before it.
             far.next().filter(|w| w.kind == NetKind::Supply || named.is_none()).or(named)
@@ -298,13 +297,14 @@ fn sign(board: &Board, reader: &Reader, i: usize) -> Option<Sign> {
                 // Which one is plus. A name can say so, or that something is a source of power.
                 let is_source = is_battery || from_value.iter().flat_map(|t| t.split(' ')).chain(split(&a.name)).chain(split(&b.name)).any(|w| is_in(&SOURCES, w));
                 let is_first = |a: &Wire, b: &Wire| is_minus(b) && !is_minus(a) && (is_plus(a) || is_source);
-                let plus = if is_first(a, b) { Some(a) } else if is_first(b, a) { Some(b) } else { None };
-                if let Some(plus) = plus {
+                let plus = if is_first(a, b) { Some((a, different[0])) } else if is_first(b, a) { Some((b, different[1])) } else { None };
+                // The name may be that of another net, behind a fuse. The pin is the one that counts.
+                if let Some((plus, at_plus)) = plus {
                     out.is_polar = true;
                     // One word per pin, also where a holder has several pads for it.
                     out.pins = different.iter().filter_map(|n| {
                         let pad = used.iter().find(|i| nets(i) == *n)?;
-                        Some((f.pads[*pad].node, if *n == plus.net || (plus.net != a.net && plus.net != b.net) { "+" } else { "-" }.to_owned()))
+                        Some((f.pads[*pad].node, if *n == at_plus { "+" } else { "-" }.to_owned()))
                     }).collect();
                     let stem = plus.name.trim_end_matches('+').to_owned();
                     let stem = split(&stem).into_iter().filter(|w| !is_in(&["IN", "P", "POS", "PLUS", "CONN"], w)).collect::<Vec<_>>().join(" ");
@@ -412,6 +412,7 @@ pub fn signs(board: &Board, roles: &Roles) -> Vec<Sign> {
     let labelled = labelled(board);
     let all = board.footprints.iter().enumerate().filter(|(_, f)| !labelled.contains(&f.node) && !has_words(f));
     let mut out: Vec<Sign> = all.filter_map(|(i, _)| sign(board, &reader, i)).collect();
+    check::without_marked(board, &mut out);
     tell_apart(board, &mut out);
     out.retain(|s| s.title.is_some() || !s.pins.is_empty());
     out

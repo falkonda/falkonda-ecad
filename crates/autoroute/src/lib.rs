@@ -16,6 +16,7 @@
 //! println!("{} of {} connections are open", found.open.len(), found.wanted);
 //! ```
 
+mod balls;
 pub mod grid;
 pub mod bridge;
 pub mod chain;

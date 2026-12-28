@@ -357,3 +357,27 @@ fn away(at: Vec2, a: Vec2, b: Vec2) -> f64 {
     let t = ((at - a).dot(along) / along.dot(along).max(1.0)).clamp(0.0, 1.0);
     (at - a - along.scaled(t)).length()
 }
+
+/// A chip with many balls has no room for tracks between them, so its nets may use many vias.
+#[test]
+fn nets_of_many_balls_go_down_by_themselves() {
+    let chip = |balls: i32, pitch: f64| {
+        let ball = |i: i32| {
+            let (x, y) = ((i % balls) as f64 * pitch, (i / balls) as f64 * pitch);
+            format!(r#"(pad "{i}" smd circle (at {x} {y}) (size 0.4 0.4) (layers "F.Cu") (net "N{i}") (uuid "b{i}"))"#)
+        };
+        let balls: String = (0..balls * balls).map(ball).collect();
+        format!(r#"(footprint "BGA" (layer "F.Cu") (uuid "U") (at 8 8) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) {balls})"#)
+    };
+    let marked = |layers: &str, part: &str| {
+        let b = board("", part);
+        let b = Board::parse(b.doc.write(Default::default()).replace(r#"(2 "B.Cu" signal)"#, layers)).unwrap();
+        let places = Places::new(&b);
+        let task = Task::new(&b, &Rules::load(&b, &places), &places);
+        task.nets.iter().filter(|n| n.goes_down).count()
+    };
+    let four = r#"(4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal)"#;
+    assert_eq!(marked(four, &chip(10, 0.8)), 100);
+    // With two layers, few balls or much room there is no need.
+    assert_eq!([marked(r#"(2 "B.Cu" signal)"#, &chip(10, 0.8)), marked(four, &chip(5, 0.8)), marked(four, &chip(10, 1.5))], [0, 0, 0]);
+}
