@@ -484,6 +484,23 @@ mod tests {
     }
 
     #[test]
+    fn what_the_power_of_a_plug_passes_through_belongs_to_the_plug() {
+        let plug = |net: &str, ground: &str| part("Connector_PinHeader_2.54mm:PinHeader_1x02", "J1", "power", &[("1", 0, net, "", "passive"), ("2", 1, ground, "", "passive")]);
+        let load = part("Package_SO:SOIC-8", "U1", "chip", &[("1", -2, "+12V", "VIN", "power_in"), ("2", 2, "GND", "GND", "power_in")]);
+        let fuse = two("Fuse:Fuse_1206", "F1", "1A", "/IN", "+12V");
+        let of = |parts: &[String]| bonds(&parse(parts)).into_iter().filter(|b| b.contains("Entry")).collect::<Vec<_>>();
+        assert_eq!(of(&[plug("/IN", "GND"), fuse.clone(), load.clone()]), ["F1 Entry J1.1"]);
+        let diode = two("Diode_SMD:D_SOD-123", "D1", "SS14", "/OUT", "/IN");
+        let store = two("Capacitor_SMD:C_1206", "C1", "100u", "/OUT", "GND");
+        assert_eq!(of(&[plug("/IN", "GND"), diode.clone(), store]), ["D1 Entry J1.1"]);
+        // A signal, a plug without a ground, and a net that a chip is on too.
+        assert_eq!(of(&[plug("/IN", "GND"), diode]), Vec::<String>::new());
+        assert_eq!(of(&[plug("/IN", "/OTHER"), fuse.clone(), load.clone()]), Vec::<String>::new());
+        let switch = part("Package_SO:SOIC-8", "U2", "driver", &[("1", -2, "/IN", "OUT", "output"), ("2", 2, "GND", "GND", "power_in")]);
+        assert_eq!(of(&[plug("/IN", "GND"), fuse, load, switch]), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_shunt_belongs_to_the_chip_that_measures() {
         let load = part("Package_SO:SOIC-8", "U1", "charger", &[("1", -2, "+12V", "VIN", "power_in"), ("2", 2, "GND", "GND", "power_in"), ("3", 0, "/LOW", "VIN2", "power_in")]);
         let meter = part("Package_SO:SOIC-8", "U2", "meter", &[("1", -2, "+12V", "VIN+", "input"), ("2", 2, "GND", "GND", "power_in"), ("3", 0, "/LOW", "VIN-", "input")]);
