@@ -61,7 +61,7 @@ impl App {
         head.cut_left(mark);
         self.ui.text(head, Side::Left, crate::NAME, name);
         let small = text(theme::SMALL, theme::QUIET);
-        let version = format!("Version {}", crate::VERSION);
+        let version = format!("Version {}", crate::version());
         self.ui.text(rest.cut_top(20.0), Side::Left, &version, small);
         rest.cut_top(10.0);
         for (head, says) in SAYS {
