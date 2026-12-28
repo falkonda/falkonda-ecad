@@ -361,8 +361,9 @@ impl App {
         if is_new {
             self.choose_layers_for_new();
         }
-        if self.has_selection() {
-            self.zoom_to_selection();
+        if let Some(doc) = self.doc.as_ref().filter(|d| !d.selection.is_empty()) {
+            // With the board beside them, which is where they have to go.
+            self.zoom_to(doc.outline().union(doc.bounds_of(&doc.selection)));
         }
         let undo = self.keys_for(Command::Undo);
         let words = match report.added.len() {
