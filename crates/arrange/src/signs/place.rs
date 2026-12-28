@@ -109,16 +109,19 @@ impl Around {
     }
 
     /// Whether people could take it for that of another part. Between two buttons a word has to be far nearer to
-    /// its own, as they press the one that they take it for.
+    /// its own, as they press the one that they take it for. A module on pins that lies over the part is near everywhere.
     fn is_strayed(&self, room: &Rect, side: usize, part: NodeId) -> bool {
-        let least = |own: bool| self.bodies[side].iter().filter(|b| (b.0 == part) == own).map(|b| gap(room, &b.1)).fold(f64::INFINITY, f64::min);
-        least(false) < CLEARLY * least(true) + 0.5
+        let all = &self.bodies[side];
+        let own = all.iter().find(|b| b.0 == part).map_or(Rect::EMPTY, |b| b.1);
+        let others = all.iter().filter(|b| b.0 != part && !labels::lies_in(&own, &b.1));
+        let least = others.map(|b| gap(room, &b.1)).fold(f64::INFINITY, f64::min);
+        least < CLEARLY * gap(room, &own) + 0.5
     }
 
     /// Whether any other part is nearer.
     fn is_careless(&self, room: &Rect, side: usize, own: &Rect) -> bool {
         let far = gap(room, own);
-        self.others[side].iter().any(|b| b != own && gap(room, b) < far)
+        self.others[side].iter().any(|b| b != own && !labels::lies_in(own, b) && gap(room, b) < far)
     }
 }
 

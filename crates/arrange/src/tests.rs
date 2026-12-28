@@ -1282,6 +1282,21 @@ fn a_battery_behind_a_fuse_has_one_plus_and_one_minus() {
 }
 
 #[test]
+fn a_lamp_under_a_module_has_its_word() {
+    let part = |name: &str, lib: &str, at: &str, half: f64, pads: &str| format!(
+        r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "X" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -{half} -{half}) (end {half} {half}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab")) {pads})"#);
+    let pad = |number: &str, x: f64, y: f64, net: &str| format!(r#"(pad "{number}" smd circle (at {x} {y}) (size 0.8 0.8) (layers "F.Cu") (net "{net}"))"#);
+    // The module is held by pins in its corners.
+    let lamp = part("D9", "LED_SMD:LED_0603", "70 20", 0.8, &(pad("1", -0.8, 0.0, "GND") + &pad("2", 0.8, 0.0, "READY")));
+    let module = part("J9", "Connector:Module_Socket", "70 20", 12.0, &(pad("1", -11.0, -11.0, "GND") + &pad("2", 11.0, 11.0, "+3V3")));
+    let text = sockets(&(lamp + &module)).doc.write(Default::default()).replace("(end 45 35)", "(end 90 40)");
+    let mut board = Board::parse(text).unwrap();
+    print_words(&mut board);
+    assert!(board.texts.iter().any(|t| t.text == "READY"), "{:?}", board.texts.iter().map(|t| &t.text).collect::<Vec<_>>());
+}
+
+#[test]
 fn a_plus_without_its_minus_is_seen_and_completed() {
     let mut board = sockets("");
     assert_eq!(signs::half_marked(&board, &Roles::of(&board)), []);
