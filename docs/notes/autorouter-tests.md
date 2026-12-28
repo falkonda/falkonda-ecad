@@ -5,6 +5,8 @@
 
 - `--example against` lets another router do the same work: it takes the tracks off, KiCad writes a `.dsn` (`kicad-cli pcb export specctra`), and the `.ses` of the other router comes back onto the board. Freerouting is on Maven Central (`app.freerouting:freerouting`, the executable jar, needs Java 25). To be fair, teardrops of the old tracks go away, and outer layers that KiCad calls `power` have to be made `signal` in the `.dsn`, or Freerouting leaves them empty.
 ## Numbers
+- 2026-12-28, vias that end inside the board, on a dense board: the i.MX6 module Rex (12 layers, 1,641 connections, 0.08 mm; open design by imx6rex.com, CC BY 4.0, ported to KiCad by jasuramme) with its outer sheets taken as prepreg. All connected after 30 minutes on three cores, none open for KiCad 11, with 74 short vias of 1,314 and 8.2 m of track. The professional board: 1,124 short vias of 1,886 and 10.9 m. Without short vias 12 to 14 stayed open. They come once moving the pairs is in vain.
+- Same day, two losses found there: when the time was over, tracks pulled tight were kept although 5 connections broke; now that goes back. And laser vias had less copper around the hole than the rules ask.
 - 2026-12-28, vias that end inside the board switched on, and pairs that move leave the other ways as they are: the 44 boards have 6 open and 4 violations as before, 111.2 m of track (111.1), 7,320 vias (7,278), 1,940 s in all (2,337). tinytapeout got 434 vias (399), StickHub is done in 14 s instead of 53 to 93.
 - 2026-12-28, vme-wren from the schematic alone (`ecad make`, 42 minutes): 624 open (832 on 2026-12-25). Placing took 139 s.
 - 2026-12-28, best state kept when stopped, strong pads joined well (not part of `measure`): the 44 boards come out exactly as before.
