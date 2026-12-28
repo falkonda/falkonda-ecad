@@ -60,6 +60,12 @@ fn parts_are_placed_and_one_undo_takes_it_back() {
     p.app.run(Command::Route);
     p.waits_until("the tracks are there", |p| p.doc().board.tracks.len() > 1);
     assert_eq!(places(&p), placed);
+    // They can be taken off again, once the search is over.
+    p.clicks_button("with tracks");
+    p.waits_until("they are gone", |p| p.doc().board.tracks.is_empty());
+    assert_eq!(places(&p), placed);
+    p.clicks_button("Route: lay the tracks");
+    p.waits_until("the tracks are back", |p| p.doc().board.tracks.len() > 1);
     p.command('z');
     assert_eq!(apart(&p), before);
     assert_eq!(p.doc().board.tracks.len(), 0);

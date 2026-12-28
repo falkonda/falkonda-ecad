@@ -1314,7 +1314,7 @@ impl App {
             }
             rest.cut_top(8.0);
         }
-        if choice.trial.is_none() && !is_own && l.routed.is_some() && choice.with_tracks {        } else if !is_own && l.routed.is_some() && choice.with_tracks {
+        if choice.trial.is_none() && !is_own && l.routed.is_some() && choice.with_tracks {
             let row = rest.cut_top(24.0);
             switch = self.ui.check("with tracks", row, "With its tracks", choice.with_tracks);
             rest.cut_top(8.0);
