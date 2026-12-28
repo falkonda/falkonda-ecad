@@ -205,7 +205,7 @@ commands! {
     Text "Write a text" "T",
     Track "Lay a track" "W",
     Pair "Lay a differential pair" "Alt W",
-    Stroke "Lay tracks along a line you draw" "Q",
+    Stroke "Lay tracks along a line" "Q",
     Lengths "Match the lengths of tracks" "L",
     Fanout "Lead all pads of a chip out" "X",
     Outline "Draw the board's outline" "O",

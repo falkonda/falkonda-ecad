@@ -96,7 +96,7 @@
 - With a guide, `Maze` first works out what is left to the end from each place, costs included. So it sees at once if there is no way.
 - Where the pads are on another layer than the line, vias are added near them. Where the line changes its layer, there is a row of vias.
 - In the window (`crates/app/src/stroke.rs`): drawn with the button held, or click by click. It is put on the board at once, as one step. A choice in the panel undoes and lays it again, as long as nothing else was changed since. A pad counts for itself only if it is 9 points large on the screen; otherwise its part is meant.
-- Checked with `crates/route/tests/sketch.rs`, which takes tracks off 14 demo boards of KiCad and draws a shaky line where one of them was: 294 of 301 are laid, and the design checks find nothing new. Half of the lines take 5 ms, 9 in 10 under 0.1 s, the slowest 10 s (31 tracks). What is left was mostly drawn narrower than its net class, such as at a crystal.
+- Checked with `crates/route/tests/sketch.rs`, which takes tracks off 14 demo boards of KiCad and draws a shaky line where one of them was: 292 of 301 are laid within 40 s each, and the design checks find nothing new. Half of the lines take 5 ms, 9 in 10 under 0.1 s, the slowest 9 s (31 tracks). What is left was mostly drawn narrower than its net class, such as at a crystal.
 - Next here: blind and buried vias, pairs kept together inside of a larger group.
 
 ## Pads led out

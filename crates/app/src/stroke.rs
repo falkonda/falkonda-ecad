@@ -722,7 +722,7 @@ impl App {
             (None, None, None) => {
                 let how = "Hold the mouse button and draw from one part to another. Everything that \
                            connects the two gets tracks along your line, side by side.";
-                let one = "Start on a pad, seen large enough, to lay only that one.";
+                let one = "To lay only one, zoom in and start on its pad.";
                 let says = vec![(how.to_owned(), quiet), (one.to_owned(), quiet)];
                 ("Draw a line".to_owned(), says, None)
             }

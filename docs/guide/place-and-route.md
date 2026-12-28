@@ -66,7 +66,7 @@ Widths, gaps, vias and net classes have [a page of their own](routing-rules.md).
 - `W` lays a track, `Alt W` a pair. Others are pushed aside.
 - `Q` lays many at once: hold the mouse button and draw a rough line from one part to another.
   Everything that connects the two gets a track along your line, side by side. `V` on the way goes
-  on on the other side. Start on a pad, seen large enough, for only that one. If the result is not
+  on on the other side. To lay only one, zoom in and start on its pad. If the result is not
   what you meant, change the width or what may be pushed in the panel, and it is laid again.
 - `M` moves a part with its tracks.
 - `L` makes tracks equally long.
