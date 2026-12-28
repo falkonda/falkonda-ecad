@@ -288,21 +288,11 @@ impl App {
     pub(crate) fn one_of<T: Copy + PartialEq>(
         &mut self,
         name: &str,
-        mut area: Area,
+        area: Area,
         choices: &[(String, T)],
         now: T,
     ) -> Option<T> {
-        self.ui.frame(area, theme::SMALL_RADIUS, theme::FIELD, theme::PANEL_EDGE);
-        area = area.inset(3.0, 3.0);
-        let w = area.w / choices.len() as f32;
-        let mut chosen = None;
-        for (label, value) in choices {
-            let place = area.cut_left(w);
-            if self.ui.button(&format!("{name} {label}"), place, label, *value == now) {
-                chosen = Some(*value);
-            }
-        }
-        chosen
+        self.ui.one_of(name, area, choices, now)
     }
 
     /// A number with a button on each side. Gives the new place in `range`.
