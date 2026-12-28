@@ -366,17 +366,15 @@ impl App {
             self.zoom_to(doc.outline().union(doc.bounds_of(&doc.selection)));
         }
         let undo = self.keys_for(Command::Undo);
+        let arrange = self.keys_for(Command::Arrange);
         let words = match report.added.len() {
             0 => match &rows(&report)[..] {
                 [] => "The board is up to date".to_owned(),
                 [one] => format!("{}. {undo} takes it back", one.text),
                 all => format!("{} changes came over. {undo} takes them back", all.len()),
             },
-            1 => "The new part is selected. M picks it up".to_owned(),
-            n => {
-                let keys = self.keys_for(Command::Arrange);
-                format!("The {n} new parts are selected. {keys} finds places for them")
-            }
+            1 => format!("The new part is selected. {arrange} finds a place for it, M picks it up"),
+            n => format!("The {n} new parts are selected. {arrange} finds places for them"),
         };
         self.tell(words, false);
     }
