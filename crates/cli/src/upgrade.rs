@@ -20,7 +20,7 @@ fn upgrade(options: &[&str]) -> Result<(), Error> {
             Some(v) if cfg!(windows) => println!("version {v} is being put in place of {own}"),
             Some(v) => println!("this is Falkonda {v} now. `ecad upgrade --back` goes back to {own}"),
         },
-        (["--back"], Some(place)) => println!("this is Falkonda {} again", place.go_back()?),
+        (["--back"], Some(place)) => println!("this is Falkonda {} again", place.go_back(true)?),
         ([] | ["--back"], None) => {
             return Err(format!("this copy was not installed, so it can't renew itself. See {PAGE}").into());
         }

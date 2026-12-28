@@ -114,7 +114,13 @@ impl Renewal {
     /// Puts the version that is ready in place. See [`Place::install`].
     pub fn install(&self, file: Option<&Path>) -> Result<Version> {
         let Step::Ready(release) = self.step() else { return Err("There is no new version yet".into()) };
-        self.place.install(&release, Then::Open(file))?;
+        self.place.install(&release, Then::Open(file)).inspect_err(|e| {
+            // One that does not run here is gone already.
+            if self.place.ready().is_none() {
+                let failed = Step::Failed { why: e.to_string(), by_hand: true };
+                *self.step.lock().unwrap_or_else(PoisonError::into_inner) = failed;
+            }
+        })?;
         Ok(release.version)
     }
 

@@ -54,7 +54,7 @@ pub fn settle(place: Option<&Place>, end: Result<(), Error>, args: &[OsString]) 
     };
     // Whatever it was, it is written down before the program that knows it is gone.
     start::keep(&why.to_string());
-    match place.go_back() {
+    match place.go_back(false) {
         Ok(_) => Ok(place.open(&args.iter().map(OsString::as_os_str).collect::<Vec<_>>())?),
         Err(_) => Err(why),
     }
@@ -125,7 +125,7 @@ impl App {
         let Some(renewal) = &self.renewal else { return };
         let file = self.doc.as_ref().and_then(|d| std::path::absolute(&d.path).ok());
         let done = match back {
-            true => renewal.place.go_back(),
+            true => renewal.place.go_back(true),
             false => renewal.install(file.as_deref()),
         };
         match done {

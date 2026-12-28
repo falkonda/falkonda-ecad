@@ -218,6 +218,9 @@ impl Place {
         if let Err(e) = done {
             // Whatever it has done is undone.
             self.restore()?;
+            for path in [NEXT, NEWS] {
+                let _ = away(&self.home.join(path));
+            }
             Memory::change(&self.home, |m| {
                 (m.installed, m.proving) = (None, None);
                 m.failed = Some(release.version);
@@ -284,8 +287,9 @@ impl Place {
         Ok(())
     }
 
-    /// Goes back to the version before. The one of now is not offered again by itself.
-    pub fn go_back(&self) -> Result<Version> {
+    /// Goes back to the version before. The one of now is not offered again by itself. Unless it was
+    /// `by_hand`, the next window says why.
+    pub fn go_back(&self, by_hand: bool) -> Result<Version> {
         let _lock = self.lock_now()?;
         let before = self.before().ok_or("The version before was not kept")?;
         self.restore()?;
@@ -294,9 +298,7 @@ impl Place {
         }
         Memory::change(&self.home, |m| {
             (m.installed, m.failed) = (Some(before), Some(self.now));
-            // By hand one knows why.
-            m.told = m.proving.is_none();
-            m.proving = None;
+            (m.told, m.proving) = (by_hand, None);
         })?;
         Ok(before)
     }

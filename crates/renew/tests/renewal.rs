@@ -172,7 +172,7 @@ fn a_new_version_comes_and_the_old_one_comes_back() {
     assert_eq!(started.greeting().unwrap(), "This is version 0.2.0 now");
 
     // It does not work, so the old one is back and does not take it again by itself.
-    assert_eq!(new.go_back().unwrap().to_string(), "0.1.0");
+    assert_eq!(new.go_back(false).unwrap().to_string(), "0.1.0");
     assert_eq!(state(&p), both("0.1.0"));
     let r = Renewal::new(server.source(), p.clone(), true, Arc::new(|| {}));
     assert_eq!(r.greeting().unwrap(), "Version 0.2.0 did not open here, so 0.1.0 is back");
@@ -182,6 +182,11 @@ fn a_new_version_comes_and_the_old_one_comes_back() {
     until(&r, |s| matches!(s, Step::Found(_)));
     r.fetch();
     until(&r, |s| matches!(s, Step::Ready(_)));
+    // One that was left by hand needs no word.
+    let r = Renewal::new(server.source(), p.clone(), true, Arc::new(|| {}));
+    r.install(None).unwrap();
+    new.go_back(true).unwrap();
+    assert_eq!(r.greeting(), None);
     Place::forget(&p.home).unwrap();
     assert_eq!(std::fs::read_dir(&p.home).unwrap().count(), 2);
     std::fs::remove_dir_all(&p.home).unwrap();
@@ -223,6 +228,8 @@ fn nothing_wrong_is_ever_installed() {
     assert!(why.contains("does not run here, so 0.1.0 stays: no room"), "{why}");
     assert_eq!(state(&p), both("0.1.0"));
     assert_eq!(p.memory().proving, None);
+    // Nothing of it stays, or it would seem to be ready.
+    assert!(p.ready().is_none() && !p.home.join("next").exists() && !p.home.join("news.json").exists());
 
     // Older ones and the same one are nothing new.
     for version in ["0.1.0", "0.0.9"] {
