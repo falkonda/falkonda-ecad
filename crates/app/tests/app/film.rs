@@ -85,7 +85,7 @@ fn every_tool_has_a_picture() {
     seen(&mut p, &[Pointer, Part, Power, Wire, Bus, Label, Unused, Text]);
     std::fs::remove_dir_all(dir).unwrap();
     let mut p = on_a_tool("film-each");
-    seen(&mut p, &[Pointer, Track, Lengths, Fanout, Outline, Zone, Line, Arc]);
+    seen(&mut p, &[Pointer, Track, Stroke, Lengths, Fanout, Outline, Zone, Line, Arc]);
     seen(&mut p, &[Rectangle, Circle, Polygon, BoardText]);
 }
 

@@ -11,6 +11,7 @@ use crate::bundle::{too_close_to, way_out};
 use crate::chain::Chain;
 use crate::dir::CornerMode;
 use crate::drag::Moved;
+use crate::guide::Guide;
 use crate::item::{Item, Kinds, LOCKED, Layers, Net, Origin, Thing};
 use crate::joints::{Joints, is_fixed, place_of};
 use crate::tips::{is_idle, take_off, trim};
@@ -155,6 +156,16 @@ pub struct Carry {
     open: Vec<(Net, Pt)>,
     /// Tracks and vias that could not make way.
     clashes: Vec<ItemId>,
+}
+
+/// A connection to make.
+pub struct Missing {
+    pub net: Net,
+    /// Where to start if both ends are poured copper.
+    pub near: Pt,
+    pub ends: [Anchor; 2],
+    /// None if it is to be as wide as others of its net.
+    pub width: Option<Nm>,
 }
 
 /// A via this near to a pad goes along with it, if nothing else needs it where it is.
@@ -680,7 +691,7 @@ impl Carry {
                     let near = place_of(world.item(lost));
                     let ends = [Anchor::Thing(lost), Anchor::Thing(first)];
                     let is_joined = shove.try_out(world, |shove, world| {
-                        mend.join(world, shove.current(), net, near, ends)
+                        mend.join(world, shove.current(), net, near, ends, None)
                     });
                     if is_joined && tried.insert(lost) {
                         left.insert(0, first);
@@ -696,7 +707,14 @@ impl Carry {
     }
 
     /// Joins what is missing a connection, without moving anything along.
-    pub fn join(&mut self, world: &mut World, gaps: &[(Net, Pt, [Anchor; 2])], patience: Duration) {
+    /// Ways keep near to `guide`, if a person has drawn one.
+    pub fn join(
+        &mut self,
+        world: &mut World,
+        gaps: &[Missing],
+        guide: Option<Arc<Guide>>,
+        patience: Duration,
+    ) {
         let until = Instant::now() + patience;
         world.kill_children(self.base);
         self.clashes.clear();
@@ -704,10 +722,11 @@ impl Carry {
         let joints = std::mem::take(&mut self.joints);
         let mut mend = Mend::new(joints, self.settings.corners, until);
         mend.may_take = self.settings.mode == Mode::Shove;
+        mend.guide = guide;
         self.open.clear();
-        for &(net, near, ends) in gaps {
+        for &Missing { net, near, ends, width } in gaps {
             let is_joined = shove.try_out(world, |shove, world| {
-                mend.join(world, shove.current(), net, near, ends)
+                mend.join(world, shove.current(), net, near, ends, width)
             });
             if !is_joined {
                 self.open.push((net, near));

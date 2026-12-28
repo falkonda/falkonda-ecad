@@ -46,7 +46,7 @@ placed by hand. A line at the bottom always says what is still open, why it matt
 <td width="50%" valign="top"><img src="docs/pictures/pick-a-board.webp" alt="Finished boards side by side at the same scale, with what the smallest one costs more"><br>
 <b>Placing.</b> Several finished boards to choose from, each at its true size: smallest, cheapest, coolest. In any shape, also from a drawing of your case.</td>
 <td width="50%" valign="top"><img src="docs/pictures/tracks-around-a-chip.webp" alt="Tracks around a chip, laid by the autorouter"><br>
-<b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses and length tuning.</td>
+<b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses, length tuning, and whole buses along a line you draw.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/pictures/why-it-is-there.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>

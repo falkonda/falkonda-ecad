@@ -472,7 +472,8 @@ impl Way<'_> {
                     Some(whole) => whole.target = Some(all.iter().map(|e| e.1).collect()),
                     None => out.whole = self.singly(all),
                 }
-                let straight = self.straight(all);
+                let is_guided = bus.settings.guide.is_some() && out.whole.is_some();
+                let straight = if is_guided { None } else { self.straight(all) };
                 out.whole = straight.into_iter().chain(out.whole).min_by_key(Trace::length);
             }
             Goal::Vias => {
@@ -559,6 +560,7 @@ impl Way<'_> {
             lines: &lines,
             pitch,
             until: self.until,
+            guide: bus.settings.guide.as_deref(),
         }
         .find(ports)
     }
@@ -767,11 +769,17 @@ impl Way<'_> {
         let port = |e: &Exit| Port { at: e.from, dir: e.fan.dir, cost: e.cost };
         let others = ends.map_or(&[][..], |e| e.0);
         let places = starts.iter().chain(others).map(|e| e.from).chain([to]);
+        let guide = bus.settings.guide.as_deref();
+        let places = places.chain(guide.map_or(&[][..], |g| g.points()).iter().copied());
         let finest = bus.apart.all.iter().copied().max().unwrap_or(line.width) / FINE;
         // A line on the inside of two turns by 45 degrees loses a little less than that.
         let run = (line.width - bus.sizes.width) * 9 / 20;
-        let fineness = Fineness { finest, most: MOST, margin: 2 * line.width + 2_000_000, run };
-        let maze = Maze::new(self.world, bus.node, self.search_wide(), &line, places, fineness);
+        let most = if guide.is_some() { 4 * MOST } else { MOST };
+        let fineness = Fineness { finest, most, margin: 2 * line.width + 2_000_000, run };
+        let mut maze = Maze::new(self.world, bus.node, self.search_wide(), &line, places, fineness);
+        if let Some(guide) = guide {
+            maze.follow(guide);
+        }
         let mut offer = |trace: Trace, is_whole: bool| {
             if is_whole {
                 if out.whole.as_ref().is_none_or(|old| trace.length() < old.length()) {
@@ -902,6 +910,9 @@ impl Way<'_> {
     }
 
     fn shortened(&self, start: &Exit, end: Option<&Exit>, way: &Chain) -> Option<Vec<Chain>> {
+        if self.bus.settings.guide.is_some() {
+            return self.split(start, end, way);
+        }
         let gates = (start.fan.dir, end.map(|e| e.fan.dir));
         // Nothing is shorter than a way with one corner.
         let direct = [false, true].into_iter().filter_map(|diagonal| {
@@ -1018,6 +1029,10 @@ fn new_shove(node: NodeId, nets: &[Net]) -> Shove {
 }
 
 impl Lay for BusPlacer {
+    fn is_guided(&self) -> bool {
+        self.settings.guide.is_some()
+    }
+
     fn go_to(&mut self, world: &mut World, to: Pt, target: Option<ItemId>) -> bool {
         self.end = to;
         self.keeps_off_own = false;
