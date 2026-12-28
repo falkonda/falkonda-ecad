@@ -146,7 +146,6 @@ pub fn place_and_route_from(
     let most = options.count.max(1);
     let count = board.footprints.len();
     let mut all: Vec<Trial> = Vec::new();
-    let wanted = options.room;
     let mut room = options.room;
     // The area of a smaller board to try, and how often that went wrong since the last success.
     let (mut less, mut misses, mut failed) = (None, 0, Vec::new());
@@ -165,6 +164,7 @@ pub fn place_and_route_from(
         if layouts.is_empty() {
             break;
         }
+        let made = layouts.iter().map(area).fold(f64::INFINITY, f64::min);
         let is_new = layouts.iter().all(|l| l.outline.is_some());
         let is_complete = |all: &[Trial]| all.first().is_some_and(Trial::is_good);
         let mut is_other = true;
@@ -199,7 +199,7 @@ pub fn place_and_route_from(
         }
         match is_complete(&all) {
             // A board that is to stay cool keeps its room.
-            true if is_new && options.warmth <= 1.0 && board.footprints.len() <= SHRINKS && room <= wanted => {
+            true if is_new && options.warmth <= 1.0 && board.footprints.len() <= SHRINKS => {
                 let next = |part: &f64| area(&all[0].proposal) * part;
                 // What was too small twice need not be tried again.
                 let is_open = |m: &usize| failed.iter().filter(|&&f| f >= next(&MISSES[*m])).count() < 2;
@@ -211,6 +211,8 @@ pub fn place_and_route_from(
             // Another layout may do for lengths, before a larger board.
             false if all.first().is_some_and(|t| t.left() == 0) && round == 0 => {}
             false => {
+                // Once a larger one works, sizes that failed before are not tried so often again.
+                failed.push(made);
                 room += 0.3;
                 spills = true;
             }

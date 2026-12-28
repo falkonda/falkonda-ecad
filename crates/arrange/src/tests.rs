@@ -1190,7 +1190,9 @@ fn a_review_tells_good_places_from_bad_ones() {
     let best = arrange(&board, Roles::of(&board), &Options::default(), &|_| true).remove(0);
     board.edit("Place", |e| best.apply(e)).unwrap();
     let good = review(&board, Roles::of(&board));
-    assert!(good.points() > 9.0, "{good:#?}");
+    // Ten parts on 40 x 30 mm: how empty the board is does not count here.
+    let placed = review::Review { checks: good.checks.iter().filter(|c| c.habit != Habit::Size).cloned().collect() };
+    assert!(placed.points() > 9.0, "{good:#?}");
     // A capacitor far away from its pin, at the edge.
     let c1 = node(&board, "C1");
     let from = place(&board, "C1").0;
@@ -1695,4 +1697,24 @@ fn every_name_in_a_crowd_finds_a_place() {
     let all = board.footprints.iter().map(|f| f.node).collect();
     let lost = labels::labels(&board, &all).iter().filter(|l| l.hide).count();
     assert_eq!(lost, 0);
+}
+
+/// A board that is mostly empty costs points, whoever placed it. With few parts, the copper may need the room.
+#[test]
+fn a_board_much_larger_than_its_parts_loses_points() {
+    let size = |count: usize, side: usize| {
+        let parts: String = (0..count).map(|i| format!(
+            r#"(footprint "R:R" (layer "F.Cu") (at {} {}) (property "Reference" "R{i}" (at 0 0) (layer "F.SilkS"))
+            (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net "A{i}")) (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net "B{i}")))"#,
+            3 + 4 * (i % 4), 3 + 3 * (i / 4),
+        )).collect();
+        let text = format!(r#"(kicad_pcb (version 20260101) (generator "t") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+            (gr_rect (start 0 0) (end {side} {side}) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {parts})"#);
+        let board = Board::parse(&text).unwrap();
+        let found = review::review(&board, Roles::of(&board));
+        found.of(review::Habit::Size).map(|c| (c.good, c.remarks.len()))
+    };
+    let (small, large) = (size(16, 18).unwrap(), size(16, 60).unwrap());
+    assert!(small.0 > 0.4 && large == (0.0, 1), "{small:?} {large:?}");
+    assert!(size(4, 60).is_none());
 }
