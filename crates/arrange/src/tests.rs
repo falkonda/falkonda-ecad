@@ -693,6 +693,43 @@ fn the_smallest_board_is_smaller_and_still_connected() {
 }
 
 #[test]
+fn a_smaller_board_with_parts_on_the_back_is_offered_beside_the_others() {
+    let board = heap((0.0, 0.0), false, 40, "");
+    let (roles, compute) = (Roles::of(&board), ecad_compute::Compute::new(Default::default()));
+    let of = |offers_back| {
+        let options = Options { offers_back, count: 2, effort: 0.4, ..Options::default() };
+        place_and_route(&board, &roles, &options, &compute, &Default::default()).unwrap()
+    };
+    assert!(of(false).iter().all(|t| t.to_back() == 0));
+    let all = of(true);
+    let area = |t: &Trial| t.proposal.outline.unwrap().area();
+    // The best one has all parts on the front, and one with some on the back comes last.
+    assert_eq!(all.iter().filter(|t| t.to_back() > 0).count(), 1);
+    let (first, last) = (&all[0], all.last().unwrap());
+    assert!(first.to_back() == 0 && last.to_back() > 0 && last.is_good());
+    assert!(area(last) <= 0.85 * area(first), "{} {}", area(first), area(last));
+}
+
+#[test]
+fn only_small_parts_that_nobody_reaches_for_go_to_the_back() {
+    let part = |lib: &str, name: &str, x: i32, size: i32, pads: &str| format!(
+        r#"(footprint "{lib}" (layer "F.Cu") (at {x} 10) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS")) (property "Value" "" (at 0 0) (layer "F.Fab"))
+        (fp_rect (start -{size} -{size}) (end {size} {size}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")) {pads})"#
+    );
+    let flat = r#"(pad "1" smd rect (at -0.5 0) (size 0.5 0.5) (layers "F.Cu") (net "A")) (pad "2" smd rect (at 0.5 0) (size 0.5 0.5) (layers "F.Cu") (net "B"))"#;
+    let wired = flat.replace("smd rect", "thru_hole circle").replace(r#"(layers "F.Cu")"#, r#"(drill 0.3) (layers "*.Cu")"#);
+    let parts = [
+        part("Resistor_SMD:R_0603", "R1", 10, 1, flat), part("Resistor_THT:R_Axial", "R2", 20, 1, &wired),
+        part("LED_SMD:LED_0603", "D1", 30, 1, flat), part("Button_Switch_SMD:SW", "SW1", 40, 1, flat),
+        part("Package_SO:SOIC-8", "U1", 50, 1, flat), part("Package_QFP:LQFP-64", "U2", 60, 5, flat),
+    ];
+    let board = Board::parse(format!(r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) {})"#, parts.concat())).unwrap();
+    let problem = Problem::new(&board, Roles::of(&board), &Options { both_sides: true, ..Options::default() });
+    let may: Vec<&str> = problem.parts.iter().filter(|p| p.flip.is_some()).map(|p| p.reference.as_str()).collect();
+    assert_eq!(may, ["R1", "U1"]);
+}
+
+#[test]
 fn says_how_much_larger_a_board_has_to_be() {
     let fit = |w: f64, h: f64| {
         let board = heap((w, h), true, 24, "");

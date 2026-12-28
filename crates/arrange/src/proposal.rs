@@ -6,7 +6,7 @@ use crate::loose::Loose;
 use crate::measure::{Report, measure};
 use crate::problem::{Part, Place, Problem};
 use crate::state::State;
-use ecad_board::{Edit, EditError};
+use ecad_board::{Board, Edit, EditError, Layer};
 use ecad_geom::{Angle, Nm, Pt, Rect, format_mm, pt};
 use ecad_intent::Bus;
 use ecad_roles::{BondKind, Kind};
@@ -62,6 +62,12 @@ impl PartMove {
 }
 
 impl Proposal {
+    /// How many parts go to the back with it, on a board with these parts placed as it says.
+    pub fn to_back(&self, placed: &Board) -> usize {
+        let is_there = |m: &&PartMove| m.flips && placed.footprints.iter().any(|f| f.node == m.node && f.side == Layer::B_CU);
+        self.moves.iter().filter(is_there).count()
+    }
+
     pub fn new(problem: &Problem, places: &[Place]) -> Proposal {
         let mut state = State::new(problem, places.to_vec());
         let mut places = places.to_vec();
