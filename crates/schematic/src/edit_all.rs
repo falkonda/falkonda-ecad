@@ -165,6 +165,37 @@ impl Design {
         result
     }
 
+    /// Makes several changes that are undone in one step, named `label`. If `f` fails, all of them are taken
+    /// back.
+    pub fn as_one<R>(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut Design) -> Result<R, EditError>,
+    ) -> Result<R, EditError> {
+        let start = self.undo.len();
+        let result = f(self);
+        if result.is_err() {
+            while self.undo.len() > start && self.undo().is_some() {}
+            self.redo.clear();
+            self.pages.iter_mut().for_each(|p| p.1.history.forget_undone());
+            return result;
+        }
+        let steps = self.undo.split_off(start);
+        let mut pages: Vec<usize> = steps.iter().flatten().copied().collect();
+        pages.sort_unstable();
+        pages.dedup();
+        for &page in &pages {
+            let count = steps.iter().filter(|s| s.contains(&page)).count();
+            self.pages[page].1.history.join(count, label);
+        }
+        if !pages.is_empty() {
+            self.undo.push(pages);
+            let made = self.made.iter_mut().filter(|m| m.1 > start && m.1 != usize::MAX);
+            made.for_each(|m| m.1 = start + 1);
+        }
+        result
+    }
+
     /// The pages that all changes that can be undone are on, with their paths.
     pub fn changed_pages(&self) -> Vec<&(PathBuf, Page)> {
         let changed = |i: &usize| self.undo.iter().flatten().any(|p| p == i);

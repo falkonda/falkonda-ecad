@@ -204,7 +204,40 @@ fn compare(
     Comparing { watch, result }
 }
 
-fn time(d: Duration) -> String {
+/// Seconds between two pictures of a line that moves.
+pub(crate) const MOVES: f64 = 0.04;
+
+/// Which try of a search it is and what that does, and when the search ends. `then` is what comes after it.
+pub(crate) fn words_of_search(watch: &Watch, then: Option<&str>) -> [String; 2] {
+    let does = match watch.stage() {
+        "placing the parts" => "placing the parts",
+        "trying a smaller board" => "a smaller board",
+        "looking for the smallest board" => "the smallest board",
+        "finishing the best ones" => "finishing the best ones",
+        _ => "laying the tracks",
+    };
+    let tries = watch.tries().filter(|t| t.most > 1);
+    let what = match tries {
+        Some(t) => format!("Try {} of at most {}: {does}", t.now, t.most),
+        None => format!("{}{}", does[..1].to_uppercase(), &does[1..]),
+    };
+    let ends = match (then, tries.and_then(|t| t.left())) {
+        (Some(then), _) => then.to_owned(),
+        (None, Some(left)) => format!("Ends by itself, in at most about {}", about(left)),
+        (None, None) => "Ends by itself".to_owned(),
+    };
+    [what, ends]
+}
+
+/// A time that is only guessed, never too short.
+fn about(d: Duration) -> String {
+    match d.as_secs() {
+        s @ 0..50 => format!("{} s", (s / 10 + 1) * 10),
+        s => format!("{} min", s / 60 + 1),
+    }
+}
+
+pub(crate) fn time(d: Duration) -> String {
     let s = d.as_secs();
     if s < 60 { format!("{s} s") } else { format!("{}:{:02} min", s / 60, s % 60) }
 }
@@ -243,7 +276,7 @@ impl App {
 
     /// Seconds until its progress is to be drawn again.
     pub(crate) fn time_to_count(&self) -> Option<f64> {
-        (self.auto.running.is_some() || self.is_matching_all()).then_some(0.1)
+        (self.auto.running.is_some() || self.is_matching_all()).then_some(MOVES)
     }
 
     pub(crate) fn look_at_auto(&mut self) {
@@ -356,6 +389,7 @@ impl App {
             self.ui.text(rest.cut_top(26.0), Side::Left, "Routing", title);
             let words = match total {
                 0 => "Looking at the board…".to_owned(),
+                n if done >= n => format!("All {n} have a way. Making it shorter"),
                 n => format!("{done} of {n} connections"),
             };
             let mut row = rest.cut_top(22.0);
@@ -364,9 +398,11 @@ impl App {
             self.ui.text(row, Side::Left, &words, body);
             rest.cut_top(6.0);
             let line = rest.cut_top(4.0);
-            self.ui.fill(line, 2.0, theme::PRESSED);
-            let part = done as f32 / total.max(1) as f32;
-            self.ui.fill(Area { w: line.w * part.min(1.0), ..line }, 2.0, self.ui.light);
+            // A full line would say that it is finished.
+            match done < total {
+                true => self.ui.done_line(line, done as f32 / total as f32),
+                false => self.ui.moving_line(line, self.now),
+            }
             rest.cut_top(14.0);
             let stopping = running.is_some_and(|r| r.watch.is_stopped());
             let label = if stopping { "Stopping…" } else { "Stop and keep these" };

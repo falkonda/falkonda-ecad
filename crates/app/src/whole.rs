@@ -8,8 +8,9 @@ use crate::layers::{chosen, count};
 use crate::mini::Mini;
 use crate::theme;
 use crate::ui::Area;
-use ecad_board::{Board, EditError};
+use ecad_board::{Board, EditError, Layer};
 use ecad_finish::{Built, Doubt, How, Wish, build_with, is_open};
+use ecad_geom::Rect;
 use ecad_guide::{Stage, State};
 use ecad_library::Libraries;
 use ecad_outline::Kind;
@@ -33,11 +34,27 @@ struct Running {
     again: Again,
     layers: Option<usize>,
     result: Receiver<Result<Built, String>>,
-    pictures: Receiver<Option<Mini>>,
+    pictures: Receiver<(Option<Mini>, SoFar)>,
     /// How far the board is.
     picture: Option<Mini>,
+    so_far: Option<SoFar>,
     /// There are tracks already, which are worth keeping if one does not want to wait for more.
     is_worth: bool,
+}
+
+/// A board that is being made.
+pub struct SoFar {
+    pub board: Arc<Board>,
+    /// Empty while it has no edge.
+    pub edge: Rect,
+}
+
+impl SoFar {
+    fn of(board: &Board) -> SoFar {
+        let has_edge = board.shapes.iter().any(|s| s.layers.contains(Layer::EDGE));
+        let edge = if has_edge { board_area(board, CURVES).area.bounds() } else { Rect::EMPTY };
+        SoFar { board: Arc::new(board.clone()), edge }
+    }
 }
 
 impl Drop for Running {
@@ -91,7 +108,6 @@ impl Whole {
 pub(crate) struct Progress {
     pub title: &'static str,
     pub says: String,
-    pub part: Option<(usize, usize)>,
     pub time: String,
     pub button: &'static str,
 }
@@ -255,9 +271,15 @@ impl App {
         self.whole.running.as_ref().map(|r| &r.again)
     }
 
-    /// The number of layers that was asked for it.
+    /// The number of layers that was asked for it, or that it got.
     pub(crate) fn layers_making(&self) -> Option<usize> {
-        self.whole.running.as_ref().and_then(|r| r.layers)
+        let running = self.whole.running.as_ref()?;
+        running.layers.or(running.so_far.as_ref().map(|s| crate::layers::count(&s.board)))
+    }
+
+    /// The board that is being made, as far as it is. The one of the document waits for the end.
+    pub fn board_so_far(&self) -> Option<&SoFar> {
+        self.whole.running.as_ref()?.so_far.as_ref()
     }
 
     /// Begins with the work itself, in the background.
@@ -319,6 +341,7 @@ impl App {
             result,
             pictures,
             picture: None,
+            so_far: None,
             is_worth: false,
         });
         let (compute, wake) = (self.compute.clone(), self.wake.clone());
@@ -327,7 +350,7 @@ impl App {
             let own = Board::clone(&again.board);
             let anew = is_open(&own);
             let picture = |b: &Board| {
-                if show.send(Mini::of_board(b)).is_ok() {
+                if show.send((Mini::of_board(b), SoFar::of(b))).is_ok() {
                     wake();
                 }
             };
@@ -381,8 +404,9 @@ impl App {
             let text = "Making the board has stopped, as the board was changed";
             return self.tell(text.to_owned(), false);
         }
-        if let Some(new) = running.pictures.try_iter().flatten().last() {
-            running.picture = Some(new);
+        for (picture, board) in running.pictures.try_iter() {
+            running.picture = picture.or(running.picture.take());
+            running.so_far = Some(board);
         }
         running.is_worth |= running.watch.stage().contains("laying");
         let built = match running.result.try_recv() {
@@ -434,7 +458,7 @@ impl App {
 
     /// Seconds until its progress is to be drawn again.
     pub(crate) fn time_to_make(&self) -> Option<f64> {
-        self.whole.running.is_some().then_some(0.1)
+        self.whole.running.is_some().then_some(crate::auto::MOVES)
     }
 
     /// What it does right now.
@@ -443,19 +467,16 @@ impl App {
             return Some(Progress {
                 title: "Choosing the usual footprints",
                 says: "Reading the libraries.".to_owned(),
-                part: None,
                 time: String::new(),
                 button: "Stop",
             });
         }
         let running = self.whole.running.as_ref()?;
-        let (done, total) = running.watch.progress();
-        let is_count = total > 0;
-        let (title, says) = match running.watch.stage() {
+        let (title, mut says) = match running.watch.stage() {
             "placing the parts" => {
                 ("Placing the parts", "Trying thousands of places for each of them.".to_owned())
             }
-            "trying a smaller board" => {
+            "trying a smaller board" | "looking for the smallest board" => {
                 ("Making the board smaller", "As long as everything still gets connected.".to_owned())
             }
             "laying tracks" => {
@@ -472,13 +493,16 @@ impl App {
             }
             _ => ("Bringing the parts to the board", "With their connections.".to_owned()),
         };
-        let lays = title == "Laying the tracks" && is_count;
-        let s = running.since.elapsed().as_secs();
+        // Nobody knows how many tries it takes, so there is no part of a whole to show.
+        let searches = ["placing the parts", "trying a smaller board", "looking for the smallest board", "laying tracks"];
+        let tries = running.watch.tries().filter(|t| t.most > 1 && searches.contains(&running.watch.stage()));
+        if let Some(t) = tries {
+            says = format!("Try {} of at most {}. {says}", t.now, t.most);
+        }
         Some(Progress {
             title,
             says,
-            part: lays.then_some((done.min(total) as usize, total as usize)),
-            time: if s < 60 { format!("{s} s") } else { format!("{}:{:02} min", s / 60, s % 60) },
+            time: crate::auto::time(running.since.elapsed()),
             button: match (running.watch.is_stopped(), running.is_worth) {
                 (true, _) => "Stopping…",
                 (_, true) => "Stop and keep this",
@@ -491,7 +515,7 @@ impl App {
     pub(crate) fn whole_stage(&self) -> Option<Stage> {
         Some(match self.whole.running.as_ref()?.watch.stage() {
             "" => Stage::Parts,
-            "placing the parts" | "trying a smaller board" => Stage::Placement,
+            "placing the parts" | "trying a smaller board" | "looking for the smallest board" => Stage::Placement,
             "checking the board" => Stage::Check,
             _ => Stage::Tracks,
         })

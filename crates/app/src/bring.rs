@@ -251,11 +251,10 @@ impl App {
         self.ui.text(rest.cut_top(22.0), Side::Left, title, head);
         self.ui.text(rest.cut_top(22.0), Side::Left, says, text(theme::BODY, theme::QUIET));
         let line = rest.cut_top(12.0).inset(0.0, 4.5);
-        self.ui.fill(line, 1.5, theme::PRESSED);
-        let from = (self.now * 0.9).fract() as f32 * 1.3 - 0.3;
-        let (from, long) = part.map_or((from, 0.3), |part| (0.0, part));
-        let lit = Area { x: line.x + line.w * from, w: line.w * long, ..line };
-        self.ui.fill(lit.overlap(line), 1.5, self.ui.light);
+        match part {
+            Some(part) => self.ui.done_line(line, part),
+            None => self.ui.moving_line(line, self.now),
+        }
         let mut row = rest.cut_bottom(28.0);
         self.ui.side_button("stop bringing", row.cut_right(90.0), "Stop")
     }

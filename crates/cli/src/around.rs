@@ -21,7 +21,12 @@ pub fn run(top: &str, words: &[&str]) -> Outcome {
     let all = Helper::built_in().missing(&design, &nets, (!chips.is_empty()).then_some(&among));
     // The likely ones come first.
     let (likely, maybe): (Vec<Advice>, Vec<Advice>) = all.into_iter().partition(Advice::is_likely);
-    if likely.is_empty() && maybe.is_empty() {
+    let mut bare = ecad_guide::without_memory(&design, &nets);
+    bare.retain(|p| chips.is_empty() || among.contains(p));
+    for p in &bare {
+        println!("{} has no memory for its program: a flash chip on its QSPI pins", design.parts[*p].reference);
+    }
+    if likely.is_empty() && maybe.is_empty() && bare.is_empty() {
         println!("nothing seems to be missing");
         return Ok(ExitCode::SUCCESS);
     }
@@ -51,6 +56,14 @@ pub fn run(top: &str, words: &[&str]) -> Outcome {
     let runs = ecad_helper::rail::words(&added.runs);
     if !runs.is_empty() {
         println!("{runs}");
+    }
+    let names: Vec<String> = bare.iter().map(|p| design.parts[*p].reference.clone()).collect();
+    for name in names {
+        let Some(part) = design.parts.iter().position(|p| p.reference == name) else { continue };
+        match ecad_helper::memory::add_memory(&mut design, part) {
+            Ok(memory) => println!("added {memory}, the memory for the program of {name}"),
+            Err(_) => println!("left to you: the memory of {name}, as there is no room on the page or its pins are in use"),
+        }
     }
     let mut told = BTreeSet::new();
     for (i, why) in &added.left {

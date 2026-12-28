@@ -195,7 +195,7 @@ impl<'a> Drawer<'a> {
             return tip;
         }
         // The regulator that is there feeds it, if the voltage fits.
-        if is_new && let Some(tip) = self.from_rail(&places, key) {
+        if is_new && let Some(tip) = self.join_rail(&places, key) {
             return tip;
         }
         // A supply with a name that everybody knows gets its symbol, if that stands well.

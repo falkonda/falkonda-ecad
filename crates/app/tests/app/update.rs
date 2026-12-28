@@ -633,3 +633,18 @@ fn a_placed_board_takes_other_layers() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The panels said "Parts 0" and "there is nothing to connect yet" beside a picture full of parts.
+#[test]
+fn the_panels_speak_of_the_board_that_is_being_made() {
+    let (mut p, dir) = Person::with_schematic("so-far");
+    library(&dir);
+    gives_footprints(&mut p);
+    p.app.run(Command::Whole);
+    p.waits_until("its parts are there", |p| p.app.board_so_far().is_some());
+    assert!(p.doc().board.footprints.is_empty());
+    assert_eq!(p.app.board_so_far().unwrap().board.footprints.len(), 3);
+    p.waits_until("it is made", |p| p.sees_board() && !p.app.is_making_whole());
+    assert!(p.app.board_so_far().is_none() && p.doc().board.footprints.len() == 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
