@@ -502,6 +502,11 @@ fn summary(out: &mut String, run: &Run, wanted: impl Fn(&Tool) -> bool) -> usize
 #[derive(Clone, Debug)]
 pub struct DrillRun {
     pub title: String,
+    /// Where the drill enters and where it stops.
+    pub from: Layer,
+    pub to: Layer,
+    /// Takes copper out of finished holes.
+    pub is_backdrill: bool,
     pub tools: Vec<DrillTool>,
 }
 
@@ -547,7 +552,8 @@ pub fn drill_runs(board: &Board) -> Vec<DrillRun> {
                 .map(|h| if h.slot { h.ends() } else { (h.at, h.at) })
                 .collect(),
         };
-        DrillRun { title, tools: run.tools.iter().map(tool).collect() }
+        let is_backdrill = span.kind == SpanKind::Backdrill;
+        DrillRun { title, from: span.start, to: span.end, is_backdrill, tools: run.tools.iter().map(tool).collect() }
     };
     spans(board).into_iter().map(one).collect()
 }

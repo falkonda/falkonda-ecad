@@ -40,6 +40,8 @@ const OFF_BOARD: f64 = 60.0;
 const MISTAKEN: f64 = 8.0;
 /// Another part of its kind is nearer, though not beside it.
 const NEARER: f64 = 2.5;
+/// A part with other letters is nearer. Nobody mixes these up for long, but it looks careless.
+const CARELESS: f64 = 0.4;
 /// What a millimetre more costs from here on: nobody looks for a name further away.
 const FAR: f64 = 2.0;
 const FAR_FROM: f64 = 1.2;
@@ -139,6 +141,8 @@ struct Name {
     /// The pads and body of its part alone, and those of parts near it whose names look alike.
     body: Rect,
     alike: Vec<Rect>,
+    /// Those of all other parts near it.
+    others: Vec<Rect>,
     /// What it should keep off, and what that costs.
     near: Vec<(Rect, f64)>,
 }
@@ -317,7 +321,9 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
         let others = bodies.iter().enumerate().filter(|(j, b)| *j != i && like.is_some() && b.0 == like);
         let alike = others.map(|(_, b)| b.1[side]).filter(|b| !b.is_empty() && b.touches(&reach)).collect();
         let body = bodies[i].1[side];
-        names.push(Name { text: t.node, from: t.position, angle: t.angle.0, is_back, boxes, small, own, body, alike, near });
+        let is_other = |b: &Rect| !b.is_empty() && b.touches(&reach) && !lies_in(&body, b);
+        let others = bodies.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| b.1[side]).filter(is_other).collect();
+        names.push(Name { text: t.node, from: t.position, angle: t.angle.0, is_back, boxes, small, own, body, alike, others, near });
     }
 
     let on_board = |r: &Rect| !edge.is_good || corners(r).iter().all(|&c| edge.area.contains(c));
@@ -378,6 +384,8 @@ fn choices(me: &Name, on_board: &dyn Fn(&Rect) -> bool) -> Vec<Choice> {
             cost += MISTAKEN;
         } else if own > 0.0 && me.alike.iter().any(|b| gap(&room, b) < own) {
             cost += NEARER;
+        } else if own > 0.0 && me.others.iter().any(|b| gap(&room, b) < own) {
+            cost += CARELESS;
         }
         cost += if is_bad { LOST } else { 0.0 };
         Choice { at, turned, cost, room, apart: Rect { min: grown.min - by, max: grown.max + by }, is_bad }

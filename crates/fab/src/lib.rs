@@ -4,7 +4,7 @@ mod assembly;
 mod bom;
 mod drill;
 mod excellon;
-mod gerber;
+pub mod gerber;
 mod place;
 mod sorting;
 mod stamp;

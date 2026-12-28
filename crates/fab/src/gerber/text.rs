@@ -225,6 +225,7 @@ impl<'a> Plot<'a> {
             }
             return;
         }
+        self.writer.about(&meta);
         self.writer.pen(style.pen, meta.function);
         // Every line on its own, as KiCad's plotter does it.
         let lines: Vec<&str> = text.strip_suffix('\n').unwrap_or(text).split('\n').collect();

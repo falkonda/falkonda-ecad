@@ -33,6 +33,8 @@ fn main() {
                 let r = item::text(t, &t.text, 10_000).bounds();
                 let far = gap(&r, &bodies[i][side]);
                 let like = |j: &usize| *j != i && letters(board.footprints[*j].reference()) == letters(f.reference());
+                let all = std::env::var_os("ANY").is_some();
+                let like = |j: &usize| like(j) || (all && *j != i && !bodies[*j][side].is_empty());
                 let other = (0..bodies.len()).filter(like).map(|j| (gap(&r, &bodies[j][side]), j)).min_by(|a, b| a.0.total_cmp(&b.0));
                 n[2] += f64::from(u8::from(far > 2.0));
                 n[3] += f64::from(u8::from(far > 4.0));

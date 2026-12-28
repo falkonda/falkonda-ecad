@@ -49,7 +49,9 @@ mod tests {
         }
         let mut all = String::new();
         read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+        // The steps of the courses, and what is said of each file for the factory.
         read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../guide/src"), &mut all);
+        read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../finish/src"), &mut all);
         all
     }
 

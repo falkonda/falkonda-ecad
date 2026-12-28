@@ -102,6 +102,8 @@ pub enum Request {
     Title(String),
     /// A board was opened, so the list of recent ones is new.
     Recent,
+    /// Takes a board off that list.
+    Forget(PathBuf),
     /// The preferences were changed.
     Prefs,
     /// Wants to know the graphics cards, as `Event::Cards`.
@@ -201,6 +203,7 @@ commands! {
     Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
+    ForCase "Save as a STEP file for the case" "",
     MakePart "Make a part from its datasheet…" "",
     Power "Place a power symbol" "P",
     Wire "Draw a wire" "W",
@@ -338,7 +341,7 @@ impl Command {
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
-                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
+                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Simulate)
                 || matches!(self, Live | Analyzer | Signals);
         !looks
     }
@@ -375,6 +378,7 @@ impl Command {
                     | Signal
                     | Variants
                     | Print
+                    | ForCase
             )
     }
 
@@ -503,6 +507,8 @@ pub struct App {
     pub review: Option<Review>,
     pub(crate) making: Option<Making>,
     pub(crate) printing: Option<Printing>,
+    /// The board as a STEP file, while it is written.
+    pub(crate) case_file: Option<crate::case_file::Saving>,
     pub(crate) wishes: Wishes,
     pub(crate) tidying: Option<Tidying>,
     pub(crate) around: Around,
@@ -583,6 +589,8 @@ pub struct App {
     pub pointer: Option<Point>,
     /// Where the arrow keys point to, while they do.
     pub hand: Option<Pt>,
+    /// Where the mouse really is, also while the cross has the word.
+    pub(crate) mouse: Option<Point>,
     pub(crate) drag: Option<Drag>,
     pub palette_pointer: Option<[f32; 2]>,
     /// The button that the pointer rests on, which says what it does.
@@ -659,6 +667,7 @@ impl App {
             review: None,
             making: None,
             printing: None,
+            case_file: None,
             wishes: Wishes::default(),
             tidying: None,
             around: Around::default(),
@@ -719,6 +728,7 @@ impl App {
             loading_other: None,
             pointer: None,
             hand: None,
+            mouse: None,
             drag: None,
             palette_pointer: None,
             tip: None,
@@ -1223,6 +1233,7 @@ impl App {
             Command::Compare => self.compare(),
             Command::Make => self.make_files(),
             Command::Print => self.print(),
+            Command::ForCase => self.save_for_case(),
             Command::Number => self.number_parts(),
             Command::Tidy => self.tidy_page(),
             Command::Around => self.draw_around(),
@@ -1404,6 +1415,7 @@ impl App {
         self.give_usual();
         self.follow_path();
         self.finish_script();
+        self.finish_case_file();
         self.camera.advance(dt);
         self.keep_hand();
         for e in events {
@@ -1476,16 +1488,22 @@ impl App {
         let k = self.ui.scale;
         match e {
             Event::Pointer(p) => {
-                self.drop_hand();
-                self.pointer = Some(p);
-                self.ui.input.pointer = Some([p[0] as f32 / k, p[1] as f32 / k]);
+                self.mouse = Some(p);
+                self.follow_mouse();
             }
             Event::PointerLeft => {
+                self.mouse = None;
                 self.pointer = None;
                 self.ui.input.pointer = None;
             }
-            Event::Press(b) => self.ui.input.pressed = Some(b),
-            Event::Release(b) => self.ui.input.released = Some(b),
+            Event::Press(b) => {
+                self.follow_mouse();
+                self.ui.input.pressed = Some(b);
+            }
+            Event::Release(b) => {
+                self.follow_mouse();
+                self.ui.input.released = Some(b);
+            }
             Event::Wheel(notches) => {
                 if !self.over_ui() && self.turn_knob(notches) {
                 } else if self.over_ui() {

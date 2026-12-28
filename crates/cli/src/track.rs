@@ -33,6 +33,8 @@ struct Options<'a> {
     /// The same width all the way, also at small pads.
     one_width: bool,
     only_try: bool,
+    /// Vias only go to the next layer that is asked for.
+    short_vias: bool,
 }
 
 /// What came out, for people.
@@ -130,6 +132,7 @@ fn read<'a>(board: &Board, words: &[&'a str]) -> Result<(Vec<Stop<'a>>, Options<
             "--around" => options.around = true,
             "--one-width" => options.one_width = true,
             "--try" => options.only_try = true,
+            "--short-vias" => options.short_vias = true,
             "via" => {
                 let last = stops.last_mut().filter(|s| s.via.is_none());
                 let last = last.ok_or("a via comes right after its place, as in \"120.5,80 via\"")?;
@@ -246,6 +249,7 @@ fn lay(
         Wish {
             width: options.width.or((!is_usual).then_some(sizing.width)),
             gap: options.gap.or(gap),
+            short_vias: options.short_vias,
             ..Wish::default()
         }
     };
@@ -262,7 +266,7 @@ fn lay(
     let start = router.layer().unwrap_or(layer);
     let mut changes = None;
     if let Some(to) = first.via {
-        router.add_via(to.unwrap_or(other_side(start)));
+        router.add_via(to.unwrap_or(next_layer(&router, start, options)));
         if !router.lead_to(spot, false) {
             return Err(format!("there is no room for a via at {}", first.word));
         }
@@ -284,7 +288,7 @@ fn lay(
         }
         spot = find(&router, stop, layer);
         if let Some(to) = stop.via {
-            router.add_via(to.unwrap_or(other_side(layer)));
+            router.add_via(to.unwrap_or(next_layer(&router, layer, options)));
         }
         if !router.lead_to(spot, i + 1 == stops.len()) {
             let mut why = format!("found no way to {} on {}", stop.word, layer.name());
@@ -338,6 +342,12 @@ fn lay(
     let reason = options.width.is_none().then(|| advisor.sizes(net, start).reason);
     let pair = is_pair.then(|| wish(start).gap.unwrap_or(sizes.gap));
     Ok(Laid { changes, nets, width: wish(start).width.unwrap_or(sizes.width), gap: pair, reason })
+}
+
+/// Where a track goes on after a via for which no layer was said.
+fn next_layer(router: &Router, layer: Layer, options: &Options) -> Layer {
+    let next = options.short_vias.then(|| router.next_for_tracks(layer)).flatten();
+    next.unwrap_or(other_side(layer))
 }
 
 fn other_side(layer: Layer) -> Layer {
