@@ -381,3 +381,21 @@ fn nets_of_many_balls_go_down_by_themselves() {
     // With two layers, few balls or much room there is no need.
     assert_eq!([marked(r#"(2 "B.Cu" signal)"#, &chip(10, 0.8)), marked(four, &chip(5, 0.8)), marked(four, &chip(10, 1.5))], [0, 0, 0]);
 }
+
+/// A size that the rules had before is no wish, so tracks and vias get the size of today.
+#[test]
+fn sizes_of_earlier_rules_do_not_come_back() {
+    let mut b = board(r#""F.Cu" "B.Cu""#, &signal());
+    b.edit("", |e| {
+        e.add(r#"(segment (start 5 5) (end 5 20) (width 1.1) (layer "F.Cu") (net "A"))"#)?;
+        e.add(r#"(via (at 12.3 21.7) (size 0.7) (drill 0.35) (layers "F.Cu" "B.Cu") (net "GND"))"#)?;
+        Ok(())
+    })
+    .unwrap();
+    b.beside.settings = Some(r#"{"text_variables":{"ROUTE_OLD_SIZES":"1.1, 0.7/0.35"}}"#.into());
+    let before = strip(&mut b).unwrap();
+    let found = routed(&b, &Wishes { before, no_ground_vias: true, ..Wishes::default() });
+    assert!(found.copper.tracks.iter().all(|t| t.width != 1_100_000), "{:?}", found.copper.tracks);
+    let at_old: Vec<_> = on_ground(&b, &found.copper.vias).filter(|v| (v.at.x, v.at.y) == (12_300_000, 21_700_000)).collect();
+    assert!(at_old.iter().all(|v| (v.width, v.drill) == (600_000, 300_000)) && !at_old.is_empty(), "{at_old:?}");
+}
