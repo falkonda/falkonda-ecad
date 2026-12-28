@@ -332,6 +332,7 @@ fn a_footprint_is_changed_on_the_board_and_the_schematic_follows() {
     assert_eq!(noted(&mut p), 1);
     p.command('z');
     assert_eq!(id(&p).0, "Parts:Small");
+    assert_eq!(noted(&mut p), 0, "the undo is for both");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

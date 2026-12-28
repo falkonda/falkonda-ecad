@@ -99,6 +99,42 @@ fn a_part_is_kept_where_it_is_in_both_halves() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// What is typed on the board would be lost with the next update if the schematic did not know of it.
+#[test]
+fn what_is_said_on_the_board_is_in_the_schematic_too() {
+    let (mut p, dir) = finished("both-know");
+    let in_schematic = |p: &Person| {
+        let half = &p.app.other.as_ref().unwrap().doc;
+        let design = &half.pages.as_ref().unwrap().design;
+        let part = design.parts.iter().find(|p| p.reference.ends_with('1') && p.reference.starts_with('R')).unwrap();
+        let symbol = design.symbol(part);
+        let all = [part.reference.as_str(), symbol.field("Value").unwrap(), if symbol.dnp { "left out" } else { "fitted" }];
+        all.join(", ")
+    };
+    let before = in_schematic(&p);
+    picks(&mut p, "R1");
+    p.presses(Key::Letter('v'));
+    p.types("47k");
+    p.presses(Key::Enter);
+    p.wait(0.2);
+    assert_eq!(in_schematic(&p), "R1, 47k, fitted");
+    assert!(p.app.notice.as_ref().unwrap().text.contains("schematic"));
+    p.command('z');
+    assert_eq!(in_schematic(&p), before);
+    p.command('y');
+    assert_eq!(in_schematic(&p), "R1, 47k, fitted");
+
+    p.clicks_button("Fitted");
+    assert_eq!(in_schematic(&p), "R1, 47k, left out");
+    p.command('z');
+    assert_eq!(in_schematic(&p), "R1, 47k, fitted");
+
+    // So an update has nothing to do.
+    p.app.run(Command::Update);
+    assert_eq!(p.app.notice.as_ref().unwrap().text, "The board matches the schematic");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_place_is_chosen_or_typed() {
     let (mut p, dir) = finished("wish");

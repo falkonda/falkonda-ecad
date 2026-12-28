@@ -344,8 +344,11 @@ fn parts(design: &Design, components: &[Component], board: Option<&Board>) -> St
     step.tips.extend(crate::room::tips(design, components));
     let ready: Vec<&Component> =
         missing.iter().map(|&i| &components[i]).filter(|c| !c.footprint.is_empty()).collect();
-    let says = "Updating the board puts them beside it, with their connections. It also takes \
-                over every other change from the schematic.";
+    let them = if ready.len() == 1 { "it at its side, with its" } else { "them at its side, with their" };
+    let says = format!(
+        "Updating the board puts {them} connections. It also takes over every other change from the \
+         schematic."
+    );
     if !ready.is_empty() {
         let title = match ready.as_slice() {
             [one] => format!("{} is not on the board yet", one.reference),
