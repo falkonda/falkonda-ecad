@@ -32,6 +32,9 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
         std::fs::write(Path::new(folder).join(&f.name), &f.text)?;
         println!("{}", f.name);
     }
+    let (odb, bytes) = ecad_exchange::odb(&job);
+    std::fs::write(Path::new(folder).join(&odb), bytes)?;
+    println!("{odb}");
     if let Some(map) = ecad_paper::drill_map(&board, &name) {
         let file = format!("{name}-drill-map.pdf");
         std::fs::write(Path::new(folder).join(&file), map)?;

@@ -1399,6 +1399,9 @@ dependencies = [
  "ecad-poly",
  "ecad-scene",
  "ecad-shape",
+ "ecad-text",
+ "flate2",
+ "tar",
 ]
 
 [[package]]

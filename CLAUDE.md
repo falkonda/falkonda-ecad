@@ -77,7 +77,7 @@ What other programs have and we don't, ranked: [missing-tools](docs/notes/missin
 | Fast signals | Results shown on the running board (next) |
 | Simulation | Bluetooth of the ESP32-C6, then the other ESP32; seven-segment digits, more speed where motors are switched quickly, more analog switches, converters and LED drivers, models from chip makers; STM32F4, RP2040, nRF52 (ATmega328P, STM32F103 and ESP32-C6 run) and ready modules; tolerances, static discharge, lost voltage in colours, digital parts of SPICE |
 | Importers | The rest of PADS (its own files, schematics, libraries), then others by use |
-| Factory files | ODB++, searchable text on boards |
+| Factory files | Searchable text on boards |
 | Window | Where the current of a fast signal flows |
 | Not started | Factory check with panels and cost, compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex, test and bring-up helper |
 | Never tried | Windows on a real PC, macOS |

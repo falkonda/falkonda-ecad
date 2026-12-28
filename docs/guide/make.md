@@ -19,6 +19,7 @@ They are in the folder `fabrication` beside your board:
 | `…-all-pos.csv` | where each part sits, for a factory that puts them on |
 | `…-drawing.pdf` | sizes, layers, holes and notes on one page, and where each part goes on the next |
 | `…-ipc2581.zip` | the whole board with its parts in one file. Send it instead of the others if a factory asks for IPC-2581 |
+| `…-odb.tgz` | the same, for a factory that asks for ODB++ |
 | `…-drill-map.pdf` | all holes on paper |
 | `….d356` | test points: which places have to be connected |
 
@@ -40,11 +41,12 @@ As a command: `ecad drawing board.kicad_pcb board.pdf`.
 
 ## One file for everything
 
-Large factories often ask for **IPC-2581**: one file with the copper, the holes, what each layer is made of, all nets
-and all parts, so nothing has to be put together from many files. Falkonda makes it together with the others, as
-`…-ipc2581.zip`. Send either this file or the files above, not both, so that nobody has to ask which one counts.
+Large factories often ask for **IPC-2581** or **ODB++**: one file with the copper, the holes, what each layer is made
+of, all nets and all parts, so nothing has to be put together from many files. Falkonda makes both together with the
+others, as `…-ipc2581.zip` and `…-odb.tgz`. Send one of them, or the files above, but never two kinds, so that nobody
+has to ask which one counts. If the factory takes either, choose IPC-2581, which belongs to no company.
 
-As a command: `ecad ipc2581 board.kicad_pcb board.xml`.
+As commands: `ecad ipc2581 board.kicad_pcb board.xml` and `ecad odb board.kicad_pcb board.tgz`.
 
 ## Before you order
 

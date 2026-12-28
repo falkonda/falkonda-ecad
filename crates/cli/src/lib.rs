@@ -94,6 +94,7 @@ ecad: tools for KiCad boards and schematics
                                 where each part goes; OUT.svg makes a file for each sheet
   ecad ipc2581 BOARD OUT.xml    the whole board in one file for a factory (IPC-2581 C): copper, holes, layers,
                                 nets and parts
+  ecad odb BOARD OUT.tgz        the same in the format ODB++
   ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
       --no-parts  --vias        the bare board; also the holes of vias
       --all-parts               also parts that are not fitted
@@ -462,6 +463,7 @@ pub fn run() -> ExitCode {
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
+        ["odb", file, out, options @ ..] => exchange::odb(file, out, options),
         ["drawing", file, out, options @ ..] => drawing::run(file, out, options),
         ["step", file, out, options @ ..] => step::run(file, out, options),
         ["make", schematic, options @ ..] => make::run(schematic, options),

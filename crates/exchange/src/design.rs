@@ -5,7 +5,7 @@ use ecad_fab::gerber::seen::{Flash, Object, Shape, What, drawn};
 use ecad_fab::{DrillRun, drill_runs, gerber::stackup::Stackup};
 use ecad_geom::{Nm, Pt, Vec2};
 use ecad_poly::{PolySet, angle};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// How far curves of the board's edge may be off when they are turned into straight lines.
 const ERROR: i32 = 2000;
@@ -307,4 +307,70 @@ impl<'a> Design<'a> {
         let found = self.board.title_block.iter().find(|(n, _)| n == name);
         found.map_or(String::new(), |(_, v)| ecad_scene::shown(v, self.board, None, "").trim().to_owned())
     }
+}
+
+/// Lengths are written to a nanometre, without zeros at the end.
+pub fn number(v: f64) -> String {
+    let text = format!("{v:.6}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".to_owned() } else { text.to_owned() }
+}
+
+pub fn length(v: Nm) -> String {
+    number(mm(v))
+}
+
+/// Degrees from 0 on, never 360.
+pub fn degrees(v: f64) -> String {
+    let text = number((v.rem_euclid(360.0) * 1e4).round() / 1e4);
+    if text == "360" { "0".to_owned() } else { text }
+}
+
+/// Names for the sheets between the copper layers, each with its place among the levels.
+pub fn dielectrics(d: &Design) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let mut taken: HashSet<String> = d.layers.iter().map(|(_, n)| n.clone()).collect();
+    for (i, level) in d.stack.levels.iter().enumerate().filter(|(_, l)| l.layer.is_none()) {
+        for sheet in 0..level.sheets.len() {
+            let wanted = format!("DIELECTRIC_{}", out.len() + 1);
+            out.push((i, sheet, unique(&wanted, &mut taken)));
+        }
+    }
+    out
+}
+
+pub fn is_fitted(d: &Design, i: usize) -> bool {
+    !d.parts[i].footprint.has_attribute("dnp")
+}
+
+/// What is known about a part: its value and its fields, such as an order number.
+pub fn facts(d: &Design, f: &Footprint) -> Vec<(String, String)> {
+    let skipped = |n: &str| n == "Reference" || n == "Footprint" || n.starts_with("ki_") || n.starts_with("Sim.");
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    for t in &f.texts {
+        let Some(name) = t.field.as_deref().filter(|n| !skipped(n)) else { continue };
+        let value = ecad_scene::shown(&t.text, d.board, Some(f), "");
+        if !["", "~"].contains(&value.trim()) {
+            out.entry(name.to_owned()).or_insert_with(|| value.trim().to_owned());
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// Parts that are the same, with a name for them.
+pub fn lines(d: &Design) -> Vec<(String, Vec<usize>)> {
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut known: HashMap<(usize, Vec<(String, String)>), usize> = HashMap::new();
+    let mut taken = HashSet::new();
+    for (i, part) in d.parts.iter().enumerate() {
+        let key = (part.package, facts(d, part.footprint));
+        let at = *known.entry(key).or_insert_with(|| {
+            let value = ecad_scene::shown(part.footprint.value(), d.board, Some(part.footprint), "");
+            let wanted = format!("{} {}", value.trim(), d.packages[part.package].name);
+            out.push((unique(&wanted, &mut taken), Vec::new()));
+            out.len() - 1
+        });
+        out[at].1.push(i);
+    }
+    out
 }
