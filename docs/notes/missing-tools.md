@@ -12,10 +12,10 @@ Worked off from the top. One is finished, with window, command, guide and tests,
 | --- | --- | --- | --- |
 | 1 | Blind, buried and laser vias as a choice, with what they gain and cost | all | Laid by hand and checked, with a choice where they may be; the autorouter doesn't use them yet. See [short-vias](short-vias.md) |
 | 3 | Drawings that one can change: more views, own sizes and notes | Altium (Draftsman), Allegro | Factory and assembly drawings are made by themselves; nothing on them can be moved or added |
-| 7 | Panels: several boards on one sheet, V-cuts, tabs, fiducials | Altium, Allegro, Xpedition | Missing |
+| 7 | Several different boards on one sheet | Altium, Allegro, Xpedition | Copies of one board work (`ecad panel`); different boards on one sheet don't |
 | 8 | Compare two versions, and merge them | Altium, KiCad 11 | Earlier versions can be brought back, not compared |
 | 9 | Line up and spread parts evenly; find and replace; change many things at once | all | Missing |
-| 10 | Swap pins, gates and pairs, and tell the schematic | all | Missing |
+| 10 | Swap gates and pairs, and pins of any chip, and tell the schematic | all | Pins of processors are chosen by themselves (`ecad pins`); gates, FPGAs and resistor arrays aren't |
 | 11 | Layout used again together with its circuit | all | Equal circuits are laid out alike by themselves; blocks keep no layout |
 | 12 | Places for test probes: chosen, and how much they reach | Altium, Allegro | Test points are written out, not planned |
 | 13 | Rows of vias along a line or edge; copper spread evenly over a layer | Altium, Allegro | Ground vias come with the router only |
@@ -42,7 +42,6 @@ Not proven: none of the four mentions them where we looked.
 | | Idea | Why |
 | --- | --- | --- |
 | A | **First switch-on, step by step.** When the real board arrives: measure here, it should say 3.3 V. If it doesn't, the likely cause and the next place to measure | The simulation knows each voltage already. Today this is a day with a meter and the schematic |
-| B | **Pins chosen by the board.** The free pins of a processor are given out so that the tracks get short, and the program gets a file with the new pins | Everybody does this by hand, over and over. We have board, chip and program in one place |
 | D | **Broken on purpose.** Each part open, shorted or turned round once, in simulation: what dies, and would the test find it? | Safety reviews ask for this list, and people write it by hand |
 | E | **Two versions compared by what they do.** Not only which track moved, but "the regulator is 8 degrees cooler and starts 2 ms later" | A list of moved tracks doesn't say if it got better |
 | F | **Heat and buttons in the real case.** Air, screws, plugs and fingers checked with the case around the board | Board and case are in one program only here |
