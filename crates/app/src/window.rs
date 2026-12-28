@@ -132,6 +132,7 @@ impl Shell {
         let size = [config.width, config.height];
         let mut desk = Desk::new(size, window.scale_factor(), around, mail);
         desk.stage = Some(stage);
+        desk.renew();
         if self.looks_only {
             desk.app.looking = Looking::Chosen;
         }
@@ -150,7 +151,7 @@ impl Open {
                 Wish::Title(name) => self.window.set_title(&format!("{name} - {}", crate::NAME)),
                 Wish::Close => self.closing = true,
                 // Only an app inside another program asks for these.
-                Wish::Home | Wish::Beside(_) | Wish::Shade(_) => {}
+                Wish::Home | Wish::Newer | Wish::Beside(_) | Wish::Shade(_) => {}
             }
         }
         let texture = match self.surface.get_current_texture() {

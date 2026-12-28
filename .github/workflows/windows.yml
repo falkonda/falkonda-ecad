@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths: [crates/**, Cargo.lock, .github/workflows/windows.yml]
   pull_request:
-    paths: [crates/app/windows/**, crates/app/build.rs, crates/app/src/windows.rs, crates/app/src/start.rs, crates/xtask/**, crates/cli/**, crates/render/**, .github/workflows/windows.yml]
+    paths: [crates/app/windows/**, crates/app/build.rs, crates/app/src/windows.rs, crates/app/src/start.rs, crates/xtask/**, crates/cli/**, crates/renew/**, crates/render/**, .github/workflows/windows.yml]
   workflow_dispatch:
   workflow_call:
 
@@ -36,6 +36,13 @@ jobs:
           path: |
             target/windows-download/Falkonda-Setup.exe
             target/windows-download/ecad-headless-windows.zip
+          if-no-files-found: error
+      # Stands in for GitHub when the job below lets the installed program renew itself.
+      - run: cargo build -p ecad-renew --locked --example pretend
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pretend
+          path: target/debug/examples/pretend.exe
           if-no-files-found: error
 
   # On a computer where nothing was built, as for the people who download it.
@@ -95,11 +102,50 @@ jobs:
         with:
           name: picture
           path: window.png
+      - uses: actions/download-artifact@v8
+        with:
+          name: pretend
+      - name: Let it renew itself
+        run: |
+          $home_ = "$env:LOCALAPPDATA\Programs\Falkonda"
+          $program = "$home_\Falkonda.exe"
+          function Wait-For($what, $test) {
+            for ($i = 0; $i -lt 120; $i++) { if (& $test) { return }; Start-Sleep 1 }
+            echo "waited in vain: $what"; Get-ChildItem -Recurse $home_ | Select-Object FullName, Length
+            Get-Content "$home_\next\setup.log", "$pwd\open.log" -ErrorAction SilentlyContinue; exit 1
+          }
+          function Is-Done($log) { (Test-Path $log) -and (Select-String -Quiet "Installation process succeeded" $log) }
+          # The same setup again, under a higher number.
+          $server = Start-Process .\pretend.exe "9.9.9 Falkonda-Setup.exe" -PassThru -RedirectStandardOutput address.txt
+          Wait-For "address" { (Get-Content address.txt -ErrorAction SilentlyContinue) }
+          $env:ECAD_RENEW_FROM = (Get-Content address.txt | Select-Object -First 1)
+          ecad upgrade --look
+          ecad upgrade
+          if ($LASTEXITCODE) { exit 1 }
+          Wait-For "the command renewed" { Is-Done "$home_\next\setup.log" }
+          # It goes back while the command itself runs. Both are the same version here, so the kept one is made older.
+          Set-Content "$home_\before\version" "0.0.1"
+          ecad upgrade --back
+          if ($LASTEXITCODE -or (Test-Path "$home_\before")) { echo "did not go back"; exit 1 }
+          ecad help | Select-Object -First 1
+          if ($LASTEXITCODE) { exit 1 }
+          # From an open window: the installer waits for its end, and opens the design again.
+          $board = (Get-Item blinker\blinker.kicad_pcb).FullName
+          $old = Start-Process $program "`"$board`"" -PassThru
+          Start-Sleep 20
+          Start-Process .\Falkonda-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /REOPEN=1 `"/RENEW=$program`" `"/OPEN=$board`" `"/LOG=$pwd\open.log`""
+          Start-Sleep 5
+          if (Is-Done "$pwd\open.log") { echo "did not wait"; exit 1 }
+          Stop-Process -Name Falkonda
+          Wait-For "the window renewed" { Is-Done "$pwd\open.log" }
+          Wait-For "it opened again" { Get-CimInstance Win32_Process -Filter "Name = 'Falkonda.exe'" | Where-Object { $_.CommandLine -like "*blinker.kicad_pcb*" } }
+          Stop-Process -Name Falkonda
+          Stop-Process $server.Id
       - name: Take it away again
         run: |
           Start-Process "$env:LOCALAPPDATA\Programs\Falkonda\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
           Start-Sleep 5
-          if (Test-Path "$env:LOCALAPPDATA\Programs\Falkonda\Falkonda.exe") { echo "still there"; exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Falkonda") { echo "still there"; Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs\Falkonda"; exit 1 }
           $path = [Environment]::GetEnvironmentVariable("Path", "User")
           if ($path -like "*\Falkonda\bin*") { echo "still in PATH: $path"; exit 1 }
 

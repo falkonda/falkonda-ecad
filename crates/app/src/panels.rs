@@ -77,6 +77,7 @@ impl App {
             || self.chooser.is_some() && self.awaited_part().is_none()
             || self.prefs_open
             || self.about_open
+            || self.newer.is_some()
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
@@ -150,6 +151,7 @@ impl App {
         self.show_chooser(window);
         self.show_prefs(window);
         self.show_about(window);
+        self.show_newer(window);
         self.show_earlier(window);
         self.show_colors(window);
         self.show_packs(window);
@@ -742,6 +744,17 @@ impl App {
             self.loose_count(&mut rest);
         }
         self.finding_count(&mut rest);
+
+        // At this end, so that no button moves when it comes.
+        if let Some(version) = self.waiting() {
+            let words = format!("Version {version} is ready");
+            let w = self.ui.width(&words, text(theme::BODY, theme::TEXT)) + 20.0;
+            if rest.w > w + 40.0
+                && self.ui.button("new version", rest.cut_right(w).inset(0.0, 3.0), &words, false)
+            {
+                self.run(Command::Newer);
+            }
+        }
 
         let hovered = || self.doc.as_ref().and_then(|d| Some(d.brief(d.hover?)));
         let under = self.moving_note().or_else(|| self.drawing_note());

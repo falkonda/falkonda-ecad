@@ -63,14 +63,89 @@ Name: "{autodesktop}\{#Name}"; Filename: "{app}\Falkonda.exe"; Tasks: desktop
 #emit Kind("kicad_sch", "KiCad schematic")
 #emit Kind("kicad_pcb", "KiCad board")
 
+[UninstallDelete]
+; What the program keeps here to renew itself, see `ecad-renew`.
+Type: filesandordirs; Name: "{app}\next"
+Type: filesandordirs; Name: "{app}\before"
+Type: filesandordirs; Name: "{app}\before.new"
+Type: files; Name: "{app}\renewal*"
+Type: files; Name: "{app}\news.json"
+Type: files; Name: "{app}\*.old"
+Type: files; Name: "{app}\bin\*.old"
+
 [Run]
 Filename: "{app}\Falkonda.exe"; Description: "Open {#Name}"; Flags: nowait postinstall skipifsilent
+; The program has started this to renew itself, and wants to be opened again.
+Filename: "{app}\Falkonda.exe"; Parameters: "{code:Design}"; Flags: nowait; Check: Reopens
 
 [Code]
 { The command `ecad` works in every terminal once its folder is in the PATH of the user. }
 
 const
   Settings = 'Environment';
+  { So long the program has to end, in quarters of a second. }
+  Patience = 120;
+
+var
+  IsDone: Boolean;
+
+function Reopens: Boolean;
+begin
+  Result := ExpandConstant('{param:REOPEN|0}') = '1';
+end;
+
+{ The design that was open, as an argument. }
+function Design(Param: String): String;
+begin
+  Result := ExpandConstant('{param:OPEN|}');
+  if Result <> '' then
+    Result := '"' + Result + '"';
+end;
+
+{ A program that runs cannot be written to. }
+function IsFree(Path: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := True;
+  if not FileExists(Path) then
+    exit;
+  try
+    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareExclusive);
+    Stream.Free;
+  except
+    Result := False;
+  end;
+end;
+
+{ The program and the command that asked for this are still about to end. }
+function InitializeSetup: Boolean;
+var
+  Own: String;
+  I: Integer;
+begin
+  Result := True;
+  Own := ExpandConstant('{param:RENEW|}');
+  if Own = '' then
+    exit;
+  for I := 1 to Patience do
+  begin
+    if IsFree(Own) and IsFree(ExtractFilePath(Own) + 'bin\ecad.exe') then
+      exit;
+    Sleep(250);
+  end;
+end;
+
+{ Nobody should stand without the program because a new version could not be put in place. }
+procedure DeinitializeSetup;
+var
+  Own: String;
+  Code: Integer;
+begin
+  Own := ExpandConstant('{param:RENEW|}');
+  if (Own <> '') and Reopens and not IsDone and FileExists(Own) then
+    Exec(Own, Design(''), '', SW_SHOW, ewNoWait, Code);
+end;
 
 function Folder: String;
 begin
@@ -81,6 +156,8 @@ procedure CurStepChanged(Step: TSetupStep);
 var
   Path: String;
 begin
+  if Step = ssDone then
+    IsDone := True;
   if Step <> ssPostInstall then
     exit;
   if not RegQueryStringValue(HKCU, Settings, 'Path', Path) then

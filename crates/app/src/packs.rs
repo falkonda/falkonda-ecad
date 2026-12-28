@@ -495,7 +495,7 @@ impl App {
 
     /// Where a button of a window is, by its name, in pixels.
     pub fn place_of_button(&self, name: &str) -> Option<[f64; 2]> {
-        let all = [id(name), id(("main", name)), id(("check", name))];
+        let all = [id(name), id(("main", name)), id(("check", name)), id(("start line", name))];
         let area = all.into_iter().find_map(|i| self.ui.place(i))?;
         let middle = [area.x + area.w / 2.0, area.y + area.h / 2.0];
         Some(middle.map(|v| f64::from(v * self.ui.scale)))
