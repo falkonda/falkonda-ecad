@@ -123,18 +123,26 @@ impl Store {
             }
             let mut doc = read_file(&path)?;
             without_paths(&mut doc, footprint, &mut notes);
-            let models: Vec<NodeId> = doc.find_all(doc.root(), "model").filter_map(|m| doc.arg(m, 0)).collect();
+            let models: Vec<NodeId> = doc.find_all(doc.root(), "model").collect();
             for model in models {
-                let place = doc.text(model).into_owned();
-                if !is_local(&place) {
+                let Some(name) = doc.arg(model, 0) else { continue };
+                let place = doc.text(name).into_owned();
+                // Those of KiCad, and those inside of the footprint.
+                if !is_local(&place) && (place.starts_with("${") || place.contains("://")) {
                     continue;
                 }
                 let own = place.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
                 match std::fs::read(&place) {
-                    Ok(bytes) => drop(files.insert(own.clone(), bytes)),
-                    Err(e) => notes.push(format!("{footprint}: its 3D file {own} could not be taken along: {e}")),
+                    Ok(bytes) => {
+                        files.insert(own.clone(), bytes);
+                        doc.set_str(name, &own);
+                    }
+                    Err(_) => {
+                        notes.push(format!("{footprint}: its 3D file {own} is not on this computer, so it goes without"));
+                        let root = doc.root();
+                        doc.remove_where(root, |_, c| c == model);
+                    }
                 }
-                doc.set_str(model, &own);
             }
             files.insert(format!("{footprint}.kicad_mod"), doc.write(Style::Normal).into_bytes());
         }

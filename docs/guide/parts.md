@@ -59,6 +59,26 @@ $ ecad parts instead AMS1117-3.3
 $ ecad parts instead board.kicad_sch U1 --take NCP1117-3.3_SOT223
 ```
 
+## Parts from everyone
+
+There is a [public collection](https://github.com/falkonda/parts) that grows bit by bit. Falkonda looks once a day
+whether it has new parts, and shows them in the same search as all others. A part is loaded when you take it, and
+stays on your computer, so it also works without internet. Nothing about you or your project is sent. As with every
+download, GitHub sees which file was asked for. *Preferences → Projects* switches it off.
+
+**Give yours to everyone:** *Schematic → Give a part to everyone*. Say who makes it, where its data sheet is and what
+it is. Falkonda looks for mistakes, such as a pin without a pad. **Give it** puts a small file among your downloads and
+opens a page: drop the file there and press the button. You need a free account at GitHub, but no Git. A program checks
+the part again, then a person looks at it.
+
+Compare each pin with the data sheet before: no program can see that two names were swapped. Give only what you drew
+yourself or made with Falkonda, since files of part sites and makers may not be handed on.
+
+```text
+$ ecad parts give XY1234 --maker "Example Semiconductor"
+$ ecad parts follow
+```
+
 ## Share your own
 
 *Schematic → Your parts and packs* loads packs of others and makes one of yours. Your projects keep a copy of the

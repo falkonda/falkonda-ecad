@@ -227,7 +227,7 @@ impl App {
         if self.ui.check("keep parts", rest.cut_top(28.0), label, new.keep_parts) {
             new.keep_parts = !new.keep_parts;
         }
-        let label = "Find new parts in Falkonda’s collection. Nothing about you or your project is sent";
+        let label = "Find new parts in the public collection by itself";
         if self.ui.check("new parts", rest.cut_top(28.0), label, new.new_parts) {
             new.new_parts = !new.new_parts;
         }

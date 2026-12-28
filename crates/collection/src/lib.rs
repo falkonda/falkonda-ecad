@@ -201,7 +201,8 @@ impl Gift {
             return Err("Say who makes the part".into());
         }
         let mut found = Found::default();
-        found.add("part.zip", &store.give(std::slice::from_ref(&self.part))?.0);
+        let (zip, notes) = store.give(std::slice::from_ref(&self.part))?;
+        found.add("part.zip", &zip);
         found.symbols.values_mut().for_each(|doc| self.write(doc));
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
         let folder = std::env::temp_dir().join(format!("falkonda-gift-{}-{number}", std::process::id()));
@@ -209,7 +210,13 @@ impl Gift {
         let collection = Collection::at(&folder)?;
         let result = collection.take(&found, &self.maker).and_then(|_| collection.check(known));
         std::fs::remove_dir_all(&folder)?;
-        Ok(result?)
+        let note = |text| Finding { file: String::new(), text, is_bad: false };
+        let mut result = result?;
+        // The note says why there is none.
+        if notes.iter().any(|n| n.contains("3D file")) {
+            result.retain(|f| f.is_bad || !f.text.contains("no 3D file"));
+        }
+        Ok(result.into_iter().chain(notes.into_iter().map(note)).collect())
     }
 
     /// Keeps in the own library what was said, and gives the zip for the others.
