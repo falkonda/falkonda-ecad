@@ -172,6 +172,12 @@ fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
 }
 
 impl App {
+    /// The room that [`App::next_button`] takes, with the gaps at its sides.
+    pub(crate) fn next_room(&mut self) -> f32 {
+        let style = text(theme::BODY, theme::TEXT).semibold();
+        self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style)) + 28.0 + 14.0
+    }
+
     /// What comes next at the right of the jobs, one click away while the line above the foot is closed.
     /// Only if `others` stays for what is beside it.
     pub(crate) fn next_button(&mut self, rest: &mut Area, others: f32) {
@@ -203,8 +209,7 @@ impl App {
         }
         let style = text(theme::BODY, theme::TEXT).semibold();
         // As wide for all words as for the longest, so that what is beside it keeps its place.
-        let longest = self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style));
-        let w = longest.max(self.ui.width(label, style)) + 28.0;
+        let w = (self.next_room() - 14.0).max(self.ui.width(label, style) + 28.0);
         if rest.w < w + others {
             return;
         }

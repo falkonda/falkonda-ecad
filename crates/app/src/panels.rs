@@ -265,10 +265,12 @@ impl App {
         }
 
         if has_jobs {
-            // Left of the tools, which stay under the pointer when it comes, goes or has other words.
+            // Beside the tools, which never change their room. The search gives the room for it. The jobs may
+            // stand closer for it, but keep their names, also once the next button is there.
+            let next = self.next_room();
+            self.ready_sign(&mut row, |app, left| app.jobs_keep_names(left - next - 40.0));
+            // Left of both, which stay under the pointer when it comes, goes or has other words.
             self.next_button(&mut row, 320.0 - place.w);
-            // Beside the search, which gives the room for it. The jobs may stand closer for it, but keep their names.
-            self.ready_sign(&mut row, |app, left| app.jobs_keep_names(left - 40.0));
             // The jobs first: what is left is for the search.
             if !self.inside {
                 let wide = (row.w - self.jobs_width(row.w - 40.0) - 20.0).clamp(30.0, 230.0);

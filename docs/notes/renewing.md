@@ -6,7 +6,7 @@
   draft. A newer one is fetched, compared with GitHub's size and SHA-256, and unpacked into `next/` beside the program. The bar shows *New version 0.4.0*, and nothing else changes until a person clicks *Restart and update*. `versions by hand` in the preferences switches all of it off.
 - **How far it is:** `Step::Coming` with a share of 1 means that all of it is here and is being checked and unpacked. That has words
   of its own and a line that moves, as a full line means finished.
-- **The sign in the bar** (`ready.rs`): stands beside the search, which alone gives room for it, and comes only while nobody points at the bar, types or has a
+- **The sign in the bar** (`ready.rs`): stands right beside the tools at the end of the bar, so that nothing that comes by itself (the button for the next step, once a check is done) can push it and its open panel away from a click. The search alone gives room for it, and comes only while nobody points at the bar, types or has a
   list open. A click opens a small panel with a few points of what is new (`ecad_renew::points`: those under a heading that begins with "New" or "What", so the
   notes of a release need one). It never opens by itself. *Later* leaves only the icon until the next start. While something is at work that a restart
   would end (`App::at_work`), the panel says so. It is not called an update on the sign, as that word means the board from the schematic here. The CAD app has the same

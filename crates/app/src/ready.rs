@@ -23,6 +23,8 @@ pub(crate) struct Ready {
     pub(crate) is_open: bool,
     /// Where the sign stands.
     place: Area,
+    /// Whether it is only the icon.
+    is_small: bool,
     /// A few points of what is new.
     news: Vec<String>,
 }
@@ -59,13 +61,20 @@ impl App {
     }
 
     /// Cuts the sign from the right end of `row`. It has words if what is left then `is_enough` for the rest.
+    /// What stands at its right must never change by itself: the sign and what hangs from it would slip away from a click.
     pub(crate) fn ready_sign(&mut self, row: &mut Area, is_enough: impl Fn(&mut App, f32) -> bool) {
-        self.ready.place = Area::default();
+        let before = std::mem::take(&mut self.ready.place);
         let Some(version) = self.ready.shown else { return };
         let words = format!("New version {version}");
         let style = text(theme::BODY, theme::TEXT).medium();
         let full = 26.0 + self.ui.width(&words, style) + 10.0;
-        let is_small = self.ready.later == Some(version) || !is_enough(self, row.w - full - 8.0);
+        let is_later = self.ready.later == Some(version);
+        // It keeps its width while somebody is at it.
+        let is_held = before.w > 0.0 && (self.ready.is_open || self.ui.hovers(before));
+        if is_later || !is_held {
+            self.ready.is_small = is_later || !is_enough(self, row.w - full - 8.0);
+        }
+        let is_small = self.ready.is_small;
         let w = if is_small { 30.0 } else { full };
         let mut place = row.cut_right(w + 8.0);
         place.w = w;
@@ -132,13 +141,16 @@ impl App {
         }).collect();
         let lines: usize = news.iter().map(Vec::len).sum();
         let busy = self.at_work();
-        let fate = busy.unwrap_or(match self.doc {
+        let calm = match self.doc {
             Some(_) => "Your design opens again. You are asked first about what is not saved.",
             None => "Falkonda opens again in a moment.",
-        });
-        let fate = self.ui.wrapped(fate, room, 3, quiet);
+        };
+        // As high for both, so that the buttons stay under the pointer when the work ends.
+        let most = self.ui.wrapped(calm, room, 3, quiet).len();
+        let fate = self.ui.wrapped(busy.unwrap_or(calm), room, 3, quiet);
+        let most = most.max(fate.len());
         let list = if lines == 0 { 0.0 } else { lines as f32 * LINE + (news.len() - 1) as f32 * 4.0 + 10.0 };
-        let h = 14.0 + 24.0 + 6.0 + list + 26.0 + 8.0 + fate.len() as f32 * LINE + 14.0 + 30.0 + 16.0;
+        let h = 14.0 + 24.0 + 6.0 + list + 26.0 + 8.0 + most as f32 * LINE + 14.0 + 30.0 + 16.0;
         let under = self.ready.place;
         let x = (under.right() - w).min(window.w - 6.0 - w).max(6.0);
         let y = under.bottom() + 6.0;
