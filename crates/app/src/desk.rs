@@ -144,6 +144,7 @@ impl Desk {
         app.depth.folder = crate::space::models_folder();
         app.color_places = crate::colors::Places::here();
         app.set_prefs(prefs::load());
+        app.collection = Some(ecad_collection::ADDRESS.to_owned());
         film::ask_system(app.wants_calm.clone());
         app.kept = Kept::load();
         if let Some(file) = recent::own_file("scripts.json", "XDG_STATE_HOME", ".local/state") {

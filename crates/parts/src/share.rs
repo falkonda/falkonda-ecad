@@ -5,9 +5,12 @@ use ecad_library::pack::{About, Packer, compress};
 use ecad_library::{LibraryError, OWN_LIBRARY, SymbolLibrary};
 use ecad_project::embed_model;
 use ecad_sexpr::{Doc, NodeId, Style};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
+
+/// Stands for the folder of a collection in the paths of its 3D files.
+pub const FOLDER_VARIABLE: &str = "${FALKONDA_PARTS}";
 
 /// A pack that is ready to be written to a file.
 #[derive(Debug, Default)]
@@ -68,7 +71,7 @@ impl Store {
             name if there.contains(&name) => format!("{name}_Parts"),
             name => name,
         };
-        let mut packer = Packer::new(about);
+        let mut packer = Packer::growing(about);
         let mut out = Shared::default();
         for own in chosen {
             let store = self.library(own);
@@ -83,6 +86,7 @@ impl Store {
             let mut footprints = Vec::new();
             for (path, mut doc) in read_all(&store.footprints(), "kicad_mod")? {
                 let own = file_name(&path);
+                find_models(&mut doc, self.folder());
                 out.models += take_models_in(&mut doc, &own, true, &mut out.notes);
                 without_paths(&mut doc, &own, &mut out.notes);
                 footprints.push(Ok((own, doc.write(Style::Normal))));
@@ -98,6 +102,71 @@ impl Store {
         out.bytes = packer.write(compress);
         Ok(out)
     }
+}
+
+impl Store {
+    /// A zip with these symbols, their footprints and 3D files, for others to add. It names no file of
+    /// this computer. Gives also what is not in it.
+    pub fn give(&self, symbols: &[String]) -> Result<(Vec<u8>, Vec<String>), LibraryError> {
+        let (mut files, mut notes) = (BTreeMap::new(), Vec::new());
+        for name in symbols {
+            let path = self.symbol_file(name);
+            let mut doc = read_file(&path)?;
+            without_paths(&mut doc, name, &mut notes);
+            let footprint = doc.find(doc.root(), "symbol").and_then(|s| field_text(&doc, s, "Footprint"));
+            files.insert(format!("{}.kicad_sym", file_name(&path)), doc.write(Style::Normal).into_bytes());
+            let Some((library, footprint)) = footprint.as_deref().and_then(|f| f.split_once(':')) else { continue };
+            let path = self.library(library).footprints().join(format!("{footprint}.kicad_mod"));
+            // Others are in the program.
+            if !path.is_file() {
+                continue;
+            }
+            let mut doc = read_file(&path)?;
+            without_paths(&mut doc, footprint, &mut notes);
+            let models: Vec<NodeId> = doc.find_all(doc.root(), "model").collect();
+            for model in models {
+                let Some(name) = doc.arg(model, 0) else { continue };
+                let place = doc.text(name).into_owned();
+                // Those of KiCad, and those inside of the footprint.
+                if !is_local(&place) && (place.starts_with("${") || place.contains("://")) {
+                    continue;
+                }
+                let own = place.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+                match std::fs::read(&place) {
+                    Ok(bytes) => {
+                        files.insert(own.clone(), bytes);
+                        doc.set_str(name, &own);
+                    }
+                    Err(_) => {
+                        notes.push(format!("{footprint}: its 3D file {own} is not on this computer, so it goes without"));
+                        let root = doc.root();
+                        doc.remove_where(root, |_, c| c == model);
+                    }
+                }
+            }
+            files.insert(format!("{footprint}.kicad_mod"), doc.write(Style::Normal).into_bytes());
+        }
+        let failed = |e: io::Error| LibraryError::File(self.folder().to_owned(), e);
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        for (name, bytes) in files {
+            // Without a time: the same parts give the same file.
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).map_err(|e| failed(e.into()))?;
+            io::Write::write_all(&mut zip, &bytes).map_err(failed)?;
+        }
+        let bytes = zip.finish().map_err(|e| failed(e.into()))?.into_inner();
+        Ok((bytes, notes))
+    }
+}
+
+fn read_file(path: &Path) -> Result<Doc, LibraryError> {
+    let text = std::fs::read_to_string(path).map_err(|e| LibraryError::File(path.to_owned(), e))?;
+    Doc::parse(text).map_err(|e| LibraryError::Syntax(path.to_owned(), e))
+}
+
+fn field_text(doc: &Doc, symbol: NodeId, name: &str) -> Option<String> {
+    let is_it = |p: &NodeId| doc.arg(*p, 0).is_some_and(|a| doc.text(a) == name);
+    let field = doc.find_all(symbol, "property").find(is_it)?;
+    Some(doc.text(doc.arg(field, 1)?).into_owned())
 }
 
 /// The files of a library in order. There are none if it has no such folder.
@@ -122,7 +191,7 @@ fn file_name(path: &Path) -> String {
 }
 
 /// Whether a text is the path of a file on this computer. These often have the name of a person.
-fn is_local(text: &str) -> bool {
+pub fn is_local(text: &str) -> bool {
     let mut letters = text.chars();
     let drive = letters.next().is_some_and(|c| c.is_ascii_alphabetic())
         && letters.next() == Some(':')
@@ -183,6 +252,18 @@ pub(crate) fn take_models_in(
         }
     }
     inside.len()
+}
+
+/// Leads the 3D files of a collection to this folder.
+fn find_models(doc: &mut Doc, folder: &Path) {
+    let models: Vec<NodeId> = doc.find_all(doc.root(), "model").collect();
+    for name in models.into_iter().filter_map(|m| doc.arg(m, 0)).collect::<Vec<_>>() {
+        let path = doc.text(name).into_owned();
+        if let Some(rest) = path.strip_prefix(FOLDER_VARIABLE).filter(|r| !r.contains("..")) {
+            let whole = std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned());
+            doc.set_str(name, &format!("{}{rest}", whole.to_string_lossy().replace('\\', "/")));
+        }
+    }
 }
 
 /// Gives footprints of the own library the name that it has in the pack.

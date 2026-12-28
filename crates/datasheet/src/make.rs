@@ -54,6 +54,16 @@ impl Ready {
     }
 }
 
+/// `6A/4A` or `30V`: what a part can do.
+fn is_rating(word: &str) -> bool {
+    word.split(['/', '-']).all(|w| {
+        let number = w.trim_end_matches(|c: char| c.is_ascii_uppercase());
+        !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            && ["A", "V", "W", "MA", "MV", "KV", "MW"].contains(&&w[number.len()..])
+    })
+}
+
 /// Whether it looks like the name of a part: `ISL6622A`, `74HC595`, not `10-LEAD` or `2012`.
 fn is_name(word: &str) -> bool {
     let digits = word.bytes().filter(u8::is_ascii_digit).count();
@@ -63,8 +73,11 @@ fn is_name(word: &str) -> bool {
     (4..=20).contains(&word.len())
         && digits >= 2
         && (letters >= 2
-            || letters == 1 && digits >= 3 && word.starts_with(|c: char| c.is_ascii_alphabetic()))
+            || letters == 1 && digits >= 3 && word.starts_with(|c: char| c.is_ascii_alphabetic())
+            // Diodes and transistors by JEDEC: `1N4148`, `2N7002`.
+            || digits > 3 && ["1N", "2N", "3N"].iter().any(|s| word.starts_with(s)))
         && is_plain
+        && !is_rating(word)
         && !["-BIT", "-PIN", "-PORT", "-CHANNEL", "MHZ", "KHZ"].iter().any(|s| word.ends_with(s))
         && outline::family(word).is_none()
         && !["VRMS", "VPK"].iter().any(|s| word.ends_with(s))
@@ -809,11 +822,13 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
         all.sort();
         all
     };
+    // What was read in only one place can still be right, and then the other order is right as well.
+    let is_read = |r: &Ready| r.open.iter().all(|o| o.contains("were only found in"));
     let is_like = |r: &Ready, q: &Ready| {
         r.footprint.is_some()
             && (&q.name, foot(q), &q.variant) == (&r.name, foot(r), &r.variant)
-            && r.open.is_empty()
-            && q.open.is_empty()
+            && is_read(r)
+            && is_read(q)
     };
     let captions: Vec<String> = pages.iter().map(caption).collect();
     let mut told: Vec<(usize, String, String)> = Vec::new();
