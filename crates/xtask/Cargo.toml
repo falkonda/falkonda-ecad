@@ -17,6 +17,7 @@ icon = ["dep:resvg"]
 dunce.workspace = true
 ecad-models = { workspace = true, optional = true }
 ecad-library.workspace = true
+ecad-renew.workspace = true
 ecad-sexpr.workspace = true
 ecad-solid = { workspace = true, optional = true }
 rayon.workspace = true

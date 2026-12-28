@@ -262,54 +262,7 @@ pub fn fixed_volts(name: &str) -> Option<f64> {
     if let Some(own) = reference(&name) {
         return Some(own.volts);
     }
-    let digits = |c: char| c.is_ascii_digit();
-    let word = name.split(|c: char| c.is_whitespace() || c == '_').find(|w| w.contains(digits))?;
-    // `7805`, `LM78L05ACZ`, `L7912CV`.
-    for (series, sign) in [("78", 1.0), ("79", -1.0)] {
-        let Some(at) = word.find(series).filter(|&at| at <= 3) else { continue };
-        let rest = word[at + 2..].trim_start_matches(|c: char| c.is_ascii_alphabetic());
-        // `R-78E5.0-0.5`.
-        let number: String = rest.chars().take_while(|c| digits(*c) || *c == '.').collect();
-        if number.contains('.') {
-            return number.parse::<f64>().ok().map(|v| v * sign);
-        }
-        let volts: String = rest.chars().take(2).collect();
-        let is_known =
-            matches!(&*volts, "05" | "06" | "08" | "09" | "10" | "12" | "15" | "18" | "24");
-        if is_known && !word[..at].contains(digits) {
-            return volts.parse::<f64>().ok().map(|v| v * sign);
-        }
-    }
-    // `-3.3`, `-5.0V`, `-3V3`.
-    for part in name.split(['-', '_', ' ']).skip(1) {
-        let part = part.trim_end_matches('V').replace('V', ".");
-        let number: String = part.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-        if number.contains('.')
-            && let Ok(volts) = number.parse::<f64>()
-            && (0.5..=30.0).contains(&volts)
-        {
-            return Some(volts);
-        }
-    }
-    // `XC6206P332` counts like the marking of a resistor.
-    if let Some(code) = word.strip_prefix("XC6206P").and_then(|rest| rest.get(..2)) {
-        return code.parse::<f64>().ok().map(|v| v / 10.0);
-    }
-    // `LV33`, `C33`, `-33GB`: the last two digits that stand alone behind the number of the type.
-    // Only voltages that are usual, as other digits mean anything.
-    let runs: Vec<&str> =
-        word.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty()).collect();
-    match runs.iter().skip(1).rfind(|run| run.len() == 2).copied()? {
-        "12" => Some(1.2),
-        "15" => Some(1.5),
-        "18" => Some(1.8),
-        "25" => Some(2.5),
-        "28" => Some(2.8),
-        "30" => Some(3.0),
-        "33" => Some(3.3),
-        "50" => Some(5.0),
-        _ => None,
-    }
+    ecad_roles::supply::volts_of_name(&name)
 }
 
 #[cfg(test)]

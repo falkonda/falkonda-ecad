@@ -116,7 +116,7 @@ fn title_of(value: &str) -> Option<String> {
         // "OUT6" and "CH1" are names of sockets, "PCM12" and "NEMA17" are parts.
         (plain && (w.len() == letters.len() || (w.len() == letters.len() + 1 && letters.len() <= 4))) || is_voltage(w) || is_in(&["I2C", "I2C1", "I2C2", "1WIRE"], w)
     };
-    // "10k NTC" and "0.2MPa SENSOR": how much comes first.
+    // "10k NTC" and "2.5A FUSE": how much comes first.
     let is_number = |w: &str| w.bytes().all(|b| b.is_ascii_digit());
     let words = words.into_iter().skip_while(|w| w.starts_with(|c: char| c.is_ascii_digit()) && !is_voltage(w) && !is_number(w));
     let mut words: Vec<&str> = words.enumerate().take_while(|(i, w)| is_word(w) || (*i == 0 && is_number(w))).map(|w| w.1).filter(|w| !is_in(&SORTS, w)).collect();

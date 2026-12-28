@@ -1819,6 +1819,8 @@ dependencies = [
 name = "ecad-renew"
 version = "0.1.1"
 dependencies = [
+ "aws-lc-rs",
+ "base64",
  "lzma-rust2",
  "serde_json",
  "sha2 0.10.9",
@@ -6336,6 +6338,7 @@ dependencies = [
  "dunce",
  "ecad-library",
  "ecad-models",
+ "ecad-renew",
  "ecad-sexpr",
  "ecad-solid",
  "rayon",

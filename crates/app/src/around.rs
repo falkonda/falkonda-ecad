@@ -247,6 +247,20 @@ impl App {
         if self.refuses() {
             return;
         }
+        // A click on a small chip often meets a pin or its name, and the chip is meant.
+        if self.chips().is_none()
+            && let Some(doc) = &self.doc
+            && doc.pages.is_some()
+        {
+            let whole = |t: &Target| match *t {
+                Target::Item(i) => doc.part_of(i).map(Target::Part),
+                other => Some(other),
+            };
+            if let Some(mut parts) = doc.selection.iter().map(whole).collect::<Option<Vec<_>>>() {
+                parts.dedup();
+                self.select(parts);
+            }
+        }
         if self.chips().is_none() {
             let text = "Select a chip to draw the parts it needs, or two chips to join them";
             return self.tell(text.to_owned(), false);
@@ -265,14 +279,18 @@ impl App {
             let mut added = ecad_helper::add(design, &chosen)?;
             added.parts.sort_by(|a, b| ecad_schematic::natural_order(a, b));
             let count = added.parts.len();
+            let runs = match ecad_helper::rail::words(&added.runs) {
+                words if words.is_empty() => words,
+                words => format!(". {words}"),
+            };
             let mut words = match count {
                 0 => String::new(),
-                1 => format!("Drew {}. Ctrl Z takes it back", added.parts[0]),
+                1 => format!("Drew {}{runs}. Ctrl Z takes it back", added.parts[0]),
                 2..=4 => {
                     let (last, first) = (&added.parts[count - 1], added.parts[..count - 1].join(", "));
-                    format!("Drew {first} and {last}. Ctrl Z takes them back")
+                    format!("Drew {first} and {last}{runs}. Ctrl Z takes them back")
                 }
-                _ => format!("Drew {count} parts. Ctrl Z takes them back"),
+                _ => format!("Drew {count} parts{runs}. Ctrl Z takes them back"),
             };
             if let Some((i, reason)) = added.left.first() {
                 let gap = if words.is_empty() { "" } else { ". " };
@@ -315,13 +333,19 @@ impl App {
         self.draw_with(move |design| {
             let page = design.sheets[pins[0].0].page;
             let fed = ecad_helper::feed::feed(design, &pins)?;
-            let words = match (&fed.part, fed.left) {
-                (Some(name), _) => format!("Drew {name}, where the power comes in. Ctrl Z takes it back"),
-                (None, Some(why)) => format!("Draw it yourself: {why}"),
-                (None, None) if fed.is_grounded => "Connected to ground. Ctrl Z takes it back".to_owned(),
-                (None, None) => "Draw it yourself".to_owned(),
-            };
-            let is_drawn = fed.part.is_some() || fed.is_grounded;
+            let mut said: Vec<String> = Vec::new();
+            match (&fed.part, fed.left) {
+                (Some(name), _) => said.push(format!("Drew {name}, where the power comes in")),
+                (None, Some(why)) => said.push(format!("Draw it yourself: {why}")),
+                (None, None) if fed.is_grounded => said.push("Connected to ground".to_owned()),
+                (None, None) if fed.runs.is_empty() && fed.notes.is_empty() => said.push("Draw it yourself".to_owned()),
+                (None, None) => {}
+            }
+            let is_drawn = fed.part.is_some() || fed.is_grounded || !fed.runs.is_empty();
+            said.extend(Some(ecad_helper::rail::words(&fed.runs)).filter(|w| !w.is_empty()));
+            said.extend(fed.notes.iter().take(1).cloned());
+            said.extend(is_drawn.then(|| "Ctrl Z takes it back".to_owned()));
+            let words = said.join(". ");
             let pages = if is_drawn { vec![page] } else { Vec::new() };
             Ok(Outcome { pages, words, parts: fed.part.into_iter().collect() })
         });

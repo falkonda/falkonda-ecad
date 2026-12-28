@@ -129,6 +129,24 @@ jobs:
           if ($LASTEXITCODE -or (Test-Path "$home_\before")) { echo "did not go back"; exit 1 }
           ecad help | Select-Object -First 1
           if ($LASTEXITCODE) { exit 1 }
+          # The same with signatures asked for: refused without one, taken with one. The key is thrown away with this computer.
+          ssh-keygen -q -t ed25519 -N "" -f key
+          $env:ECAD_RENEW_SIGNER = Get-Content key.pub
+          ecad upgrade
+          if (!$LASTEXITCODE) { echo "took one without a signature"; exit 1 }
+          $sum = (Get-FileHash Falkonda-Setup.exe).Hash.ToLower()
+          [IO.File]::WriteAllText("$pwd\signed.txt", "falkonda/falkonda-ecad 9.9.9`n$sum  Falkonda-Setup.exe`n")
+          ssh-keygen -Y sign -n falkonda-release -f key signed.txt
+          Stop-Process $server.Id
+          Remove-Item address.txt
+          Remove-Item "$home_\next" -Recurse -ErrorAction SilentlyContinue
+          $server = Start-Process .\pretend.exe "9.9.9 Falkonda-Setup.exe" -PassThru -RedirectStandardOutput address.txt
+          Wait-For "address" { (Get-Content address.txt -ErrorAction SilentlyContinue) }
+          $env:ECAD_RENEW_FROM = (Get-Content address.txt | Select-Object -First 1)
+          ecad upgrade
+          if ($LASTEXITCODE) { exit 1 }
+          Wait-For "the signed one is in place" { Is-Done "$home_\next\setup.log" }
+          Start-Sleep 2
           # From an open window: the installer waits for its end, and opens the design again.
           $board = (Get-Item blinker\blinker.kicad_pcb).FullName
           $old = Start-Process $program "`"$board`"" -PassThru

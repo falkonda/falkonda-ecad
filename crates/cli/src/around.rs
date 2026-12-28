@@ -48,6 +48,10 @@ pub fn run(top: &str, words: &[&str]) -> Outcome {
     let old = texts(&design);
     let added = ecad_helper::add(&mut design, &likely)?;
     println!("added {}", if added.parts.is_empty() { "nothing".to_owned() } else { added.parts.join(", ") });
+    let runs = ecad_helper::rail::words(&added.runs);
+    if !runs.is_empty() {
+        println!("{runs}");
+    }
     let mut told = BTreeSet::new();
     for (i, why) in &added.left {
         let a = &likely[*i];

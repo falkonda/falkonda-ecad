@@ -2,7 +2,9 @@
 #![cfg(unix)]
 
 use ecad_renew::{Memory, Place, Renewal, Source, Step, Version, Way, renew};
-use sha2::{Digest, Sha256};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+use base64::{Engine, prelude::BASE64_STANDARD};
+use sha2::{Digest, Sha256, Sha512};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -76,6 +78,7 @@ impl Server {
             repository: "us/app",
             file: ("app-linux", ".tar.xz"),
             key: None,
+            signers: &[],
         }
     }
 }
@@ -282,5 +285,81 @@ fn the_key_is_shown_only_where_it_is_needed() {
     assert_eq!(with, [false, true, false, true], "{all:?}");
     let source = Source { key: Some(|| None), ..source };
     assert!(renew(&source, &p, |_| {}).unwrap_err().to_string().contains("sign in"));
+    std::fs::remove_dir_all(&p.home).unwrap();
+}
+
+/// As OpenSSH writes a piece: its length first.
+fn string(bytes: &[u8]) -> Vec<u8> {
+    [&(bytes.len() as u32).to_be_bytes(), bytes].concat()
+}
+
+#[test]
+fn only_what_is_signed_is_fetched_where_that_is_asked_for() {
+    use ecad_renew::signed::{LIST, PURPOSE, SIGNATURE, list};
+    let (server, p) = (Server::new(), installed("signed"));
+    let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    let public = [string(b"ssh-ed25519"), string(key.public_key().as_ref())].concat();
+    let line = format!("ssh-ed25519 {} test", BASE64_STANDARD.encode(&public));
+    let signers: &'static [&'static str] = vec![&*line.leak()].leak();
+    let source = Source { signers, ..server.source() };
+    let file = new_version(&p, "0.2.0");
+    let publish = |version: &str, signed: Option<&str>| {
+        server.publish(version, &file, &file);
+        let Some(text) = signed else { return };
+        let about = [string(PURPOSE.as_bytes()), string(b""), string(b"sha512")].concat();
+        let sum = string(&Sha512::digest(text));
+        let signature = key.sign(&[b"SSHSIG", &about[..], &sum].concat());
+        let signature = string(&[string(b"ssh-ed25519"), string(signature.as_ref())].concat());
+        let all = [b"SSHSIG\0\0\0\x01", &string(&public)[..], &about, &signature].concat();
+        let all = BASE64_STANDARD.encode(all);
+        let signature = format!("-----BEGIN SSH SIGNATURE-----\n{all}\n-----END SSH SIGNATURE-----\n");
+        let mut pages = server.pages.lock().unwrap();
+        let about = pages.get_mut("/repos/us/app/releases/latest").unwrap();
+        let more = format!(r#""assets":[{{"name":"{LIST}","id":8}},{{"name":"{SIGNATURE}","id":9}},"#);
+        about.1 = String::from_utf8(about.1.clone()).unwrap().replace(r#""assets":["#, &more).into();
+        pages.insert("/repos/us/app/releases/assets/8".into(), (200, text.into()));
+        pages.insert("/repos/us/app/releases/assets/9".into(), (200, signature.into()));
+    };
+    let why = || {
+        server.asked.lock().unwrap().clear();
+        let why = renew(&source, &p, |_| {}).unwrap_err().to_string();
+        let asked = server.asked.lock().unwrap().clone();
+        assert!(!asked.iter().any(|a| a.contains("/assets/7")), "fetched all the same: {asked:?}");
+        assert_eq!(state(&p), both("0.1.0"));
+        why
+    };
+    let v = |text| Version::parse(text).unwrap();
+    let on_disk = p.home.join("app-linux.tar.xz");
+    std::fs::write(&on_disk, &file).unwrap();
+    let good = list("us/app", v("0.2.0"), &[&on_disk]).unwrap();
+
+    publish("0.2.0", None);
+    assert!(why().contains("0.2.0 is not signed"));
+    // An old release under a new number, with the signature it had.
+    publish("0.3.0", Some(&good));
+    assert!(why().contains("not for version 0.3.0"));
+    // A file that is not the signed one, though GitHub's checksum fits.
+    std::fs::write(&on_disk, "another").unwrap();
+    publish("0.2.0", Some(&list("us/app", v("0.2.0"), &[&on_disk]).unwrap()));
+    assert!(renew(&source, &p, |_| {}).unwrap_err().to_string().contains("thrown away"));
+    assert_eq!(state(&p), both("0.1.0"));
+    // The version that is here already needs none.
+    publish("0.1.0", None);
+    assert_eq!(renew(&source, &p, |_| {}).unwrap(), None);
+
+    publish("0.2.0", Some(&good));
+    assert_eq!(renew(&source, &p, |_| {}).unwrap(), Some(v("0.2.0")));
+    assert_eq!(state(&p), both("0.2.0"));
+    // Who asks for no signature takes a signed one as well: so the versions of before come along.
+    std::fs::remove_dir_all(&p.home).unwrap();
+    let p = installed("signed 2");
+    let file = new_version(&p, "0.2.0");
+    server.publish("0.2.0", &file, &file);
+    let mut pages = server.pages.lock().unwrap();
+    let about = pages.get_mut("/repos/us/app/releases/latest").unwrap();
+    let more = format!(r#""assets":[{{"name":"{LIST}","id":8}},{{"name":"{SIGNATURE}","id":9}},"#);
+    about.1 = String::from_utf8(about.1.clone()).unwrap().replace(r#""assets":["#, &more).into();
+    drop(pages);
+    assert_eq!(renew(&server.source(), &p, |_| {}).unwrap(), Some(v("0.2.0")));
     std::fs::remove_dir_all(&p.home).unwrap();
 }

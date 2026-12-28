@@ -9,6 +9,7 @@ pub const FALKONDA: Source = Source {
     repository: "falkonda/falkonda-ecad",
     file: if cfg!(windows) { ("Falkonda-Setup", ".exe") } else { ("ecad-linux", ".tar.xz") },
     key: None,
+    signers: crate::signed::SIGNERS,
 };
 
 /// Where the programs of this user keep their data on Linux.

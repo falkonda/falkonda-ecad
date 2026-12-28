@@ -341,6 +341,7 @@ impl Parts<'_> {
             BondKind::Filter => return Some(self.smooths(b)),
             BondKind::Protection => return self.protects(b, &place),
             BondKind::Series => ("It takes the echo of the signal, which works only where that starts", CLOSE),
+            BondKind::Entry => ("The power of that plug passes through it, so little of the board is on the way", CLOSE),
         };
         Some(self.close_or_not(b, &place, what, limit))
     }

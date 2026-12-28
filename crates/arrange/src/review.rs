@@ -152,6 +152,8 @@ fn limits(kind: BondKind) -> Option<(f64, f64)> {
         BondKind::Protection => (5.0, 20.0),
         // On boards of professionals 2 to 5.
         BondKind::Series => (5.5, 20.0),
+        // On boards of professionals mostly 3 to 11, as a large plug or fuse needs its room.
+        BondKind::Entry => (10.0, 35.0),
         // Works from anywhere on its supply.
         BondKind::Bulk => return None,
     })
@@ -170,6 +172,7 @@ fn purpose(kind: BondKind) -> &'static str {
         BondKind::Filter => "it keeps noise away from there",
         BondKind::Protection => "surges come in there",
         BondKind::Series => "it stops echoes only right at the pin that drives",
+        BondKind::Entry => "the power of that plug passes through it",
     }
 }
 

@@ -27,7 +27,7 @@ solder by hand. As a command: `ecad layouts my-board.kicad_sch`.
 
 The first layout is the best one. Others are called by what they are best at, such as "Smallest" or "Shortest tracks".
 Each has points out of 10. They tell how an experienced engineer would see the places of the
-parts: capacitors right at their chips, sockets at the edge, equal parts in rows. Below the layouts stands what keeps the
+parts: capacitors right at their chips, fuses behind their plugs, sockets at the edge, equal parts in rows. Below the layouts stands what keeps the
 chosen one from 10. Click a line to see the parts. Your own layout gets points too.
 
 As a command, for any board: `ecad judge board.kicad_pcb`.

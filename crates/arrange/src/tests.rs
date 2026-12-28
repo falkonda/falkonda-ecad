@@ -1418,7 +1418,7 @@ fn a_plus_at_a_test_point_of_the_same_battery_is_right() {
         r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 -5 0) (layer "F.SilkS")) (property "Value" "{value}" (at 0 0 0) (layer "F.Fab")) {pads})"#);
     let pad = |number: &str, x: f64, net: &str| format!(r#"(pad "{number}" smd circle (at {x} 0) (size 1.5 1.5) (layers "F.Cu") (net "{net}"))"#);
     let more = |net: &str| part("TP2", "TestPoint:TestPoint_Pad_D1.5mm", "TestPoint", "4 10", &pad("1", 0.0, net))
-        + &part("J3", "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "SOLAR 5V", "10 15", &(pad("1", -1.0, "SOLAR_IN") + &pad("2", 1.0, "GND")));
+        + &part("J3", "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "PANEL 6V", "10 15", &(pad("1", -1.0, "PANEL") + &pad("2", 1.0, "GND")));
     let strays = |net: &str| {
         let mut board = sockets(&more(net));
         with_texts(&mut board, &[("+", "5.5 10")]);
