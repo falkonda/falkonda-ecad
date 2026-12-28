@@ -7,7 +7,7 @@
 mod core;
 pub mod image;
 mod legs;
-mod memory;
+pub(crate) mod memory;
 mod ops;
 mod parts;
 mod space;
@@ -15,7 +15,7 @@ mod space;
 use self::core::{Code, Cpu};
 use crate::{Firmware, Message, Pin, Stop, Tones};
 pub use legs::{Pad, numbered, pad_of};
-use memory::Memory;
+pub(crate) use memory::Memory;
 pub use parts::air::Frame;
 use parts::sleep::Sleep;
 use parts::{HZ, Parts, QUARTZ, reset};
