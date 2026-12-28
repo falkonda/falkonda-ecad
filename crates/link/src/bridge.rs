@@ -2,6 +2,7 @@
 
 use crate::door::line;
 use crate::mcp::{Answer, Content, Tools, from_base64, serve, tool};
+use crate::window;
 use serde_json::{Value, json};
 use std::io::{BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -9,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const INSTRUCTIONS: &str = "Falkonda is a program for circuit boards and 3D parts. A person has a design \
-open in its window and watches while you work on it. Begin with `look`: it tells what is open, what \
+open in its window and watches while you work on it. If they want something new, begin with `new`, and write no \
+files for it elsewhere, as they want to watch it grow here. Else begin with `look`: it tells what is open, what \
 the person looks at and what they selected. Read `guide` once for each kind of design before the first \
 script. Work with `run` in small steps that each do one thing, as the person sees every step appear, and \
 say with `says` in a few plain words what it does. The person can look around, change things by hand, take \
@@ -20,12 +22,12 @@ your steps back or stop you at any time: `look` tells you what changed. Look at 
 const LARGEST: u64 = 64 << 20;
 const PATIENCE: Duration = Duration::from_secs(5);
 
-const NOBODY: &str = "no design is open to you in Falkonda\n  fix: ask the person to open their design in Falkonda \
-and to press the star at the top right there, then 'Let an AI in'. Then try again";
+const NOBODY: &str = "no design is open to you in Falkonda\n  fix: use `new` for something new, or `open` for a file. \
+If their design is open already, ask the person to press the star at the top right there, then 'Let an AI in'";
 
 /// A door as its file tells of it.
 #[derive(Clone, PartialEq, Debug)]
-struct Known {
+pub(crate) struct Known {
     file: PathBuf,
     port: u16,
     key: String,
@@ -33,6 +35,7 @@ struct Known {
     title: String,
     kinds: Vec<String>,
     files: Vec<PathBuf>,
+    opens: Vec<String>,
 }
 
 impl Known {
@@ -48,6 +51,7 @@ impl Known {
             proof: word("proof")?,
             title: word("title")?,
             kinds: words("kinds"),
+            opens: words("opens"),
             files: words("files").into_iter().map(PathBuf::from).collect(),
             file,
         })
@@ -102,10 +106,15 @@ fn doors(folder: &Path) -> Vec<Known> {
     all
 }
 
+/// Whether a window shows this file.
+pub(crate) fn is_shown(folder: &Path, file: &Path) -> bool {
+    doors(folder).iter().any(|d| d.files.iter().any(|f| f == file) && d.connect_test())
+}
+
 /// Whether a window lets an AI work on this file right now.
 pub fn is_open(folder: &Path, file: &Path) -> bool {
     let Ok(file) = dunce::canonicalize(file) else { return false };
-    doors(folder).iter().any(|d| d.files.contains(&file) && d.connect_test())
+    doors(folder).iter().any(|d| d.opens.is_empty() && d.files.contains(&file) && d.connect_test())
 }
 
 impl Known {
@@ -116,15 +125,62 @@ impl Known {
     }
 }
 
-struct Bridge {
+pub(crate) struct Bridge {
     folder: PathBuf,
     /// Only the design with this file.
     only: Option<PathBuf>,
     program: String,
     ways: Vec<(Known, Way)>,
+    starts: Option<Starts>,
+}
+
+/// How something new begins.
+pub struct Starts {
+    /// What there can be: "board" or "part".
+    pub kinds: &'static [&'static str],
+    /// Makes one with this kind and name, and gives its file.
+    pub make: fn(&str, &str) -> Result<PathBuf, String>,
 }
 
 impl Bridge {
+    pub(crate) fn new(folder: PathBuf, only: Option<PathBuf>, program: String) -> Bridge {
+        Bridge { folder, only, program, ways: Vec::new(), starts: None }
+    }
+
+    /// The doors of windows that can open this file.
+    pub(crate) fn houses(&self, file: &Path) -> Vec<Known> {
+        let end = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let mut all = self.open();
+        all.retain(|d| d.opens.contains(&end));
+        // The one that shows it already comes first.
+        all.sort_by_key(|d| !d.files.iter().any(|f| f == file));
+        all
+    }
+
+    /// Shows a file in a window, and says how to go on with it.
+    fn show(&mut self, file: &Path, words: &str) -> Answer {
+        window::show_to(&self.folder, file, window::program().as_deref(), true)?;
+        let file = dunce::canonicalize(file).map_err(|e| e.to_string())?;
+        let known = doors(&self.folder).into_iter().find(|d| d.opens.is_empty() && d.files.contains(&file));
+        let known = known.ok_or("it is open in Falkonda, but no AI may come in there\n  fix: ask the person to press the star at the top right and then 'Let an AI in'")?;
+        let kinds = known.kinds.join(" and ");
+        Ok(Content::Text(format!("{words} The person sees it in Falkonda now. It has: {kinds}. Use design=\"{}\" from here on", file.display())))
+    }
+
+    fn begin(&mut self, arguments: &Value) -> Answer {
+        let starts = self.starts.as_ref().ok_or("this program cannot begin anything new")?;
+        let kind = arguments["kind"].as_str().unwrap_or_default();
+        if !starts.kinds.contains(&kind) {
+            return Err(format!("kind has to be one of: {}", starts.kinds.join(", ")));
+        }
+        let name = arguments["name"].as_str().unwrap_or_default().trim();
+        if name.is_empty() || name.len() > 80 || name.starts_with('.') || name.contains(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c)) {
+            return Err("name has to be a short name that can also be one of a file".to_owned());
+        }
+        let file = (starts.make)(kind, name)?;
+        self.show(&file, &format!("Made '{name}' in {}.", file.display()))
+    }
+
     /// The doors to choose from, without those that nobody listens behind any more.
     fn open(&self) -> Vec<Known> {
         let mut all = doors(&self.folder);
@@ -145,6 +201,7 @@ impl Bridge {
 
     fn choose(&self, name: Option<&str>) -> Result<Known, String> {
         let mut all = self.open();
+        all.retain(|d| d.opens.is_empty());
         if let Some(name) = name {
             let matches = |d: &Known| d.title == name || d.files.iter().any(|f| f.ends_with(name));
             if !all.iter().any(matches) {
@@ -164,6 +221,10 @@ impl Bridge {
 
     fn pass(&mut self, tool: &str, arguments: &Value) -> Answer {
         let door = self.choose(arguments["design"].as_str())?;
+        self.pass_to(door, tool, arguments)
+    }
+
+    pub(crate) fn pass_to(&mut self, door: Known, tool: &str, arguments: &Value) -> Answer {
         let known = self.ways.iter().position(|(k, _)| k.file == door.file && k.port == door.port);
         if let Some(i) = known {
             if let Ok(answer) = self.ways[i].1.ask(tool, arguments) {
@@ -206,7 +267,7 @@ impl Tools for Bridge {
             "new": string("what replaces it"),
         }});
         let says = string("what this step does, in a few plain words for the person who watches, such as 'Move the USB plug to the edge'");
-        vec![
+        let mut all = vec![
             tool(
                 "look",
                 "What is open in the window, what the person looks at, what they selected, and what they changed or took back since your last step.",
@@ -244,10 +305,40 @@ impl Tools for Bridge {
                 json!(["on"]),
             ),
             tool("save", "Saves the design to its files. Only if the person asked for it.", json!({"design": design}), json!([])),
-        ]
+        ];
+        if let Some(starts) = &self.starts {
+            all.push(tool(
+                "new",
+                "Begins a new design and opens it in Falkonda, where the person watches it grow. Starts Falkonda if it is not open. A board begins with an empty schematic and an empty board.",
+                json!({
+                    "kind": {"type": "string", "enum": starts.kinds, "description": "board for a circuit with its board, part for a 3D part"},
+                    "name": string("what it is called, in a few plain words, such as 'Garden light'"),
+                }),
+                json!(["kind", "name"]),
+            ));
+            all.push(tool(
+                "open",
+                "Opens a design in Falkonda that is a file on this computer already, so that the person sees it and you can work on it.",
+                json!({"file": string("the whole path of the file")}),
+                json!(["file"]),
+            ));
+        }
+        // Programs ask the person less often about what changes nothing.
+        for t in &mut all {
+            let looks = ["look", "guide", "picture", "open"].contains(&t["name"].as_str().unwrap_or_default());
+            t["annotations"] = json!({"readOnlyHint": looks, "destructiveHint": false, "openWorldHint": false});
+        }
+        all
     }
 
     fn call(&mut self, tool: &str, arguments: &Value) -> Option<Answer> {
+        if self.starts.is_some() && tool == "new" {
+            return Some(self.begin(arguments));
+        }
+        if self.starts.is_some() && tool == "open" {
+            let file = PathBuf::from(arguments["file"].as_str().unwrap_or_default());
+            return Some(self.show(&file, "It is open."));
+        }
         let is_known = ["look", "guide", "run", "edit", "undo", "picture", "save"].contains(&tool);
         is_known.then(|| self.pass(tool, arguments))
     }
@@ -255,9 +346,11 @@ impl Tools for Bridge {
 
 /// Speaks with an AI program over standard input and output until it ends. `only` is a file of the
 /// design that it is to work on; without it, it may work on any that a person opens to it.
-pub fn run(folder: &Path, only: Option<&Path>) -> std::io::Result<()> {
+pub fn run(folder: &Path, only: Option<&Path>, starts: Option<Starts>) -> std::io::Result<()> {
     let only = only.map(dunce::canonicalize).transpose()?;
-    let mut bridge = Bridge { folder: folder.to_owned(), only, program: String::new(), ways: Vec::new() };
+    // Who is there for one design has nothing to do with others.
+    let starts = starts.filter(|_| only.is_none());
+    let mut bridge = Bridge { starts, ..Bridge::new(folder.to_owned(), only, String::new()) };
     serve(&mut bridge, std::io::stdin().lock(), std::io::stdout().lock())
 }
 
@@ -267,7 +360,6 @@ pub fn run_over(
     input: impl std::io::BufRead,
     output: impl Write,
 ) -> std::io::Result<()> {
-    let mut bridge =
-        Bridge { folder: folder.to_owned(), only: None, program: String::new(), ways: Vec::new() };
+    let mut bridge = Bridge::new(folder.to_owned(), None, String::new());
     serve(&mut bridge, input, output)
 }

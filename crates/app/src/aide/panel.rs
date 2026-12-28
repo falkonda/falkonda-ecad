@@ -85,6 +85,7 @@ impl App {
         names.dedup();
         let words = match (names.is_empty(), aide.stopped) {
             (true, true) => "Stopped. Nothing can be changed by an AI.".to_owned(),
+            (true, false) if aide.steps.last().is_some_and(|s| s.from == 0) => "Another program works on the files. Each time it writes them, you see it here.".to_owned(),
             (true, false) if !aide.steps.is_empty() => "The AI program has left. It can come back at any time.".to_owned(),
             (true, false) => "No AI program is here yet.".to_owned(),
             (false, true) => format!("{} is stopped and changes nothing.", names.join(" and ")),
@@ -122,7 +123,7 @@ impl App {
             pressed = Some(Pressed::Close);
         }
         rest.cut_top(GAP);
-        let now = if self.prefs.lets_ai_in { self.show_inside(rest) } else { self.show_closed(rest) };
+        let now = if self.lets_ai_in() || !self.aide.steps.is_empty() { self.show_inside(rest) } else { self.show_closed(rest) };
         if let Some(p) = pressed.or(now) {
             self.do_in_aide(p);
         }
@@ -151,14 +152,22 @@ impl App {
         let (state, rows) = (self.ai_state(), self.ai_rows());
         let asks = self.aide.asks().map(str::to_owned);
         let undecided = self.aide.undecided.and_then(|u| rows.iter().find(|r| r.id == u));
-        let (is_visited, now) = (self.aide.is_visited(), self.now);
+        let (is_visited, now, lets_in) = (self.aide.is_visited(), self.now, self.lets_ai_in());
         let App { ui, aide, .. } = self;
         let mut pressed = None;
         let mut rest = area;
 
         // Nobody has to be followed or stopped before somebody came.
         let is_used = is_visited || aide.stopped || !rows.is_empty();
-        let foot = if is_used { 4.0 * theme::BUTTON + 3.0 * GAP } else { theme::BUTTON + 2.0 * GAP };
+        // Who writes the files has no door here, so it can be followed but not stopped.
+        let has_door = lets_in && (is_visited || aide.stopped || aide.steps.iter().any(|s| s.from != 0));
+        let mut foot = GAP + if is_used { theme::BUTTON } else { 0.0 };
+        if has_door {
+            foot += 2.0 * (theme::BUTTON + GAP);
+        }
+        if lets_in {
+            foot += theme::BUTTON + GAP;
+        }
         let mut foot = rest.cut_bottom(foot + 2.0).inset(14.0, 0.0);
         let line = foot.cut_top(1.0);
         ui.fill(Area { x: area.x, w: area.w, ..line }, 0.0, theme::PANEL_EDGE);
@@ -167,6 +176,8 @@ impl App {
             if ui.check("follow the ai", foot.cut_top(theme::BUTTON), "Follow the AI", aide.follows) {
                 pressed = Some(Pressed::Follow);
             }
+        }
+        if has_door {
             let row = foot.cut_top(theme::BUTTON);
             if ui.check("ai asks first", row, "Wait for my OK after each step", aide.asks_first) {
                 pressed = Some(Pressed::AskFirst);
@@ -178,7 +189,7 @@ impl App {
                 pressed = Some(Pressed::Stop(!aide.stopped));
             }
         }
-        if ui.button("no ai", foot.cut_top(theme::BUTTON), "Let no AI in", false) {
+        if lets_in && ui.button("no ai", foot.cut_top(theme::BUTTON), "Let no AI in", false) {
             pressed = Some(Pressed::LetIn(false));
         }
 

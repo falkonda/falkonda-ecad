@@ -627,6 +627,8 @@ pub struct App {
     pub scripts: Scripts,
     /// AI programs that work on what is open.
     pub aide: Aide,
+    pub(crate) elsewhere: crate::elsewhere::Elsewhere,
+    pub(crate) house: crate::house::House,
     /// The start screen is seen, although something is open.
     pub(crate) at_start: bool,
     pub kept: Kept,
@@ -766,6 +768,8 @@ impl App {
             guide: Guide::default(),
             scripts: Scripts::default(),
             aide: Aide::default(),
+            elsewhere: Default::default(),
+            house: Default::default(),
             at_start: false,
             kept: Kept::default(),
             looking: Looking::No,
@@ -891,6 +895,7 @@ impl App {
             self.views.clear();
             self.other = None;
             self.aide.forget();
+            self.elsewhere = Default::default();
             self.behind = false;
             self.picked_offers.clear();
             self.forget_path(&doc.path);
@@ -1514,6 +1519,7 @@ impl App {
         self.look_at_carried();
         self.look_at_bringing();
         self.look_at_aide();
+        self.look_elsewhere();
     }
 
     fn take(&mut self, e: Event) {

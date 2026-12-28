@@ -15,26 +15,48 @@ pub struct Program {
     /// It has to be started again to know us.
     pub restarts: bool,
     how: How,
-    /// Where it lists its servers.
-    list: PathBuf,
+    /// Where it lists its servers. Several where it cannot be told which one it reads.
+    lists: Vec<PathBuf>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum How {
     /// Its own command adds us. The words before ours, and those that take us away.
     Command { program: PathBuf, add: &'static [&'static str], remove: &'static [&'static str] },
-    /// We write ourselves into its list, which is JSON.
+    /// We write ourselves into its list, which is JSON or TOML.
     List,
 }
 
 /// The programs that are installed. `home` is the folder of the person.
 pub fn found(home: &Path) -> Vec<Program> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
-    found_in(home, &path, roaming.as_deref())
+    let folder = |name| std::env::var_os(name).map(PathBuf::from);
+    found_in(home, &path, folder("APPDATA").as_deref(), folder("LOCALAPPDATA").as_deref())
 }
 
-fn found_in(home: &Path, path: &OsString, roaming: Option<&Path>) -> Vec<Program> {
+/// Where Claude Desktop may keep its list on Windows. As a package, which is how it is installed now,
+/// it does not read the folder that everybody names, and the place has changed between versions.
+fn desktop_folders(roaming: Option<&Path>, local: Option<&Path>) -> Vec<PathBuf> {
+    let is_claude = |f: &PathBuf| {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        name.starts_with("claude_") || name.starts_with("anthropicpbc.claude_")
+    };
+    let inside = |folder: PathBuf| {
+        let all = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
+        let mut all: Vec<PathBuf> = all.filter(is_claude).collect();
+        all.sort();
+        all
+    };
+    let mut all: Vec<PathBuf> = roaming.map(|r| r.join("Claude")).into_iter().collect();
+    if let Some(local) = local {
+        all.extend(inside(local.join("Packages")).into_iter().map(|p| p.join("LocalCache/Roaming/Claude")));
+        all.extend(inside(local.join("Claude-Data")));
+    }
+    all.retain(|f| f.is_dir());
+    all
+}
+
+fn found_in(home: &Path, path: &OsString, roaming: Option<&Path>, local: Option<&Path>) -> Vec<Program> {
     // A window that was started from a menu often knows fewer folders than a terminal.
     let usual = [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin"];
     let mut folders: Vec<PathBuf> = std::env::split_paths(path).collect();
@@ -48,20 +70,23 @@ fn found_in(home: &Path, path: &OsString, roaming: Option<&Path>) -> Vec<Program
     };
     let own = |name, program: &str, add, remove, list: &str| {
         let program = command(program)?;
-        Some(Program { name, restarts: true, how: How::Command { program, add, remove }, list: home.join(list) })
+        Some(Program { name, restarts: true, how: How::Command { program, add, remove }, lists: vec![home.join(list)] })
     };
     let desktop = if cfg!(windows) {
-        roaming.map(|r| r.join("Claude"))
+        desktop_folders(roaming, local)
     } else if cfg!(target_os = "macos") {
-        Some(home.join("Library/Application Support/Claude"))
+        vec![home.join("Library/Application Support/Claude")]
     } else {
-        Some(home.join(".config/Claude"))
+        vec![home.join(".config/Claude")]
     };
-    let listed = |name, folder: Option<PathBuf>, file: &str| {
-        let folder = folder.filter(|f| f.is_dir())?;
-        Some(Program { name, restarts: true, how: How::List, list: folder.join(file) })
+    let listed = |name, folders: Vec<PathBuf>, file: &str| {
+        let lists: Vec<PathBuf> = folders.into_iter().filter(|f| f.is_dir()).map(|f| f.join(file)).collect();
+        (!lists.is_empty()).then_some(Program { name, restarts: true, how: How::List, lists })
     };
     [
+        listed("Claude Desktop", desktop, "claude_desktop_config.json"),
+        // Both read the same list. The app alone brings no command.
+        listed("ChatGPT and Codex", vec![home.join(".codex")], "config.toml"),
         own(
             "Claude Code",
             "claude",
@@ -69,8 +94,6 @@ fn found_in(home: &Path, path: &OsString, roaming: Option<&Path>) -> Vec<Program
             &["mcp", "remove", "--scope", "user", NAME],
             ".claude.json",
         ),
-        listed("Claude Desktop", desktop, "claude_desktop_config.json"),
-        own("Codex", "codex", &["mcp", "add", NAME, "--"], &["mcp", "remove", NAME], ".codex/config.toml"),
         own(
             "Gemini CLI",
             "gemini",
@@ -78,7 +101,7 @@ fn found_in(home: &Path, path: &OsString, roaming: Option<&Path>) -> Vec<Program
             &["mcp", "remove", "--scope", "user", NAME],
             ".gemini/settings.json",
         ),
-        listed("Cursor", Some(home.join(".cursor")), "mcp.json"),
+        listed("Cursor", vec![home.join(".cursor")], "mcp.json"),
     ]
     .into_iter()
     .flatten()
@@ -91,6 +114,7 @@ pub fn known_as(name: &str) -> &str {
         ("claude-code", "Claude Code"),
         ("claude-ai", "Claude Desktop"),
         ("codex", "Codex"),
+        ("chatgpt", "ChatGPT"),
         ("gemini-cli", "Gemini CLI"),
         ("cursor", "Cursor"),
     ];
@@ -114,14 +138,7 @@ type Trouble = String;
 impl Program {
     /// Whether it lists us, started as `server`.
     pub fn knows(&self, server: &[String]) -> bool {
-        let text = std::fs::read_to_string(&self.list).unwrap_or_default();
-        if self.list.extension().is_some_and(|e| e == "toml") {
-            return toml_entry(&text).is_some_and(|e| server.first().is_some_and(|c| e.contains(&quoted(c))));
-        }
-        let list: Value = serde_json::from_str(&text).unwrap_or_default();
-        let ours = &list["mcpServers"][NAME];
-        let wanted = entry(server);
-        ours["command"] == wanted["command"] && ours["args"] == wanted["args"]
+        self.lists.iter().all(|l| is_in(l, server))
     }
 
     /// Makes it know us, started as `server`. May take some seconds.
@@ -130,7 +147,11 @@ impl Program {
             return Ok(());
         }
         match &self.how {
-            How::List => write_entry(&self.list, server)?,
+            How::List => {
+                for list in self.lists.iter().filter(|l| !is_in(l, server)) {
+                    write_entry(list, server)?;
+                }
+            }
             How::Command { program, add, remove } => {
                 // It refuses a name that it has already, such as that of an older place of ours.
                 let _ = run(program, remove, &[]);
@@ -142,6 +163,18 @@ impl Program {
             false => Err(format!("{} did not keep it", self.name)),
         }
     }
+}
+
+/// Whether a list has us in it, started as `server`.
+fn is_in(list: &Path, server: &[String]) -> bool {
+    let text = std::fs::read_to_string(list).unwrap_or_default();
+    if list.extension().is_some_and(|e| e == "toml") {
+        return toml_entry(&text).is_some_and(|e| server.first().is_some_and(|c| e.contains(&quoted(c))));
+    }
+    let list: Value = serde_json::from_str(&text).unwrap_or_default();
+    let ours = &list["mcpServers"][NAME];
+    let wanted = entry(server);
+    ours["command"] == wanted["command"] && ours["args"] == wanted["args"]
 }
 
 fn quoted(word: &str) -> String {
@@ -188,7 +221,9 @@ fn write_entry(list: &Path, server: &[String]) -> Result<(), Trouble> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("its list cannot be read: {e}")),
     };
-    let new = with_entry(&old, server).ok_or("its list has a form that we don't know, so nothing was changed")?;
+    let is_toml = list.extension().is_some_and(|e| e == "toml");
+    let new = if is_toml { with_toml_entry(&old, server) } else { with_entry(&old, server) };
+    let new = new.ok_or("its list has a form that we don't know, so nothing was changed")?;
     // A link stays a link.
     let list = dunce::canonicalize(list).unwrap_or_else(|_| list.to_owned());
     let beside = list.with_extension(format!("{}.new", std::process::id()));
@@ -203,6 +238,34 @@ fn write_entry(list: &Path, server: &[String]) -> Result<(), Trouble> {
         let _ = std::fs::remove_file(&beside);
         format!("its list cannot be written: {e}")
     })
+}
+
+/// The same in a list of Codex. Ours stands at the end, as a table of its own may stand anywhere.
+fn with_toml_entry(old: &str, server: &[String]) -> Option<String> {
+    let head = format!("mcp_servers.{NAME}");
+    let ours = |l: &str| {
+        let l = l.split('#').next().unwrap_or_default().trim();
+        let name = l.strip_prefix('[')?.strip_suffix(']')?.replace([' ', '"', '\''], "");
+        Some(name == head || name.starts_with(&format!("{head}.")))
+    };
+    let mut is_ours = false;
+    let mut new = String::new();
+    for line in old.split_inclusive('\n') {
+        is_ours = ours(line).unwrap_or(is_ours && !line.trim_start().starts_with('['));
+        if !is_ours {
+            new += line;
+        }
+    }
+    // Written in one line somewhere, which is not worth to be understood.
+    if new.lines().any(|l| l.trim_start().starts_with("mcp_servers") && l.contains('=')) {
+        return None;
+    }
+    let (command, args) = server.split_first()?;
+    let args: Vec<String> = args.iter().map(|a| quoted(a)).collect();
+    if !new.is_empty() {
+        new = format!("{}\n\n", new.trim_end());
+    }
+    Some(format!("{new}[{head}]\ncommand = {}\nargs = [{}]\n", quoted(command), args.join(", ")))
 }
 
 fn with_entry(old: &str, server: &[String]) -> Option<String> {
@@ -277,7 +340,7 @@ mod tests {
     fn programs_with_a_list_get_to_know_us() {
         let home = std::env::temp_dir().join(format!("ecad-programs-{}", std::process::id()));
         std::fs::create_dir_all(home.join(".cursor")).unwrap();
-        let all = found_in(&home, &OsString::new(), None);
+        let all = found_in(&home, &OsString::new(), None, None);
         let cursor = all.iter().find(|p| p.name == "Cursor").unwrap();
         assert!(!cursor.knows(&server()));
         cursor.connect(&server()).unwrap();
@@ -301,7 +364,7 @@ mod tests {
         );
         std::fs::write(bin.join("claude"), script).unwrap();
         std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        let all = found_in(&home, &OsString::new(), None);
+        let all = found_in(&home, &OsString::new(), None, None);
         let claude = all.iter().find(|p| p.name == "Claude Code").unwrap();
         claude.connect(&["/opt/ecad".to_owned(), "serve".to_owned()]).unwrap();
         let asked = std::fs::read_to_string(home.join("asked")).unwrap();
@@ -314,5 +377,37 @@ mod tests {
         let text = "[mcp_servers.a]\ncommand = \"/x\"\n[mcp_servers.falkonda]\ncommand = 'C:\\F\\ecad.exe'\nargs = [\"serve\"]\n[b]\n";
         assert!(toml_entry(text).unwrap().contains(&quoted("C:\\F\\ecad.exe")));
         assert_eq!(toml_entry("[mcp_servers.a]\n"), None);
+    }
+
+    #[test]
+    fn a_list_of_codex_keeps_all_that_is_in_it() {
+        let ours = "[mcp_servers.falkonda]\ncommand = \"/opt/a \\\"b\\\"/ecad\"\nargs = [\"serve\"]\n";
+        assert_eq!(with_toml_entry("", &server()).unwrap(), ours);
+        let old = "model = \"x\" # mine\n\n[mcp_servers.falkonda]\ncommand = '/old'\n[mcp_servers.falkonda.env]\nA = \"1\"\n\n[mcp_servers.b]\ncommand = \"y\"\n";
+        let new = with_toml_entry(old, &server()).unwrap();
+        assert_eq!(new, format!("model = \"x\" # mine\n\n[mcp_servers.b]\ncommand = \"y\"\n\n{ours}"));
+        assert_eq!(with_toml_entry(&new, &server()).unwrap(), new);
+        assert_eq!(with_toml_entry("mcp_servers = { a = 1 }\n", &server()), None);
+    }
+
+    #[test]
+    fn claude_desktop_is_told_wherever_it_may_look() {
+        let base = std::env::temp_dir().join(format!("ecad-desktop-{}", std::process::id()));
+        let (roaming, local) = (base.join("Roaming"), base.join("Local"));
+        let package = local.join("Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude");
+        let newer = local.join("Claude-Data/AnthropicPBC.Claude_fnn82j28hfe8t");
+        for f in [&package, &newer, &local.join("Packages/Other_1/LocalCache/Roaming/Claude")] {
+            std::fs::create_dir_all(f).unwrap();
+        }
+        // The folder that everybody names is not there, so it is not made either.
+        let folders = desktop_folders(Some(&roaming), Some(&local));
+        assert_eq!(folders, [package, newer]);
+        let lists: Vec<PathBuf> = folders.iter().map(|f| f.join("claude_desktop_config.json")).collect();
+        let p = Program { name: "Claude Desktop", restarts: true, how: How::List, lists: lists.clone() };
+        write_entry(&lists[0], &server()).unwrap();
+        assert!(!p.knows(&server()));
+        p.connect(&server()).unwrap();
+        assert!(p.knows(&server()) && lists.iter().all(|l| l.is_file()));
+        std::fs::remove_dir_all(base).unwrap();
     }
 }

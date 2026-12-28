@@ -93,6 +93,11 @@ impl Versions {
         done[at..].iter().filter(|m| !own.contains(m)).count()
     }
 
+    /// The present state is what the files say.
+    pub fn is_in_files(&mut self) {
+        self.saved = Saved::At(self.now);
+    }
+
     pub fn now(&self) -> usize {
         self.now
     }

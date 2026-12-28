@@ -34,6 +34,8 @@ pub struct Design {
     pub kinds: Vec<String>,
     /// All its files, so that it is found by any of them.
     pub files: Vec<PathBuf>,
+    /// Only for the door of a window itself, see [`crate::window`]: the endings of files that it opens.
+    pub opens: Vec<String>,
 }
 
 /// Something that comes through the door.
@@ -193,6 +195,7 @@ impl Door {
             "title": self.design.title,
             "kinds": self.design.kinds,
             "files": files,
+            "opens": self.design.opens,
         });
         let new = self.file.with_extension("new");
         let _ = std::fs::remove_file(&new);

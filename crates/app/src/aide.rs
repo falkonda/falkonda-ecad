@@ -81,6 +81,13 @@ pub(crate) struct Step {
     is_told: bool,
 }
 
+/// What another program did, by writing the files.
+pub(crate) struct Outside {
+    pub on_page: bool,
+    pub says: String,
+    pub nodes: Vec<(usize, Vec<NodeId>)>,
+}
+
 /// How a step stands now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Stands {
@@ -149,6 +156,8 @@ pub struct Aide {
     pub(crate) open: bool,
     /// Where doors are listed. Without it nobody can come in.
     pub folder: Option<PathBuf>,
+    /// An AI began this design or had it opened, so it may knock here. Only for this one design.
+    pub(crate) invited: bool,
     /// How an AI program starts us: a program and its words.
     pub server: Vec<String>,
     /// The folder of the person, in which AI programs keep what they know.
@@ -329,6 +338,7 @@ impl Aide {
         (self.lit, self.stopped) = (None, false);
         self.steps.clear();
         self.allowed.clear();
+        self.invited = false;
         for g in &mut self.guests {
             (g.leave, g.last, g.seen) = (Leave::Open, None, [None; 2]);
         }
@@ -402,6 +412,11 @@ impl App {
         }
     }
 
+    /// Whether AI programs may ask to work on the design that is open.
+    pub(crate) fn lets_ai_in(&self) -> bool {
+        self.prefs.lets_ai_in || self.aide.invited
+    }
+
     /// Opens the door for AI programs, or closes it. It stays so for the next designs.
     pub fn let_ai_in(&mut self, is_in: bool) {
         self.set_prefs(Prefs { lets_ai_in: is_in, ..self.prefs.clone() });
@@ -413,11 +428,11 @@ impl App {
     }
 
     /// One half of the project.
-    fn half(&self, on_page: bool) -> Option<&Document> {
+    pub(crate) fn half(&self, on_page: bool) -> Option<&Document> {
         self.halves().find(|d| d.is_schematic() == on_page)
     }
 
-    fn half_mut(&mut self, on_page: bool) -> Option<&mut Document> {
+    pub(crate) fn half_mut(&mut self, on_page: bool) -> Option<&mut Document> {
         let other = self.other.as_mut().map(|o| &mut o.doc);
         self.doc.iter_mut().chain(other).find(|d| d.is_schematic() == on_page)
     }
@@ -432,7 +447,7 @@ impl App {
 
     /// Opens, closes and names the door as it should be now.
     fn look_at_door(&mut self) {
-        let wanted = self.prefs.lets_ai_in && self.aide.folder.is_some();
+        let wanted = self.lets_ai_in() && self.aide.folder.is_some();
         let Some(doc) = self.doc.as_ref().filter(|_| wanted) else {
             if self.aide.door.take().is_some() {
                 self.aide.guests.clear();
@@ -446,19 +461,12 @@ impl App {
             return;
         }
         let kinds = [(is_for.1, "schematic"), (is_for.2, "board")];
-        let mut files: Vec<PathBuf> = Vec::new();
-        for d in self.halves() {
-            files.push(d.path.clone());
-            files.extend(d.pages.iter().flat_map(|p| &p.design.pages).map(|p| p.0.clone()));
-        }
-        files.push(doc.path.with_extension("kicad_pro"));
-        let files = files.iter().filter_map(|f| dunce::canonicalize(f).ok());
-        let mut behind = Behind {
+        let behind = Behind {
             title: doc.name(),
             kinds: kinds.iter().filter(|k| k.0).map(|k| k.1.to_owned()).collect(),
-            files: files.collect(),
+            files: self.files_behind(),
+            opens: Vec::new(),
         };
-        behind.files.dedup();
         let folder = self.aide.folder.clone().unwrap_or_default();
         let done = match &mut self.aide.door {
             Some(door) => door.is_for(behind),
@@ -855,6 +863,24 @@ impl App {
         }
         let news = self.news_for(from);
         says(format!("{text}{news}"))
+    }
+
+    /// Puts what another program did among the steps.
+    pub(crate) fn list_outside(&mut self, Outside { on_page, says, nodes }: Outside) {
+        let says = plain(&says);
+        let what = self.words_for(on_page, &nodes);
+        let Some(mark) = self.half(on_page).and_then(|d| d.versions.mark()) else { return };
+        self.aide.count += 1;
+        let id = self.aide.count;
+        if !self.aide.open {
+            self.tell(format!("{says}: {what}"), false);
+        }
+        self.aide.steps.push(Step { id, from: 0, says, on_page, mark, nodes, what, is_told: true });
+        self.aide.is_longer = true;
+        self.light_up(id);
+        if self.aide.follows {
+            self.go_to_step(id);
+        }
     }
 
     /// What a step touched, in a few words.

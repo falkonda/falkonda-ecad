@@ -17,7 +17,7 @@ fn folder(test: &str) -> PathBuf {
 }
 
 fn door(folder: &std::path::Path, title: &str) -> Door {
-    let design = Design { title: title.to_owned(), kinds: vec!["board".to_owned()], files: Vec::new() };
+    let design = Design { title: title.to_owned(), kinds: vec!["board".to_owned()], files: Vec::new(), opens: Vec::new() };
     Door::open(folder, design, Arc::new(|| {})).unwrap()
 }
 

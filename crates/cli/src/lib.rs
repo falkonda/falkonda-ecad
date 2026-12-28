@@ -446,6 +446,8 @@ ecad: tools for KiCad boards and schematics
   ecad script --guide [--sheets]
                             how to write scripts for boards or schematics, also for a
                             language model
+  ecad show FILE                show a schematic or a board in the window of Falkonda, which then
+                            goes along with each change that a command writes to the file
   ecad serve [FILE]             a server through which a language model works on a board or a
                             schematic (MCP). Without a file, or with one that is open in a window
                             that lets an AI in, it works there and you see each step
@@ -555,6 +557,7 @@ pub fn run() -> ExitCode {
         ["block", words @ ..] => block::run(words),
         ["mistakes", schematic] => mistakes::run(schematic),
         ["trace", schematic, net, page] => trace::run(schematic, net, page),
+        ["show", file] => serve::show(file),
         ["serve"] => serve::run_in_window(),
         ["serve", file] => serve::run(file),
         ["draw", board, picture, options @ ..] => draw::run(board, picture, options),

@@ -17,6 +17,8 @@ mod clip;
 mod colors;
 mod draw_part;
 mod drawing;
+mod elsewhere;
+mod house;
 mod earlier;
 mod fanout;
 mod filling;

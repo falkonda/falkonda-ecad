@@ -26,7 +26,7 @@ const WIDTH: u32 = 1400;
 pub fn run(file: &str) -> Outcome {
     let file = Path::new(file);
     if let Some(folder) = ecad_link::folder().filter(|f| bridge::is_open(f, file)) {
-        bridge::run(&folder, Some(file))?;
+        bridge::run(&folder, Some(file), None)?;
         return Ok(ExitCode::SUCCESS);
     }
     let mut server = Server::open(file)?;
@@ -37,7 +37,21 @@ pub fn run(file: &str) -> Outcome {
 /// `ecad serve`: works on what is open in a window that lets an AI in.
 pub fn run_in_window() -> Outcome {
     let folder = ecad_link::folder().ok_or("there is no home folder")?;
-    bridge::run(&folder, None)?;
+    bridge::run(&folder, None, Some(bridge::Starts { kinds: &["board"], make: begin }))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// A new project where the window puts its own.
+pub fn begin(_kind: &str, name: &str) -> Result<PathBuf, String> {
+    let folder = ecad_finish::home().ok_or("there is no home folder")?;
+    ecad_finish::create(&folder.join(name))
+}
+
+/// `ecad show FILE`
+pub fn show(file: &str) -> Outcome {
+    let folder = ecad_link::folder().ok_or("there is no home folder")?;
+    ecad_link::window::show(&folder, Path::new(file))?;
+    println!("{file} is in the window. It shows each change that is written to the file");
     Ok(ExitCode::SUCCESS)
 }
 

@@ -12,6 +12,8 @@ pub mod bridge;
 pub mod door;
 pub mod mcp;
 pub mod programs;
+pub mod said;
+pub mod window;
 
 use std::path::PathBuf;
 
