@@ -338,7 +338,9 @@ impl App {
         let (send, asked) = channel();
         let wake = self.wake.clone();
         std::thread::spawn(move || {
-            let mini = Mini::of(&path);
+            // Any file can be on the start screen.
+            let read = std::panic::AssertUnwindSafe(|| Mini::of(&path));
+            let mini = std::panic::catch_unwind(read).unwrap_or(Seen::Unreadable);
             if send.send((path, mini)).is_ok() {
                 wake();
             }

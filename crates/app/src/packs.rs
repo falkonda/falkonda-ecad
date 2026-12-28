@@ -35,6 +35,8 @@ enum News {
     /// All of the pack at this address is here, or why not.
     Loaded(String, Result<(), String>),
     Shared(Result<Shared, String>),
+    /// Some work ended without an answer. It could have been any.
+    Lost,
 }
 
 struct Row {
@@ -477,7 +479,9 @@ impl App {
         let Some(packs) = &self.packs else { return };
         let (send, wake) = (packs.send.clone(), self.wake.clone());
         self.compute.pool.spawn(move || {
-            if send.send(work()).is_ok() {
+            // This page holds an end of the channel itself, so it would not notice.
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            if send.send(done.unwrap_or(News::Lost)).is_ok() {
                 wake();
             }
         });
@@ -530,6 +534,16 @@ impl App {
                     if row.why.is_none() {
                         let name = &row.added.pack.about.name;
                         said = Some(format!("{name} works without a network now"));
+                    }
+                }
+                News::Lost => {
+                    let fault = || format!("This stopped: {}", crate::parts::FAULT);
+                    packs.own.get_or_insert_with(|| Err(fault()));
+                    for row in packs.rows.iter_mut().filter(|r| r.is_loading) {
+                        (row.is_loading, row.why) = (false, Some(fault()));
+                    }
+                    if let Some(s) = packs.sharing.as_mut().filter(|s| s.is_busy) {
+                        (s.is_busy, s.why) = (false, Some(fault()));
                     }
                 }
                 News::Shared(result) => {

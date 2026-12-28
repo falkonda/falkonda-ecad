@@ -300,11 +300,26 @@ impl Slot {
 
     /// Gives `true` when it has just come.
     fn arrive(&mut self) -> bool {
-        let Some(shelf) = self.coming.as_ref().and_then(|c| c.try_recv().ok()) else {
-            return false;
+        let shelf = match self.coming.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => return false,
+            Some(Ok(shelf)) => shelf,
+            Some(Err(TryRecvError::Disconnected)) => Shelf::unread(),
         };
         (self.ready, self.coming) = (Some(Arc::new(shelf)), None);
         true
+    }
+}
+
+/// What a person reads where an answer is missing because of a mistake in this program.
+pub(crate) const FAULT: &str = "this program has a fault there";
+
+/// What has come from work in the background: `None` while it goes on, `Some(None)` if it ended
+/// without an answer.
+pub(crate) fn answered<T>(from: &Receiver<T>) -> Option<Option<T>> {
+    match from.try_recv() {
+        Ok(answer) => Some(Some(answer)),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(None),
     }
 }
 
@@ -423,8 +438,9 @@ impl Chooser {
         wake: &Wake,
     ) {
         if let Some((at, answer)) = &self.asked
-            && let Ok(sample) = answer.try_recv()
+            && let Some(sample) = answered(answer)
         {
+            let sample = sample.unwrap_or_else(|| Err(FAULT.to_owned()));
             self.pictured = Some((*at, sample.map(Arc::new)));
             self.asked = None;
             self.fresh = true;

@@ -43,16 +43,38 @@ pub fn cores() -> usize {
 }
 
 /// What work runs on. Everything in `pool.install` or `pool.spawn` keeps to the chosen cores.
+///
+/// A fault in work given to `pool.spawn` ends that work only, not the program. Whoever waits for its
+/// answer finds the other end of the channel gone, and has to take that for an answer.
 #[derive(Clone, Debug)]
 pub struct Compute {
     pub pool: Arc<ThreadPool>,
+    faults: Arc<AtomicU32>,
 }
 
 impl Compute {
     pub fn new(choice: Choice) -> Compute {
-        let name = |i| format!("work {i}");
-        let pool = ThreadPoolBuilder::new().num_threads(choice.cores_here()).thread_name(name);
-        Compute { pool: Arc::new(pool.build().expect("threads can be started")) }
+        Compute::watched(choice, || {})
+    }
+
+    /// Calls `wake` when work has ended with a fault.
+    pub fn watched(choice: Choice, wake: impl Fn() + Send + Sync + 'static) -> Compute {
+        let faults = Arc::new(AtomicU32::new(0));
+        let count = faults.clone();
+        let pool = ThreadPoolBuilder::new()
+            .num_threads(choice.cores_here())
+            .thread_name(|i| format!("work {i}"))
+            // Without one, rayon ends the whole program.
+            .panic_handler(move |_| {
+                count.fetch_add(1, Relaxed);
+                wake();
+            });
+        Compute { pool: Arc::new(pool.build().expect("threads can be started")), faults }
+    }
+
+    /// How many times work has ended with a fault since this was asked last.
+    pub fn take_faults(&self) -> u32 {
+        self.faults.swap(0, Relaxed)
     }
 }
 
@@ -239,6 +261,21 @@ mod tests {
         // Settings may come from a larger computer.
         assert_eq!([1, 6, 8].map(|all| six.cores_of(all)), [1, 6, 6]);
         assert_eq!(Compute::new(six).pool.current_num_threads(), six.cores_here());
+    }
+
+    #[test]
+    fn a_fault_ends_the_work_and_not_the_program() {
+        let (woken, wakes) = std::sync::mpsc::channel();
+        let compute = Compute::watched(Choice::default(), move || woken.send(()).unwrap_or(()));
+        let (send, answer) = std::sync::mpsc::channel::<()>();
+        compute.pool.spawn(move || {
+            let _send = send;
+            panic!("on purpose, for this test");
+        });
+        assert!(answer.recv().is_err(), "nobody waits for ever");
+        wakes.recv().unwrap();
+        assert_eq!([compute.take_faults(), compute.take_faults()], [1, 0]);
+        assert_eq!(compute.pool.install(|| 6 * 7), 42, "it goes on working");
     }
 
     #[test]
