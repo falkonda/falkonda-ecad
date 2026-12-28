@@ -184,6 +184,7 @@ fn rules_beside(board: &Board) -> Beside {
     Beside {
         settings: Some(ecad_finish::sizes_beside(board).into()),
         rules: Some(rules.unwrap_or_default().into()),
+        is_set: false,
     }
 }
 

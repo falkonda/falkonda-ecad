@@ -65,12 +65,12 @@ fn shrink_to(settings: &mut Value, (track, via, hole): (f64, f64, f64)) {
     }
 }
 /// Sizes from usual to fine: tracks with their gaps, vias, and their holes. What a chip needs decides which.
-const STEPS: [(f64, f64, f64); 5] = [FINE, (0.1, 0.45, 0.2), (0.1, 0.4, 0.2), (0.1, 0.35, 0.15), (0.09, 0.35, 0.15)];
+pub(crate) const STEPS: [(f64, f64, f64); 5] = [FINE, (0.1, 0.45, 0.2), (0.1, 0.4, 0.2), (0.1, 0.35, 0.15), (0.09, 0.35, 0.15)];
 /// What KiCad gives a project where nobody chose anything: track, gap, via, hole.
 const UNTOUCHED: [f64; 4] = [0.2, 0.2, 0.6, 0.3];
 
 /// Whether vias fit between the pins of a field, and a track between those vias.
-fn fits(pitch: f64, pad: f64, (track, via, _): (f64, f64, f64), gap: f64) -> bool {
+pub(crate) fn fits(pitch: f64, pad: f64, (track, via, _): (f64, f64, f64), gap: f64) -> bool {
     (pitch * SQRT_2 - pad - via) / 2.0 >= gap - 1e-6 && pitch - via >= track + 2.0 * gap - 1e-6
 }
 
@@ -142,6 +142,16 @@ pub fn keep_sizes(board: &Board, path: &Path) -> io::Result<()> {
             }
         }
     };
+    // All that a person set counts as a whole.
+    if board.beside.is_set {
+        if ours["net_settings"].is_object() {
+            new["net_settings"] = ours["net_settings"].clone();
+        }
+        let from = &ours["board"]["design_settings"]["rules"];
+        if from.is_object() {
+            copy(&mut new["board"]["design_settings"]["rules"], from, &crate::sizes::limit_keys());
+        }
+    }
     let is_default = |c: &&Value| c["name"] == "Default";
     let classes = ours["net_settings"]["classes"].as_array();
     if let Some(from) = classes.and_then(|c| c.iter().find(is_default)) {

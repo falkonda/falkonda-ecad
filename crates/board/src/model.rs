@@ -86,6 +86,8 @@ pub struct Board {
     pub(crate) names: Names,
     pub(crate) history: History,
     pub(crate) swaps: Swaps,
+    /// What was or will be in `beside`, for changes of it that can be taken back.
+    pub(crate) besides: Vec<Beside>,
     pub(crate) pictures: Pictures,
 }
 
@@ -96,6 +98,9 @@ pub struct Beside {
     pub settings: Option<std::sync::Arc<str>>,
     /// The same for the `.kicad_dru` file.
     pub rules: Option<std::sync::Arc<str>>,
+    /// A person has set the net classes and limits, so all of them count once the board is saved, not only those
+    /// that the app makes by itself.
+    pub is_set: bool,
 }
 
 /// How much larger than the copper the openings are. `None` asks the next level up: pad, then
