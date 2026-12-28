@@ -264,7 +264,7 @@ pub(crate) fn words_of_search(watch: &Watch, then: Option<&str>) -> [String; 2] 
     };
     let ends = match (then, tries.and_then(|t| t.left())) {
         (Some(then), _) => then.to_owned(),
-        (None, Some(left)) => format!("Ends by itself, in at most about {}", about(left)),
+        (None, Some(left)) => format!("Ends by itself, probably within {}", about(left)),
         (None, None) => "Ends by itself".to_owned(),
     };
     [what, ends]

@@ -990,6 +990,7 @@ dependencies = [
  "ecad-guide",
  "ecad-heat",
  "ecad-helper",
+ "ecad-instead",
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
@@ -1241,6 +1242,7 @@ dependencies = [
  "ecad-guide",
  "ecad-heat",
  "ecad-helper",
+ "ecad-instead",
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
@@ -1643,6 +1645,17 @@ dependencies = [
  "ecad-text",
  "png",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-instead"
+version = "0.1.1"
+dependencies = [
+ "ecad-geom",
+ "ecad-library",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "rayon",
 ]
 
 [[package]]

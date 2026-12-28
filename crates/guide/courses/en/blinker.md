@@ -97,18 +97,24 @@ do: place C
 lesson: decoupling
 The 555 takes a strong pulse of current each time it switches. Put 100n between +5V and GND for that.
 
+## Keep noise out
+goal: between Device:C* Timer:*555*.5 net:GND*
+do: place C
+lesson: ground
+Pin 5, CONT, holds the level that the timer compares with. A small capacitor from there to GND keeps it steady.
+
 ## Set the values
 goal: valued Device:R*
 goal: valued Device:C*
 do: value
 lesson: value
-R1 gets 10k and R2 68k. With 10u at C1 that blinks about once a second. R3 gets 330 for the LED, and C2 at the supply 100n.
+R1 gets 10k and R2 68k. With 10u at C1 that blinks about once a second. R3 gets 330 for the LED, C2 at the supply 100n, and C3 at CONT 10n.
 
 ## Leave no pin open
 goal: stage Schematic
 do: next
 lesson: open-pin
-CONT gets 10n to GND, which keeps noise out. What else is open is listed below, on the step Schematic.
+Everything that is still open is listed below, on the step Schematic.
 
 ## Choose footprints and fill the board
 goal: stage Parts
@@ -122,11 +128,11 @@ do: next
 lesson: placement
 The chip first, in the middle. Then its 100n right next to VCC, the timing parts around it, connector and LED at the edge.
 
-## Fill the back with ground
+## Fill it with ground, lay the tracks
 goal: stage Route
-do: zone
+do: next
 lesson: ground-plane
-Draw an area on the back with the net GND over the whole board. Then connect the rest with tracks on the front.
+The app fills the free room with ground, then lays the tracks. By hand: choose Back, press {Zone} and Enter, then {Track}.
 
 ## Check it
 goal: stage Check

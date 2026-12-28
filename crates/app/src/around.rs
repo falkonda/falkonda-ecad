@@ -159,6 +159,18 @@ impl App {
         }
     }
 
+    /// The reference of the one selected part of the schematic, if it is one that others can stand in
+    /// for: a chip, transistor or diode.
+    pub(crate) fn exchangeable(&self) -> Option<String> {
+        let doc = self.doc.as_ref()?;
+        let pages = doc.pages.as_ref()?;
+        let [Target::Part(p)] = doc.selection[..] else { return None };
+        let Owner::Symbol(s) = pages.owner(p) else { return None };
+        let part = pages.design.parts.get(pages.design.sheets[pages.sheet].parts.start + s as usize)?;
+        let kind = part.reference.trim_end_matches(|c: char| c.is_ascii_digit());
+        ["U", "Q", "D", "IC", "VR", "T", "TR"].contains(&kind).then(|| part.reference.clone())
+    }
+
     /// Finds out what the selected chips need, and takes over what was drawn.
     pub(crate) fn look_around(&mut self) {
         self.take_drawn();
