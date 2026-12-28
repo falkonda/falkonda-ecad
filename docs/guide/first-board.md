@@ -26,6 +26,9 @@ empties.
 The row at the top shows the way of every board: **Schematic, Place, Route, Check, Simulate, Make**. A tick
 means that this step is done. Click a step to see all it can do, in plain words.
 
+The boards you worked on wait on the first page of the window. Click one to go on. The cross in its corner takes it off
+that page, and its files stay.
+
 Four things to remember:
 
 - `Ctrl K` searches for any part, net or command.
