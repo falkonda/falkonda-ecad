@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-collection"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-library",
  "ecad-parts",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-draft"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "ecad-library",
@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-panel"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-edit",
@@ -1903,7 +1903,7 @@ dependencies = [
 
 [[package]]
 name = "ecad-pins"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-edit",

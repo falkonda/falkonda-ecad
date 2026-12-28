@@ -175,36 +175,8 @@ impl App {
     /// What comes next at the right of the jobs, one click away while the line above the foot is closed.
     /// Only if `others` stays for what is beside it.
     pub(crate) fn next_button(&mut self, rest: &mut Area, others: f32) {
-        if self.guide.shown || self.is_making_whole() || self.looks_only() {
-            return;
-        }
-        // What is at work, or asks for a choice, has its own buttons at the side.
-        if self.layouts.has_the_word() || self.auto.is_busy() {
-            return;
-        }
-        // What has no command of its own is shown in the line above the foot.
-        let (label, does) = match self.next_step() {
-            _ if self.offers_whole() => ("Place the parts", Ok(Command::Arrange)),
-            None => return,
-            Some(n) => match App::command_for(n.act) {
-                Some((label, command)) => (label, Ok(command)),
-                None if n.stage == Stage::Check => ("Show the mistakes", Ok(Command::Check)),
-                None => ("Show what to fix", Err(n.stage)),
-            },
-        };
-        // The same button stands in the panel that is open.
-        let is_there = match does {
-            Ok(Command::Check) => self.checks.open,
-            Ok(Command::Route) => self.shows_wanted() || self.shows_ruled(),
-            _ => false,
-        };
-        if is_there {
-            return;
-        }
-        let style = text(theme::BODY, theme::TEXT).semibold();
-        // As wide for all words as for the longest, so that what is beside it keeps its place.
-        let longest = self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style));
-        let w = longest.max(self.ui.width(label, style)) + 28.0;
+        let Some((label, does)) = self.next_words() else { return };
+        let w = self.next_wide(label);
         if rest.w < w + others {
             return;
         }
@@ -217,6 +189,46 @@ impl App {
                 Err(stage) => self.look_at_stage(stage),
             }
         }
+    }
+
+    /// How much of a row that button takes, with its gaps, if there is one.
+    pub(crate) fn next_room(&mut self) -> f32 {
+        self.next_words().map_or(0.0, |(label, _)| self.next_wide(label) + 14.0)
+    }
+
+    /// As wide for all words as for the longest, so that what is beside it keeps its place.
+    fn next_wide(&mut self, label: &str) -> f32 {
+        let style = text(theme::BODY, theme::TEXT).semibold();
+        let longest = self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style));
+        longest.max(self.ui.width(label, style)) + 28.0
+    }
+
+    /// What that button says and does.
+    fn next_words(&self) -> Option<(&'static str, Result<Command, Stage>)> {
+        if self.guide.shown || self.is_making_whole() || self.looks_only() {
+            return None;
+        }
+        // What is at work, or asks for a choice, has its own buttons at the side.
+        if self.layouts.has_the_word() || self.auto.is_busy() {
+            return None;
+        }
+        // What has no command of its own is shown in the line above the foot.
+        let (label, does) = match self.next_step() {
+            _ if self.offers_whole() => ("Place the parts", Ok(Command::Arrange)),
+            None => return None,
+            Some(n) => match App::command_for(n.act) {
+                Some((label, command)) => (label, Ok(command)),
+                None if n.stage == Stage::Check => ("Show the mistakes", Ok(Command::Check)),
+                None => ("Show what to fix", Err(n.stage)),
+            },
+        };
+        // The same button stands in the panel that is open.
+        let is_there = match does {
+            Ok(Command::Check) => self.checks.open,
+            Ok(Command::Route) => self.shows_wanted() || self.shows_ruled(),
+            _ => false,
+        };
+        (!is_there).then_some((label, does))
     }
 
     /// Runs what the way asks for, on the half of the project that it is for.

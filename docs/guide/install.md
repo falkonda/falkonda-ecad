@@ -10,7 +10,7 @@ time: the installer asks before this one takes the place of the main app. Your d
 ## Windows
 
 [**Download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe)
-(about 54 MB, for 64-bit PCs with Windows 10 or 11)
+(about 56 MB, for 64-bit PCs with Windows 10 or 11)
 
 1. Open the file. Windows may say that it protected your PC, because we don't have a signature yet. Click *More info*,
    then *Run anyway*.
@@ -23,7 +23,7 @@ The command `ecad` comes with it: type `ecad help` in a new terminal. New versio
 ## Linux
 
 [**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
-(about 47 MB, for 64-bit PCs with a system from 2018 or newer)
+(about 48 MB, for 64-bit PCs with a system from 2018 or newer)
 
 1. Unpack the file.
 2. Open the folder and double-click **Install Falkonda**. It asks for no password.
