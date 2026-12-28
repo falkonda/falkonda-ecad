@@ -1695,6 +1695,46 @@ fn counts_the_names_that_are_lost_or_far_away() {
 }
 
 #[test]
+fn a_small_board_gives_up_a_millimetre_for_a_name() {
+    use crate::trial::with_names;
+    // One row less of a board of 18 x 13 mm does not pay for a lost name, but two rows do, and on a large board one does.
+    assert!(with_names(18.0 * 12.0, 1.0) > with_names(18.0 * 12.5, 0.0));
+    assert!(with_names(18.0 * 11.0, 1.0) < with_names(18.0 * 13.0, 0.0));
+    assert!(with_names(80.0 * 58.0, 1.0) < with_names(80.0 * 60.0, 0.0));
+}
+
+#[test]
+fn a_voltage_is_not_read_for_a_minus_or_for_another_part() {
+    // A plug in the corner, with more room at its minus than at its plus.
+    let body = |w: f64, h: f64| format!(r#"(fp_rect (start -{w} -{h}) (end {w} {h}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))"#);
+    let part = |name: &str, lib: &str, at: &str, inside: String| format!(
+        r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 0 0) (layer "F.Fab")) (property "Value" "" (at 0 0 0) (layer "F.Fab")) {inside})"#);
+    let pad = |number: &str, x: f64, net: &str| format!(r#"(pad "{number}" thru_hole circle (at {x} 0) (size 1.6 1.6) (drill 1) (layers "*.Cu" "*.Mask") (net "{net}"))"#);
+    let plug = part("J1", "Connector_PinHeader_2.54mm:PinHeader_1x02", "2.8 1.5", body(2.6, 1.3) + &pad("1", -1.27, "+5V") + &pad("2", 1.27, "GND"));
+    let chip = |name: &str, at: &str| part(name, "Capacitor_SMD:C_0603", at, body(1.6, 0.8) + &pad("1", -0.8, "+5V") + &pad("2", 0.8, "GND"));
+    let print = |width: i32, more: &str| {
+        let mut board = Board::parse(format!(
+            r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+            (gr_rect (start 0 0) (end {width} 12) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {plug}{more})"#
+        )).unwrap();
+        print_words(&mut board);
+        board
+    };
+    let at = |board: &Board, word: &str| board.texts.iter().find(|t| t.text == word).map(|t| ecad_shape::item::text(t, &t.text, 10_000).bounds());
+    for (width, more) in [(30, chip("C1", "25 8")), (9, chip("C1", "4 5.6")), (12, chip("C1", "3 6.8") + &chip("C2", "7 6.8"))] {
+        let board = print(width, &more);
+        let (plus, minus) = (at(&board, "+").unwrap(), at(&board, "-").unwrap());
+        let Some(title) = at(&board, "5V") else {
+            assert!(width < 30, "there is room");
+            continue;
+        };
+        assert!(labels::gap(&title, &plus) <= labels::gap(&title, &minus), "{more}");
+        let own = labels::gap(&title, &labels::body(&board.footprints[0])[0]);
+        assert!(board.footprints[1..].iter().all(|f| labels::gap(&title, &labels::body(f)[0]) >= own), "{more}");
+    }
+}
+
+#[test]
 fn a_name_does_not_hide_under_another_part() {
     // Resistors all around the way of the name leave only the free room inside the button, or places beyond.
     let part = |name: &str, x: f64, y: f64, half: f64, pad: f64| format!(

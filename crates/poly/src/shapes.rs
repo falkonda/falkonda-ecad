@@ -50,7 +50,7 @@ const PAD_SIDES: i32 = 16;
 fn around(radius: Nm, max_error: Nm, fit: Fit, least: i32) -> (f64, Nm) {
     let segments = (segments_for(radius, max_error, 360.0).max(least) + 7) / 8 * 8;
     let out = if fit == Fit::Outside { corner_offset(radius, segments) } else { 0 };
-    (360.0 / segments as f64, radius + out)
+    (360.0 / segments as f64, radius.saturating_add(out))
 }
 
 /// `from`, then every `step` until just before `to`.
@@ -125,7 +125,7 @@ fn oval_of(start: Pt, end: Pt, width: Nm, (step, radius): (f64, Nm)) -> PolySet 
     shape.add(pt(0, radius));
 
     // The long sides must not be moved out with the ends.
-    let (left, right, half) = (-radius - 2, radius + length + 2, width / 2);
+    let (left, right, half) = ((-radius).saturating_sub(2), radius.saturating_add(length).saturating_add(2), width / 2);
     let limits = vec![pt(left, half), pt(left, -half), pt(right, -half), pt(right, half)];
     let mut shape = PolySet::from(shape);
     shape.intersect(&limits.into());
@@ -138,9 +138,10 @@ fn oval_of(start: Pt, end: Pt, width: Nm, (step, radius): (f64, Nm)) -> PolySet 
 pub fn ring(center: Pt, radius: Nm, width: Nm, max_error: Nm, fit: Fit) -> PolySet {
     let inner = radius - width / 2;
     if inner <= 0 {
-        return circle(center, radius + width / 2, max_error, fit).into();
+        return circle(center, radius.saturating_add(width / 2), max_error, fit).into();
     }
-    let outline = circle(center, inner + width, max_error, fit);
+    // One drawn far out may reach beyond the last coordinate. It is cut there, as sums of points are.
+    let outline = circle(center, inner.saturating_add(width), max_error, fit);
     let holes = vec![circle(center, inner, max_error, fit.opposite())];
     let mut out = PolySet::from(Polygon { outline, holes });
     out.fracture();

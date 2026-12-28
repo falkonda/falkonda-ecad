@@ -158,3 +158,21 @@ fn another_part_in_its_place() {
     // Its pins are drawn elsewhere, so the drawing stays, and the wires with it.
     assert!(page.contains("(lib_id \"X\")"), "{page}");
 }
+
+#[test]
+fn a_symbol_changed_by_hand() {
+    let home = std::env::temp_dir().join(format!("ecad-cli-edit-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let home = Folder(home);
+    let home = home.0.as_path();
+    let (ok, out, err) = parts(home, &["edit", "Regulator_Linear:AP2112K-3.3", "--pin", "3", "--name", "ON"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("My_Parts:AP2112K-3.3"), "{out}");
+    let (ok, out, err) = parts(home, &["edit", "My_Parts:AP2112K-3.3"]);
+    assert!(ok, "{err}");
+    let line = out.lines().find(|l| l.starts_with("3\t")).unwrap();
+    assert!(line.contains("ON") && !line.contains("EN"), "{out}");
+    // A number that is taken changes nothing.
+    let (ok, _, err) = parts(home, &["edit", "My_Parts:AP2112K-3.3", "--pin", "3", "--number", "1"]);
+    assert!(!ok && err.contains("Pin 1 is there already"), "{err}");
+}

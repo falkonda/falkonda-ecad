@@ -3,19 +3,18 @@
 
 mod battery;
 mod draw;
-mod mux;
+pub mod mux;
 mod names;
 mod slips;
 
 pub use draw::connect;
-pub use names::{Bus, Line};
+pub use names::{Bus, Line, Role, roles};
 pub use slips::{Slip, slips};
 
 use crate::view::{Chip, View};
 use ecad_geom::{Nm, Pt};
 use ecad_roles::NetKind;
 use ecad_schematic::{Design, Item, Nets, PinKind};
-use names::{Role, roles};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A pin of a chip on the page.
@@ -32,6 +31,8 @@ pub struct End {
 /// Two pins that belong together.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Wire {
+    /// Which line of the interface it is, as the controller sees it.
+    pub line: Line,
     /// What a new net can be called, such as `SDA` or `TX`, as the controller sees it.
     pub signal: String,
     pub from: End,
@@ -650,6 +651,7 @@ fn link(
     wires.sort_by_key(|w| (w.0, w.1, w.2));
     let end = |s: &Side, i: usize| s.ports[i].end.clone();
     let wires = wires.into_iter().map(|(line, i, j, is_there)| Wire {
+        line,
         signal: word(bus, line),
         from: end(a, i),
         to: end(b, j),
