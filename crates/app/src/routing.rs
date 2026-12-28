@@ -821,6 +821,12 @@ impl App {
         self.use_ways();
     }
 
+    /// Lets vias end inside the board from now on, or go all the way through it.
+    pub fn use_short_vias(&mut self, on: bool) {
+        self.habits.ways.wish.short_vias = on;
+        self.use_ways();
+    }
+
     fn resize_via(&mut self, larger: bool) {
         let Some(t) = self.laying() else { return };
         let now = self.habits.ways.wish.via.unwrap_or(t.via);
@@ -967,6 +973,7 @@ impl App {
         };
         let unit = self.unit;
         let layer = doc.layer_name(t.layer).to_owned();
+        let copper = doc.board.layers.iter().filter(|l| l.layer.is_copper()).count();
         let ways = self.habits.ways.clone();
         let width = ways.wish.width.unwrap_or(t.width);
         let gap = ways.wish.gap.unwrap_or(t.gap);
@@ -1083,6 +1090,24 @@ impl App {
                 if self.ui.button(&label, place, &label, is_all == all) && is_all != all {
                     self.take_alike(all);
                 }
+            }
+        }
+        if copper > 2 {
+            self.ui.text(caption(&mut rest), Side::Left, "Vias go", quiet);
+            let mut row = rest.cut_top(theme::BUTTON).inset(theme::PADDING - 2.0, 0.0);
+            let w = row.w / 2.0;
+            let is_short = ways.wish.short_vias;
+            for (short, label) in [(false, "Through the board"), (true, "To the next layer")] {
+                let place = row.cut_left(w).inset(2.0, 0.0);
+                if self.ui.button(label, place, label, is_short == short) && is_short != short {
+                    self.use_short_vias(short);
+                }
+            }
+            if is_short {
+                let words = "V goes to the next layer for tracks, a click on a layer to that one. The board costs more.";
+                let says = rest.inset(theme::PADDING, 2.0);
+                let used = self.ui.paragraph(says, words, 18.0, quiet);
+                rest.cut_top(used + 6.0);
             }
         }
         self.ui.text(caption(&mut rest), Side::Left, "At pads smaller than the track", quiet);

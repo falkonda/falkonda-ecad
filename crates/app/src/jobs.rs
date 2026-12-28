@@ -177,6 +177,11 @@ const MAKE: &[Entry] = &[
     ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
     run(
+        Command::ForCase,
+        "Save it as a STEP file",
+        "The board with all parts, for whoever draws its case",
+    ),
+    run(
         Command::Buy,
         "Parts to buy",
         "What they cost, who has them, and lists to order by",
@@ -433,6 +438,12 @@ impl App {
     /// What the jobs need, if there is so much room for them.
     pub(crate) fn jobs_width(&mut self, room: f32) -> f32 {
         self.lay_jobs(room).1
+    }
+
+    /// Whether all their names fit into so much room.
+    pub(crate) fn jobs_keep_names(&mut self, room: f32) -> bool {
+        let (tabs, w) = self.lay_jobs(room);
+        w <= room && tabs.iter().all(|t| t.named)
     }
 
     /// The jobs with what is said about each, and how wide they are together.

@@ -7,7 +7,7 @@
 - The job "Checks passed" stands for all the others. `main` is protected with that name only, so that jobs can be renamed.
 - `release.yml`: a tag `v1.2.3`, the same as the version in `Cargo.toml`, builds the downloads for Linux and Windows ([windows](windows.md)) and makes a **draft**.
   Read it, then publish it by hand (once [signatures](renewing.md) are switched on: sign it first). Tags of versions can't be moved or deleted.
-- What is published reaches every installed Falkonda within a day ([renewing](renewing.md)). The names of the files must stay, and
+- What is published reaches every installed Falkonda within hours of use ([renewing](renewing.md)). The names of the files must stay, and
   the notes of the release are what people read in the window: write them for beginners. They are `docs/release-notes.md`,
   whose first line has to name the version of the tag.
 - Only GitHub's own actions (`actions/...`) are used, the organization allows no others; other programs are fetched by version, with their checksum

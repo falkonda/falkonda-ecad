@@ -2,11 +2,15 @@
 
 - State 2026-12-28: `ecad-renew` does the work, for the window (`newer.rs` in `ecad-app`), for `ecad upgrade`, and for any
   other program that brings its own `Source` and `Place`. The first version with it can only be installed by hand.
-- **What happens:** 8 seconds after the start, and then once a day, it asks GitHub for the newest release, which is never a
-  draft. A newer one is fetched, compared with GitHub's size and SHA-256, and unpacked into `next/` beside the program. The window shows a button at its
-  foot, and nothing else changes until a person clicks *Restart*. `versions by hand` in the preferences switches all of it off.
+- **What happens:** 8 seconds after the start, and then every 4 hours (`PAUSE`, remembered across starts), it asks GitHub for the newest release, which is never a
+  draft. A newer one is fetched, compared with GitHub's size and SHA-256, and unpacked into `next/` beside the program. The bar shows *New version 0.4.0*, and nothing else changes until a person clicks *Restart and update*. `versions by hand` in the preferences switches all of it off.
 - **How far it is:** `Step::Coming` with a share of 1 means that all of it is here and is being checked and unpacked. That has words
   of its own and a line that moves, as a full line means finished.
+- **The sign in the bar** (`ready.rs`): stands beside the search, which alone gives room for it, and comes only while nobody points at the bar, types or has a
+  list open. A click opens a small panel with a few points of what is new (`ecad_renew::points`: those under a heading that begins with "New" or "What", so the
+  notes of a release need one). It never opens by itself. *Later* leaves only the icon until the next start. While something is at work that a restart
+  would end (`App::at_work`), the panel says so. It is not called an update on the sign, as that word means the board from the schematic here. The CAD app has the same
+  (`view/bar.rs`, `sheets.rs` there), and shows it for a board in a tab.
 - **Where:** in the folder the program is installed in (`~/.local/share/ecad`, `%LOCALAPPDATA%\Programs\Falkonda`): `next/`
   (the new one), `before/` (the one before), `news.json` (what was new in this one), `renewal` (what is remembered) and
   `renewal.lock` (one window at a time). A program that was not installed never renews itself.

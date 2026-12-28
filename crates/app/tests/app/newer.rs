@@ -50,7 +50,8 @@ fn with_new_version(name: &str) -> (Person, PathBuf) {
 #[test]
 fn it_is_found_on_the_start_screen_and_beside_a_board() {
     let (mut p, home) = with_new_version("found");
-    p.clicks_button("new version");
+    p.clicks_button("ready");
+    p.clicks_button("all that is new");
     p.wait(0.1);
     assert!(p.app.is_newer_open());
     p.presses(Key::Escape);
@@ -58,6 +59,12 @@ fn it_is_found_on_the_start_screen_and_beside_a_board() {
     p.wait(0.1);
     assert!(p.app.is_at_start() && !p.app.is_newer_open());
     assert!(p.app.place_of_button("about").is_some());
+    // The sign is there, too.
+    p.clicks_button("ready");
+    p.wait(0.1);
+    assert!(p.app.in_window() && !p.app.is_newer_open());
+    p.presses(Key::Escape);
+    p.wait(0.1);
     p.clicks_button("New versions");
     p.wait(0.1);
     assert!(p.app.is_newer_open());
@@ -128,4 +135,71 @@ fn inside_another_program_that_one_is_asked() {
     p.app.requests.clear();
     p.app.run(Command::Newer);
     assert_eq!(p.app.requests, [Request::Newer]);
+}
+
+#[test]
+fn a_sign_in_the_bar_says_it_once_and_waits() {
+    let (mut p, home) = with_new_version("sign");
+    // Nothing has opened by itself.
+    assert!(!p.app.in_window());
+    p.does(ecad_app::input::Event::Resize([1600, 900]));
+    p.wait(0.1);
+    assert_eq!(p.app.has_ready_sign(), Some(true));
+    p.clicks_button("ready");
+    p.wait(0.1);
+    assert!(p.app.in_window() && !p.app.is_newer_open());
+    p.presses(Key::Escape);
+    p.wait(0.1);
+    assert!(!p.app.in_window() && p.app.has_ready_sign() == Some(true));
+    p.clicks_button("ready");
+    p.clicks_button("later");
+    p.wait(0.1);
+    // Only its icon stays, and it still opens.
+    assert!(!p.app.in_window() && p.app.has_ready_sign() == Some(false));
+    p.clicks_button("ready");
+    p.clicks_button("all that is new");
+    p.wait(0.1);
+    assert!(p.app.is_newer_open());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn the_sign_moves_nothing_but_the_search() {
+    let mut p = person();
+    let names = ["Show the whole board", "Flip the board over", "Hide or show panels"];
+    let places = |p: &Person| names.map(|n| p.app.place_of_button(n));
+    let before = places(&p);
+    assert!(before.iter().all(Option::is_some), "{before:?}");
+    let (q, home) = with_new_version("moves");
+    assert!(q.app.place_of_button("ready").is_some());
+    assert_eq!(places(&q), before);
+    p.wait(0.1);
+    assert_eq!(p.app.place_of_button("ready"), None);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn the_sign_restarts_only_when_nothing_is_lost() {
+    let (mut p, home) = with_new_version("sign unsaved");
+    p.app.doc.as_mut().unwrap().change("Test", |e| {
+        let text = "(gr_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\"))";
+        e.add(text).map(|_| None)
+    })
+    .unwrap();
+    p.clicks_button("ready");
+    p.clicks_button("Restart and update");
+    p.wait(0.05);
+    let next = Next::Renew { back: false };
+    assert_eq!(p.app.question, Some(Question::Unsaved(next.clone())));
+    p.presses(Key::Escape);
+    p.wait(0.05);
+    assert!(p.app.question.is_none() && p.app.requests.iter().all(|r| !matches!(r, Request::Restart { .. })));
+    assert_eq!(std::fs::read_to_string(home.join("ecad-app")).unwrap(), "old");
+    p.clicks_button("ready");
+    p.clicks_button("Restart and update");
+    p.clicks_button("Don't save");
+    p.wait(0.05);
+    assert!(p.app.requests.iter().any(|r| matches!(r, Request::Restart { back: false, .. })));
+    std::fs::remove_dir_all(home).unwrap();
 }

@@ -44,6 +44,13 @@ pub fn plot(shared: &Shared, layer: Layer) -> Writer {
     plot.writer
 }
 
+/// The shapes on a layer instead of its file.
+pub fn seen(shared: &Shared, layer: Layer) -> Vec<super::seen::Object> {
+    let mut plot = Plot { shared, layer, writer: Writer::new(shared.options.origin).watched() };
+    plot.run(shared.board);
+    plot.writer.seen()
+}
+
 /// Draws one item.
 type Draw<'a> = Box<dyn FnOnce(&mut Plot<'a>) + 'a>;
 

@@ -241,6 +241,7 @@ impl Desk {
                 }
                 Request::Beside(design) => wishes.push(Wish::Beside(design)),
                 Request::Recent => recent::save(&self.app.recent),
+                Request::Forget(path) => recent::forget(&path),
                 Request::Prefs => prefs::save(&self.app.prefs),
                 Request::FindCards => self.find_cards(),
                 Request::Show(folder) => {
