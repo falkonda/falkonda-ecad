@@ -101,6 +101,7 @@ board whose own pads break its rules. [How it was measured](docs/notes/autoroute
 (47 MB), unpack it, and double-click **Install Falkonda**. Or
 [**download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe) (54 MB) and open it.
 Neither asks for a password. Windows warns about an unknown publisher: click *More info*, then *Run anyway*.
+New versions [come by themselves](docs/guide/install.md#new-versions).
 There is [the command alone](docs/guide/install.md#without-a-window) too, for servers.
 
 The start screen has two courses that go from an empty page to a finished board: an LED (15 minutes) and a

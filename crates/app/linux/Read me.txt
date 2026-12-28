@@ -10,7 +10,7 @@ or drag it into a terminal and press Enter.
 Without a window: type "ecad help" in a terminal. If it is not found, log out
 and in once, or call ~/.local/bin/ecad.
 
-For a newer version do the same again. Your designs and settings stay.
+New versions come by themselves, see "New versions" on the start screen.
 To take it away: right-click Falkonda in the app menu and choose "Remove Falkonda".
 
 If it does not start, it says why, and keeps that in
