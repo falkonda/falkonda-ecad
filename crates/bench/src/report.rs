@@ -2,6 +2,8 @@
 
 use crate::copper::Losses;
 use crate::state::State;
+use crate::spread::Spreads;
+use crate::strain::{Choice, Strain};
 use crate::{Bench, Copper, Grade, Noise, Note, Settings, Story, Work};
 use ecad_board::{Board, Layer, NetId};
 use ecad_heat::{Body, Map, Warmth};
@@ -13,6 +15,8 @@ use std::collections::BTreeMap;
 
 /// A supply that carries less than this, in amperes, is not in use.
 const USED: f64 = 1e-5;
+/// So many parts are moved to the ends of their tolerance. Hardly any board has more that matter.
+const MOVED: usize = 120;
 /// Parts with less power than this, in watts, are only as warm as others make them.
 const OWN: f64 = 1e-3;
 
@@ -24,6 +28,10 @@ pub struct Runs {
     pub most: State,
     /// With its batteries empty and its chargers at work, if it has any.
     pub charging: Option<State>,
+    /// With batteries full and empty, or at both ends of the voltage that a connector tells.
+    pub extremes: Vec<State>,
+    /// How far voltages can be off, as no part has exactly its value.
+    pub spreads: Spreads,
     /// What is lost in the copper, and how warm the board gets. Both belong to `most`.
     pub losses: Losses,
     pub warmth: Warmth,
@@ -45,6 +53,11 @@ pub struct Hot {
 }
 
 impl Runs {
+    /// Everything at rest that parts have to bear.
+    pub fn states(&self) -> Vec<&State> {
+        [&self.normal, &self.most].into_iter().chain(&self.charging).chain(&self.extremes).collect()
+    }
+
     /// The state in which a part has the most power. Chargers only work while they charge.
     pub fn hardest(&self, part: u32) -> &State {
         let watts = |s: &State| s.watts[part as usize];
@@ -66,9 +79,11 @@ impl Bench<'_> {
         if let Some(state) = &mut charging {
             self.warm(body, state, None);
         }
+        let extremes = self.extremes()?;
+        let spreads = self.spreads(&normal, MOVED)?;
         let story = self.story(&normal, &most);
         let noise = self.noise(&most);
-        Ok(Runs { normal, most, charging, losses, warmth, story, noise })
+        Ok(Runs { normal, most, charging, extremes, spreads, losses, warmth, story, noise })
     }
 
     /// The parts that make heat, the warmest first.
@@ -90,6 +105,8 @@ impl Bench<'_> {
     /// What a person should look at in any of the states.
     pub fn all_notes(&self, runs: &Runs, body: &Body) -> Vec<Note> {
         let mut notes = self.notes(&runs.normal, &runs.most, runs.charging.as_ref());
+        notes.extend(self.strain_notes(&self.strains(&runs.states())));
+        notes.extend(self.spread_notes(&runs.spreads));
         notes.extend(self.copper_notes(&runs.most, &runs.losses));
         notes.extend(self.warm_note(&runs.most, body, &runs.warmth));
         notes.extend(runs.story.iter().flat_map(|story| self.story_notes(story)));
@@ -171,6 +188,12 @@ pub struct Report {
     pub hot: Vec<Hot>,
     /// What already happens in normal use first.
     pub notes: Vec<Note>,
+    /// What parts have to bear, the closest to its limit first.
+    pub strains: Vec<Strain>,
+    /// What voltage the capacitors need that don't say theirs.
+    pub choices: Vec<Choice>,
+    /// How far supplies and what chips measure can be off.
+    pub spreads: Spreads,
     /// How warm the front and the back get, both on one scale from the air to the warmest place.
     pub maps: [Map; 2],
     pub scale: (f64, f64),
@@ -234,6 +257,9 @@ impl Report {
             rails: bench.rails(&runs),
             hot: bench.hot(&runs),
             notes,
+            strains: bench.strains(&runs.states()),
+            choices: bench.choices(&runs.states()),
+            spreads: runs.spreads,
             maps: runs.warmth.maps(&body, scale.0, scale.1),
             scale,
             watts: runs.warmth.watts,

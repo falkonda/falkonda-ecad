@@ -129,6 +129,10 @@ pub enum Request {
     NameScript(Option<PathBuf>, String),
     /// Wants a file for a pack of parts, as `Event::SavePack`. With a name to start with.
     NamePack(String),
+    /// Wants a list of a shop, as `Event::File`.
+    ChooseShopList,
+    /// Wants a file for a list to order by, as `Event::SaveOrder`. With a name to start with.
+    NameOrder(String),
     /// `App::scripts` is to be written down.
     KeepScripts,
     /// `App::kept` is another now.
@@ -194,6 +198,7 @@ commands! {
     Part "Place a part" "A",
     AddParts "Add downloaded parts…" "",
     Packs "Your parts and packs" "",
+    Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
     MakePart "Make a part from its datasheet…" "",
@@ -486,6 +491,10 @@ pub struct App {
     pub(crate) look: Arc<Look>,
     pub(crate) colors: Option<Colors>,
     pub(crate) packs: Option<crate::packs::Packs>,
+    pub(crate) buying: Option<crate::buy::Buying>,
+    /// For how many boards one buys, and the offers that were chosen by hand.
+    pub(crate) boards_to_buy: u64,
+    pub(crate) picked_offers: ecad_shops::Picks,
     pub color_places: crate::colors::Places,
     /// The graphics cards, once they were looked for.
     pub(crate) cards: Option<Vec<Card>>,
@@ -642,6 +651,9 @@ impl App {
             look: Arc::new(Look::dark()),
             colors: None,
             packs: None,
+            buying: None,
+            boards_to_buy: 1,
+            picked_offers: Default::default(),
             color_places: Default::default(),
             cards: None,
             compute: Compute::new(Choice::default()),
@@ -849,6 +861,7 @@ impl App {
             self.views.clear();
             self.other = None;
             self.behind = false;
+            self.picked_offers.clear();
             self.forget_path(&doc.path);
             if doc.is_schematic() && self.camera.flipped() {
                 self.camera.flip();
@@ -869,6 +882,8 @@ impl App {
         }
         let view = doc.first_view();
         self.doc = Some(doc);
+        // They show parts of the design from before.
+        (self.followed, self.buying) = (None, None);
         self.forget_checks();
         self.forget_power();
         self.forget_analyzer();
@@ -1244,6 +1259,7 @@ impl App {
             Command::Guide => self.guide_or_not(),
             Command::AddParts => self.choose_part_files(),
             Command::Packs => self.open_packs(),
+            Command::Buy => self.open_buying(),
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),
             Command::Script => self.script_or_not(),
@@ -1544,10 +1560,14 @@ impl App {
             }
             Event::SaveScript(file) => self.save_script(file, true),
             Event::SavePack(file) => self.save_pack(file),
+            Event::SaveOrder(file) => self.save_order(file),
             Event::Cards(cards) => self.cards = Some(cards),
             Event::FileOver(over) => self.file_over = over,
             Event::File(path) => {
                 self.file_over = false;
+                if self.take_shop_list(&path) {
+                    return;
+                }
                 if ecad_bench::is_program(&path) {
                     return self.take_program(path);
                 }
@@ -1614,6 +1634,7 @@ impl App {
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
             || self.followed.is_some()
             || self.blocks.is_some()
             || self.variants.is_some()
@@ -1636,6 +1657,7 @@ impl App {
             || self.ruled.is_typing()
             || self.signals.is_typing()
             || self.packs.as_ref().is_some_and(|p| p.is_typing())
+            || self.buying.as_ref().is_some_and(|b| b.is_typing())
             || self.live.is_typing()
             || self.types_length()
             || self.types_size()
@@ -1657,6 +1679,7 @@ impl App {
         let query = query.or(self.new_part.line());
         let query = query.or(self.naming.as_mut().map(|n| n.line()));
         let query = query.or(self.packs.as_mut().and_then(|p| p.line()));
+        let query = query.or(self.buying.as_mut().and_then(|b| b.line()));
         let script = self.scripts.line();
         let Some(line) = query.or(typing).or(words).or(script) else {
             return;
@@ -1691,6 +1714,7 @@ impl App {
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
             || self.adding.is_open()
             || self.bringing.is_some();
         let is_alone = asks || is_window || self.is_at_start();
@@ -1725,7 +1749,7 @@ impl App {
             || self.making.is_some()
             || self.printing.is_some();
         let clipboard = matches!(key, Key::Letter('c' | 'v' | 'x'));
-        if self.packs.is_some() && self.takes_text() && mods.command && clipboard {
+        if (self.packs.is_some() || self.buying.is_some()) && self.takes_text() && mods.command && clipboard {
             return self.use_clipboard(key);
         }
         if asks
@@ -1740,6 +1764,7 @@ impl App {
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
+            || self.buying.is_some()
         {
             self.ui.input.keys.push(key);
             return;

@@ -52,3 +52,32 @@
 - Whole packs can be loaded for work without a network, and people can make packs of their own. Parts in use are kept with the project, so a board opens anywhere.
 - KiCad's parts stay in a pack of their own, with licence and credits in the same file (CC-BY-SA 4.0 with its exception): a collection handed on must keep both. Ours never go into the same pack.
 - A pack needs a check sum per piece, a version, and an address that can be changed. Nothing about the person or the project is sent, only which piece is wanted.
+
+## Buying (`crates/shops`, `ecad parts buy`, window `buy.rs`)
+
+The app comes without any price. It gets them in two ways, both started by the user:
+
+- **A file from a shop** (`table.rs`): our list is uploaded in the user's browser, the answer is read. Columns are
+  known by words. The names of the columns are from knowledge of the shops, **not tried with real exported
+  files**: when one is not read, add its words there and a test.
+- **The user's own free key** (`ask.rs`): Farnell/Newark/element14 and TME. Only order numbers leave the computer,
+  only on a press or `--ask`. The addresses and answers follow the documentation; **never tried with a real
+  account**, as we have none.
+
+The terms, read on 2026-12-28. Read them again before you add a shop:
+
+| Shop | May we ask it? |
+| --- | --- |
+| Farnell, Newark, element14 | Yes, with the user's key. Answers may be kept 48 hours (we: 24), the source must be named |
+| TME | Yes, a free licence for programs with the user's token. The words `tme::CREDIT` must stand beside the prices |
+| DigiKey | No: not together with other programs' data, no database of one's own |
+| Mouser | No: nothing may be stored or shown beside others |
+| LCSC | Keys only after a review, terms unclear |
+| Nexar (Octopart) | 100 parts in a lifetime for free: useless |
+
+Keys, prices and what is at home lie in the folder of the own parts under `shops`, readable by the user only.
+
+`library/src/passive.rs` and `passive/capacitor.rs` give plain resistors and capacitors a number of Yageo, by the
+rule and the ranges in its data sheets (X7R V.25 of 2024, X5R V.21 of 2016, NP0 V.18 of 2019). A capacitor without
+a voltage gets the highest up to 50 V. The rule does not say that a shop has the part.
+Parts without pins and without a number (logos, holes) are not on the list.

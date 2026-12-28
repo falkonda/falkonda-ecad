@@ -29,8 +29,9 @@ impl Bench<'_> {
     /// warmest. `None` if there are none, or what they do isn't known.
     pub fn charging(&self) -> Result<Option<State>, String> {
         let has_one = self.elements.iter().any(|e| matches!(e.does, Does::Charger { .. }));
+        let empty = |i: usize| Some(self.inputs[i].cells).filter(|c| *c > 0).map(|c| EMPTY * f64::from(c));
         has_one
-            .then(|| self.run_with(Work::Normal, true, Some((None, EMPTY)), &HashMap::new()))
+            .then(|| self.run_with(Work::Normal, true, &self.fed_with(empty), &HashMap::new()))
             .transpose()
     }
 
@@ -56,8 +57,10 @@ impl Bench<'_> {
                 let first = found.next()?;
                 Some(found.fold(first, |a, b| if b.1 < a.1 { b } else { a }).0)
             };
-            let at =
-                |volts| self.run_with(Work::Most, false, Some((Some(i), volts)), &HashMap::new());
+            let at = |volts: f64| {
+                let own = |input: usize| (input == i).then_some(volts * cells);
+                self.run_changed(Work::Most, &self.fed_with(own))
+            };
             let Some(mut net) = low(&at(EMPTY)?) else { continue };
             let (mut bad, mut good) = (EMPTY, (input.volts / cells).max(USUAL));
             if low(&at(good)?).is_some() {

@@ -176,6 +176,9 @@ Wi-Fi of an ESP32-C6 works without setup: a simulated router takes the name and 
 does so for a program that opens a network of its own. The program reaches the internet only with `--internet`:
 ask the user first.
 
+`simulate` also compares parts with what they are made for, says what voltage capacitors need, and how far each supply can be off
+as parts differ. Write `10uF 50V` and `10k 0.1%` as values and they count.
+
 `simulate` warns if a supply jumps higher at plugging in than a chip on it is made for, and names chips of which it
 doesn't know that: look those up. The ready USB block takes the jump away. Elsewhere about 0.5 to 2 ohms between
 plug and supply, or a larger capacitor with some resistance of its own, calm it. Then simulate again.
