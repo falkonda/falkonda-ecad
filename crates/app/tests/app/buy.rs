@@ -126,3 +126,44 @@ fn no_shop_is_asked_by_itself() {
     assert!(!p.app.in_window() && !p.app.is_asking_shops());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// From a selected chip to another one in its place.
+#[test]
+fn another_part_takes_the_place() {
+    let dir = std::env::temp_dir().join(format!("ecad-instead-app-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let own = ecad_library::Places { built_in: true, ..Default::default() };
+    let symbol = ecad_library::Libraries::with(&own).symbol("Regulator_Linear:AMS1117-3.3").unwrap();
+    let mut page = ecad_schematic::Page::parse(r#"(kicad_sch (version 20250114) (uuid "top") (paper "A4"))"#).unwrap();
+    page.edit("Place", |e| {
+        let at = ecad_geom::pt(100_000_000, 80_000_000);
+        let node = e.add_symbol(&symbol.doc, "Regulator_Linear:AMS1117-3.3", at, 1)?;
+        e.set_field(node, "MPN", "AMS1117-3.3")
+    })
+    .unwrap();
+    std::fs::write(dir.join("a.kicad_sch"), page.doc.write(ecad_sexpr::Style::Normal).replace("U?", "U1")).unwrap();
+    let mut p = Person::at(Document::open(&dir.join("a.kicad_sch")).unwrap());
+    p.app.own_parts = Some(dir.join("own"));
+    p.clicks(100.0, 78.5);
+    p.clicks_button("other parts");
+    let found = (0..600).find_map(|_| {
+        p.wait(0.05);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        p.app.shown_stand_ins()
+    });
+    let found = found.expect("the libraries are read");
+    assert!(found.len() > 3 && found[0].1, "{found:?}");
+    p.clicks_button("take part 0");
+    p.wait(0.05);
+    let field = |p: &Person, name: &str| {
+        let design = &p.doc().pages.as_ref().unwrap().design;
+        design.symbol(&design.parts[0]).field(name).map(str::to_owned)
+    };
+    assert_eq!(field(&p, "Value").as_ref(), Some(&found[0].0));
+    assert_eq!(field(&p, "MPN"), None);
+    assert!(notice(&p).contains("U1 is"), "{}", notice(&p));
+    p.presses(Key::Escape);
+    p.command('z');
+    assert_eq!(field(&p, "Value").as_deref(), Some("AMS1117-3.3"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

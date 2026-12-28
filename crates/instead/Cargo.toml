@@ -1,0 +1,19 @@
+[package]
+name = "ecad-instead"
+description = "Parts that can stand in for another one: the same pins, package and function"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ecad-library.workspace = true
+ecad-schematic.workspace = true
+ecad-sexpr.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+ecad-geom.workspace = true
+
+[lints]
+workspace = true

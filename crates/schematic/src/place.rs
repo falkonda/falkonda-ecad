@@ -4,6 +4,8 @@ use crate::convert::{
     self, BODY_STYLES, DESCRIPTION, DNP, EXCLUDE_FROM_SIM, POSITION_FILES, TILDE_IS_TEXT,
 };
 use crate::edit::{Edit, field_name};
+use crate::model::{LibPin, LibSymbol};
+use crate::read::read_lib_symbol;
 use ecad_edit::values::{children, point, quoted, set_point, yes};
 use ecad_edit::{EditError, new_id};
 use ecad_geom::{Pt, format_mm, parse_mm, pt};
@@ -44,6 +46,43 @@ impl Edit<'_> {
         self.add_fields(definition, node, at);
         self.insert(node);
         Ok(node)
+    }
+
+    /// Gives a symbol of the page another one of a library as its origin. Only if all pins are at
+    /// the same places in both, as wires end there: else nothing changes, and it gives `false`.
+    /// The fields stay as they are.
+    pub fn exchange_symbol(
+        &mut self,
+        node: NodeId,
+        source: &Doc,
+        lib_id: &str,
+    ) -> Result<bool, EditError> {
+        let pins = |s: &LibSymbol| {
+            let one = |p: &LibPin| (p.number.clone(), p.unit, p.body, p.at.x, p.at.y);
+            let mut all: Vec<_> = s.pins.iter().map(one).collect();
+            all.sort();
+            (s.units, all)
+        };
+        let known = self.page.symbols.iter().find(|s| s.node == node);
+        let old = known.and_then(|s| self.page.lib(s)).map(pins);
+        let Some((new, _)) = read_lib_symbol(source) else {
+            return Err(EditError::NotAnItem(source.root()));
+        };
+        if old != Some(pins(&new)) {
+            return Ok(false);
+        }
+        let (_, lib_name) = self.define(source, lib_id)?;
+        let doc = &mut self.page.doc;
+        let Some(id) = doc.find(node, "lib_id") else { return Err(EditError::NotAnItem(node)) };
+        let new_id = doc.new_from_text(&format!("(lib_id {})", quoted(lib_id)))?;
+        doc.insert_after(id, new_id);
+        doc.remove(node, id);
+        doc.remove_where(node, |doc, c| doc.head(c) == Some("lib_name"));
+        if let Some(name) = lib_name {
+            let name = doc.new_from_text(&format!("(lib_name {})", quoted(&name)))?;
+            doc.insert_after(new_id, name);
+        }
+        Ok(true)
     }
 
     /// Makes sure that the page's own library has this symbol. Gives the name it has there, if
