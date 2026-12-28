@@ -24,11 +24,7 @@ pub fn is_installer(program: &Path) -> bool {
     cfg!(target_os = "linux") && name.to_lowercase().starts_with("install")
 }
 
-/// Where the programs of this user keep their data.
-pub fn data_folder() -> Option<PathBuf> {
-    let dir = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    dir("XDG_DATA_HOME").or_else(|| Some(dir("HOME")?.join(".local/share")))
-}
+pub use ecad_renew::data_folder;
 
 /// Where a user has commands of their own.
 pub fn command_folder() -> Option<PathBuf> {
@@ -114,6 +110,7 @@ pub fn remove(data: &Path) -> io::Result<()> {
             _ => {}
         }
     }
+    ecad_renew::Place::forget(&data.join("ecad"))?;
     // Only if nothing else is in it.
     let _ = std::fs::remove_dir(data.join("ecad"));
     refresh(data);

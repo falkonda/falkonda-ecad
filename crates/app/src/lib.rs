@@ -82,6 +82,7 @@ mod moving;
 pub mod names;
 mod naming;
 mod neat;
+pub mod newer;
 mod noise;
 mod notices;
 pub mod number;
