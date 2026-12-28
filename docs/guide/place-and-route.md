@@ -55,29 +55,7 @@ The window tells you about these too, with a button that moves them.
 
 If something cannot be kept, the check says so and why.
 
-## Set the rules yourself
-
-You don't have to: a new board starts with sizes that common factories make at their usual price. To change them,
-open *Route → Rules of this board* (`Shift I`):
-
-![The rules of a board, with the factories that can make it above them](../pictures/rules-of-a-board.webp)
-
-- **Sizes**: track width, gap, via, hole and pairs, for all nets. Each says why it is as it is.
-- **Net classes**: other sizes for some nets, such as wide tracks for a motor.
-- **Limits**: the least that the check allows, and the limits of JLCPCB, PCBWay, OSH Park or AISLER with one click.
-
-The top line says at once if a factory can't make it, or wants more money. Factories change their limits, so look at
-their page before you order.
-
-The autorouter, routing by hand, the check and KiCad all go by these rules. `Ctrl Z` takes a change back. Tracks that
-are there stay as they are: press *Start over* to lay them again.
-
-```text
-$ ecad rules board.kicad_pcb track=0.25 gap=0.2 Motor.track=1.5 Motor.nets="OUT*,+24V"
-$ ecad route board.kicad_pcb --again
-```
-
-On a large board, *What I want of the tracks* (`I`) also has a time after which the autorouter stops.
+Widths, gaps, vias and net classes have [a page of their own](routing-rules.md).
 
 ## By hand
 
