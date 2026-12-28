@@ -7,6 +7,7 @@ mod arrange;
 mod convert;
 mod coil;
 mod drag;
+mod drawing;
 mod draw;
 mod earlier;
 mod drc;
@@ -87,6 +88,8 @@ ecad: tools for KiCad boards and schematics
       --layers F.Cu,Edge.Cuts   these layers on one page, the last on top; --back: from behind
       --black  --scale NUMBER   without colours; larger or smaller
       --no-frame                boards without the page frame and title block
+  ecad drawing BOARD OUT.pdf    drawings for the board house and for assembly: sizes, layers, holes, notes, and
+                                where each part goes; OUT.svg makes a file for each sheet
   ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
       --no-parts  --vias        the bare board; also the holes of vias
       --all-parts               also parts that are not fitted
@@ -447,6 +450,7 @@ pub fn run() -> ExitCode {
         ["parts", what, words @ ..] => parts::run(what, words),
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
+        ["drawing", file, out, options @ ..] => drawing::run(file, out, options),
         ["step", file, out, options @ ..] => step::run(file, out, options),
         ["make", schematic, options @ ..] => make::run(schematic, options),
         ["fix", file, options @ ..] => fix::run(file, options),

@@ -1166,6 +1166,7 @@ dependencies = [
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-drawing",
  "ecad-drc",
  "ecad-earlier",
  "ecad-erc",
@@ -1293,6 +1294,19 @@ dependencies = [
  "hayro-interpret",
  "hayro-syntax",
  "kurbo",
+]
+
+[[package]]
+name = "ecad-drawing"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-fab",
+ "ecad-geom",
+ "ecad-paper",
+ "ecad-scene",
+ "ecad-shape",
+ "ecad-stackup",
 ]
 
 [[package]]
@@ -1438,6 +1452,7 @@ dependencies = [
  "ecad-classes",
  "ecad-compute",
  "ecad-connect",
+ "ecad-drawing",
  "ecad-drc",
  "ecad-edit",
  "ecad-fab",

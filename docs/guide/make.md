@@ -17,10 +17,25 @@ They are in the folder `fabrication` beside your board:
 | `…-gerber.zip` | the board itself: copper, holes, print. The board house needs only this one |
 | `…-parts.csv` | the parts list: what to buy, and how many |
 | `…-all-pos.csv` | where each part sits, for a factory that puts them on |
+| `…-drawing.pdf` | sizes, layers, holes and notes on one page, and where each part goes on the next |
 | `…-drill-map.pdf` | all holes on paper |
 | `….d356` | test points: which places have to be connected |
 
 As a command: `ecad fab board.kicad_pcb fabrication`.
+
+## The drawing
+
+Open `…-drawing.pdf` before you order. It is made by itself from your board:
+
+- **Page 1, for the board house:** the outline with its size, where the mounting holes are, what each layer is made of,
+  how many holes of each size, and notes on what is special about the board.
+- **The pages after it, for assembly:** each part in its place with its name, one page for each side. A dot marks pin 1,
+  a bar the first pad of diodes and capacitors that must not be turned round. Parts that are not fitted are
+  crossed out.
+
+Name, company, revision and date come from the title block of the board.
+
+As a command: `ecad drawing board.kicad_pcb board.pdf`.
 
 ## Before you order
 
@@ -42,6 +57,21 @@ As a command: `ecad fab board.kicad_pcb fabrication`.
    factories count turns differently, so chips, diodes and plugs may have to be turned there.
 
 Order few of a new board. The first one nearly always teaches something.
+
+## For the case
+
+Whoever draws the case needs the board as a body, with everything that stands on it.
+
+1. Open the board, click **Make** at the top and then **Save it as a STEP file**.
+2. The file lies next to your board and has its name. Falkonda names the parts whose height it had to guess: look
+   those up in their data sheets before you make a lid that is only just high enough.
+3. Open it in SolidWorks, Fusion, FreeCAD or any other mechanical program. Each part has its name from the board,
+   such as `U1`, and can be hidden by itself.
+
+Zero is the middle of the board, half way through it, or the drill and place origin if the board has one. After a
+change, do it again: Falkonda writes over its own file, and never over one from another program.
+
+As a command: `ecad step board.kicad_pcb board.step`. `--no-parts` gives the bare board, `--vias` also the holes of vias.
 
 ## Print
 

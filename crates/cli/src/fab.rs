@@ -18,7 +18,8 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
     let mut board = crate::variants::board(path, variant)?;
     ecad_connect::settle_nets(&mut board);
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    let job = Job { board: &board, name: &name, stamp: &Stamp::now() };
+    let stamp = Stamp::now();
+    let job = Job { board: &board, name: &name, stamp: &stamp };
     let origin = if from_origin { origin(&board) } else { Pt::default() };
 
     let mut files = gerbers(&job, &GerberOptions { origin, ..GerberOptions::default() });
@@ -35,6 +36,10 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
         std::fs::write(Path::new(folder).join(&file), map)?;
         println!("{file}");
     }
+    let drawings = ecad_drawing::drawings(&board, &name, stamp.time.split('T').next().unwrap_or(""));
+    let file = format!("{name}-drawing.pdf");
+    std::fs::write(Path::new(folder).join(&file), ecad_drawing::as_pdf(&drawings))?;
+    println!("{file}");
     if let Some(says) = ecad_stackup::Pressing::of(&board).says() {
         println!("{says}");
     }
