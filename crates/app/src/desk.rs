@@ -41,6 +41,8 @@ pub enum Wish {
     Close,
     /// Only from an app inside another program: shows that program's own start.
     Home,
+    /// Only from an app inside another program: shows what it says about its new versions.
+    Newer,
     /// Only from an app inside another program: that program is to have these colours too.
     Shade(Shade),
     /// Only from an app inside another program: opens a design beside this one.
@@ -80,6 +82,11 @@ pub struct Desk {
     clipboard: Option<arboard::Clipboard>,
     /// Nothing would be lost, so nothing has to be kept for the next start.
     closing: bool,
+    /// Another version of this program opens once this one is closed, with this file. Whether it is the
+    /// one before.
+    after: Option<(Option<PathBuf>, bool)>,
+    /// There was a picture.
+    shown: bool,
     /// Work in the background has sent something. The app reads that after it has laid out what is
     /// shown, so only the picture after the next one has it.
     heard: bool,
@@ -159,7 +166,20 @@ impl Desk {
             choosing: false,
             clipboard: None,
             closing: false,
+            after: None,
+            shown: false,
             heard: false,
+        }
+    }
+
+    /// Looks for new versions of this program from now on, if it was installed. Not for an app inside
+    /// another program, which does that itself.
+    pub fn renew(&mut self) {
+        let post = self.mail.clone();
+        let wake = Arc::new(move || post(Call::Redraw));
+        self.app.renewal = crate::newer::begin(self.app.prefs.renew, wake);
+        if let Some(words) = self.app.renewal.as_ref().and_then(|r| r.greeting()) {
+            self.app.tell(words, false);
         }
     }
 
@@ -208,6 +228,12 @@ impl Desk {
                 Request::Title(name) => wishes.push(Wish::Title(name)),
                 Request::Shade(shade) => wishes.push(Wish::Shade(shade)),
                 Request::Home => wishes.push(Wish::Home),
+                Request::Newer => wishes.push(Wish::Newer),
+                Request::Restart { file, back } => {
+                    self.closing = true;
+                    self.after = Some((file, back));
+                    wishes.push(Wish::Close);
+                }
                 Request::Beside(design) => wishes.push(Wish::Beside(design)),
                 Request::Recent => recent::save(&self.app.recent),
                 Request::Prefs => prefs::save(&self.app.prefs),
@@ -308,6 +334,11 @@ impl Desk {
     /// Draws the app as it is after the last [`Desk::turn`]. Gives `true` if another picture should
     /// follow at once. Without a stage nothing is drawn.
     pub fn draw(&mut self, output: &wgpu::TextureView) -> bool {
+        if !std::mem::replace(&mut self.shown, true)
+            && let Some(renewal) = &self.app.renewal
+        {
+            renewal.shown();
+        }
         let more = self.stage.as_mut().is_some_and(|s| self.app.draw(s, output));
         more | std::mem::take(&mut self.heard)
     }
@@ -319,6 +350,15 @@ impl Desk {
         let is_done = self.closing || self.app.requests.contains(&Request::Close);
         if is_done && let Some(rescue) = self.app.rescue.take() {
             rescue.end();
+        }
+        // The installer of Windows opens the new version itself.
+        if let (Some((file, back)), Some(renewal)) = (self.after.take(), &self.app.renewal)
+            && (back || renewal.place.way != ecad_renew::Way::Setup)
+        {
+            let file: Vec<_> = file.iter().map(|f| f.as_os_str()).collect();
+            if let Err(e) = renewal.place.open(&file) {
+                start::report(&format!("The other version could not be opened: {e}"));
+            }
         }
     }
 

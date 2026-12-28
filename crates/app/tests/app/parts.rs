@@ -330,4 +330,24 @@ fn the_libraries_can_be_read_again_while_one_looks_for_a_part() {
     p.wait(0.5);
     p.presses(Key::Down);
     p.wait(0.1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The libraries are forgotten at once, but the question about the changes leaves the list of parts open.
+#[test]
+fn a_file_that_is_read_again_does_not_take_the_list_of_parts_away() {
+    let (mut p, dir) = Person::with_schematic("list-reload");
+    library(&dir);
+    p.chooses('a', "quizzical");
+    p.presses(Key::Enter);
+    p.clicks(63.5, 120.65);
+    p.presses(Key::Escape);
+    p.chooses('a', "twins");
+    let offered = p.app.offered_parts();
+    assert!(!offered.is_empty());
+    p.app.run(Command::Reload);
+    p.wait(0.05);
+    assert!(p.app.is_choosing_part());
+    assert_eq!(p.app.offered_parts(), offered);
+    let _ = std::fs::remove_dir_all(dir);
 }

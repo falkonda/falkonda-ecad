@@ -35,6 +35,8 @@ pub struct Prefs {
     pub keep_parts: bool,
     /// How loud a running board is played, in percent.
     pub volume: u8,
+    /// New versions of the app are looked for and fetched by itself.
+    pub renew: bool,
 }
 
 impl Default for Prefs {
@@ -49,6 +51,7 @@ impl Default for Prefs {
             paints: Paints::default(),
             keep_parts: true,
             volume: 80,
+            renew: true,
         }
     }
 }
@@ -84,6 +87,7 @@ impl Prefs {
                 "design" => p.paints = Paints::read(value),
                 "volume" => p.volume = value.parse().ok().filter(|v| *v <= 100).unwrap_or(p.volume),
                 "parts" => p.keep_parts = value != "elsewhere",
+                "versions" => p.renew = value != "by hand",
                 _ => {}
             }
         }
@@ -98,7 +102,8 @@ impl Prefs {
         let (unit, size) = (self.unit.name(), self.size);
         let parts = if self.keep_parts { "" } else { "parts elsewhere\n" };
         let volume = self.volume;
-        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{films}{parts}{colors}")
+        let renew = if self.renew { "" } else { "versions by hand\n" };
+        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{films}{parts}{renew}{colors}")
     }
 }
 
@@ -143,7 +148,8 @@ impl App {
         let rows = cards.as_ref().map_or(1, |c| c.len().max(1)) as f32;
         // In a low window what is between the title and the button scrolls.
         const AROUND: f32 = 126.0;
-        let inside = 450.0 + rows * 24.0;
+        let renews = self.renewal.is_some();
+        let inside = 450.0 + rows * 24.0 + if renews { 64.0 } else { 0.0 };
         let (w, h) = (520.0f32.min(window.w - 24.0), (AROUND + inside).min(window.h - 16.0));
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         // A click next to the page closes it too.
@@ -251,6 +257,15 @@ impl App {
             }
         }
 
+        if renews {
+            rest.cut_top(16.0);
+            self.ui.text(rest.cut_top(20.0), Side::Left, "New versions", head);
+            let label = "Get them automatically. You decide when to restart";
+            if self.ui.check("renew", rest.cut_top(28.0), label, new.renew) {
+                new.renew = !new.renew;
+            }
+        }
+
         self.ui.end_list();
         close |= self.ui.main_button("Done", foot.cut_right(90.0));
         if new != self.prefs {
@@ -322,6 +337,7 @@ mod tests {
                 paints: Paints::File("/a b/c d.json".into()),
                 keep_parts: true,
                 volume: 0,
+                renew: false,
             },
             Prefs {
                 shade: Shade::Strong,

@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 pub enum Next {
     Close,
     Open(PathBuf),
+    /// Restarts into the new version that is ready, or goes back to the one before.
+    Renew { back: bool },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -60,6 +62,7 @@ impl App {
         match next {
             Next::Close => self.requests.push(Request::Close),
             Next::Open(path) => self.open(path),
+            Next::Renew { back } => self.restart(back),
         }
     }
 

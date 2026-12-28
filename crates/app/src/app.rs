@@ -142,6 +142,10 @@ pub enum Request {
     Shade(theme::Shade),
     /// Opens a design in a tab of its own. Only an app inside another program asks for it.
     Beside(Beside),
+    /// Shows what there is to say about new versions of the program that this app is inside of.
+    Newer,
+    /// Closes, and opens the version that was just put in place, with this file.
+    Restart { file: Option<PathBuf>, back: bool },
 }
 
 macro_rules! commands {
@@ -266,6 +270,7 @@ commands! {
     Colors "Colours of the window and the design" "",
     Preferences "Preferences" "Ctrl ,",
     About "About Falkonda" "",
+    Newer "Look for a new version" "",
     Earlier "Go back to an earlier version" "",
 }
 
@@ -274,7 +279,7 @@ impl Command {
     pub fn fits(self, doc: Option<&Document>) -> bool {
         use Command::*;
         match self {
-            New | Open | Window | Start | Search | Units | Colors | Preferences | About => true,
+            New | Open | Window | Start | Search | Units | Colors | Preferences | About | Newer => true,
             AddParts | Bring | MakePart => true,
             OpenSheet | SheetAbove | NextSheet | PreviousSheet => {
                 let pages = doc.and_then(|d| d.pages.as_ref());
@@ -323,7 +328,7 @@ impl Command {
             matches!(
                 self,
                 New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
-            ) || matches!(self, Units | Colors | Preferences | About | Earlier | Panels | Loose | Follow | Start)
+            ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
@@ -336,7 +341,7 @@ impl Command {
         use Command::*;
         matches!(
             self,
-            Compare | Undo | Redo | Units | Search | Save | Colors | Preferences | About | Window | What
+            Compare | Undo | Redo | Units | Search | Save | Colors | Preferences | About | Newer | Window | What
         ) || matches!(self, New | Open | Start | Look | Guide)
     }
 
@@ -356,6 +361,7 @@ impl Command {
                     | Colors
                     | Preferences
                     | About
+                    | Newer
                     | AddParts
                     | Bring
                     | MakePart
@@ -464,6 +470,10 @@ pub struct App {
     /// The page to change them is open.
     pub(crate) prefs_open: bool,
     pub(crate) about_open: bool,
+    /// The page about new versions, and what looks for them. There is nothing to look for in a copy
+    /// that was not installed, or inside another program.
+    pub(crate) newer: Option<crate::newer::Newer>,
+    pub renewal: Option<ecad_renew::Renewal>,
     /// Where the versions from before each save are kept. `None` keeps none.
     pub store: Option<Store>,
     pub(crate) earlier: Option<Earlier>,
@@ -619,6 +629,8 @@ impl App {
             prefs: Prefs::default(),
             prefs_open: false,
             about_open: false,
+            newer: None,
+            renewal: None,
             store: None,
             earlier: None,
             notices: None,
@@ -724,6 +736,9 @@ impl App {
     pub fn set_prefs(&mut self, prefs: Prefs) {
         if prefs.compute != self.prefs.compute {
             self.compute = Compute::new(prefs.compute);
+        }
+        if let Some(renewal) = &self.renewal {
+            renewal.looks_alone(prefs.renew);
         }
         self.unit = prefs.unit;
         self.ui.scale = self.system_scale * prefs.size as f32 / 100.0;
@@ -1175,6 +1190,8 @@ impl App {
             Command::Colors => self.open_colors(),
             Command::Preferences => self.open_prefs(),
             Command::About => self.open_about(),
+            Command::Newer if self.inside => self.requests.push(Request::Newer),
+            Command::Newer => self.open_newer(),
             Command::Earlier => self.open_earlier(),
             Command::Look => self.look_or_not(),
             Command::Switch => self.switch(),
@@ -1583,6 +1600,7 @@ impl App {
             || self.naming.is_some()
             || self.prefs_open
             || self.about_open
+            || self.newer.is_some()
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
@@ -1658,6 +1676,7 @@ impl App {
             || self.numbering.is_some()
             || self.arrival.is_some()
             || self.followed.is_some()
+            || self.newer.is_some()
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
@@ -1706,6 +1725,7 @@ impl App {
             || self.numbering.is_some()
             || self.prefs_open
             || self.about_open
+            || self.newer.is_some()
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()

@@ -54,6 +54,7 @@ mod trace;
 mod track;
 mod tune;
 mod update;
+pub mod upgrade;
 mod variants;
 mod shape;
 mod why;
@@ -296,6 +297,9 @@ ecad: tools for KiCad boards and schematics
                                 black, purple, or your own as #RRGGBB
   ecad earlier FILE             the versions from before a board or a schematic was saved over
   ecad earlier FILE --back N    go back to one of them; the one of now is kept too
+  ecad upgrade                  put the newest version of Falkonda in place of this one
+      --look                    only tell what is new
+      --back                    go back to the version before
   ecad repair BOARD [-o FILE]   repair what breaks the design rules, where tracks and vias can do
                                 that, and tell what stays and why. No repair causes a new mistake
       --try                     only tell what it would do
@@ -457,6 +461,7 @@ pub fn run() -> ExitCode {
         ["mask", board, color, options @ ..] => mask::run(board, color, options),
         ["repair", board, options @ ..] => repair::run(board, options),
         ["earlier", file, options @ ..] => earlier::run(file, options),
+        ["upgrade", options @ ..] => upgrade::run(options),
         ["route", words @ ..] if !words.is_empty() => route::run(words),
         ["track", board, words @ ..] => track::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),

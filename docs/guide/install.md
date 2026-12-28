@@ -13,8 +13,8 @@ been tried.
 2. Click through the installer. It asks for no password.
 3. Falkonda is in the start menu from now on.
 
-The command `ecad` comes with it: type `ecad help` in a new terminal. For a newer version, do the same again. Your
-designs and settings stay. To take it away, open *Settings*, *Apps*, and remove Falkonda there.
+The command `ecad` comes with it: type `ecad help` in a new terminal. New versions come
+[by themselves](#new-versions). To take it away, open *Settings*, *Apps*, and remove Falkonda there.
 
 ## Linux
 
@@ -28,8 +28,24 @@ designs and settings stay. To take it away, open *Settings*, *Apps*, and remove 
 If nothing happens, right-click it and choose *Run as a program*. The command `ecad` comes with it: type `ecad help`
 in a new terminal. If it is not found, log out and in once.
 
-For a newer version, do the same again. Your designs and settings stay. To take it away, right-click Falkonda in the
-app menu and choose *Remove Falkonda*.
+New versions come [by themselves](#new-versions). To take it away, right-click Falkonda in the app menu and choose
+*Remove Falkonda*.
+
+## New versions
+
+Falkonda fetches a new version while you work and shows *Version … is ready* at the foot of the window. Click it to read
+what is new, then *Restart*. Your design opens again, and you are asked first about anything that is not saved.
+
+- **Look for one now:** *New versions* on the start screen, or press Ctrl K and type *new version*. In a terminal:
+  `ecad upgrade`.
+- **Go back:** the same page has *Go back to* the version before, and so has `ecad upgrade --back`. If a new version does
+  not open at all, the one before comes back by itself.
+- **Switch it off:** untick *Get new versions automatically* on that page. Then it asks nobody until you look yourself.
+
+Once a day it asks GitHub for the newest version. It sends nothing about you or your designs.
+
+Version 0.1.1 and older can't do this yet: download Falkonda once more and install it over the old one. Your designs and
+settings stay. The command [without a window](#without-a-window) is always renewed that way.
 
 ## Without a window
 

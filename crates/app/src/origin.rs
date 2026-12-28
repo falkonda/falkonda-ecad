@@ -398,6 +398,7 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Space, &[Altium], &["3D Layout Mode"]),
     (Command::Preferences, &[], &["Options", "Settings"]),
     (Command::About, &[], &["Version", "License", "Credits"]),
+    (Command::Newer, &[], &["Update the app", "Upgrade", "What is new", "Go back to the version before", "Release notes"]),
     (Command::Earlier, &[], &["Backups", "History", "Restore", "Revert", "Undo a save"]),
     (Command::Earlier, &[KiCad], &["Local History"]),
     (Command::Earlier, &[Altium], &["Storage Manager"]),

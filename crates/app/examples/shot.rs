@@ -61,6 +61,18 @@ fn main() -> Outcome<()> {
     if let Some(folder) = std::env::var_os("ECAD_UNSAVED") {
         app.rescue = Some(ecad_app::rescue::Rescue::new(folder.as_ref())?);
     }
+    // An installed version in a folder, to look at new versions: see the note 'renewing'.
+    if let Some(home) = std::env::var_os("ECAD_RENEW_HOME") {
+        let place = ecad_renew::Place {
+            home: home.into(),
+            program: "ecad-app",
+            parts: &["ecad-app"],
+            now: ecad_renew::Version::parse(env!("CARGO_PKG_VERSION")).ok_or("no version")?,
+            way: ecad_renew::Way::Folder,
+        };
+        let source = ecad_renew::FALKONDA;
+        app.renewal = Some(ecad_renew::Renewal::new(source, place, true, Arc::new(|| {})));
+    }
     if let Some(folder) = std::env::var_os("ECAD_EARLIER") {
         app.store = Some(ecad_earlier::Store::at(folder));
     }
