@@ -583,6 +583,8 @@ pub struct App {
     pub pointer: Option<Point>,
     /// Where the arrow keys point to, while they do.
     pub hand: Option<Pt>,
+    /// Where the mouse really is, also while the cross has the word.
+    pub(crate) mouse: Option<Point>,
     pub(crate) drag: Option<Drag>,
     pub palette_pointer: Option<[f32; 2]>,
     /// The button that the pointer rests on, which says what it does.
@@ -719,6 +721,7 @@ impl App {
             loading_other: None,
             pointer: None,
             hand: None,
+            mouse: None,
             drag: None,
             palette_pointer: None,
             tip: None,
@@ -1476,16 +1479,22 @@ impl App {
         let k = self.ui.scale;
         match e {
             Event::Pointer(p) => {
-                self.drop_hand();
-                self.pointer = Some(p);
-                self.ui.input.pointer = Some([p[0] as f32 / k, p[1] as f32 / k]);
+                self.mouse = Some(p);
+                self.to_mouse();
             }
             Event::PointerLeft => {
+                self.mouse = None;
                 self.pointer = None;
                 self.ui.input.pointer = None;
             }
-            Event::Press(b) => self.ui.input.pressed = Some(b),
-            Event::Release(b) => self.ui.input.released = Some(b),
+            Event::Press(b) => {
+                self.to_mouse();
+                self.ui.input.pressed = Some(b);
+            }
+            Event::Release(b) => {
+                self.to_mouse();
+                self.ui.input.released = Some(b);
+            }
             Event::Wheel(notches) => {
                 if !self.over_ui() && self.turn_knob(notches) {
                 } else if self.over_ui() {
