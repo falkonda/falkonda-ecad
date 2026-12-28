@@ -67,6 +67,7 @@ mod create;
 mod decided;
 pub mod desk;
 pub mod document;
+mod draw_part;
 mod drawing;
 mod edges;
 pub mod exchange;

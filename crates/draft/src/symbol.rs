@@ -4,7 +4,7 @@
 
 use crate::history::{is_on, length, number, point, set_number, set_point, set_text, switch, text_of};
 use crate::{Draft, Mistake, Wrong, wrong};
-use ecad_geom::{Pt, format_mm, pt};
+use ecad_geom::{Pt, format_mm, parse_mm, pt};
 use ecad_package::{Kind, Pin, Side, Symbol};
 use ecad_sexpr::{Doc, NodeId};
 use std::collections::{BTreeSet, HashMap};
@@ -106,6 +106,22 @@ pub enum NewShape {
 pub struct Text {
     pub name: String,
     pub value: String,
+}
+
+/// Words at the pins that a symbol can hide.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Words {
+    Names,
+    Numbers,
+}
+
+impl Words {
+    fn in_file(self) -> &'static str {
+        match self {
+            Words::Names => "pin_names",
+            Words::Numbers => "pin_numbers",
+        }
+    }
 }
 
 pub struct SymbolDraft {
@@ -283,6 +299,44 @@ impl SymbolDraft {
         self.doc().arg(self.symbol, 0).map(|a| self.doc().text(a).into_owned()).unwrap_or_default()
     }
 
+    /// The name as people write it: files have other words for the signs that separate libraries.
+    pub fn title(&self) -> String {
+        self.name().replace("{slash}", "/").replace("{colon}", ":")
+    }
+
+    /// Whether names or numbers of pins are written on the page.
+    pub fn shows(&self, what: Words) -> bool {
+        self.doc().find(self.symbol, what.in_file()).is_none_or(|n| !is_on(self.doc(), n, "hide"))
+    }
+
+    /// How far names stand from the ends of their pins. Without room they stand over the pins, and the
+    /// numbers below them.
+    pub fn name_offset(&self) -> i32 {
+        let doc = self.doc();
+        let own = doc.find(self.symbol, "pin_names").and_then(|n| doc.find(n, "offset"));
+        own.and_then(|o| parse_mm(&doc.text(doc.arg(o, 0)?))).unwrap_or(508_000)
+    }
+
+    pub fn show(&mut self, what: Words, on: bool) -> Result<(), Wrong> {
+        let symbol = self.symbol;
+        self.draft.step("Show or hide words", |doc| {
+            let node = match doc.find(symbol, what.in_file()) {
+                Some(node) => node,
+                None => {
+                    let text = format!("({})", what.in_file());
+                    let new = doc.new_from_text(&text).map_err(|e| Wrong(e.to_string()))?;
+                    match doc.arg(symbol, 0) {
+                        Some(name) => doc.insert_after(name, new),
+                        None => doc.append(symbol, new),
+                    }
+                    new
+                }
+            };
+            switch(doc, node, "hide", !on);
+            Ok(())
+        })
+    }
+
     /// The parts of the file for one unit and one way to draw it.
     fn pieces(&self) -> Vec<(NodeId, (u32, u32))> {
         let doc = self.doc();
@@ -354,7 +408,7 @@ impl SymbolDraft {
 
     /// Another name for the part.
     pub fn rename(&mut self, name: &str) -> Result<(), Wrong> {
-        let (name, old) = (name.trim(), self.name().replace("{slash}", "/").replace("{colon}", ":"));
+        let (name, old) = (name.trim(), self.title());
         if name.is_empty() {
             return wrong("The part needs a name");
         }

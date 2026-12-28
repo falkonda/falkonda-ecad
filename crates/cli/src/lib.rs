@@ -4,6 +4,7 @@ mod advice;
 mod around;
 mod block;
 mod buy;
+mod draw_part;
 mod instead;
 mod arrange;
 mod convert;
@@ -192,6 +193,12 @@ ecad: tools for KiCad boards and schematics
   ecad parts share FILE.pack --licence CC0-1.0
                                 make a pack of your own parts for others, 3D files included
       --name TEXT  --credits TEXT  --library NAME ...  --from FOLDER
+  ecad parts edit NAME          shows the pins of a symbol, and changes it. One of another library is
+                            copied into your own parts first
+      --pin 3 [--name EN] [--number 4] [--kind input] [--look inverted] [--side left]
+              [--at X Y] [--length MM] [--hidden yes]
+      --add-pin [the same]  --remove-pin 3  --swap 3 4  --arrange
+      --field Datasheet https://…  --rename NAME  --try
   ecad parts give NAME --maker WHO   checks an own part and packs it for everyone, for falkonda/parts
       [--datasheet ADDRESS] [--description TEXT] [--to FILE.zip]
   ecad parts follow             looks for new parts in that collection now

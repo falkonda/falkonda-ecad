@@ -1,6 +1,6 @@
 //! Changing symbols by hand.
 
-use ecad_draft::{NewShape, PinChange, SymbolDraft};
+use ecad_draft::{NewShape, PinChange, SymbolDraft, Words};
 use ecad_geom::{Pt, pt};
 use ecad_package::{Pin, Side, Symbol};
 
@@ -216,4 +216,20 @@ fn many_symbols_of_others_can_be_changed() {
         }
     }
     assert!(count > 1000, "{count}");
+}
+
+#[test]
+fn names_and_numbers_are_shown_and_hidden() {
+    let text = "(kicad_symbol_lib (symbol \"A{slash}B\" (pin_names (offset 0) hide) (symbol \"A{slash}B_1_1\")))";
+    let mut s = SymbolDraft::read(text, None).unwrap();
+    assert_eq!(s.title(), "A/B");
+    assert_eq!([Words::Names, Words::Numbers].map(|w| s.shows(w)), [false, true]);
+    s.show(Words::Names, true).unwrap();
+    s.show(Words::Numbers, false).unwrap();
+    assert_eq!([Words::Names, Words::Numbers].map(|w| s.shows(w)), [true, false]);
+    let again = SymbolDraft::read(&s.draft.write(), None).unwrap();
+    assert_eq!([Words::Names, Words::Numbers].map(|w| again.shows(w)), [true, false]);
+    s.draft.undo();
+    s.draft.undo();
+    assert!(!s.shows(Words::Names) && !s.draft.is_changed());
 }

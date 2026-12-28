@@ -5,7 +5,7 @@ mod history;
 mod symbol;
 
 pub use history::Draft;
-pub use symbol::{Mark, NewShape, PinChange, SymbolDraft, SymbolPin, Text};
+pub use symbol::{Mark, NewShape, PinChange, SymbolDraft, SymbolPin, Text, Words};
 
 use std::fmt;
 

@@ -62,6 +62,19 @@
 - The window follows only when `App.collection` is set, which `desk.rs` does: tests and `shot` never use the network. Taking the collection out of the list of packs switches the preference off as well.
 - Trap: the shelf may be open while new parts come. `Shelves::renew` keeps the old one until the new one is read.
 
+## Symbols by hand (`crates/draft`, `ecad parts edit`, window `draw_part.rs`)
+- `SymbolDraft` changes the parsed file itself, each step can be undone, and a step of several parts is done whole or
+  not at all (`together`). Places are in nanometres with y down, the files have y up.
+- Checked with more than 1,000 symbols of KiCad: moved and undone, the file is the same as before.
+- Pins stay on the grid of 1.27 mm, as wires can't meet them elsewhere; shapes go by a fifth of it.
+- What was typed is taken **before** the click that ends it does anything (start of `show_desk`). Otherwise the
+  name goes to the pin that is chosen next, a silent wrong pin.
+- The symbol of a chosen part is the page's copy, or the own library's newer one. Saved, all parts with the same
+  symbol get it by `Edit::exchange_symbol`, which refuses when a pin moved.
+- The same number twice is no mistake if both pins are in different units and have one name (74LS78).
+- `(pin_names (offset 0))` means: names over the pins, numbers below them.
+- Not there yet: second way to draw a gate (De Morgan), units added or taken away, more names for one pin.
+
 ## Buying (`crates/shops`, `ecad parts buy`, window `buy.rs`)
 
 The app comes without any price. It gets them in two ways, both started by the user:
