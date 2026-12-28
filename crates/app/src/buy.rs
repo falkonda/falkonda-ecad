@@ -8,6 +8,9 @@ use crate::line::Line;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, TextStyle, Ui, id, text};
 use crate::unread::unwritten;
+use ecad_edit::values::set_value;
+use ecad_schematic::{EditError, Edit};
+use ecad_shops::need::{self, Place};
 use ecad_shops::accounts::{self, Farnell, Tme};
 use ecad_shops::offer::money;
 use ecad_shops::{
@@ -20,7 +23,7 @@ const WIDE: f32 = 1040.0;
 const LINE: f32 = 18.0;
 const GAP: f32 = 8.0;
 /// The part that is chosen, with its offers.
-const DETAIL: f32 = 172.0;
+const DETAIL: f32 = 178.0;
 /// The columns: how many, at home, price, sum, stock and shop.
 const COLUMNS: [(&str, f32); 6] =
     [("Needed", 62.0), ("At home", 72.0), ("In stock", 88.0), ("Each", 100.0), ("Together", 100.0), ("Shop", 92.0)];
@@ -95,6 +98,11 @@ enum Pressed {
     Shops(bool),
     Page(String),
     Pick(Shop, String),
+    /// Take the number that Falkonda knows, for the chosen part or for all.
+    Take,
+    Fill,
+    /// The chosen part is not to be bought.
+    LeaveOut,
     Way(Way),
     Connect(Shop),
     Forget(Shop),
@@ -235,7 +243,16 @@ impl Buying {
     }
 
     /// For how many boards, and by what shops are chosen.
-    fn wishes(&mut self, ui: &mut Ui, mut row: Area, pressed: &mut Option<Pressed>) {
+    fn wishes(&mut self, ui: &mut Ui, mut row: Area, can_change: bool, pressed: &mut Option<Pressed>) {
+        let known = self.needs.iter().filter(|n| n.suggestion().is_some()).count();
+        if known > 0 && can_change {
+            let label = if known == 1 { "Fill in 1 number".to_owned() } else { format!("Fill in {known} numbers") };
+            let w = ui.width(&label, text(theme::BODY, theme::TEXT).medium()) + 28.0;
+            if ui.side_button("fill numbers", row.cut_right(w), &label) {
+                *pressed = Some(Pressed::Fill);
+            }
+            row.cut_right(GAP);
+        }
         let body = text(theme::BODY, theme::TEXT);
         ui.text(row.cut_left(28.0), Side::Left, "For", body);
         if self.field(ui, row.cut_left(64.0), Field::Boards, "1", Side::Left) {
@@ -333,11 +350,17 @@ impl Buying {
         ui.fill(Area { h: 1.0, ..area }, 0.0, theme::PANEL_EDGE);
         let body = text(theme::BODY, theme::TEXT);
         let mut rest = area.inset(theme::PADDING, 10.0);
-        let mut left = rest.cut_left((rest.w * 0.42).min(400.0));
+        let mut left = rest.cut_left((rest.w * 0.45).min(430.0));
         rest.cut_left(24.0);
 
         let title = format!("{}  {}", some(&need.references), need.value);
-        ui.text(left.cut_top(22.0), Side::Left, &title, body.semibold());
+        let mut head = left.cut_top(22.0);
+        if can_change && ui.button("leave out", head.cut_right(92.0), "Don’t buy it", false) {
+            *pressed = Some(Pressed::LeaveOut);
+        }
+        head.cut_right(GAP);
+        ui.text(head, Side::Left, &title, body.semibold());
+        left.cut_top(4.0);
         let mut row = left.cut_top(theme::BUTTON);
         ui.text(row.cut_left(96.0), Side::Left, "Order number", body);
         if can_change {
@@ -348,7 +371,20 @@ impl Buying {
             ui.text(row, Side::Left, need.number.as_deref().unwrap_or("None"), body);
         }
         left.cut_top(6.0);
+        let known = need.suggestion().filter(|_| can_change);
+        if let Some((order, like)) = &known {
+            let mut row = left.cut_top(theme::BUTTON);
+            if ui.side_button("take number", row.cut_right(64.0), "Use it") {
+                *pressed = Some(Pressed::Take);
+            }
+            row.cut_right(GAP);
+            let like = like.as_ref().map_or(String::new(), |l| format!(", {l}"));
+            let words = format!("{} {}{like}", order.maker, order.number);
+            ui.text(row, Side::Left, &words, body);
+            left.cut_top(6.0);
+        }
         let words = match (&need.number, need.is_guess, can_change) {
+            _ if known.is_some() => "Fits value and size. Shops may still not have it.",
             (Some(_), true, _) => "Taken from the value. Put the whole number here, with its ending.",
             (Some(_), false, _) => "",
             (None, _, true) => "Look for the part at a shop, and copy the number of its maker here. It goes into the schematic.",
@@ -426,11 +462,10 @@ impl Buying {
 
     /// The first time, before any price is known.
     fn begin_here(&self, ui: &mut Ui, area: Area) {
-        let mut rest = area.inset(theme::PADDING, 8.0);
+        let rest = area.inset(theme::PADDING, 8.0);
         let words = "No prices are known yet. Save the list, upload it at a shop, and open here what the shop makes of it. Or connect a shop with its free key, then the prices come by themselves.";
         ui.fill(area, 0.0, theme::HEAD);
-        let h = ui.paragraph(rest, words, LINE, text(theme::BODY, theme::TEXT));
-        rest.cut_top(h);
+        ui.paragraph(rest, words, LINE, text(theme::BODY, theme::TEXT));
     }
 
     /// The accounts, and the lists that were read.
@@ -724,47 +759,57 @@ impl App {
         true
     }
 
-    /// Writes an order number into all symbols of the chosen part.
-    fn write_number(&mut self, number: &str) {
-        let Some(b) = &self.buying else { return };
-        let Some(need) = b.needs.get(b.chosen) else { return };
-        let references = need.references.clone();
+    /// Changes the symbols of parts in the schematic, and looks at what is to buy again.
+    fn change_parts(
+        &mut self,
+        what: &'static str,
+        all: &[(Vec<String>, String, String)],
+        change: impl Fn(&mut Edit, &Place, &str, &str) -> Result<(), EditError>,
+    ) -> bool {
         if self.refuses() {
-            return;
+            return false;
         }
         let shown = self.doc.as_mut().filter(|d| d.is_schematic());
-        let Some(doc) = shown.or(self.other.as_mut().map(|o| &mut o.doc).filter(|d| d.is_schematic())) else { return };
-        let changed = doc.change_design("Give an order number", |all, _| {
-            let mut nodes = Vec::new();
-            let design = all.design();
-            for part in design.parts.iter().filter(|p| references.contains(&p.reference)) {
-                let symbol = design.symbol(part);
-                let own = symbol.fields.iter().find(|f| ecad_shops::need::is_number_field(&f.name));
-                let field = own.map_or("MPN".to_owned(), |f| f.name.clone());
-                nodes.push((design.sheets[part.sheet].page, symbol.node, field));
-            }
-            nodes.sort();
-            nodes.dedup();
-            for (page, node, field) in nodes {
-                all.page(page).set_field(node, &field, number)?;
+        let Some(doc) = shown.or(self.other.as_mut().map(|o| &mut o.doc).filter(|d| d.is_schematic())) else {
+            return false;
+        };
+        let changed = doc.change_design(what, |pages, _| {
+            for (references, number, maker) in all {
+                for place in need::places(pages.design(), references) {
+                    change(&mut pages.page(place.page), &place, number, maker)?;
+                }
             }
             Ok(None)
         });
+        let is_done = changed.is_ok();
         match changed {
             Ok(()) => {
                 self.behind = true;
                 self.after_change();
             }
-            Err(e) => self.tell(format!("The order number could not be written: {e}"), true),
+            Err(e) => self.tell(format!("The schematic could not be changed: {e}"), true),
         }
         let needs = self.says_what_to_buy().map(needs_of).unwrap_or_default();
         if let Some(b) = &mut self.buying {
+            let was = b.needs.get(b.chosen).map(|n| n.references[0].clone());
             b.needs = needs;
             // It can stand elsewhere now, together with others that are the same.
-            let at = b.needs.iter().position(|n| n.references.contains(&references[0]));
+            let at = was.and_then(|r| b.needs.iter().position(|n| n.references.contains(&r)));
             b.chosen = at.unwrap_or(b.chosen);
             b.reckon();
         }
+        is_done
+    }
+
+    /// Writes order numbers into the symbols, and their maker where one is known.
+    fn write_numbers(&mut self, all: &[(Vec<String>, String, String)]) -> bool {
+        self.change_parts("Give an order number", all, |page, place, number, maker| {
+            page.set_field(place.symbol, &place.number, number)?;
+            if !maker.is_empty() {
+                page.set_field(place.symbol, &place.maker, maker)?;
+            }
+            Ok(())
+        })
     }
 
     /// Writes the list to order by into the file that was chosen.
@@ -846,7 +891,7 @@ impl App {
         } else {
             let mut row = rest.cut_top(34.0);
             row.cut_bottom(8.0);
-            b.wishes(ui, row, &mut pressed);
+            b.wishes(ui, row, can_change, &mut pressed);
             if intro > 0.0 {
                 b.begin_here(ui, rest.cut_top(intro));
             }
@@ -928,7 +973,10 @@ impl App {
         self.buying = Some(b);
         (self.boards_to_buy, self.picked_offers) = (boards, picks);
         if let Some(number) = number {
-            self.write_number(&number);
+            let need = self.buying.as_ref().and_then(|b| b.needs.get(b.chosen));
+            if let Some(references) = need.map(|n| n.references.clone()) {
+                self.write_numbers(&[(references, number, String::new())]);
+            }
         }
         if let Some(pressed) = pressed {
             self.press_in_buying(pressed, can_change);
@@ -950,6 +998,27 @@ impl App {
                     b.picks.insert(need.key(), (shop, number));
                 }
                 b.reckon();
+            }
+            Pressed::Take | Pressed::Fill => {
+                let is_all = matches!(pressed, Pressed::Fill);
+                let of = b.needs.iter().enumerate().filter(|(i, _)| is_all || *i == b.chosen);
+                let found = of.filter_map(|(_, n)| Some((n.references.clone(), n.suggestion()?.0)));
+                let all: Vec<_> = found.map(|(r, o)| (r, o.number, o.maker.to_owned())).collect();
+                if self.write_numbers(&all) && is_all {
+                    let kinds = if all.len() == 1 { "1 kind of part has".to_owned() } else { format!("{} kinds of parts have", all.len()) };
+                    self.tell(format!("{kinds} an order number now. Undo takes them back"), false);
+                }
+            }
+            Pressed::LeaveOut => {
+                let Some(need) = b.needs.get(b.chosen) else { return };
+                let references = need.references.clone();
+                let words = format!("{} left out of the parts list. Undo brings it back", some(&references));
+                let all = [(references, String::new(), String::new())];
+                if self.change_parts("Leave out of the parts list", &all, |page, place, _, _| {
+                    page.change(place.symbol, |doc| set_value(doc, place.symbol, "in_bom", "no"))?
+                }) {
+                    self.tell(words, false);
+                }
             }
             Pressed::Page(page) => self.requests.push(Request::Show(page.into())),
             Pressed::Open => self.requests.push(Request::ChooseShopList),

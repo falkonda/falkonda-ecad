@@ -2009,6 +2009,7 @@ dependencies = [
  "ecad-board",
  "ecad-library",
  "ecad-schematic",
+ "ecad-sexpr",
  "serde",
  "serde_json",
  "ureq",

@@ -2,7 +2,9 @@
 
 use crate::offer::Shop;
 use ecad_board::Board;
+use ecad_library::passive::{Order, Passive};
 use ecad_schematic::{Audience, Design, Nets};
+use ecad_sexpr::NodeId;
 
 /// Parts that are the same.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -33,6 +35,16 @@ impl Need {
             Some(n) => n.clone(),
             None => format!("{} {}", self.value, self.package).trim().to_owned(),
         }
+    }
+
+    /// An order number for a plain resistor or capacitor that has none, with its maker, and what
+    /// it is beyond what the schematic says: `X7R, 50 V`.
+    pub fn suggestion(&self) -> Option<(Order, Option<String>)> {
+        if self.number.is_some() || !self.orders.is_empty() {
+            return None;
+        }
+        let part = Passive::of_design(&self.references[0], &self.value, &self.package)?;
+        Some((part.order?, part.is_like))
     }
 
     /// What a person calls it.
@@ -159,6 +171,39 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
         (s[..at].to_owned(), number.parse::<u64>().unwrap_or(0), s.to_owned())
     };
     split(a).cmp(&split(b))
+}
+
+/// Where a symbol keeps what one orders it by.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Place {
+    pub page: usize,
+    pub symbol: NodeId,
+    /// The names of its fields, the usual ones if it has none yet.
+    pub number: String,
+    pub maker: String,
+}
+
+/// The symbols of these parts. One that is on a page used twice is there once.
+pub fn places(design: &Design, references: &[String]) -> Vec<Place> {
+    let of = design.parts.iter().filter(|p| references.contains(&p.reference));
+    let mut all: Vec<Place> = of
+        .map(|part| {
+            let symbol = design.symbol(part);
+            let own = |is: fn(&str) -> bool, usual: &str| {
+                let field = symbol.fields.iter().find(|f| is(&f.name));
+                field.map_or(usual.to_owned(), |f| f.name.to_string())
+            };
+            Place {
+                page: design.sheets[part.sheet].page,
+                symbol: symbol.node,
+                number: own(is_number_field, "MPN"),
+                maker: own(is_maker_field, "Manufacturer"),
+            }
+        })
+        .collect();
+    all.sort();
+    all.dedup();
+    all
 }
 
 fn package(id: &str) -> String {

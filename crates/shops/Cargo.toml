@@ -15,6 +15,7 @@ calamine = "0.41"
 ecad-board.workspace = true
 ecad-library.workspace = true
 ecad-schematic.workspace = true
+ecad-sexpr.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"], optional = true }

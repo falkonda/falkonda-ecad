@@ -2,6 +2,7 @@
 
 use crate::Outcome;
 use ecad_shops::accounts::{self, Farnell, Tme};
+use ecad_shops::need;
 use ecad_shops::offer::money;
 use ecad_shops::{Accounts, Drawer, Memory, Need, Picks, Shop, Way, memory, order, plan, table, tme};
 use std::error::Error;
@@ -34,7 +35,7 @@ fn some(references: &[String]) -> String {
 
 pub fn buy(words: &[&str]) -> Outcome {
     let (variant, words) = crate::variants::taken(words)?;
-    let (mut file, mut count, mut way, mut ask) = (None, 1, Way::Cheapest, false);
+    let (mut file, mut count, mut way, mut ask, mut fill) = (None, 1, Way::Cheapest, false, false);
     let (mut lists, mut out) = (Vec::new(), None);
     let mut words = words.iter();
     while let Some(&word) = words.next() {
@@ -46,6 +47,7 @@ pub fn buy(words: &[&str]) -> Outcome {
                 way = Way::Only(Shop::named(name).unwrap_or(Shop::Other(name.to_owned())));
             }
             "--ask" => ask = true,
+            "--fill" => fill = true,
             "--prices" => lists.push(next()?),
             "--list" => out = Some(next()?),
             w if w.starts_with("--") => return Err(format!("unknown option {w}").into()),
@@ -54,7 +56,10 @@ pub fn buy(words: &[&str]) -> Outcome {
         }
     }
     let file = file.ok_or("say: ecad parts buy SCHEMATIC, or a board")?;
-    let needs = needs(file, variant)?;
+    let mut needs = needs(file, variant)?;
+    if fill {
+        needs = give_numbers(file, variant, needs)?;
+    }
     if needs.is_empty() {
         println!("there is nothing to buy");
         return Ok(ExitCode::SUCCESS);
@@ -121,7 +126,13 @@ pub fn buy(words: &[&str]) -> Outcome {
                 more.into_iter().flatten().for_each(|m| says += &format!(", {m}"));
                 println!("{says}");
             }
-            None if need.number.is_none() && need.orders.is_empty() => println!("    has no order number"),
+            None if need.number.is_none() && need.orders.is_empty() => match need.suggestion() {
+                Some((order, like)) => {
+                    let like = like.map_or(String::new(), |l| format!(" ({l})"));
+                    println!("    has no order number; {} {}{like} fits, take it with --fill", order.maker, order.number);
+                }
+                None => println!("    has no order number"),
+            },
             None => println!("    no price is known"),
         }
     }
@@ -151,6 +162,31 @@ pub fn buy(words: &[&str]) -> Outcome {
         }
     }
     Ok(if none > 0 || failed { ExitCode::FAILURE } else { ExitCode::SUCCESS })
+}
+
+/// Writes the order numbers of plain resistors and capacitors into the schematic.
+fn give_numbers(file: &str, variant: Option<&str>, old: Vec<Need>) -> Result<Vec<Need>, Box<dyn Error>> {
+    if is_board(file) {
+        return Err("order numbers go into the schematic: name that instead of the board".into());
+    }
+    let known: Vec<_> = old.iter().filter_map(|n| Some((&n.references, n.suggestion()?.0))).collect();
+    if known.is_empty() {
+        eprintln!("no plain resistor or capacitor is without an order number");
+        return Ok(old);
+    }
+    let mut design = crate::variants::design(file, variant)?;
+    let before = crate::around::texts(&design);
+    for (references, order) in &known {
+        for place in need::places(&design, references) {
+            design.edit(place.page, "Give an order number", |e| {
+                e.set_field(place.symbol, &place.number, &order.number)?;
+                e.set_field(place.symbol, &place.maker, order.maker)
+            })?;
+        }
+    }
+    crate::around::save(&design, &before)?;
+    eprintln!("{} kinds of parts have an order number now", known.len());
+    needs(file, variant)
 }
 
 /// The parts at home.
