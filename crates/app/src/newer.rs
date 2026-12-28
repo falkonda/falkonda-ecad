@@ -29,12 +29,13 @@ struct Known {
     before: Option<Version>,
     news: Option<Release>,
     looked: Option<u64>,
+    left: Option<Version>,
 }
 
 impl Known {
     fn of(renewal: &Renewal) -> Known {
         let place = &renewal.place;
-        Known { before: place.before(), news: place.news(), looked: renewal.looked() }
+        Known { before: place.before(), news: place.news(), looked: renewal.looked(), left: renewal.left() }
     }
 }
 
@@ -158,6 +159,7 @@ impl App {
         let known = page.known.as_ref().map(|(_, k)| k.clone());
         let before = known.as_ref().and_then(|k| k.before);
         let looked = known.as_ref().and_then(|k| k.looked);
+        let left = known.as_ref().and_then(|k| k.left);
 
         let title = text(theme::TITLE, theme::TEXT).semibold();
         let body = text(theme::BODY, theme::TEXT);
@@ -176,9 +178,11 @@ impl App {
             ),
             Some(Step::Quiet) => (
                 format!("This is Falkonda {own}"),
-                looked.map_or("Nobody has looked for a new one yet.".to_owned(), |s| {
-                    format!("Looked for a new one {}.", ago(s))
-                }),
+                match (left, looked) {
+                    (Some(v), _) => format!("You are back from {v}, so that one only comes when you look for it."),
+                    (_, Some(s)) => format!("Looked for a new one {}.", ago(s)),
+                    _ => "Nobody has looked for a new one yet.".to_owned(),
+                },
                 Some((Main::Look, "Look now".to_owned())),
                 None,
             ),

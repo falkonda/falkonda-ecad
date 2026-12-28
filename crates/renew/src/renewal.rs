@@ -111,6 +111,11 @@ impl Renewal {
         (at > 0).then(|| now().saturating_sub(at))
     }
 
+    /// The version that did not work here or was left again. It only comes back when a person looks for it.
+    pub fn left(&self) -> Option<Version> {
+        self.place.memory().failed.filter(|v| *v > self.place.now)
+    }
+
     /// Puts the version that is ready in place. See [`Place::install`].
     pub fn install(&self, file: Option<&Path>) -> Result<Version> {
         let Step::Ready(release) = self.step() else { return Err("There is no new version yet".into()) };
@@ -192,7 +197,7 @@ impl Worker {
             Ok(r) if self.place.ready().is_some_and(|here| here == r) => self.say(Step::Ready(r)),
             // It did not work here before, so a person has to want it.
             Ok(r) if failed == Some(r.version) => {
-                self.say(if by_hand { Step::Found(r) } else { Step::Newest });
+                self.say(if by_hand { Step::Found(r) } else { Step::Quiet });
             }
             Ok(r) if self.alone.load(SeqCst) => self.fetch(r, by_hand),
             Ok(r) => self.say(Step::Found(r)),

@@ -14,7 +14,7 @@
   window (`/RENEW=`), and opens it again (`/REOPEN=1 /OPEN=<design>`). If it fails it opens the old one. Its log is `next\setup.log`.
 - **Going back by itself:** a new version is "proving" until its window has been open for a minute or was closed properly. If it
   never shows a window, `newer::settle` in the watching process puts `before/` in place and opens that. A version that failed is not
-  offered again by itself.
+  offered again by itself: the page says so, and *Look now* gets it.
 - **How safe it is:** as safe as a download by hand. The checksum comes from GitHub over HTTPS, as the file does, so it finds damaged files, not a stolen
   GitHub account. A signature of our own would, and needs a key that lies outside of GitHub. Not done.
 - **Trying it without a release:** `cargo run -p ecad-renew --example pretend -- 9.9.9 FILE` plays GitHub and prints an address; start

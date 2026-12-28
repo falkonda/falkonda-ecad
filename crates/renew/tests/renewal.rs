@@ -187,6 +187,7 @@ fn a_new_version_comes_and_the_old_one_comes_back() {
     r.install(None).unwrap();
     new.go_back(true).unwrap();
     assert_eq!(r.greeting(), None);
+    assert_eq!(r.left().unwrap().to_string(), "0.2.0");
     Place::forget(&p.home).unwrap();
     assert_eq!(std::fs::read_dir(&p.home).unwrap().count(), 2);
     std::fs::remove_dir_all(&p.home).unwrap();
