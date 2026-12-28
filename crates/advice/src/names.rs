@@ -21,6 +21,11 @@ const SILK: [Layer; 2] = [Layer::F_SILK, Layer::B_SILK];
 const REACH: f64 = 3.0;
 /// Names were left out on purpose if fewer parts than this have one.
 const MOST: f64 = 0.7;
+/// A name with so much of it under another part cannot be read once that is soldered.
+const UNDER: f64 = 0.3;
+/// A name farther away than this, in millimetres, belongs to nobody if another part is so many times nearer.
+const FAR: f64 = 4.0;
+const TIMES: f64 = 2.5;
 
 fn middle(r: &Rect) -> Pt {
     pt(r.min.x / 2 + r.max.x / 2, r.min.y / 2 + r.max.y / 2)
@@ -52,8 +57,12 @@ struct Picture<'a> {
 
 impl<'a> Picture<'a> {
     fn of(board: &'a Board, roles: &Roles) -> Picture<'a> {
-        let part = |(f, r): (&'a Footprint, &ecad_roles::Part)| Part { f, name: f.reference().trim().to_owned(), kind: r.kind, body: body(f) };
-        let parts: Vec<Part> = board.footprints.iter().zip(&roles.parts).map(part).collect();
+        Picture::with(board, &roles.parts.iter().map(|p| p.kind).collect::<Vec<_>>())
+    }
+
+    fn with(board: &'a Board, kinds: &[Kind]) -> Picture<'a> {
+        let part = |(f, kind): (&'a Footprint, &Kind)| Part { f, name: f.reference().trim().to_owned(), kind: *kind, body: body(f) };
+        let parts: Vec<Part> = board.footprints.iter().zip(kinds).map(part).collect();
         let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, p) in parts.iter().enumerate().filter(|(_, p)| !p.f.pads.is_empty() && letters(&p.name).is_some()) {
             by_name.entry(p.name.clone()).or_default().push(i);
@@ -73,6 +82,13 @@ impl<'a> Picture<'a> {
     fn is_named(&self, part: usize) -> bool {
         let name = &self.parts[part].name;
         self.prints.iter().any(|p| (p.of == Some(part) && p.follows) || p.text.text.trim() == name)
+    }
+
+    /// The part that a name seems to be of, if that is another one than its own.
+    fn seems_of(&self, print: &Print, part: usize) -> Option<usize> {
+        let (other, _) = self.nearest(print.side, &print.bounds, letters(&self.parts[part].name)?, Some(part))?;
+        let body = |i: usize| &self.parts[i].body[print.side];
+        seems_of(&print.bounds, body(part), body(other)).then_some(other)
     }
 
     /// The nearest part on a side whose name has the same letters as `like`, and how far away it is. Nobody
@@ -99,6 +115,7 @@ pub fn names(board: &Board, roles: &Roles) -> Vec<Tip> {
     let mut tips = typed(&picture);
     tips.extend(twice(&picture));
     tips.extend(strayed(board, &picture));
+    tips.extend(unseen(board, &picture));
     tips.extend(missing(&picture));
     tips.extend(marks(board, roles, &picture));
     tips.extend(crate::words::words(board, roles));
@@ -173,12 +190,7 @@ fn strayed(board: &Board, p: &Picture) -> Option<Tip> {
     let mut found: Vec<(usize, usize, &Print)> = Vec::new();
     for print in p.prints.iter().filter(|t| t.text.field.as_deref() == Some("Reference")) {
         let Some(part) = print.of.filter(|&i| p.by_name.contains_key(&p.parts[i].name) && !is_silent(p.parts[i].kind)) else { continue };
-        let Some(like) = letters(&p.parts[part].name) else { continue };
-        let own = &p.parts[part].body[print.side];
-        let Some((other, _)) = p.nearest(print.side, &print.bounds, like, Some(part)) else { continue };
-        if !seems_of(&print.bounds, own, &p.parts[other].body[print.side]) {
-            continue;
-        }
+        let Some(other) = p.seems_of(print, part) else { continue };
         // The other one has its own name, and this one is no use to anybody who looks for that one.
         found.push((part, other, print));
     }
@@ -198,6 +210,75 @@ fn strayed(board: &Board, p: &Picture) -> Option<Tip> {
     match moved.is_empty() {
         true => Some(tip),
         false => Some(tip.fix(Fix::board("Put them beside their parts", move |e| labels::apply(&moved, e)))),
+    }
+}
+
+/// Names that nobody finds at their part: another one lies over them, or they are far away beside another one.
+/// Those that `strayed` tells are not among them.
+fn astray<'a>(p: &'a Picture) -> Vec<(usize, usize, bool, &'a Print<'a>)> {
+    let square = |r: &Rect| f64::from(r.max.x - r.min.x).max(0.0) * f64::from(r.max.y - r.min.y).max(0.0);
+    let common = |a: &Rect, b: &Rect| {
+        let (min, max) = (pt(a.min.x.max(b.min.x), a.min.y.max(b.min.y)), pt(a.max.x.min(b.max.x), a.max.y.min(b.max.y)));
+        if min.x < max.x && min.y < max.y { square(&Rect { min, max }) } else { 0.0 }
+    };
+    let mut found = Vec::new();
+    for print in p.prints.iter().filter(|t| t.text.field.as_deref() == Some("Reference")) {
+        let is_told = |i: &usize| p.by_name.contains_key(&p.parts[*i].name) && (!is_silent(p.parts[*i].kind) || p.parts[*i].kind == Kind::TestPoint);
+        let Some(part) = print.of.filter(is_told) else { continue };
+        let own = &p.parts[part].body[print.side];
+        // A module or a card over the part is over its name too.
+        let others = || p.parts.iter().enumerate().filter(|(i, o)| *i != part && !o.body[print.side].is_empty() && !labels::lies_in(own, &o.body[print.side]));
+        if own.is_empty() || p.seems_of(print, part).is_some() {
+            continue;
+        }
+        let over = others().find(|(_, o)| common(&print.bounds, &o.body[print.side]) > UNDER * square(&print.bounds));
+        if let Some((other, _)) = over {
+            found.push((part, other, true, print));
+            continue;
+        }
+        let far = gap(&print.bounds, own);
+        if far <= FAR {
+            continue;
+        }
+        let near = others().map(|(i, o)| (i, gap(&print.bounds, &o.body[print.side]))).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((other, _)) = near.filter(|n| n.1 * TIMES < far) {
+            found.push((part, other, false, print));
+        }
+    }
+    found
+}
+
+fn unseen(board: &Board, p: &Picture) -> Option<Tip> {
+    let found = astray(p);
+    let first = found.first()?;
+    let name = |i: usize| p.parts[i].name.as_str();
+    let where_it_is = |f: &(usize, usize, bool, &Print)| match f.2 {
+        true => format!("{} under {}", name(f.0), name(f.1)),
+        false => format!("{} {:.0} mm away, beside {}", name(f.0), gap(&f.3.bounds, &p.parts[f.0].body[f.3.side]), name(f.1)),
+    };
+    let title = match found.len() {
+        1 if first.2 => format!("The name {} lies under {}", name(first.0), name(first.1)),
+        1 => format!("The name {} is far from its part", name(first.0)),
+        n => format!("{n} names are hidden or far from their parts"),
+    };
+    let pairs: Vec<String> = found.iter().map(where_it_is).collect();
+    let pairs: Vec<&str> = pairs.iter().map(String::as_str).collect();
+    let says = format!("Nobody finds these names on the finished board: {}.", list(&pairs));
+    let of: HashSet<NodeId> = found.iter().map(|f| p.parts[f.0].f.node).collect();
+    let tip = Tip::new("name-unseen", Level::Advice, title).says(says).basis(Basis::Calculated);
+    let tip = tip.about(of.iter().copied()).marks(found.iter().flat_map(|f| outline(f.3)).collect()).at(middle(&first.3.bounds));
+    // Only offered if it helps. On a full board there may be no better place.
+    let moved = labels::labels(board, &of);
+    let mut after = board.clone();
+    let is_done = !moved.is_empty() && after.edit("Move names", |e| labels::apply(&moved, e)).is_ok();
+    let is_better = is_done && {
+        let kinds: Vec<Kind> = p.parts.iter().map(|p| p.kind).collect();
+        let still = astray(&Picture::with(&after, &kinds)).len();
+        still < found.len()
+    };
+    match is_better {
+        false => Some(tip),
+        true => Some(tip.fix(Fix::board("Put them beside their parts", move |e| labels::apply(&moved, e)))),
     }
 }
 
@@ -451,9 +532,9 @@ mod tests {
         assert_eq!(titles(&tips), ["2 names stand beside other parts"]);
         assert!(tips[0].says.contains("C1 beside C5, C5 beside C1"), "{}", tips[0].says);
         assert_eq!(titles(&fixed(board, &tips[0])), [""; 0]);
-        // Near a chip or a resistor it can't be mistaken.
+        // Near a chip or a resistor it can't be mistaken, only not found.
         let (_, tips) = look(&[part(C, "C1", (10.0, 10.0), (10.0, -1.6), false, ""), part("Resistor_SMD:R_1206", "R5", (20.0, 10.0), (0.0, 1.6), false, "")]);
-        assert_eq!(titles(&tips), [""; 0]);
+        assert_eq!(titles(&tips), ["The name C1 is far from its part"]);
     }
 
     #[test]

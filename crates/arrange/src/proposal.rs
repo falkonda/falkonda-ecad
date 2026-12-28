@@ -251,6 +251,7 @@ fn usual_reason(problem: &Problem, state: &State, i: usize) -> String {
             BondKind::Sensitive => format!("close to {at}, because this signal picks up noise easily"),
             BondKind::Filter => format!("next to {at}, because it filters the signal there"),
             BondKind::Protection => format!("close to {at}, because it must catch surges right where they come in"),
+            BondKind::Series => format!("right at {at}, because it stops echoes only where the signal starts"),
         };
     }
     // Only if it matters more than a short track.
