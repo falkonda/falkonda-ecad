@@ -282,7 +282,7 @@ impl Bench<'_> {
     ) -> Result<(State, Losses), String> {
         let view = self.view();
         let mut state = match &copper.drops {
-            Some((same, drops)) if *same == work => self.run_with(work, false, None, drops)?,
+            Some((same, drops)) if *same == work => self.run_with(work, false, &|_| None, drops)?,
             _ => self.run(work)?,
         };
         let mut unfilled = Vec::new();
@@ -356,7 +356,7 @@ impl Bench<'_> {
                     drops.extend(own.map(|r| (r, volts)));
                 }
             }
-            state = self.run_with(work, false, None, &drops)?;
+            state = self.run_with(work, false, &|_| None, &drops)?;
             copper.drops = Some((work, drops));
         }
         let found: Vec<(Way, Vec<Spot>)> = done

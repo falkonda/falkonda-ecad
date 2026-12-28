@@ -11,7 +11,7 @@ use crate::line::Line;
 use crate::plot::{seconds, volts};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
-use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Story, amps, three};
+use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Spread, Story, Strain, amps, three};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, pt};
 use ecad_project::Picture;
@@ -29,6 +29,8 @@ const STEP: f32 = 19.0;
 const GAP: f32 = 7.0;
 /// Rows of each list, as long as nobody asks for more.
 const FEW: usize = 6;
+/// From this share of its limit on, a part is in the list.
+const HALF: f64 = 0.5;
 /// Lines of a note that is not picked.
 const SHORT: usize = 2;
 /// What is shown around a part that is gone to, in nanometres.
@@ -70,6 +72,9 @@ impl Default for Conditions {
 enum List {
     Notes,
     Hot,
+    Strains,
+    Choices,
+    Spreads,
     Rails,
     Guessed,
 }
@@ -591,6 +596,8 @@ impl Power {
             }
             self.rest(ui, at, &mut y, List::Hot, hot.len());
 
+            self.strains(ui, at, &mut y, doc, report, &mut goal);
+
             head(ui, at, &mut y, "Power comes from", None);
             self.places.clear();
             for f in report.fed.iter().filter(|f| has_net(f.net)) {
@@ -668,6 +675,8 @@ impl Power {
                 }
             }
             self.rest(ui, at, &mut y, List::Rails, rails.len());
+
+            self.spreads(ui, at, &mut y, doc, report, &mut goal);
 
             head(ui, at, &mut y, "Around the board", None);
             let now = &self.conditions;
@@ -826,6 +835,119 @@ impl Power {
                 hum::show(ui, area, y, (&report.noise, hum), Some(during), note.part, name);
             }
         }
+    }
+
+    /// What parts have to bear, and which voltage to buy where the drawing tells none.
+    fn strains(
+        &mut self,
+        ui: &mut Ui,
+        at: Area,
+        y: &mut f32,
+        doc: &Document,
+        report: &Report,
+        goal: &mut Option<Goal>,
+    ) {
+        let is_there = |part: u32| (part as usize) < doc.board.footprints.len();
+        // Those that use less than half of what they bear need no look.
+        let near: Vec<&Strain> =
+            report.strains.iter().filter(|s| is_there(s.part) && s.share() >= HALF).collect();
+        let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
+        if !report.strains.is_empty() {
+            head(ui, at, y, "Closest to what they are made for", Some(near.len()));
+        }
+        if near.is_empty() && !report.strains.is_empty() {
+            let place = Area::new(at.x + 14.0, *y, at.w - 28.0, 1e4);
+            let words = format!("None of the {} limits that are known is used by more than half.", report.strains.len());
+            *y += ui.paragraph(place, &words, STEP, small) + GAP;
+        }
+        for (i, s) in near[..self.shown(List::Strains, near.len())].iter().enumerate() {
+            let (mut inner, clicked) = row(ui, at, y, theme::ROW, ("strain", i));
+            if clicked {
+                *goal = Some(Goal::Part(s.part));
+            }
+            let share = match s.share() {
+                share if share.is_finite() => format!("{:.0} %", 100.0 * share),
+                _ => String::new(),
+            };
+            let color = if s.share() > 1.0 { theme::ERROR } else { theme::TEXT };
+            ui.text(inner.cut_right(54.0), Side::Right, &share, text(theme::BODY, color));
+            let name = doc.board.footprints[s.part as usize].reference();
+            ui.text(inner.cut_left(50.0), Side::Left, name, body);
+            inner.cut_right(4.0);
+            ui.text(inner, Side::Left, &format!("{} {}", s.shown(), s.about()), small);
+        }
+        self.rest(ui, at, y, List::Strains, near.len());
+
+        if report.choices.is_empty() {
+            return;
+        }
+        head(ui, at, y, "Buy capacitors for this voltage or more", None);
+        let is_whole = self.whole.contains(&List::Choices);
+        for c in &report.choices {
+            let parts: Vec<&str> =
+                c.parts.iter().filter(|p| is_there(**p)).map(|p| doc.board.footprints[*p as usize].reference()).collect();
+            let shown = if is_whole { parts.len() } else { parts.len().min(12) };
+            let more = if shown < parts.len() { format!(" and {} more", parts.len() - shown) } else { String::new() };
+            let top = *y;
+            ui.text(Area::new(at.x + 14.0, top, 50.0, STEP), Side::Left, &format!("{} V", three(c.volts)), body);
+            let place = Area::new(at.x + 64.0, top, at.w - 78.0, 1e4);
+            *y += ui.paragraph(place, &(parts[..shown].join(", ") + &more), STEP, small);
+            if shown < parts.len() && ui.sense(id(("choice", c.volts.to_bits())), Area { h: *y - top, ..place }).clicked {
+                self.whole.push(List::Choices);
+            }
+            *y += GAP;
+        }
+    }
+
+    /// How far voltages can be off, as no part has exactly its value.
+    fn spreads(
+        &mut self,
+        ui: &mut Ui,
+        at: Area,
+        y: &mut f32,
+        doc: &Document,
+        report: &Report,
+        goal: &mut Option<Goal>,
+    ) {
+        let has_net = |net: NetId| (net.0 as usize) < doc.board.nets.len();
+        let own: Vec<&Spread> =
+            report.spreads.nets.iter().filter(|s| has_net(s.net) && !s.is_only_fed()).collect();
+        if own.is_empty() {
+            return;
+        }
+        head(ui, at, y, "How far off they can be, as parts differ", Some(own.len()));
+        let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
+        let range = |s: &Spread, off: f64| format!("{} to {} V", three(s.volts - off), three(s.volts + off));
+        for s in &own[..self.shown(List::Spreads, own.len())] {
+            let (inner, clicked) = row(ui, at, y, theme::ROW + STEP - 3.0, ("spread", s.net.0));
+            if clicked {
+                *goal = Some(Goal::Net(s.net));
+            }
+            let mut line = Area { h: theme::ROW, ..inner };
+            ui.text(line.cut_right(118.0), Side::Right, &range(s, s.likely), body);
+            line.cut_right(6.0);
+            ui.text(line, Side::Left, &doc.net_shown(s.net), body);
+            let by = s.by.iter().filter(|b| b.1 > 0.1).filter_map(|b| match b.0 {
+                Some(part) => doc.board.footprints.get(part as usize).map(|f| f.reference()),
+                None => Some("what comes in"),
+            });
+            let mut words = match s.knob.and_then(|k| doc.board.footprints.get(k as usize)) {
+                Some(knob) => format!("Turn {} to set it", knob.reference()),
+                None => format!("Because of {}", by.collect::<Vec<_>>().join(", ")),
+            };
+            if s.worst > 1.02 * s.likely {
+                words += &format!("; at worst {}", range(s, s.worst));
+            }
+            let line = Area { y: inner.y + theme::ROW - 4.0, h: STEP, ..inner };
+            ui.text(line, Side::Left, &words, small);
+        }
+        self.rest(ui, at, y, List::Spreads, own.len());
+        let place = Area::new(at.x + 14.0, *y, at.w - 28.0, 1e4);
+        let words = format!(
+            "997 of 1,000 boards stay within this. {} parts don't say their tolerance, so a usual one is taken. Write it into the value, such as 10k 1%.",
+            report.spreads.guessed
+        );
+        *y += ui.paragraph(place, &words, STEP, small) + GAP;
     }
 
     /// How much of this to believe.
