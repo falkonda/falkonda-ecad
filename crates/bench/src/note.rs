@@ -107,7 +107,7 @@ impl Bench<'_> {
 
     /// The nets that are at the mains: those at the pins of modules, and all behind fuses, filters and
     /// switches.
-    fn mains(&self) -> Vec<NetId> {
+    pub(crate) fn mains(&self) -> Vec<NetId> {
         let view = self.view();
         let own = (0..self.parts.len() as u32).filter_map(|p| view.module(p));
         let own = own.filter(|m| m.told.takes == Takes::Mains);

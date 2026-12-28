@@ -28,8 +28,10 @@ mod checked;
 mod copper;
 mod drive;
 mod element;
+mod fault;
 mod feed;
 mod figures;
+mod first;
 mod guard;
 mod heat;
 mod input;
@@ -57,6 +59,8 @@ pub use cell::Fades;
 pub use copper::{Copper, Losses, Mostly, Reached, Way};
 pub use drive::Switched;
 pub use element::{Curve, Does, Element, End};
+pub use fault::{Case, Cases, Fault, Suspect, Verdict};
+pub use first::{Act, First, Step, Tips};
 pub use input::Input;
 pub use ecad_mcu::{Firmware, open as open_firmware, read as read_firmware};
 pub use live::{
@@ -187,7 +191,7 @@ impl<'a> Bench<'a> {
         let view = View { board, roles, intent };
         let plain = Stand { grade: Grade::Value, says: String::new() };
         let parts = vec![plain; roles.parts.len()];
-        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new(), heat: Vec::new(), sets: Vec::new() };
+        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new(), heat: Vec::new(), sets: Vec::new(), is_loose: false };
         let count = roles.parts.len() as u32;
         // Modules with a processor are plugged into connectors.
         let is_chip = |part: u32| match view.part_kind(part) {

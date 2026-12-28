@@ -239,6 +239,8 @@ pub(crate) struct Builder<'a> {
     pub off: Vec<(u32, NetId)>,
     /// What sets the regulators.
     pub sets: Vec<Set>,
+    /// While it is worked out what a broken resistor does: then any voltage counts.
+    pub is_loose: bool,
     /// Heat that is told, in watts normally and at most.
     pub heat: Vec<(u32, f64, f64)>,
 }

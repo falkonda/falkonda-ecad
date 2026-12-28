@@ -20,6 +20,7 @@ mod fanout;
 mod feed;
 mod files;
 mod fill;
+mod first;
 mod fix;
 mod import;
 mod info;
@@ -433,6 +434,7 @@ pub fn run() -> ExitCode {
         ["convert", files @ ..] if !files.is_empty() => convert::run(files),
         ["new", path] => new::run(path),
         ["netlist", schematic] => netlist::run(schematic),
+        ["first", board, options @ ..] => first::run(board, options),
         ["simulate", board, options @ ..] if board.ends_with(".kicad_pcb") => bench::run(board, options),
         ["simulate", file, options @ ..] if simulate::is_netlist(file) => {
             simulate::run_netlist(file, options)

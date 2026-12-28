@@ -24,7 +24,7 @@ struct Options<'a> {
 }
 
 /// Takes `+3V3=1.2` or `U1=80m` apart.
-fn pair(text: &str) -> Result<(&str, f64), String> {
+pub fn pair(text: &str) -> Result<(&str, f64), String> {
     let wrong = || format!("`{text}` should look like NAME=NUMBER");
     let (name, value) = text.rsplit_once('=').ok_or_else(wrong)?;
     let value = value.trim_end_matches(['V', 'A', 'v', 'a']);
