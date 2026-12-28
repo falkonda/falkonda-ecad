@@ -112,6 +112,8 @@ fn rows(report: &Report) -> Vec<Row> {
         .filter(|c| matches!(c.what, Added { .. }))
         .map(|c| c.reference.as_str())
         .collect();
+    let is_other = |c: &&Change| matches!(c.what, Replaced { .. });
+    let other: BTreeSet<&str> = report.changes.iter().filter(is_other).map(|c| c.reference.as_str()).collect();
     let mut folds = Folds::default();
     for change in &report.changes {
         let r = &change.reference;
@@ -164,6 +166,8 @@ fn rows(report: &Report) -> Vec<Row> {
             Rewired { item, from, to } => {
                 folds.add(Weight::Change, 6, rewired(from, to), format!("a {item}"));
             }
+            // It has these from the schematic, as a new one has.
+            _ if other.contains(r.as_str()) => {}
             _ => {
                 let what = format!("Bring fields and links to symbols up to date: {PARTS}");
                 folds.add(Weight::Change, 8, what, r.clone());
@@ -379,7 +383,9 @@ impl App {
         let words = match report.added.len() {
             0 => match &rows(&report)[..] {
                 [] => "The board is up to date".to_owned(),
-                [one] => format!("{}. {undo} takes it back", one.text),
+                // Where it needs a second line, the first one alone says too little.
+                [one] if one.detail.is_empty() => format!("{}. {undo} takes it back", one.text),
+                [_] => format!("1 change came over. {undo} takes it back"),
                 all => format!("{} changes came over. {undo} takes them back", all.len()),
             },
             1 => format!("The new part is selected. {arrange} finds a place for it, M picks it up"),
