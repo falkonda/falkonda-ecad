@@ -606,7 +606,9 @@ pub fn read(pages: &[crate::Page]) -> (Vec<PinList>, Vec<Told>) {
     });
     let mut told = told(&others);
     told.extend(headed(pages));
-    (lists(&tables), told)
+    let mut all = lists(&tables);
+    all.extend(crate::linear::lists(pages));
+    (all, told)
 }
 
 /// What is said about a pin by its name alone, without a number.

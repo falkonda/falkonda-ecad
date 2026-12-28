@@ -604,6 +604,15 @@ pub fn read(pages: &[Page]) -> Vec<Outline> {
             out.extend(crate::sgmicro::read(page, i + 1));
             continue;
         }
+        if crate::linear::is_outline(page) {
+            out.extend(crate::linear::read(page, i + 1));
+            continue;
+        }
+        let adi = crate::adi::read(page, i + 1);
+        if !adi.is_empty() {
+            out.extend(adi);
+            continue;
+        }
         if crate::ti::is_outline(page) {
             out.extend(crate::ti::read(pages, i));
             continue;

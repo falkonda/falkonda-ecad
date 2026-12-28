@@ -481,6 +481,13 @@ pub(crate) fn title(
             let first = p.text.split(['-', '(', ' ']).next().unwrap_or_default();
             crate::outline::family(&p.text).is_some() && first.len() < 9
         });
+        // `DD PACKAGE` and then `8-LEAD (3mm × 3mm) PLASTIC DFN`
+        let own = below.iter().position(|p| p.text.ends_with(" PACKAGE") && p.text.len() < 14);
+        if let Some(next) = own.and_then(|at| below.get(at + 1))
+            && crate::outline::family(&next.text).is_some()
+        {
+            return format!("{found} {}", next.text);
+        }
         return name.map_or(found.clone(), |n| format!("{found} {}", n.text));
     }
     text(&below)

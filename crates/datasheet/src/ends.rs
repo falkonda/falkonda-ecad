@@ -147,6 +147,15 @@ pub fn orders(pages: &[Page]) -> Vec<Order> {
     if pages.iter().any(crate::sgmicro::is_mine) {
         return crate::sgmicro::orders(pages);
     }
+    if !words().any(is_peak) && pages.iter().any(crate::linear::is_outline) {
+        return crate::linear::orders(pages);
+    }
+    if !words().any(is_peak) && crate::adi::is_mine(pages) {
+        let adi = crate::adi::orders(pages);
+        if !adi.is_empty() {
+            return adi;
+        }
+    }
     if !words().any(is_peak) && crate::st::is_mine(pages) {
         return crate::st::orders(pages);
     }

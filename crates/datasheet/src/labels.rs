@@ -46,6 +46,10 @@ fn start(text: &str) -> Option<(f64, &str)> {
 }
 
 fn parse(w: &Word) -> Option<Label> {
+    // `(.118 ±.004)` is the line above once more in inches.
+    if w.text.starts_with("(.") {
+        return None;
+    }
     let mut text = w.text.trim().replace(',', ".");
     // Some drawings have a space at the point: `0 .80`, `10X 0 . 30`.
     for (from, to) in [(" .", "."), (". ", "."), ("+/-", "±"), ("\u{2212}", "-"), ("\u{2013}", "-")]
@@ -126,7 +130,9 @@ fn parse(w: &Word) -> Option<Label> {
 fn captions(phrases: &[Word]) -> Vec<(Point, View)> {
     let all = phrases.iter().filter_map(|p| {
         let t = p.text.to_uppercase();
-        let view = if t.contains("LAND PATTERN") || t.contains("FOOTPRINT") {
+        let is_land =
+            ["LAND PATTERN", "FOOTPRINT", "SOLDER PAD"].iter().any(|w| t.contains(w));
+        let view = if is_land {
             View::Land
         } else if t.contains("BOTTOM VIEW") {
             View::Bottom
@@ -178,6 +184,194 @@ fn labels(page: &Page) -> Vec<Label> {
         l.view = near.map(|n| n.1);
     }
     out
+}
+
+/// `3.20`, `3.00` and `2.80` on top of each other are the limits of one size, as are `0.40` and
+/// `0.25`.
+fn stacked(page: &Page) -> Page {
+    let mut all: Vec<Word> = phrases(page, &[]);
+    let plain = |w: &Word| {
+        let text = w.text.split(" (").next()?;
+        let is_number = text.contains('.') && text.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+        text.parse::<f64>().ok().filter(|_| is_number && w.turns == 0)
+    };
+    all.sort_by(|a, b| a.base.total_cmp(&b.base));
+    let mut out: Vec<Word> = Vec::new();
+    let mut used = vec![false; all.len()];
+    for i in 0..all.len() {
+        if used[i] {
+            continue;
+        }
+        let mut stack = vec![i];
+        while let Some(value) = plain(&all[stack[stack.len() - 1]]) {
+            let last = &all[stack[stack.len() - 1]];
+            let next = (i + 1..all.len()).find(|&j| {
+                let w = &all[j];
+                !used[j]
+                    && (w.middle().x - last.middle().x).abs() < 0.8 * w.size
+                    && (0.9..1.6).contains(&((w.base - last.base) / w.size))
+                    && plain(w).is_some_and(|v| v < value && v > 0.0)
+            });
+            match next.filter(|_| stack.len() < 3) {
+                Some(j) => stack.push(j),
+                None => break,
+            }
+        }
+        let mut word = all[i].clone();
+        if stack.len() > 1 {
+            let values: Vec<f64> = stack.iter().filter_map(|&j| plain(&all[j])).collect();
+            let (max, min) = (values[0], values[values.len() - 1]);
+            let middle = if values.len() == 3 { values[1] } else { (min + max) / 2.0 };
+            let (more, less) = (max - middle, middle - min);
+            word.text = format!("{middle:.4} +{more:.4}/-{less:.4}");
+            stack.iter().for_each(|&j| used[j] = true);
+        }
+        out.push(word);
+    }
+    Page { words: out, ..page.clone() }
+}
+
+/// The same as [`read`] where the limits stand on top of each other.
+pub fn read_stacked(
+    page: &Page,
+    family: &str,
+    form: Form,
+    pins: u32,
+) -> Option<(Sizes, Vec<String>)> {
+    read(&stacked(page), family, form, pins)
+}
+
+/// The numbers of a page of Linear Technology: the maker's pads are drawn above the words
+/// `RECOMMENDED SOLDER PAD`, and nothing else is, up to so many points to the side.
+fn beside_land(page: &Page, reach: f64) -> Vec<Label> {
+    let mut all = labels(page);
+    let captions = captions(&phrases(page, &[]));
+    let Some((at, _)) = captions.iter().find(|c| c.1 == View::Land) else { return all };
+    for l in &mut all {
+        let is_land = l.at.y < at.y && (l.at.x - at.x).abs() < reach;
+        if is_land {
+            l.view = Some(View::Land);
+        } else if matches!(l.view, Some(View::Land)) {
+            l.view = Some(View::Detail);
+        }
+    }
+    all
+}
+
+/// The same as [`read`] for a part with leads on such a page.
+pub fn read_beside_land(page: &Page, family: &str, pins: u32) -> Option<(Sizes, Vec<String>)> {
+    two_sides(&beside_land(page, 118.0), family, pins)
+}
+
+/// The sizes that the drawing of the part and that of the pads both have.
+fn in_both(all: &[Label]) -> Vec<&Label> {
+    let is_land = |l: &&Label| l.view == Some(View::Land);
+    let land: Vec<&Label> = all.iter().filter(is_land).collect();
+    let mut out: Vec<&Label> = Vec::new();
+    for l in all.iter().filter(|l| !is_land(l) && !l.is_only_told) {
+        let is_new = !out.iter().any(|o| crate::linear::is_twice(o.size, l.size));
+        if is_new && land.iter().any(|o| crate::linear::is_twice(o.size, l.size)) {
+            out.push(l);
+        }
+    }
+    out
+}
+
+/// The metal area below, across and along, where only one way fits: it has to stay clear of the
+/// leads, and is shorter than the body.
+pub fn metal(page: &Page, wide: f64, long: f64, row: f64) -> Option<[Size; 2]> {
+    let all = beside_land(page, 118.0);
+    let mut found: Vec<Size> = in_both(&all).iter().map(|l| l.size).collect();
+    found.retain(|s| s.nominal > 0.9 && s.nominal < wide.max(long) - 0.05);
+    found.retain(|s| (s.nominal - row).abs() > 0.02);
+    let [a, b] = found[..] else { return None };
+    let fits = |x: Size, y: Size| x.nominal < wide - 0.05 && y.nominal < long - 0.05;
+    // Both ways fit into a square body: across it is drawn at the side.
+    if fits(a, b) && fits(b, a) {
+        let place = |s: Size| all.iter().find(|l| l.size == s && l.view != Some(View::Land));
+        let (pa, pb) = (place(a)?, place(b)?);
+        // Pins are above and below here, so what stands at the side goes across the rows.
+        return Some(if pa.at.y > pb.at.y { [a, b] } else { [b, a] });
+    }
+    if fits(a, b) { Some([a, b]) } else { fits(b, a).then_some([b, a]) }
+}
+
+/// The sizes of a part without leads, where the title has the body and the maker's pads are drawn
+/// as well: the metal area, the pitch and the width are in both drawings.
+pub fn no_lead_by_land(
+    page: &Page,
+    pins: u32,
+    four: bool,
+    body: [f64; 2],
+) -> Option<(Sizes, Vec<String>)> {
+    let all = beside_land(page, 400.0);
+    let mut doubts = Vec::new();
+    let own: Vec<&Label> = all.iter().filter(|l| l.view != Some(View::Land)).collect();
+    let both = in_both(&all);
+    let pitch = both.iter().find(|l| {
+        !l.has_limits && PITCHES.iter().any(|p| (l.size.nominal - p).abs() < 0.001)
+    })?;
+    let p = pitch.size.nominal;
+    let width = both.iter().find(|l| {
+        l.has_limits && l.at != pitch.at && (0.25 * p..0.72 * p).contains(&l.size.nominal)
+    })?;
+    let mut lengths: Vec<&&Label> = own
+        .iter()
+        .filter(|l| l.has_limits && l.at != width.at && !both.iter().any(|b| b.at == l.at))
+        .filter(|l| (0.2..0.7).contains(&l.size.nominal) && l.size.min > 0.1)
+        .collect();
+    lengths.dedup_by(|a, b| a.size == b.size);
+    let [length] = lengths[..] else { return None };
+    let is_body = |v: f64| own.iter().any(|l| l.has_limits && is_near(l.size.nominal, v));
+    if !body.iter().all(|b| is_body(*b)) {
+        doubts.push("the body in the title is not in the drawing".to_owned());
+    }
+    let of = |v: f64| own.iter().find(|l| l.has_limits && is_near(l.size.nominal, v));
+    let size = |v: f64| of(v).map_or(Size::exact(v), |l| l.size);
+    let mut pad: Vec<Size> = both.iter().map(|l| l.size).collect();
+    pad.retain(|s| s.nominal > 0.7 && !body.iter().any(|b| is_near(s.nominal, *b)));
+    if pad.len() == 1 {
+        pad.push(pad[0]);
+    }
+    let [a, b] = pad[..] else { return None };
+    // Across the first row and along it.
+    let room = |body: f64| body - 2.0 * length.size.nominal - 0.15;
+    let mut good: Vec<([f64; 2], [Size; 2])> = Vec::new();
+    for body in [body, [body[1], body[0]]] {
+        for m in [[a, b], [b, a]] {
+            // How many contacts a side can have at most.
+            let places = |side: f64| ((side - 0.3) / p).floor() as u32;
+            let (along, across) = (places(body[1]), places(body[0]));
+            let is_row = if four {
+                body[1] >= body[0] && 2 * (along + across) >= pins
+            } else {
+                f64::from(pins / 2 - 1) * p + width.size.nominal <= body[1]
+            };
+            let clear = m[0].nominal < room(body[0])
+                && m[1].nominal < if four { room(body[1]) } else { body[1] };
+            if is_row && clear && !good.contains(&(body, m)) {
+                good.push((body, m));
+            }
+        }
+    }
+    if good.len() > 1 {
+        doubts.push("the sizes fit in more ways than one".to_owned());
+    }
+    let (body, pad) = *good.first()?;
+    let mut out = Sizes::new();
+    out.insert("body", body.map(size).to_vec());
+    out.insert("pad", pad.to_vec());
+    out.insert("pitch", vec![Size::exact(p)]);
+    out.insert("width", vec![width.size]);
+    out.insert("lead", vec![length.size]);
+    let tall = own.iter().filter(|l| {
+        l.has_limits
+            && (length.size.nominal + 0.1..1.1).contains(&l.size.nominal)
+            && !pad.contains(&l.size)
+    });
+    let tall = tall.max_by(|a, b| a.size.nominal.total_cmp(&b.size.nominal))?;
+    out.insert("height", vec![tall.size]);
+    Some((out, doubts))
 }
 
 /// Usual distances of pins.

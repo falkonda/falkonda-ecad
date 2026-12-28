@@ -1,5 +1,6 @@
 //! Reads the pins and the package of a part out of its data sheet.
 
+pub mod adi;
 pub mod balls;
 pub mod book;
 pub mod copper;
@@ -11,6 +12,7 @@ pub mod family;
 pub mod jeita;
 pub mod labels;
 pub mod legend;
+pub mod linear;
 pub mod make;
 pub mod outline;
 mod page;
