@@ -3,7 +3,7 @@
 
 use super::{Reader, Sign, is_for_people, sign};
 use crate::labels::GAP;
-use crate::loose::{Label, Piece, around, from_middle, is_sign, pad_room, side_of, Taken};
+use crate::loose::{Label, Piece, around, from_pin, is_seen, is_sign, pad_room, pin_rooms, side_of, Taken};
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, NetId, Text};
 use ecad_geom::{Angle, MM, Nm, Rect};
@@ -34,7 +34,7 @@ struct Pin {
     part: NodeId,
     pad: NodeId,
     net: NetId,
-    rooms: [Rect; 2],
+    rooms: [Vec<Rect>; 2],
     /// The word for it, and only for pins where people connect something.
     word: Option<String>,
     is_for_people: bool,
@@ -68,7 +68,7 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
                 let own = s.pins.iter().find(|w| w.0 == p.node || same(&w.0)).map(|w| &w.1);
                 own.or(s.title.as_ref().filter(|_| roles.parts[i].kind == Kind::TestPoint)).map(|w| plain(w))
             });
-            let rooms = [0, 1].map(|side| pad_room(f, p.node, side));
+            let rooms = [0, 1].map(|side| if is_seen(p, side) { pin_rooms(f, p.node, side) } else { vec![Rect::EMPTY] });
             pins.push(Pin { part: f.node, pad: p.node, net: p.net, rooms, word, is_for_people });
         }
     }
@@ -77,7 +77,7 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
     for t in texts {
         let side = side_of(t.layer).unwrap_or(0);
         let room = around(t);
-        let away = |p: &Pin| if p.rooms[side].is_empty() { f64::INFINITY } else { from_middle(&room, &p.rooms[side]) };
+        let away = |p: &Pin| if p.rooms[side][0].is_empty() { f64::INFINITY } else { from_pin(&room, &p.rooms[side]) };
         let nearest = |all: &mut dyn Iterator<Item = &Pin>| -> Option<(f64, usize)> {
             all.map(|p| (away(p), pins.iter().position(|o| o.pad == p.pad).unwrap_or(0))).min_by(|a, b| a.0.total_cmp(&b.0))
         };
@@ -125,8 +125,8 @@ fn printed_signs(board: &Board) -> Vec<&Text> {
 fn marked(shown: &[&Text], f: &Footprint, own: &Sign) -> [bool; 2] {
     let away = |t: &Text, pad: NodeId| {
         let side = side_of(t.layer).unwrap_or(0);
-        let room = pad_room(f, pad, side);
-        if room.is_empty() { f64::INFINITY } else { from_middle(&around(t), &room) }
+        let rooms = pin_rooms(f, pad, side);
+        if rooms[0].is_empty() { f64::INFINITY } else { from_pin(&around(t), &rooms) }
     };
     [0, 1].map(|i| {
         let ((pad, word), other) = (&own.pins[i], own.pins[1 - i].0);
