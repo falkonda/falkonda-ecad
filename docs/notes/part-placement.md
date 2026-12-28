@@ -71,5 +71,6 @@ Goal: very accurate, no LLM, one click without setup. Report numbers honestly, a
 - Layouts are compared once their fast lines have their lengths (`with_lengths` in `trial.rs`, by `ecad-tune`). One where some cannot get them loses, and another is searched first, then a larger board.
 
 ## Who uses it
+- Old copper (`held.rs`): `old_tracks` takes the tracks and vias of the nets of moved parts. Vias that join areas of copper on two layers and touch neither a track nor a pad of a moved part stay, unless a part comes to stand on them. CM5: 316 of 444 vias stay, before none did. If most parts move and tracks follow at once (`before_new_tracks`), they go too, as they would be in the way and the new tracks bring their own.
 - The window calls `arrange`, `place_and_route_from`, `adapt` and `old_tracks`; the EMC guide calls `place_near`.
 - Boards where our placement routes worse than the human one are good cases to calibrate `ecad-congest` with.

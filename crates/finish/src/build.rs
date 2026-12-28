@@ -191,6 +191,8 @@ pub fn complete(
     if board.footprints.iter().any(|f| !f.pads.is_empty()) {
         watch.begin("laying what is still open");
         let has_areas = board.zones.iter().any(|z| z.keepout.is_none());
+        let rules = Rules::load(&board, &Places::new(&board));
+        ecad_intent::join_strong_pads(&mut board, &rules)?;
         // Tracks of the mains need room on the other layers, too. That takes copper of areas away that other
         // pads hang on, which get tracks then.
         const ROUNDS: usize = 3;

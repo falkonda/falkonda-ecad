@@ -9,6 +9,7 @@
 
 mod around;
 mod bare;
+mod bridges;
 mod chain;
 mod copper;
 mod crystal;
@@ -115,6 +116,7 @@ impl Advisor {
     /// it is called in.
     pub fn tracks(&self, board: &Board) -> Vec<Tip> {
         let mut tips = self.supplies(board);
+        tips.extend(self.bridges(board));
         tips.extend(self.stack(board));
         let bare = self.bare(board);
         self.signals(&mut tips);
