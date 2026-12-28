@@ -8,6 +8,7 @@ mod facts;
 mod files;
 mod fine;
 mod ground;
+mod holes;
 mod layers;
 mod layouts;
 mod making;
@@ -28,6 +29,7 @@ pub use layouts::{Aim, Allowed, Ask, Layout, aims, layouts};
 pub use fine::{keep_sizes, sizes_beside};
 pub use ready::{Ready, is_open, marked, ready, with_open_edge};
 pub use smaller::Swap;
+pub use holes::widen_holes;
 pub use trim::trim_print;
 
 /// Gives a board that is saved under another name the settings and rules of the one it came from, unless it has

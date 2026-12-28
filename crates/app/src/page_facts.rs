@@ -123,12 +123,14 @@ impl Document {
                 // Hidden pins are not drawn, but they still have a net.
                 let item = self.scene.items.iter().find(|i| i.source == source);
                 let net = item.map_or("", |i| self.net_name(i.net));
-                let on = pages.nets.all.iter().filter(|n| n.name == net).take(1);
-                let on = on.flat_map(|n| &n.nodes);
+                let on = pages.nets.all.iter().find(|n| n.name == net);
+                // Its own pins of the same name on top of it are no company.
+                let is_open = on.is_some_and(|n| ecad_guide::is_open_pin(n).is_some());
+                let on = on.into_iter().flat_map(|n| &n.nodes);
                 let on = on.map(|n| (n.reference.clone(), n.pin.clone()));
                 Link {
                     label: format!("{}  {}", p.pin.number, plain(p.name)).trim().to_owned(),
-                    note: seen_from(&part.reference, net, on),
+                    note: if is_open { "not connected".to_owned() } else { seen_from(&part.reference, net, on) },
                     target: Goal::There(pages.sheet, source),
                 }
             })

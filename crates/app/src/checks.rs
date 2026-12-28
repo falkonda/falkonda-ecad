@@ -736,9 +736,11 @@ impl App {
 
     fn mistakes_on_board(&self) -> Option<(Vec<Tip>, usize)> {
         let found = self.checks.board.found.as_ref()?;
-        // The step for placing the parts tells already where the board is behind the schematic.
+        // The step for placing the parts tells already where the board is behind the schematic. That a footprint
+        // is not as in the library is no work for anybody: it is so once print is cut at the edge.
         let is_told = |f: &Finding| {
-            matches!(f.kind, Kind::Board(OnBoard::MissingFootprint | OnBoard::NetConflict))
+            use OnBoard::{LibFootprintMismatch, MissingFootprint, NetConflict};
+            matches!(f.kind, Kind::Board(MissingFootprint | NetConflict | LibFootprintMismatch))
         };
         let found: Vec<&Finding> = found.iter().filter(|f| !is_told(f)).collect();
         let tips = found.chunk_by(|a, b| a.kind == b.kind).filter_map(|group| {

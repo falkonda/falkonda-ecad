@@ -24,8 +24,10 @@ U5 pin 2 VCC: capacitor 100nF to ground
 
 `ecad around FILE --add` draws them.
 
-**Draw a connector** is offered when a chip takes power but nothing feeds it. It draws one connector for all such
-supplies and for ground, with its wires. `ecad feed FILE --add` does the same.
+**Connect the power** is offered when a chip takes power but nothing feeds it. It draws one connector for all
+such supplies, the ground symbols and all wires. `ecad feed FILE --add` does the same.
+
+**Mark all** says of all other open pins of a chip that they stay unused.
 
 ## Order
 

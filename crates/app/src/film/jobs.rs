@@ -54,6 +54,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Print => (3.4, "On paper, or as a PDF.", print),
         Command::Variants => (4.2, "One board, once with all parts and once with fewer.", variants),
         Command::Around => (3.8, "The parts that its maker wants beside it.", around),
+        Command::Feed => (3.6, "One connector for all supplies and ground.", feed),
         Command::Blocks => {
             (4.4, "Select a circuit, keep it as a block, and place it again.", blocks)
         }
@@ -724,6 +725,34 @@ fn around(s: &mut Stage) {
         s.part([18.0, 34.0], FRAC_PI_2, true);
         s.line(&[[30.0, 62.0], [18.0, 62.0], [18.0, 52.0]], WIRE + 0.4, green);
         s.words([10.0, 10.0], "3V3", 9.0, ink(Ink::LocalLabel));
+    }
+}
+
+/// A chip, and the connector that brings its power in.
+fn feed(s: &mut Stage) {
+    s.chip([70.0, 26.0], [112.0, 74.0]);
+    s.words([80.0, 38.0], "VCC", 9.0, ink(Ink::PinName));
+    s.words([80.0, 66.0], "GND", 9.0, ink(Ink::PinName));
+    let (green, body) = (good(), ink(Ink::Body));
+    let near = s.since(0.8, 0.5);
+    if near > 0.0 {
+        let c = body.fade(near);
+        let (a, b) = ([14.0, 38.0], [28.0, 68.0]);
+        s.line(&[a, [b[0], a[1]], b, [a[0], b[1]], a], 1.6, c);
+        s.line(&[[18.0, 46.0], [28.0, 46.0]], 1.6, c);
+        s.line(&[[18.0, 60.0], [28.0, 60.0]], 1.6, c);
+    }
+    let up = s.since(1.4, 0.5);
+    if up > 0.0 {
+        s.line(&[[28.0, 46.0], [28.0 + 42.0 * up, 46.0]], WIRE + 0.4, green);
+    }
+    let down = s.since(2.0, 0.5);
+    if down > 0.0 {
+        s.line(&[[28.0, 60.0], [28.0 + 42.0 * down, 60.0]], WIRE + 0.4, green);
+    }
+    if down >= 1.0 {
+        s.line(&[[48.0, 60.0], [48.0, 74.0]], WIRE + 0.4, green);
+        s.ground([48.0, 74.0]);
     }
 }
 

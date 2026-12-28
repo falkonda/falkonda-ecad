@@ -476,7 +476,10 @@ impl App {
 
     /// Settles a tip and all like it at the same part.
     pub fn fix_all_like(&mut self, i: usize) {
+        // All of them are seen best from where one is.
+        let seen = self.camera.clone();
         self.fix_with(i, |t| t.fix_all.as_ref());
+        self.camera = seen;
     }
 
     fn fix_with(&mut self, i: usize, fix: fn(&Tip) -> Option<&Fix>) {

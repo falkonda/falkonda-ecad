@@ -123,7 +123,9 @@ fn a_supply_that_nothing_feeds_gets_a_connector() {
     p.waits_for_the_helper();
     p.app.run(Command::Feed);
     p.waits_for_the_helper();
-    assert!(p.joined(("J1", "1"), ("U1", "1")) && p.joined(("J1", "2"), ("U1", "6")), "{:?}", p.parts());
+    let to = |p: &Person, chip| ["1", "2"].iter().any(|n| p.joined(("J1", n), (chip, "1")));
+    assert!(to(&p, "U1") && to(&p, "U2"), "each supply has a pin of its own: {:?}", p.parts());
+    assert!(p.joined(("J1", "3"), ("U1", "6")) && p.joined(("J1", "3"), ("U2", "6")));
     let count = p.parts().len();
     p.app.run(Command::Feed);
     p.waits_for_the_helper();

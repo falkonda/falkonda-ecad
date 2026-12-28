@@ -17,7 +17,7 @@ use ecad_arrange::{
 use ecad_board::{Board, EditError, Layer, NetId, Track};
 use ecad_compute::Compute;
 use ecad_finish::{
-    About, Doubt, Ready, complete, count_open, doubts, marked, ready, trim_print, with_open_edge,
+    About, Doubt, Ready, complete, count_open, doubts, marked, ready, trim_print, widen_holes, with_open_edge,
 };
 use ecad_roles::Drawn;
 use ecad_sexpr::NodeId;
@@ -367,6 +367,7 @@ fn made(start: &Start, proposal: &Proposal) -> Result<Made, EditError> {
         proposal.apply(e)
     })?;
     let moved: HashSet<NodeId> = proposal.moves.iter().map(|m| m.node).collect();
+    widen_holes(&mut board, &moved)?;
     trim_print(&mut board, &moved)?;
     if !start.has_areas {
         let ground: Vec<NodeId> = areas(&board).collect();
