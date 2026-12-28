@@ -132,16 +132,21 @@ impl App {
         Some(looking)
     }
 
-    /// The board alone cannot tell that the schematic has more parts.
-    fn not_on_board(&self) -> Option<Doubt> {
-        let step = self.guide.path()?.step(Stage::Parts);
+    /// The board alone cannot tell that the schematic has more parts, or other values.
+    fn not_on_board(&self) -> Vec<Doubt> {
+        let Some(path) = self.guide.path() else { return Vec::new() };
+        let step = path.step(Stage::Parts);
+        let doubt = |text: String| Doubt { text, nodes: Vec::new(), about: About::Schematic };
+        let behind = step.tips.iter().find(|t| t.key == "behind").map(|tip| {
+            // The rest says what an update does, which there is no button for here.
+            let what = tip.says.split_once(". ").map_or(&*tip.says, |(first, _)| first);
+            doubt(what.to_owned())
+        });
         let left = step.total.saturating_sub(step.done);
         let text = count(left, "part of the schematic is", "parts of the schematic are");
-        (step.state == State::Open && left > 0).then(|| Doubt {
-            text: format!("{text} not on the board"),
-            nodes: Vec::new(),
-            about: About::Schematic,
-        })
+        let missing = step.state == State::Open && left > 0;
+        let missing = missing.then(|| doubt(format!("{text} not on the board")));
+        missing.into_iter().chain(behind).collect()
     }
 
     /// What does not look finished, once it was looked for.

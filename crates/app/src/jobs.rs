@@ -407,6 +407,8 @@ impl App {
             // The board on the way is further than the one that is shown.
             let state = match step.stage {
                 _ if job.stages().contains(&making) => State::Open,
+                // Making a board mends nothing in its schematic.
+                Stage::Schematic if step.problems() > 0 => step.state,
                 s if s < making => State::Done,
                 _ => State::Ahead,
             };

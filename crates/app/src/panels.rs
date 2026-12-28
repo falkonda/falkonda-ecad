@@ -650,7 +650,7 @@ impl App {
                 // The search called it by a plain name, and so does this until it gets a value.
                 let id = &design.symbol(part).lib_id;
                 let is_own = !id.ends_with(&format!(":{value}"));
-                let plain = (is_plain && !is_own).then(|| crate::usual::plain_name(id)).flatten();
+                let plain = (is_plain && !is_own).then(|| crate::usual::short_name(id)).flatten();
                 ui.text(inner, Side::Left, plain.as_deref().unwrap_or(&value), text(theme::BODY, theme::QUIET));
             }
             all.len() as f32 * theme::ROW

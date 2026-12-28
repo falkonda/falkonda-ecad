@@ -36,6 +36,12 @@ pub(crate) fn plain_name(id: &str) -> Option<String> {
     FIRST.iter().find(|(_, of)| *of == id).map(|(name, _)| (*name).to_owned())
 }
 
+/// The same as short as in the list of the usual parts, for other lists.
+pub(crate) fn short_name(id: &str) -> Option<String> {
+    let pins = id.strip_prefix("Connector_Generic:Conn_01x").and_then(|n| n.parse::<u32>().ok());
+    pins.map(|n| format!("Connector {n}")).or_else(|| plain_name(id))
+}
+
 /// A usual part by its name in the library alone, as courses ask for it, with its plain name.
 pub(crate) fn by_name(name: &str) -> Option<(&'static str, &'static str)> {
     let is_it = |id: &str| id.split_once(':').is_some_and(|(_, own)| own == name);
@@ -188,6 +194,10 @@ mod tests {
         assert_eq!(plain_name("Device:C_Polarized").unwrap(), "Capacitor +");
         assert_eq!(plain_name("Connector_Generic:Conn_01x02").unwrap(), "2 pins in a row");
         assert_eq!(plain_name("Connector_Generic:Conn_01x02_Pin"), None);
+        // The list of the usual parts and the list of parts below it call a part alike.
+        for (name, id) in FIRST {
+            assert_eq!(short_name(id).as_deref(), Some(name));
+        }
         assert_eq!(plain_name("Timer:NE555P"), None);
         assert_eq!(by_name("R"), Some(("Resistor", "Device:R")));
         assert_eq!(by_name("NE555P"), None);

@@ -558,3 +558,11 @@ fn a_change_that_was_taken_back_adds_no_tracks_to_the_next() {
     }
     assert_eq!(p.tracks(Layer::F_CU), [[[12.0, 10.0], [28.0, 10.0]]]);
 }
+
+#[test]
+fn a_board_between_two_micrometres_has_its_true_size() {
+    let text = r#"(kicad_pcb (version 20240108) (generator "test") (layers (0 "F.Cu" signal) (25 "Edge.Cuts" user))
+      (gr_rect (start 143.7575 105.225701) (end 152.7575 112.725701) (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts")))"#;
+    let doc = Document::new("small.kicad_pcb".into(), Board::parse(text).unwrap());
+    assert_eq!(doc.edge().size(), (9_000_000, 7_500_000));
+}

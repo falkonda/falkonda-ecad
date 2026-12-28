@@ -72,6 +72,8 @@ pub(crate) struct Chooser {
     pointer: Option<[f32; 2]>,
     /// This one is taken without asking, once it is there.
     wanted: Option<String>,
+    /// Where one clicked before it was there. It goes to these places first.
+    put: Vec<[f64; 2]>,
     /// This one was taken and is still on its way, as it is in a pack elsewhere.
     waits: Option<Hit>,
     /// Enter was pressed before the libraries were read. Then it means what is found first.
@@ -581,7 +583,17 @@ impl App {
                 c.wait_for(hit);
                 self.chooser = Some(c);
             }
-            Some(hit) => self.hold(&mut c, &hit),
+            Some(hit) => {
+                self.hold(&mut c, &hit);
+                for at in c.put {
+                    if self.drawing.is_some() {
+                        self.draw_down(self.camera.to_screen(at));
+                    }
+                }
+                if let Some(p) = self.pointer {
+                    self.draw_to(p);
+                }
+            }
             None if self.is_reading_libraries() => self.chooser = Some(c),
             None => {
                 let name = id.split_once(':').map_or(&*id, |(_, name)| name);
@@ -674,6 +686,7 @@ impl App {
             frame: Area::default(),
             pointer: None,
             wanted: None,
+            put: Vec::new(),
             waits: None,
             is_hasty: false,
         };
@@ -690,6 +703,14 @@ impl App {
     /// The part that goes to the pointer once the libraries have been read.
     pub(crate) fn awaited_part(&self) -> Option<&str> {
         self.chooser.as_ref()?.wanted.as_deref()
+    }
+
+    /// A click on the page while the libraries are read is not lost.
+    pub(crate) fn put_once_read(&mut self, p: [f64; 2]) {
+        let at = self.camera.to_board(p);
+        if let Some(c) = &mut self.chooser {
+            c.put.push(at);
+        }
     }
 
     /// Whether the libraries are still being read.
