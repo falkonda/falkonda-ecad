@@ -30,8 +30,12 @@ const RADIUS: f64 = 2e-3;
 const MOST: usize = 4;
 /// A plug that is farther than this from the edge of the board has no cable that leaves the case, in millimetres.
 const EDGE: f64 = 12.0;
+/// Between two cables that leave the same edge, in degrees.
+const FAN: f64 = 30.0;
 /// How many rectangles there are: with cables, and above 1 GHz.
 const CELLS: [f64; 2] = [260.0, 800.0];
+/// Into how many small squares each side of a rectangle is split to see how much of it is copper.
+const FINE: usize = 10;
 /// Where cables stop to matter, in hertz: tests above it keep them out of the way.
 const HIGH: f64 = 1e9;
 /// How many frequencies are worked out, for each time that it doubles.
@@ -158,32 +162,28 @@ pub fn sheet(advisor: &Advisor, board: &Board, cells: f64) -> Result<Sheet, Faul
     let count = size.map(|s| (s / step).round().max(3.0) as usize);
     let cell = [size[0] / count[0] as f64, size[1] / count[1] as f64];
     let layers = advisor.layers().len();
-    // Places in cells.
-    let is_filled = |x: f64, y: f64| {
-        let at = Pt { x: around.min.x + (x * cell[0]) as Nm, y: around.min.y + (y * cell[1]) as Nm };
+    // The copper in small squares, so many along each side of a cell.
+    let fine = count.map(|c| c * FINE);
+    let is_filled = |i: usize| {
+        let at = |d: usize, i: usize| ((i as f64 + 0.5) * size[d] / fine[d] as f64) as Nm;
+        let at = Pt { x: around.min.x + at(0, i % fine[0]), y: around.min.y + at(1, i / fine[0]) };
         (0..layers).any(|l| advisor.is_filled(l, at))
     };
-    const FINE: usize = 5;
-    let part = |i: usize| (i as f64 + 0.5) / FINE as f64;
+    let squares: Vec<bool> = (0..fine[0] * fine[1]).into_par_iter().map(is_filled).collect();
     let each = (0..count[0] * count[1]).into_par_iter().map(|i| {
-        let (x, y) = ((i % count[0]) as f64, (i / count[0]) as f64);
-        let mut filled = 0;
-        let mut open = [0; 2];
-        for a in 0..FINE {
-            // Lines that go from the middle of this one to the middle of the next.
-            let line = |d: usize| {
-                (0..2 * FINE).all(|b| {
-                    let along = 0.5 + (b as f64 + 0.5) / (2 * FINE) as f64;
-                    if d == 0 { is_filled(x + along, y + part(a)) } else { is_filled(x + part(a), y + along) }
-                })
-            };
-            open[0] += usize::from(line(0));
-            open[1] += usize::from(line(1));
-            filled += (0..FINE).filter(|&b| is_filled(x + part(a), y + part(b))).count();
-        }
-        (2 * filled >= FINE * FINE, open.map(|o| o > 0))
+        let corner = [i % count[0], i / count[0]].map(|c| c * FINE);
+        let is_there = |x: usize, y: usize| squares[(corner[1] + y) * fine[0] + corner[0] + x];
+        let filled = (0..FINE * FINE).filter(|&s| is_there(s % FINE, s / FINE)).count();
+        let open = [0, 1].map(|d| {
+            let is_last = corner[d] + FINE == fine[d];
+            let from = FINE / 2;
+            let is_there = |along, across| if d == 0 { is_there(from + along, across) } else { is_there(across, from + along) };
+            if is_last { 0.0 } else { passes(is_there) }
+        });
+        // One with next to nothing in it is left out.
+        (5 * filled >= FINE * FINE, open)
     });
-    let (is_copper, goes_on): (Vec<bool>, Vec<[bool; 2]>) = each.collect::<Vec<_>>().into_iter().unzip();
+    let (is_copper, open): (Vec<bool>, Vec<[f64; 2]>) = each.collect::<Vec<_>>().into_iter().unzip();
     if is_copper.iter().filter(|c| **c).count() < 6 {
         return Err(Fault::NoGround);
     }
@@ -193,8 +193,43 @@ pub fn sheet(advisor: &Advisor, board: &Board, cells: f64) -> Result<Sheet, Faul
         cell: cell.map(to_metres),
         count,
         is_copper,
-        goes_on,
+        open,
     })
+}
+
+/// How much gets from one side of a square of copper to the other, against one without gaps. `is_there` tells where
+/// copper is, by the place along the way and across it.
+fn passes(is_there: impl Fn(usize, usize) -> bool) -> f64 {
+    const ALL: usize = FINE * FINE;
+    let copper: [bool; ALL] = std::array::from_fn(|i| is_there(i / FINE, i % FINE));
+    if copper.iter().all(|&c| c) {
+        return 1.0;
+    }
+    // The voltage of each small square between 1 at one side and 0 at the other, better round by round.
+    let mut volts: [f64; ALL] = std::array::from_fn(|i| 1.0 - (i / FINE) as f64 / FINE as f64);
+    for _ in 0..300 {
+        for i in (0..ALL).filter(|&i| copper[i]) {
+            let (along, across) = (i / FINE, i % FINE);
+            // To the sides it is only half as far.
+            let (mut sum, mut links) = if along == 0 { (2.0, 2.0) } else { (0.0, 0.0) };
+            links += if along + 1 == FINE { 2.0 } else { 0.0 };
+            let next = [
+                (along > 0).then(|| i - FINE),
+                (along + 1 < FINE).then(|| i + FINE),
+                (across > 0).then(|| i - 1),
+                (across + 1 < FINE).then(|| i + 1),
+            ];
+            for n in next.into_iter().flatten().filter(|&n| copper[n]) {
+                sum += volts[n];
+                links += 1.0;
+            }
+            if links > 0.0 {
+                volts[i] += 1.7 * (sum / links - volts[i]);
+            }
+        }
+    }
+    let out: f64 = (0..FINE).filter(|&i| copper[ALL - FINE + i]).map(|i| 2.0 * volts[ALL - FINE + i]).sum();
+    if out < 0.02 { 0.0 } else { out.min(1.0) }
 }
 
 /// Connectors at the edge of the board, with the way that a cable leaves it.
@@ -230,7 +265,25 @@ fn plugs(advisor: &Advisor, board: &Board) -> Vec<(u32, [f64; 2], [f64; 2])> {
     }
     all.sort_by(|a, b| a.0.total_cmp(&b.0));
     all.truncate(MOST);
-    all.into_iter().map(|(_, i, at, out)| (i, at, out)).collect()
+    let mut all: Vec<_> = all.into_iter().map(|(_, i, at, out)| (i, at, out)).collect();
+    spread(&mut all);
+    all
+}
+
+/// Cables that leave the same edge spread out like a fan. Side by side, two of the same length without any losses
+/// would ring far sharper than real ones do, and how loud that comes out would be by chance.
+fn spread(cables: &mut [(u32, [f64; 2], [f64; 2])]) {
+    let before = cables.to_vec();
+    for (own, at, out) in cables.iter_mut() {
+        // Along the edge, to the left of the way out.
+        let side = [-out[1], out[0]];
+        let along = |at: &[f64; 2]| at[0] * side[0] + at[1] * side[1];
+        let place = |id: u32, at: &[f64; 2]| (along(at), id);
+        let others = || before.iter().filter(|b| b.2 == *out && b.0 != *own);
+        let below = others().filter(|b| place(b.0, &b.1) < place(*own, at)).count() as f64;
+        let turn = (below - others().count() as f64 / 2.0) * FAN.to_radians();
+        *out = [0, 1].map(|d| out[d] * turn.cos() + side[d] * turn.sin());
+    }
 }
 
 /// Between a track and its plane: metres, the permittivity, and whether its open side is the front.
@@ -514,4 +567,36 @@ fn loud(ready: &Ready, [bare, calm]: &[Sends; 2], hertz: &[f64], [low, all]: [us
         by: [0.0; 2],
         changes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gap_lets_through_what_is_beside_it() {
+        assert_eq!(passes(|_, _| true), 1.0);
+        assert_eq!(passes(|along, _| along != 4), 0.0);
+        // Only half as wide all the way.
+        assert!((passes(|_, across| across < FINE / 2) - 0.5).abs() < 0.01);
+        // A short cut over half of the width costs less than that, and one along the way next to nothing.
+        let across = passes(|along, across| along != 4 || across < FINE / 2);
+        let along = passes(|_, across| across != 4);
+        assert!((0.55..0.9).contains(&across) && along > 0.85, "{across} {along}");
+        // A way around a corner still counts.
+        let bent = passes(|along, across| if along < 5 { across < 6 } else { across > 4 });
+        assert!((0.1..0.6).contains(&bent), "{bent}");
+    }
+
+    #[test]
+    fn cables_at_one_edge_spread_out() {
+        let (right, down) = ([1.0, 0.0], [0.0, 1.0]);
+        let mut cables = [(1, [0.05, 0.02], right), (2, [0.03, 0.04], down), (3, [0.01, 0.04], down)];
+        spread(&mut cables);
+        assert_eq!(cables[0].2, right);
+        let ([a, _], [b, _]) = (cables[1].2, cables[2].2);
+        // Away from each other, and still away from the board.
+        assert!(a > 0.2 && b < -0.2 && cables[1].2[1] > 0.9 && cables[2].2[1] > 0.9, "{cables:?}");
+        assert!(cables.iter().all(|c| (c.2[0].hypot(c.2[1]) - 1.0).abs() < 1e-9));
+    }
 }

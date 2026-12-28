@@ -134,3 +134,37 @@ fn a_board_with_cables_as_measured_in_a_test_chamber() {
         assert!(mean.abs() < 3.0 && spread < 5.0 && off.iter().all(|o| o.abs() < 10.0));
     }
 }
+
+/// A converter's loop of a few millimetres near the edge of a board, whose current comes back in the plane. How
+/// finely the board is split must not matter much, though the loop is about as large as one rectangle. Closer to the
+/// edge than here it still does.
+#[test]
+fn a_small_loop_is_as_loud_on_every_grid() {
+    let corners = [[0.0, 0.0], [1.6, 0.0], [1.7, 1.9], [-1.6, 1.9], [-1.8, -0.3], [-1.8, -1.2]];
+    let directions = all_around(12);
+    let loud = |at: [f64; 2], count: [usize; 2]| {
+        let sheet = Sheet::plain([0.0, 0.0], [0.05, 0.035], count);
+        let place = |p: [f64; 2]| [at[0] + p[0] * 1e-3, at[1] + p[1] * 1e-3];
+        let one = |w: &[[f64; 2]]| Driver {
+            ends: [place(w[0]), place(w[1])],
+            height: 1.9e-3,
+            permittivity: 1.0,
+            is_front: true,
+            current: Complex::from(2.0),
+            charge: Complex::from(0.0),
+        };
+        let drivers: Vec<Driver> = corners.windows(2).map(one).collect();
+        let ground = Ground::new(&sheet, 50e6, &directions);
+        let push = [ground.push(&drivers)];
+        let cables = [([0.05, 0.018], [1.55, 0.018, 0.0]), ([0.025, 0.035], [0.025, 1.535, 0.0])];
+        let wires: Vec<_> = cables.iter().filter_map(|&(from, to)| ground.wire(&Cable { from, to, radius: 2e-3 })).collect();
+        let sent = ground.wired(&ground.harness(wires), &[0, 1], 0.0, &push, &ground.alone(&push));
+        20.0 * ground.most(&sent[0]).log10()
+    };
+    for at in [[0.035, 0.025], [0.044, 0.029], [0.005, 0.0175]] {
+        let all = [[17, 12], [18, 13], [20, 14], [23, 16]].map(|count| loud(at, count));
+        let spread = all.iter().fold(f64::MIN, |m, &v| m.max(v)) - all.iter().fold(f64::MAX, |m, &v| m.min(v));
+        println!("{at:?}: {all:.1?}");
+        assert!(spread < 2.0, "{at:?}: {all:.1?}");
+    }
+}
