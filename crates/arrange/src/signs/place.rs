@@ -444,10 +444,10 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
             let is_hit = |side: usize, r: &Rect| rooms.iter().any(|(s, room)| *s == side && overlap(&room.grown(by), r) > 0.0);
             (0..2).flat_map(|side| free_names(side).filter(move |n| is_hit(side, &n.1)).map(|n| n.0)).collect()
         };
-        let mut moved = labels::labels_beside(now, &near(0), &rooms);
+        let mut moved = labels::labels_beside(now, &near(0), &rooms, false);
         if moved.iter().any(|l| l.hide) {
             // Those around them make way too.
-            moved = labels::labels_beside(now, &near(MAKE_WAY), &rooms);
+            moved = labels::labels_beside(now, &near(MAKE_WAY), &rooms, false);
         }
         // The name of a part says more than a word that only helps.
         let hidden: Vec<Pt> = moved.iter().filter(|l| l.hide).map(|l| l.from).collect();
@@ -457,6 +457,9 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         };
         let nearest = extras.iter().copied().map(|n| (far(&n), n)).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, extra)) = nearest.filter(|_| !hidden.is_empty()) else {
+            if !hidden.is_empty() {
+                moved = labels::labels_beside(now, &near(MAKE_WAY), &rooms, true);
+            }
             labels::apply(&moved, e)?;
             break;
         };

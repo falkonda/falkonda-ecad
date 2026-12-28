@@ -222,11 +222,12 @@ pub(crate) fn astray(before: &Board, board: &Board) -> f64 {
 
 /// Finds places for the names of some parts. The others are left alone.
 pub fn labels(board: &Board, of: &HashSet<NodeId>) -> Vec<Label> {
-    labels_beside(board, of, &[])
+    labels_beside(board, of, &[], true)
 }
 
-/// The same, but no name goes to these places on the front (0) or on the back (1).
-pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize, Rect)]) -> Vec<Label> {
+/// The same, but no name goes to these places on the front (0) or on the back (1). Names that find no place near
+/// their part are hidden, or go farther away with `is_last`.
+pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize, Rect)], is_last: bool) -> Vec<Label> {
     // What is in the way on the front and on the back.
     let mut things: [Vec<(NodeId, Rect, f64)>; 2] = Default::default();
     taken.iter().for_each(|(side, room)| things[*side].push((board.doc.root(), *room, ON_NAME)));
@@ -321,7 +322,10 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
 
     let on_board = |r: &Rect| !edge.is_good || corners(r).iter().all(|&c| edge.area.contains(c));
     let choices: Vec<Vec<Choice>> = names.par_iter().map(|n| choices(n, &on_board)).collect();
-    let places = choose(&names, &choices);
+    let mut places = choose(&names, &choices);
+    if is_last {
+        rescue(&names, &choices, &mut places);
+    }
     let shown = |i: usize| choices[i][places[i]].room.grown(CLOSE / 2);
     let mut bad = vec![false; names.len()];
     for i in 0..names.len() {
@@ -350,7 +354,7 @@ struct Choice {
     is_bad: bool,
 }
 
-/// The best places for a name, the best first.
+/// All places for a name, the best first.
 fn choices(me: &Name, on_board: &dyn Fn(&Rect) -> bool) -> Vec<Choice> {
     let choice = |(at, turned, extra): (Pt, usize, f64)| {
         let room = shifted(&me.boxes[turned], at);
@@ -380,7 +384,6 @@ fn choices(me: &Name, on_board: &dyn Fn(&Rect) -> bool) -> Vec<Choice> {
     };
     let mut out: Vec<Choice> = places(me).into_iter().map(choice).collect();
     out.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-    out.truncate(CHOICES);
     out
 }
 
@@ -394,11 +397,58 @@ fn between(a: &Choice, b: &Choice) -> f64 {
     ON_NAME * area + if is_lost { LOST } else { 0.0 }
 }
 
+/// Finds a place for names that have none yet, wherever that is. Up to so many others move for it.
+fn rescue(names: &[Name], choices: &[Vec<Choice>], places: &mut [usize]) {
+    const OTHERS: usize = 2;
+    let is_near = |a: &Name, b: &Name| a.is_back == b.is_back;
+    // What a name costs at a place, with where the others are.
+    let cost = |places: &[usize], i: usize, k: usize| {
+        let others = (0..names.len()).filter(|&j| j != i && is_near(&names[i], &names[j]));
+        choices[i][k].cost + others.map(|j| between(&choices[i][k], &choices[j][places[j]])).sum::<f64>()
+    };
+    let is_lost = |places: &[usize], i: usize| cost(places, i, places[i]) >= LOST && {
+        let own = choices[i][places[i]];
+        own.is_bad || (0..names.len()).any(|j| j != i && is_near(&names[i], &names[j]) && between(&own, &choices[j][places[j]]) >= LOST)
+    };
+    for i in 0..names.len() {
+        if !is_lost(places, i) {
+            continue;
+        }
+        let mut best: Option<(f64, Vec<(usize, usize)>)> = None;
+        for (k, own) in choices[i].iter().enumerate().filter(|c| !c.1.is_bad) {
+            if best.as_ref().is_some_and(|b| own.cost >= b.0) {
+                break;
+            }
+            let in_way: Vec<usize> = (0..names.len()).filter(|&j| j != i && is_near(&names[i], &names[j]) && between(own, &choices[j][places[j]]) > 0.0).collect();
+            if in_way.len() > OTHERS {
+                continue;
+            }
+            let mut now = places.to_vec();
+            now[i] = k;
+            let mut more = own.cost;
+            for &j in &in_way {
+                let before = choices[j][places[j]].cost;
+                let found = (0..choices[j].len()).take(CHOICES).map(|l| (cost(&now, j, l), l)).min_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((after, l)) = found else { continue };
+                now[j] = l;
+                more += after - before;
+            }
+            let is_good = !is_lost(&now, i) && in_way.iter().all(|&j| !is_lost(&now, j));
+            if is_good && best.as_ref().is_none_or(|b| more < b.0) {
+                best = Some((more, std::iter::once(i).chain(in_way).map(|j| (j, now[j])).collect()));
+            }
+        }
+        for (j, k) in best.map(|b| b.1).unwrap_or_default() {
+            places[j] = k;
+        }
+    }
+}
+
 /// Picks a place for each name so that all together cost the least. Where names crowd, a good place for one
 /// often needs that others make way, so changes that cost more are kept at first too.
 fn choose(names: &[Name], choices: &[Vec<Choice>]) -> Vec<usize> {
     let count = names.len();
-    let reach: Vec<Rect> = choices.iter().map(|all| all.iter().fold(Rect::EMPTY, |r, c| r.union(c.apart))).collect();
+    let reach: Vec<Rect> = choices.iter().map(|all| all.iter().take(CHOICES).fold(Rect::EMPTY, |r, c| r.union(c.apart))).collect();
     let near: Vec<Vec<u32>> = (0..count).map(|i| {
         let is_near = |&j: &usize| j != i && names[j].is_back == names[i].is_back && reach[j].touches(&reach[i]);
         (0..count).filter(is_near).map(|j| j as u32).collect()
@@ -417,7 +467,7 @@ fn choose(names: &[Name], choices: &[Vec<Choice>]) -> Vec<usize> {
             let heat = HOT * (COLD / HOT).powf(t as f64 / tries as f64);
             let i = random.below(count);
             // Mostly one of the good ones.
-            let all = choices[i].len();
+            let all = choices[i].len().min(CHOICES);
             let among = if random.below(3) == 0 { all } else { all.min(24) };
             let k = random.below(among);
             if k != places[i] && cost(&places, i, k) - cost(&places, i, places[i]) <= -heat * random.part().max(1e-300).ln() {
@@ -428,7 +478,7 @@ fn choose(names: &[Name], choices: &[Vec<Choice>]) -> Vec<usize> {
     for _ in 0..ROUNDS {
         let mut is_changed = false;
         for i in 0..count {
-            let best = (0..choices[i].len()).map(|k| (cost(&places, i, k), k)).min_by(|a, b| a.0.total_cmp(&b.0));
+            let best = (0..choices[i].len().min(CHOICES)).map(|k| (cost(&places, i, k), k)).min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((new, k)) = best.filter(|b| b.1 != places[i] && b.0 < cost(&places, i, places[i]) - 1e-9) {
                 debug_assert!(new.is_finite());
                 places[i] = k;

@@ -1253,6 +1253,35 @@ fn a_new_board_says_what_to_connect_where() {
 }
 
 #[test]
+fn a_battery_behind_a_fuse_has_one_plus_and_one_minus() {
+    // The net at the plug has no name of its own, only the one behind the fuse.
+    let part = |name: &str, lib: &str, value: &str, at: &str, nets: [&str; 2]| format!(
+        r#"(footprint "{lib}" (layer "F.Cu") (at {at}) (property "Reference" "{name}" (at 0 -5 0) (layer "F.SilkS")) (property "Value" "{value}" (at 0 0 0) (layer "F.Fab"))
+        (pad "1" smd circle (at -1 0) (size 1.2 1.2) (layers "F.Cu") (net "{}")) (pad "2" smd circle (at 1 0) (size 1.2 1.2) (layers "F.Cu") (net "{}")))"#, nets[0], nets[1]);
+    let more = part("J9", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical", "Conn_01x02", "10 17", ["Net-(J9-Pin_1)", "GND"])
+        + &part("F1", "Fuse:Fuse_0603", "500mA", "16 17", ["Net-(J9-Pin_1)", "+BATT"]);
+    let board = sockets(&more);
+    let j9 = board.footprints.iter().find(|f| f.reference() == "J9").unwrap();
+    let all = signs::signs(&board, &Roles::of(&board));
+    let mut pins: Vec<(&str, &str)> = all.iter().find(|s| s.part == j9.node).unwrap().pins.iter()
+        .map(|(pad, word)| (j9.pads.iter().find(|p| p.node == *pad).unwrap().number.as_str(), word.as_str())).collect();
+    pins.sort_unstable();
+    assert_eq!(pins, [("1", "+"), ("2", "-")]);
+    // With its signs printed, nothing is missing, even if they are nearer to a lamp than to the plug.
+    let lamp = part("D9", "LED_SMD:LED_0603", "RED", "10 21", ["+3V3", "GND"]);
+    let mut board = sockets(&(more.clone() + &lamp));
+    with_texts(&mut board, &[("+", "9 19.2"), ("-", "11 19.2")]);
+    let roles = Roles::of(&board);
+    assert!(signs::signs(&board, &roles).iter().all(|s| s.part != node(&board, "J9")));
+    assert_eq!((signs::half_marked(&board, &roles), signs::strays(&board, &roles)), (vec![], vec![]));
+    // Two minuses at such a plug are a mistake.
+    let mut board = sockets(&more);
+    with_texts(&mut board, &[("-", "9 18.8"), ("-", "11 18.8")]);
+    let found = signs::strays(&board, &Roles::of(&board));
+    assert_eq!(found.iter().map(|s| (s.word.as_str(), s.is_sign, s.at[0] == node(&board, "J9"))).collect::<Vec<_>>(), [("-", true, true)]);
+}
+
+#[test]
 fn a_plus_without_its_minus_is_seen_and_completed() {
     let mut board = sockets("");
     assert_eq!(signs::half_marked(&board, &Roles::of(&board)), []);
@@ -1577,4 +1606,46 @@ fn a_new_board_has_a_long_connector_between_its_holes() {
     // than asked for is lower instead: 25 mm would be usual for this area.
     let (width, height) = size(1.4);
     assert!(width > 58.0 && height < 18.0, "{width} {height}");
+}
+
+#[test]
+fn a_card_lies_over_the_board_and_not_beside_it() {
+    // The socket of an M.2 card, which is drawn 28 mm deep, on a board with a given edge.
+    let line = |x1: f64, y1: f64, x2: f64, y2: f64| format!(r#"(fp_line (start {x1} {y1}) (end {x2} {y2}) (stroke (width 0.1) (type solid)) (layer "F.SilkS"))"#);
+    let pads: String = (0..20).map(|i| format!(r#"(pad "{i}" smd rect (at {} -5) (size 0.3 1.5) (layers "F.Cu") (net "N{}"))"#, f64::from(i) - 9.5, i % 4)).collect();
+    let socket = format!(r#"(footprint "Own:M.2 M Key socket" (layer "F.Cu") (at 30 30) (property "Reference" "J1" (at 0 0 0) (layer "F.SilkS")) (property "Value" "" (at 0 0 0) (layer "F.Fab"))
+        (fp_rect (start -11 -5.7) (end 11 2.5) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab")) {}{}{} {pads})"#,
+        line(-11.5, 0.0, -11.5, 28.0), line(11.5, 0.0, 11.5, 28.0), line(-11.5, 28.0, 11.5, 28.0));
+    let mut board = Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 60 50) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {socket})"#
+    )).unwrap();
+    for seed in 1..=3 {
+        let options = Options { move_connectors: true, seed, ..Options::default() };
+        let best = arrange(&board, Roles::of(&board), &options, &|_| true).remove(0);
+        board.edit("Place", |e| best.apply(e)).unwrap();
+        let t = board.footprints[0].transform;
+        for (x, y) in [(-11.5, 0.0), (11.5, 28.0)] {
+            let at = t.apply(pt((x * 1e6) as i32, (y * 1e6) as i32));
+            assert!((0..=60 * MM).contains(&at.x) && (0..=50 * MM).contains(&at.y), "{at:?}");
+        }
+        assert!(review::review(&board, Roles::of(&board)).of(review::Habit::Openings).is_none());
+    }
+}
+
+#[test]
+fn every_name_in_a_crowd_finds_a_place() {
+    // Resistors so close that no name fits between them. All names go around the block, where they compete.
+    let part = |i: usize| {
+        let (x, y) = (20.0 + (i % 5) as f64 * 1.9, 20.0 + (i / 5) as f64 * 1.0);
+        format!(r#"(footprint "R:R_0402" (layer "F.Cu") (at {x} {y}) (property "Reference" "R{}" (at 0 0 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)))) (property "Value" "" (at 0 0 0) (layer "F.Fab"))
+        (pad "1" smd rect (at -0.5 0) (size 0.6 0.6) (layers "F.Cu") (net "A")) (pad "2" smd rect (at 0.5 0) (size 0.6 0.6) (layers "F.Cu") (net "B")))"#, i + 1)
+    };
+    let board = Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 50 50) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts")) {})"#, (0..30).map(part).collect::<String>()
+    )).unwrap();
+    let all = board.footprints.iter().map(|f| f.node).collect();
+    let lost = labels::labels(&board, &all).iter().filter(|l| l.hide).count();
+    assert_eq!(lost, 0);
 }

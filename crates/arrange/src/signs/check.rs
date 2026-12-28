@@ -5,7 +5,7 @@ use super::{Reader, Sign, is_for_people, sign};
 use crate::labels::GAP;
 use crate::loose::{Label, Piece, around, from_middle, is_sign, pad_room, side_of, Taken};
 use crate::state::middle;
-use ecad_board::{Board, Edit, EditError, NetId, Text};
+use ecad_board::{Board, Edit, EditError, Footprint, NetId, Text};
 use ecad_geom::{Angle, MM, Nm, Rect};
 use ecad_roles::{Kind, NetKind, Roles};
 use ecad_sexpr::NodeId;
@@ -98,6 +98,9 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
         let means = nearest(&mut pins.iter().filter(|p| p.word.as_ref() == Some(&word) && p.net != read.net));
         let means = means.filter(|m| m.0 <= MEANT && m.0 > near + CLEAR).map(|m| [pins[m.1].part, pins[m.1].pad]);
         let is_false = match word.as_str() {
+            // The net itself may have no name, as behind a fuse, but the plug says which pin is which.
+            "+" if read.word.as_deref() == Some("-") => true,
+            "-" if read.word.as_deref() == Some("+") => true,
             "+" => kind(read) == NetKind::Ground,
             "-" => kind(read) == NetKind::Supply,
             _ => false,
@@ -110,29 +113,46 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
     out
 }
 
-/// Connectors where only one of plus and minus is printed, with the sign that is missing.
-pub fn half_marked(board: &Board, roles: &Roles) -> Vec<Sign> {
-    let reader = Reader { board, roles };
+/// The plus and minus signs that are printed anywhere on the board.
+fn printed_signs(board: &Board) -> Vec<&Text> {
     let is_shown = |t: &&Text| t.visible && side_of(t.layer).is_some() && is_sign(&t.text);
     let mut shown: Vec<&Text> = board.texts.iter().chain(board.footprints.iter().flat_map(|f| &f.texts)).filter(is_shown).collect();
     shown.retain(|t| ["+", "-"].contains(&plain(&t.text).as_str()));
+    shown
+}
+
+/// Which of the two pins of a connector have their sign, that stands nearer to them than to the other one.
+fn marked(shown: &[&Text], f: &Footprint, own: &Sign) -> [bool; 2] {
+    let away = |t: &Text, pad: NodeId| {
+        let side = side_of(t.layer).unwrap_or(0);
+        let room = pad_room(f, pad, side);
+        if room.is_empty() { f64::INFINITY } else { from_middle(&around(t), &room) }
+    };
+    [0, 1].map(|i| {
+        let ((pad, word), other) = (&own.pins[i], own.pins[1 - i].0);
+        shown.iter().any(|t| plain(&t.text) == *word && away(t, *pad) <= READ && away(t, *pad) < away(t, other))
+    })
+}
+
+/// Takes connectors out that have a sign at one of their pins, also if it is nearer to a lamp beside them.
+pub(super) fn without_marked(board: &Board, signs: &mut Vec<Sign>) {
+    let shown = printed_signs(board);
+    signs.retain(|s| !s.is_polar || s.pins.len() != 2 || {
+        board.footprints.iter().find(|f| f.node == s.part).is_none_or(|f| marked(&shown, f, s) == [false; 2])
+    });
+}
+
+/// Connectors where only one of plus and minus is printed, with the sign that is missing.
+pub fn half_marked(board: &Board, roles: &Roles) -> Vec<Sign> {
+    let reader = Reader { board, roles };
+    let shown = printed_signs(board);
     if shown.is_empty() {
         return Vec::new();
     }
     let all = board.footprints.iter().enumerate().filter(|(i, _)| matches!(roles.parts[*i].kind, Kind::Connector | Kind::Battery));
     all.filter_map(|(i, f)| {
         let mut own = sign(board, &reader, i).filter(|s| s.is_polar && s.pins.len() == 2)?;
-        let away = |t: &Text, pad: NodeId| {
-            let side = side_of(t.layer).unwrap_or(0);
-            let room = pad_room(f, pad, side);
-            if room.is_empty() { f64::INFINITY } else { from_middle(&around(t), &room) }
-        };
-        let [a, b] = [own.pins[0].0, own.pins[1].0];
-        // The sign has to stand nearer to its own pin than to the other one.
-        let is_marked = |pad: NodeId, other: NodeId, word: &str| {
-            shown.iter().any(|t| plain(&t.text) == word && away(t, pad) <= READ && away(t, pad) < away(t, other))
-        };
-        let marked = [is_marked(a, b, &own.pins[0].1), is_marked(b, a, &own.pins[1].1)];
+        let marked = marked(&shown, f, &own);
         if marked[0] == marked[1] {
             return None;
         }

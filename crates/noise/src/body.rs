@@ -52,8 +52,9 @@ pub struct Sheet {
     pub count: [usize; 2],
     /// Row by row, along x first.
     pub is_copper: Vec<bool>,
-    /// Whether the copper goes on to the next one along x, and along y.
-    pub goes_on: Vec<[bool; 2]>,
+    /// How much of a current gets through to the next one along x, and along y: 1 without a gap, 0 with one all
+    /// across.
+    pub open: Vec<[f64; 2]>,
 }
 
 impl Sheet {
@@ -61,7 +62,7 @@ impl Sheet {
     pub fn plain(corner: [f64; 2], size: [f64; 2], count: [usize; 2]) -> Sheet {
         let cell = [size[0] / count[0] as f64, size[1] / count[1] as f64];
         let all = count[0] * count[1];
-        Sheet { corner, cell, count, is_copper: vec![true; all], goes_on: vec![[true; 2]; all] }
+        Sheet { corner, cell, count, is_copper: vec![true; all], open: vec![[1.0; 2]; all] }
     }
 
     pub fn middle(&self, x: usize, y: usize) -> [f64; 2] {
@@ -377,6 +378,7 @@ impl<'a> Ground<'a> {
             nodes.push(Piece::Flat([2 * x + 1, 2 * y + 1]));
         }
         let mut ways = Vec::new();
+        let mut open = Vec::new();
         for y in 0..s.count[1] {
             for x in 0..s.count[0] {
                 let own = y * s.count[0] + x;
@@ -384,7 +386,7 @@ impl<'a> Ground<'a> {
                 let middle = s.middle(x, y);
                 for (d, step) in [(0, 1), (1, s.count[0])] {
                     let is_last = [x, y][d] + 1 == s.count[d];
-                    if is_last || !s.goes_on[own][d] {
+                    if is_last || s.open[own][d] <= 0.0 {
                         continue;
                     }
                     let Some(b) = cells[own + step] else { continue };
@@ -394,38 +396,47 @@ impl<'a> Ground<'a> {
                     half[d] += 1;
                     at[d] += s.cell[d] / 2.0;
                     along[d] = s.cell[d];
+                    open.push(s.open[own][d]);
                     ways.push(Way { ends: [a, b], piece: Piece::Flat(half), middle: at, along });
                 }
             }
         }
         let k = TAU * hertz / LIGHT;
         let reach = Reach::new(s, k);
-        let matrix = voltages(&reach, TAU * hertz, (&nodes, &ways), (&nodes, &ways));
+        let mut matrix = voltages(&reach, TAU * hertz, (&nodes, &ways), (&nodes, &ways));
+        // Where a gap leaves only part of the width, the current has to crowd together, with more inductance.
+        for (i, (w, open)) in ways.iter().zip(&open).enumerate() {
+            let own = scaled(reach.between(&w.piece, &w.piece), dot(w.along, w.along) * (1.0 / open - 1.0));
+            matrix[i * (ways.len() + 1)] += J * Complex::from(TAU * hertz * HENRIES / (4.0 * PI)) * own;
+        }
         let factors = Factors::new(ways.len(), matrix);
         let waves = lit(k, &ways, directions);
         Ground { hertz, sheet, directions, reach, nodes, cells, ways, factors, waves }
     }
 
-    /// The cells around a point, with how much each counts.
-    fn around(&self, at: [f64; 2]) -> Vec<(usize, f64)> {
+    /// The cells whose charges and currents are felt by a piece of track so high over a point, with how much each
+    /// counts: together 1 over a wide sheet, and less at its edge and over gaps. The field right over a sheet is that
+    /// of the copper just below; further up it is a mean of all that is around, by the law of Biot and Savart.
+    fn around(&self, at: [f64; 2], height: f64) -> Vec<(usize, f64)> {
         let s = self.sheet;
-        let place = [0, 1].map(|d| ((at[d] - s.corner[d]) / s.cell[d] - 0.5).clamp(0.0, s.count[d] as f64 - 1.0));
-        let low = place.map(|p| p.floor());
-        let part = [place[0] - low[0], place[1] - low[1]];
-        let mut out = Vec::with_capacity(4);
-        for (dx, wx) in [(0, 1.0 - part[0]), (1, part[0])] {
-            for (dy, wy) in [(0, 1.0 - part[1]), (1, part[1])] {
-                let (x, y) = (low[0] as usize + dx, low[1] as usize + dy);
-                if x < s.count[0] && y < s.count[1] && wx * wy > 0.0 {
-                    out.extend(self.cells[y * s.count[0] + x].map(|c| (c, wx * wy)));
-                }
+        let half = s.cell.map(|c| c / 2.0);
+        // How much of all that one sees below is this cell, from between the copper and the track.
+        let seen = |i: usize, z: f64| {
+            let m = s.middle(i % s.count[0], i / s.count[0]);
+            let (x, y) = (m[0] - at[0], m[1] - at[1]);
+            let far = x * x + y * y;
+            if far > 25.0 * (half[0] * half[0] + half[1] * half[1]) {
+                return z * 4.0 * half[0] * half[1] / (TAU * (far + z * z).powf(1.5));
             }
-        }
-        // Over a gap, the next copper there is.
-        out.extend(if out.is_empty() { self.nearest(at).map(|c| (c, 1.0)) } else { None });
-        let sum: f64 = out.iter().map(|o| o.1).sum();
-        out.iter_mut().for_each(|o| o.1 /= sum);
-        out
+            let corner = |x: f64, y: f64| (x * y / (z * (x * x + y * y + z * z).sqrt())).atan();
+            let (l, r, b, t) = (x - half[0], x + half[0], y - half[1], y + half[1]);
+            (corner(r, t) - corner(l, t) - corner(r, b) + corner(l, b)) / TAU
+        };
+        let one = |i: usize| {
+            let cell = self.cells[i]?;
+            Some((cell, POINTS.iter().zip(&WEIGHTS).map(|(p, w)| w * seen(i, (0.5 + p) * height)).sum()))
+        };
+        (0..self.cells.len()).filter_map(one).collect()
     }
 
     fn nearest(&self, at: [f64; 2]) -> Option<usize> {
@@ -453,7 +464,7 @@ impl<'a> Ground<'a> {
             // By the field that goes straight out of the copper, and by the one along it, across the track.
             let (electric, magnetic) =
                 (turn * scaled(d.charge, d.height / d.permittivity), turn * scaled(d.current, HENRIES * d.height));
-            for (cell, w) in self.around(middle) {
+            for (cell, w) in self.around(middle, d.height) {
                 // Half of all charges and currents are on each side of the copper.
                 on[cell][0] += scaled(electric, 0.5 * w / FARADS);
                 on[cell][1] += scaled(magnetic, 0.5 * w * along[0]);
