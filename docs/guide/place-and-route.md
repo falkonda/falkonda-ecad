@@ -39,7 +39,7 @@ Most jobs of a processor can be done by many of its pins. From the right ones, t
 3. Look at the lines from the processor to the other parts. **Now** and **With better pins** switch between them.
 4. Take the tick away from a net that has to stay. A net below "These stay, unless you say any pin will do" moves too
    if you tick it. That is for nets where the schematic doesn't tell what they need.
-5. Click **Change these pins**. The schematic and the board change together. Then lay the tracks (`Shift W`).
+5. Click the button at the bottom right. It says how many pins change. The schematic and the board change together. Then lay the tracks (`Shift W`).
 6. Click **Write them for the program**. `pins.h` (C, Arduino) and `pins.py` (MicroPython) are then in the folder
    `program-pins` next to the board.
 
