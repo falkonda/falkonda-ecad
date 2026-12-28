@@ -65,7 +65,7 @@ As a command: `ecad drawing board.kicad_pcb board.pdf`.
 
 ## One file for everything
 
-Large factories often ask for **IPC-2581** or **ODB++**: one file with the copper, the holes, what each layer is made
+Large factories often ask for IPC-2581 or ODB++: one file with the copper, the holes, what each layer is made
 of, all nets and all parts, so nothing has to be put together from many files. Falkonda makes both together with the
 others, as `…-ipc2581.zip` and `…-odb.tgz`. Send one of them, or the files above, but never two kinds, so that nobody
 has to ask which one counts. If the factory takes either, choose IPC-2581, which belongs to no company.

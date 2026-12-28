@@ -925,7 +925,8 @@ impl Ui {
         self.lists.pop();
         let most = (height - area.h).max(0.0);
         self.scrolls.insert(id, goal.min(most));
-        if most > 0.0 {
+        // Less than a point comes from rounding.
+        if most > 1.0 {
             let size = (area.h * area.h / height).max(24.0);
             let y = area.y + (area.h - size) * (at / most).clamp(0.0, 1.0);
             let bar = Area::new(area.right() - 4.0, y, 3.0, size);

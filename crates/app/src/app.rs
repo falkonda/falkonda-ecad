@@ -200,6 +200,8 @@ commands! {
     Part "Place a part" "A",
     AddParts "Add downloaded parts…" "",
     Packs "Your parts and packs" "",
+    Give "Give a part to everyone…" "",
+    DrawSymbol "Draw or change a symbol…" "",
     Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
@@ -496,6 +498,8 @@ pub struct App {
     pub(crate) colors: Option<Colors>,
     pub(crate) packs: Option<crate::packs::Packs>,
     pub(crate) buying: Option<crate::buy::Buying>,
+    /// The window to draw a symbol.
+    pub(crate) desk: Option<crate::draw_part::Desk>,
     /// For how many boards one buys, and the offers that were chosen by hand.
     pub(crate) boards_to_buy: u64,
     pub(crate) picked_offers: ecad_shops::Picks,
@@ -534,6 +538,10 @@ pub struct App {
     pub own_parts: Option<PathBuf>,
     /// Where data sheets are awaited, if not where the browser of the user saves.
     pub downloads: Option<PathBuf>,
+    /// Where the newest parts of the collection are named. `None` asks nobody.
+    pub collection: Option<String>,
+    pub(crate) has_followed: bool,
+    pub(crate) following: Option<std::sync::mpsc::Receiver<bool>>,
     /// Saving that waits, and what comes after it.
     pub(crate) saving: Option<Option<Next>>,
     pub checks: Checks,
@@ -661,6 +669,7 @@ impl App {
             colors: None,
             packs: None,
             buying: None,
+            desk: None,
             boards_to_buy: 1,
             picked_offers: Default::default(),
             color_places: Default::default(),
@@ -689,6 +698,9 @@ impl App {
             new_part: NewPart::default(),
             own_parts: None,
             downloads: None,
+            collection: None,
+            has_followed: false,
+            following: None,
             saving: None,
             checks: Checks::default(),
             repairs: Repairs::default(),
@@ -771,6 +783,8 @@ impl App {
         }
         self.unit = prefs.unit;
         self.ui.scale = self.system_scale * prefs.size as f32 / 100.0;
+        // Whoever wants the collection again has it at once.
+        self.has_followed &= self.prefs.new_parts;
         self.prefs = prefs;
         self.dress();
     }
@@ -894,7 +908,7 @@ impl App {
         let view = doc.first_view();
         self.doc = Some(doc);
         // They show parts of the design from before.
-        (self.followed, self.buying) = (None, None);
+        (self.followed, self.buying, self.desk) = (None, None, None);
         self.forget_checks();
         self.forget_power();
         self.forget_analyzer();
@@ -1270,7 +1284,9 @@ impl App {
             Command::Guide => self.guide_or_not(),
             Command::AddParts => self.choose_part_files(),
             Command::Packs => self.open_packs(),
+            Command::Give => self.open_giving(),
             Command::Buy => self.open_buying(),
+            Command::DrawSymbol => self.draw_symbol(),
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),
             Command::Script => self.script_or_not(),
@@ -1653,6 +1669,7 @@ impl App {
             || self.colors.is_some()
             || self.packs.is_some()
             || self.buying.is_some()
+            || self.desk.is_some()
             || self.followed.is_some()
             || self.blocks.is_some()
             || self.variants.is_some()
@@ -1676,6 +1693,7 @@ impl App {
             || self.signals.is_typing()
             || self.packs.as_ref().is_some_and(|p| p.is_typing())
             || self.buying.as_ref().is_some_and(|b| b.is_typing())
+            || self.desk.as_ref().is_some_and(|d| d.is_typing())
             || self.live.is_typing()
             || self.types_length()
             || self.types_size()
@@ -1698,6 +1716,7 @@ impl App {
         let query = query.or(self.naming.as_mut().map(|n| n.line()));
         let query = query.or(self.packs.as_mut().and_then(|p| p.line()));
         let query = query.or(self.buying.as_mut().and_then(|b| b.line()));
+        let query = query.or(self.desk.as_mut().and_then(|d| d.line()));
         let script = self.scripts.line();
         let Some(line) = query.or(typing).or(words).or(script) else {
             return;
@@ -1768,7 +1787,7 @@ impl App {
             || self.making.is_some()
             || self.printing.is_some();
         let clipboard = matches!(key, Key::Letter('c' | 'v' | 'x'));
-        if (self.packs.is_some() || self.buying.is_some()) && self.takes_text() && mods.command && clipboard {
+        if (self.packs.is_some() || self.buying.is_some() || self.desk.is_some()) && self.takes_text() && mods.command && clipboard {
             return self.use_clipboard(key);
         }
         if asks
@@ -1785,6 +1804,7 @@ impl App {
             || self.colors.is_some()
             || self.packs.is_some()
             || self.buying.is_some()
+            || self.desk.is_some()
         {
             self.ui.input.keys.push(key);
             return;
