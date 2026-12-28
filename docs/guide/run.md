@@ -14,6 +14,9 @@ An ATmega328P, STM32F103, RP2040 or ESP32-C6 runs the file that you would flash:
 - **Wi-Fi** of the ESP32-C6 needs no setup: your program joins, and you open the web page of the board in your browser. The
   internet stays closed until you allow it.
 
+**Modules** plugged onto your board run too: Raspberry Pi Pico, XIAO RP2040, Arduino Nano, Uno and Pro Mini, and Blue Pill.
+If nothing else brings power, their own USB cable does. Pull it out and plug it in like any other.
+
 Programs of other processors do not run yet. Those chips only draw their current.
 
 ## Without a window

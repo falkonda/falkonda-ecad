@@ -1443,6 +1443,7 @@ impl<'a> Plan<'a> {
             load,
             meal: Default::default(),
             is_sudden: false,
+            lacks: ready.map_or("", |r| r.lacks),
             run: None,
             core: None,
             is_alone: true,

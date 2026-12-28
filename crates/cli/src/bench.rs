@@ -235,7 +235,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
                 ]
             });
             table(&rows.collect::<Vec<_>>());
-            for p in story.plugged.iter().filter(|p| options.all || p.peak > 0.01) {
+            for p in story.plugged.iter().filter(|p| !net(bench.inputs[p.input].net).is_empty() && (options.all || p.peak > 0.01)) {
                 println!("  {} takes up to {} at first", net(bench.inputs[p.input].net), amps(p.peak));
             }
             if let Some(file) = options.table {

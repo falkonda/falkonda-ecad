@@ -71,6 +71,8 @@ pub(crate) struct Ready {
     pins: &'static [(&'static str, &'static str)],
     /// The names by the numbers of the pads, if those are all that is known.
     numbers: &'static [&'static str],
+    /// What of it isn't simulated.
+    pub lacks: &'static str,
 }
 
 const VOLTS_5: &[&str] = &["5V", "+5V", "VCC"];
@@ -101,6 +103,7 @@ const ALL: &[Ready] = &[
             "D1", "D0", "RESET", "GND", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12", "D13",
             "3V3", "AREF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "+5V", "RESET", "GND", "VIN",
         ],
+        lacks: "",
     },
     Ready {
         names: &["ARDUINOUNOR3", "ARDUINOUNOR2", "ARDUINOUNO"],
@@ -114,7 +117,11 @@ const ALL: &[Ready] = &[
         gives: 0.8,
         lamps: &[lamp(5, AMBER, 1.9, 1000.0, false)],
         pins: ARDUINO,
-        numbers: &[],
+        numbers: &[
+            "NC", "IOREF", "RESET", "3V3", "+5V", "GND", "GND", "VIN", "A0", "A1", "A2", "A3", "A4", "A5", "D0", "D1",
+            "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12", "D13", "GND", "AREF", "A4", "A5",
+        ],
+        lacks: "",
     },
     Ready {
         names: &["ARDUINOPROMINI", "PROMINI"],
@@ -128,6 +135,23 @@ const ALL: &[Ready] = &[
         gives: 0.15,
         lamps: &[lamp(5, GREEN, 2.0, 1000.0, false)],
         pins: ARDUINO,
+        numbers: &[],
+        lacks: "",
+    },
+    Ready {
+        names: &["RASPBERRYPIPICOW", "RPIPICOW", "PICOW"],
+        chip: "RP2040",
+        quartz: 12e6,
+        rails: &[FROM_USB, &["VSYS"], VOLTS_3],
+        ways: &[(0, 1, Way::Diode), (1, 2, Way::Coil(3.3))],
+        usb: Some(0),
+        core: (2, 0.025, 0.1),
+        rest: None,
+        gives: 0.3,
+        // Its lamp hangs on the chip for Wi-Fi.
+        lamps: &[],
+        lacks: "its Wi-Fi and the lamp behind that aren't simulated",
+        pins: &[],
         numbers: &[],
     },
     Ready {
@@ -143,6 +167,7 @@ const ALL: &[Ready] = &[
         lamps: &[lamp(25, GREEN, 2.0, 470.0, false)],
         pins: &[],
         numbers: &[],
+        lacks: "",
     },
     Ready {
         names: &["XIAORP2040"],
@@ -165,6 +190,7 @@ const ALL: &[Ready] = &[
             ("D10", "GPIO3"),
         ],
         numbers: &[],
+        lacks: "",
     },
     Ready {
         names: &["BLUEPILL"],
@@ -179,6 +205,7 @@ const ALL: &[Ready] = &[
         lamps: &[lamp(45, GREEN, 2.0, 510.0, true)],
         pins: &[("R", "NRST"), ("RST", "NRST"), ("RESET", "NRST"), ("RES", "NRST")],
         numbers: &[],
+        lacks: "",
     },
 ];
 
@@ -451,5 +478,9 @@ mod tests {
         let pico = of_name("RASPBERRYPI_PICO").unwrap();
         assert_eq!((pico.leg("GPIO16", "21"), pico.leg("RUN", "30")), (Some(Leg::Pin(16)), Some(Leg::Reset)));
         assert_eq!(pico.leg("", "21"), None);
+        let uno = of_name("ARDUINO_UNO_R3").unwrap();
+        assert_eq!((uno.leg("", "28"), uno.leg("D13", "28"), uno.leg("", "5")), (pin(b'B', 5), pin(b'B', 5), None));
+        let without_lamp = of_name("RASPBERRYPI_PICO_W").unwrap();
+        assert!(without_lamp.lamps.is_empty() && !without_lamp.lacks.is_empty() && pico.lacks.is_empty());
     }
 }

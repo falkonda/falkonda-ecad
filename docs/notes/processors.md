@@ -36,10 +36,16 @@ Goal: the running board (F11, `ecad live`) runs the real, compiled program of it
 - `crates/app/tests/app/live.rs`: found in the folder, dropped, built anew, typed to.
 - Speed: alone about 14 times as fast as a real one that never sleeps, some more if it does. A board with six dimmed lights at 1 kHz runs twice as fast as real time without probes.
 
+## Ready modules
+`crates/bench/src/ready.rs`: Pi Pico, XIAO RP2040, Arduino Nano, Uno and Pro Mini, Blue Pill. A table says by which names they are known, the chip and its quartz, how power goes from the USB socket to the pins, their lamps, and which pad leads to which pin of the chip, by name or else by number.
+- The parts inside hang on nodes of their own (`End::Inside`). Regulators, diodes and lamps are real elements, so the +5V of a Nano has the 0.3 V less that its Schottky diode takes.
+- Without another supply, the module's own USB cable feeds the board. If something else feeds it, the cable is left out.
+- The surge at plugging in is not told for them: what is inside is only roughly known, and their makers took care of it.
+- `tests/live.rs`: a Nano by USB and by 9 V, and a Blue Pill with the names printed on it, run a program and light their lamps.
+
 ## Known gaps
 - Of the ATmega: comparator, SPI and I²C where another one gives the clock, asynchronous timer 2, programs that write to their own flash, fuses (from the file or otherwise), the bits that switch parts of it off, less current while it sleeps. The clock divider works.
 - Of the STM32F1: USB (so `Serial` over USB says nothing), CAN, the clock with a battery, the window watchdog, dead time and brake of timer 1, timers that drive each other, SPI and I²C where another one gives the clock, both converters together, a program that writes to its own flash, deep sleep (is taken as light sleep), bigger chips than 128 KB.
-- Boards that carry a ready module (Arduino Nano, Pro Mini) don't run it yet.
 
 ## Next
-More chips around them, see [devices](devices.md). Then other families: STM32F4 and G0 (the core is there, F4 needs floating point), nRF52, ATtiny, ATmega2560 and 32U4. Ready modules (Arduino Nano, Blue Pill).
+More chips around them, see [devices](devices.md). Then other families: STM32F4 and G0 (the core is there, F4 needs floating point), nRF52, ATtiny, ATmega2560 and 32U4. More ready modules: those with an ESP32-C6, Mega, Pico W.
