@@ -616,7 +616,7 @@ fn strengths(all: &[Option<Measure>], first: &'static str) -> Vec<Option<&'stati
         }
     };
     least("Smallest", &|m| m.area);
-    least("Shortest tracks", &|m| m.length);
+    least("Short tracks", &|m| m.length);
     least("Fewest vias", &|m| m.vias as f64);
     out
 }
@@ -1492,7 +1492,7 @@ mod tests {
         let m = |area, length, vias| Some(Measure { area, length, vias });
         let of = |all: &[Option<Measure>]| strengths(all, "Best");
         let all = [None, m(100.0, 380.0, 70), m(100.0, 350.0, 72), m(80.0, 400.0, 71), m(100.0, 390.0, 60)];
-        let names = [None, Some("Best"), Some("Shortest tracks"), Some("Smallest"), Some("Fewest vias")];
+        let names = [None, Some("Best"), Some("Short tracks"), Some("Smallest"), Some("Fewest vias")];
         assert_eq!(of(&all), names);
         // Nobody is told of what cannot be seen, or of the same twice.
         assert_eq!(of(&[m(100.0, 350.0, 5), m(100.0, 349.0, 5), m(100.0, 380.0, 5)]), [Some("Best"), None, None]);

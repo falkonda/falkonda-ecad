@@ -289,6 +289,18 @@ fn ends<'a>(design: &'a Design, nets: &Nets, end: &str) -> Vec<End<'a>> {
     design.parts.iter().flat_map(of_part).collect()
 }
 
+/// The pin on the net of `on` that is nearest to `from`. Pins of power symbols are left out.
+fn nearest_on(design: &Design, nets: &Nets, from: &End, on: &End) -> Option<Pt> {
+    let net = &nets.all[on.net?];
+    let parts = design.parts.iter().filter(|p| p.sheet == from.sheet && !p.reference.starts_with('#'));
+    let pins = parts.flat_map(|p| {
+        let is_on = |pad: &str| net.nodes.iter().any(|n| n.reference == p.reference && n.pin == pad);
+        let pins = design.pins(p).into_iter();
+        pins.filter(move |q| is_on(&design.pad(p, &q.pin.number))).map(|q| q.at)
+    });
+    pins.min_by_key(|at| (at.x as i64 - from.at.x as i64).abs() + (at.y as i64 - from.at.y as i64).abs())
+}
+
 impl Task {
     /// What the button starts while this goal is open.
     pub fn act(&self, goal: usize) -> &Do {
@@ -340,16 +352,22 @@ impl Course {
                     let is_loose = !is_done && !has_other;
                     let (near, other) = if is_done { (&to_b, &to_a) } else { (&to_a, &to_b) };
                     let fits = |e: &&End| e.part != from.part && e.sheet == from.sheet;
+                    // Beyond that, a power symbol of its own takes the place of a wire.
+                    let cost = |from: &End, e: &End| match far(from, e) {
+                        d if e.is_power => d.min(FAR),
+                        d => d,
+                    };
                     let nearest =
-                        |from: &End, all: &[End]| all.iter().filter(fits).map(|e| far(from, e)).min();
+                        |from: &End, all: &[End]| all.iter().filter(fits).map(|e| cost(from, e)).min();
                     let to = near.iter().filter(fits).min_by_key(|e| far(from, e))?;
                     // So that the wires on both sides are short, and need not cross.
                     let rest = pins.iter().filter(|p| p.part == from.part && p.at != from.at);
                     let rest = rest.filter_map(|p| nearest(p, other)).min();
-                    let far = far(from, to) + rest.filter(|_| is_loose).unwrap_or(0);
-                    Some((is_loose, far, link(from, to)))
+                    let first = far(from, to);
+                    let all = cost(from, to) + rest.filter(|_| is_loose).unwrap_or(0);
+                    Some(((is_loose, all, first), link(from, to)))
                 });
-                return ways.min_by_key(|(is_loose, far, _)| (*is_loose, *far)).map(|w| w.2);
+                return ways.min_by_key(|w| w.0).map(|w| w.1);
             }
             let Goal::Joined(a, b) = goal else { return None };
             let (from, to) = (ends(design, nets, a), ends(design, nets, b));
@@ -362,7 +380,14 @@ impl Course {
             let (a, b) = new.min_by_key(|(a, b)| {
                 (a.is_used as u8 + b.is_used as u8, a.turn + b.turn, far(a, b))
             })?;
-            Some(link(a, b))
+            // What hangs on a net already is reached at the pin of it that is nearest.
+            let gap = |g: Gap| {
+                let to = b.is_used.then(|| nearest_on(design, nets, a, b)).flatten();
+                let from = a.is_used.then(|| nearest_on(design, nets, b, a)).flatten();
+                Gap { from: from.unwrap_or(g.from), to: to.filter(|_| from.is_none()).unwrap_or(g.to), ..g }
+            };
+            let ask = link(a, b);
+            Some(Ask { gap: ask.gap.map(gap), ..ask })
         };
         // While a part is missing, it comes before the other ways to get there.
         let ways = if matches!(act, Do::Place(_)) { &ways[..1] } else { &ways[..] };

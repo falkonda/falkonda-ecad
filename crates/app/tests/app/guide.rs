@@ -301,14 +301,15 @@ fn a_beginner_can_light_an_led() {
 fn a_beginner_can_make_a_lamp_blink() {
     let parts = [(148.5, 104.0), (122.0, 104.0), (172.0, 104.0)];
     let timing = [(132.0, 95.0), (134.0, 107.0), (134.0, 118.0)];
-    let others = [(165.0, 95.0), (162.0, 115.0)];
+    let others = [(165.0, 95.0), (162.0, 115.0), (142.0, 78.0)];
     let nets = [
         "C1.1 R2.2 U1.2 U1.6",
-        "C1.2 C2.2 D1.1 J1.2 U1.1",
-        "C2.1 J1.1 R1.2 U1.4 U1.8",
-        "D1.2 R3.2",
-        "R1.1 R2.1 U1.7",
-        "R3.1 U1.3",
+        "C1.2 C2.1 C3.1 D1.1 J1.2 U1.1",
+        "C2.2 J1.1 R1.1 U1.4 U1.8",
+        "C3.2 U1.5",
+        "D1.2 R3.1",
+        "R1.2 R2.1 U1.7",
+        "R3.2 U1.3",
     ];
     plays("blinker", &[&parts[..], &timing, &others].concat(), &nets);
 }

@@ -28,7 +28,7 @@ solder by hand. As a command: `ecad layouts my-board.kicad_sch`.
 While it searches, it says which try it is ("Try 3 of at most 12") and how long it takes at most. You can take a layout
 at any time. When the search is over, it says "Finished".
 
-The first layout is the best one. Others are called by what they are best at, such as "Smallest" or "Shortest tracks".
+The first layout is the best one. Others are called by what they are best at, such as "Smallest" or "Short tracks".
 Each has points out of 10. They tell how an experienced engineer would see the places of the
 parts: capacitors right at their chips, fuses behind their plugs, sockets at the edge, equal parts in rows. Below the layouts stands what keeps the
 chosen one from 10. Click a line to see the parts. Your own layout gets points too.

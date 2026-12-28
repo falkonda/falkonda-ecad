@@ -432,6 +432,10 @@ impl App {
         let why = task.lesson.as_deref().and_then(lesson);
         let why = why.map(|l| ("Why?".to_owned(), Click::Read(l.id)));
         if !label.is_empty() {
+            // Which part it is, as each has a value of its own.
+            let tips = self.guide.path().map_or(&[][..], |p| &p.step(Stage::Schematic).tips);
+            let bare = tips.iter().find(|t| t.key == "no-value" && *act == Do::Value);
+            all.extend(bare.map(|t| Piece::Part(t.title.clone())));
             let own = [(label.to_owned(), Click::Act)];
             all.push(Piece::Buttons(own.into_iter().chain(why).collect()));
             return all;
