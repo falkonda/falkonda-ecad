@@ -53,7 +53,7 @@ mod trace;
 mod track;
 mod tune;
 mod update;
-mod upgrade;
+pub mod upgrade;
 mod variants;
 mod shape;
 mod why;
