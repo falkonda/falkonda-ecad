@@ -2,7 +2,7 @@
 
 use crate::pairs::{Gate, Link, SHORTEST};
 use crate::parts::Line;
-use crate::route::{NetRoute, Router};
+use crate::route::{NetRoute, Router, Ways};
 use crate::split::{self, Lines};
 use crate::task::Task;
 use crate::tidy::{self, Tidy};
@@ -259,8 +259,9 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
 }
 
 /// Routes everything but the pairs around them. If that does not work and pairs may be to blame, it only says
-/// what is stuck. `hopeless` is how many connections are so without the pairs.
-pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, hopeless: usize, best: &mut Option<Kept>) -> Option<Result<Outcome, Vec<Stuck>>> {
+/// what is stuck. `hopeless` is how many connections are so without the pairs. `last` are the ways of the last
+/// time, when a few pairs were elsewhere: to begin anew would take as long as the first time.
+pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, hopeless: usize, best: &mut Option<Kept>, last: &mut Option<Ways>) -> Option<Result<Outcome, Vec<Stuck>>> {
     let base = Base::new(router, made, board, rules)?;
     let task = &base.task;
     let mut own = Router::after(router, task, router.watch);
@@ -288,7 +289,10 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
         }
         out
     };
-    own.start_from(router);
+    match last {
+        Some(ways) => own.start_with(router, ways),
+        None => own.start_from(router),
+    }
     // What lines shut in stays so, however long it looks, and ways do not get shorter.
     let is_shut_in = own.hopeless() as usize > hopeless;
     let shut_in = stuck(&mut own, is_shut_in);
@@ -300,15 +304,18 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
     let left = stuck(&mut own, true);
     if !left.is_empty() {
         keep(&own);
+        *last = Some(own.ways());
         return Some(Err(left));
     }
     own.settle_rest(next);
     let left = stuck(&mut own, true);
     if !left.is_empty() {
         keep(&own);
+        *last = Some(own.ways());
         return Some(Err(left));
     }
     own.improve_ways();
+    *last = Some(own.ways());
     Some(Ok(base.finish(&mut own, made, rules)))
 }
 

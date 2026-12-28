@@ -420,9 +420,9 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
             best = Some(out);
         }
     };
-    let mut kept = None;
+    let (mut kept, mut last) = (None, None);
     while !made.is_empty() {
-        let Some(out) = laid::around(&router, &made, board, rules, hopeless, &mut kept) else { break };
+        let Some(out) = laid::around(&router, &made, board, rules, hopeless, &mut kept, &mut last) else { break };
         let out = match out {
             Ok(out) => out,
             Err(stuck) if laid::elsewhere(&mut router, &mut made, &stuck) => continue,

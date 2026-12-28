@@ -16,6 +16,7 @@ use crate::world::{Piece, World};
 use ecad_board::Layer;
 use ecad_compute::Watch;
 use ecad_geom::Vec2;
+use ecad_sexpr::NodeId;
 use rayon::prelude::*;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -36,6 +37,12 @@ pub struct Wire {
     leads: Vec<Both>,
     /// Everything that it is in the way of, once that was asked for.
     spans: OnceLock<Arc<[Span]>>,
+}
+
+/// The ways of all nets, and what the pins that they name are on the board, as each task has its own pins.
+pub struct Ways {
+    routes: Vec<NetRoute>,
+    nodes: Vec<Option<NodeId>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -427,7 +434,7 @@ impl<'a> Router<'a> {
     pub fn plan_from(&mut self, old: &Router<'_>, links: &[u32]) {
         self.ease_vias();
         self.is_planning = true;
-        let kept = self.kept_of(old);
+        let kept = self.kept_of(old, &old.ways());
         self.route(&kept);
         let nets = self.nets();
         self.costs.conflict = 2.0;
@@ -558,7 +565,12 @@ impl<'a> Router<'a> {
     /// Takes the ways that another router found, and looks for those that are missing. They may still
     /// cross. After that, it is known what is shut in by things that do not move.
     pub fn start_from(&mut self, old: &Router<'_>) {
-        let kept = self.kept_of(old);
+        self.start_with(old, &old.ways());
+    }
+
+    /// The same with ways that were found later, on the grid of the other router.
+    pub fn start_with(&mut self, old: &Router<'_>, ways: &Ways) {
+        let kept = self.kept_of(old, ways);
         self.price_planes();
         self.route(&kept);
         self.say(|| format!("{} missing after the pairs, {} shut in, {:.0} mm", self.missing(), self.hopeless(), self.length()));
@@ -600,8 +612,13 @@ impl<'a> Router<'a> {
         self.improve_all(&nets);
     }
 
+    /// All ways as they are now, for a router of almost the same board.
+    pub fn ways(&self) -> Ways {
+        Ways { routes: self.routes.clone(), nodes: self.task.pins.iter().map(|p| p.node).collect() }
+    }
+
     /// The wires of another router that can stay.
-    fn kept_of(&mut self, old: &Router<'_>) -> Vec<(u32, Vec<Wire>)> {
+    fn kept_of(&mut self, old: &Router<'_>, ways: &Ways) -> Vec<(u32, Vec<Wire>)> {
         let nets = self.nets();
         self.wanted = nets.iter().map(|&n| self.connections(n)).sum();
         self.watch.set(0, self.wanted);
@@ -610,13 +627,14 @@ impl<'a> Router<'a> {
         let mut kept: Vec<(u32, Vec<Wire>)> = nets.iter().map(|&n| (n, Vec::new())).collect();
         for (net, kept) in kept.iter_mut().filter(|_| is_same) {
             // Pairs that are only joined now had no net of their own there.
-            let Some(route) = old.routes.get(*net as usize) else { continue };
+            let Some(route) = ways.routes.get(*net as usize) else { continue };
             for w in &route.wires {
                 let mut w = Wire { spans: OnceLock::new(), ..w.clone() };
                 let mut is_known = true;
                 for p in w.pins.iter_mut().flatten() {
-                    let new = old.task.pins[p.0 as usize].node.and_then(|n| pin_of.get(&n));
-                    is_known &= new.is_some();
+                    let new = ways.nodes[p.0 as usize].and_then(|n| pin_of.get(&n));
+                    // Pads of a pair may have come to another part of their net.
+                    is_known &= new.is_some_and(|&n| self.task.pins[n as usize].net == *net);
                     p.0 = new.copied().unwrap_or(p.0);
                 }
                 if is_known && self.is_free(*net, &w) {
