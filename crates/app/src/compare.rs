@@ -109,7 +109,11 @@ impl Compared {
     fn seen(&self) -> Vec<(usize, Vec<Aim>)> {
         let fits = |(i, o): &(usize, &One)| *i == 0 || is_within(o.uses, self.allowed);
         let seen: Vec<_> = self.all.iter().enumerate().filter(fits).collect();
-        let aims = aims(&seen.iter().map(|s| &s.1.facts).collect::<Vec<_>>());
+        // One alone is the best at nothing.
+        let aims = match seen.len() {
+            1 => vec![Vec::new()],
+            _ => aims(&seen.iter().map(|s| &s.1.facts).collect::<Vec<_>>()),
+        };
         let mut seen: Vec<_> = seen.iter().map(|s| s.0).zip(aims).collect();
         seen.sort_by(|a, b| self.all[b.0].facts.area.total_cmp(&self.all[a.0].facts.area));
         seen
@@ -369,6 +373,12 @@ impl App {
     pub fn boards_compared(&self) -> Vec<[f64; 2]> {
         let Some(c) = &self.compared else { return Vec::new() };
         c.seen().iter().map(|s| c.all[s.0].facts.size).collect()
+    }
+
+    /// What those are called, for tests.
+    pub fn boards_called(&self) -> Vec<String> {
+        let Some(c) = &self.compared else { return Vec::new() };
+        c.seen().iter().map(|s| title(s.0 == 0, &s.1)).collect()
     }
 
     pub(crate) fn time_to_compare(&self) -> Option<f64> {
@@ -639,10 +649,15 @@ impl App {
         let aims = seen.iter().find(|s| s.0 == c.picked).map_or(&[][..], |s| &s.1);
         let (one, own) = (&c.all[c.picked], &c.all[0]);
         let is_own = c.picked == 0;
-        let head = title(is_own, aims);
+        // All of it together is too long for the title.
+        let best_at = title(false, aims);
+        let head = if is_own { title(true, &[]) } else { best_at.clone() };
         let than = share(&one.facts, &own.facts).filter(|_| !is_own);
         let head = if head.is_empty() { than.clone().unwrap_or_default() } else { head };
         ui.text(row, Side::Left, &head, text(theme::TITLE, theme::TEXT).semibold());
+        if is_own && !best_at.is_empty() {
+            ui.text(rest.cut_top(STEP), Side::Left, &best_at, QUIET);
+        }
 
         let mut below = rest.cut_bottom(foot_height(c));
         let is_known = one.facts.area > 0.0;
