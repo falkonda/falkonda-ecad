@@ -59,6 +59,11 @@ impl Prices {
         &self.vias[self.via_kind_of[class] as usize]
     }
 
+    /// The usual price of a via.
+    pub fn usual_via(&self) -> f32 {
+        self.via
+    }
+
     /// Brings all up to date with the maps and the costs.
     pub fn update(&mut self, maps: &mut Maps, costs: &Costs) {
         let changed = maps.refresh();

@@ -97,6 +97,8 @@ pub struct Net {
     pub dear: Vec<f32>,
     /// The layers where a fast signal would have no plane beside it, though it has on others.
     pub alone: u32,
+    /// Whether it starts below a chip with so many balls that each should have a via of its own.
+    pub goes_down: bool,
     /// The width that a person wants or had, on all layers.
     pub wished: Option<Wide>,
     pub is_ground: bool,
@@ -871,6 +873,7 @@ impl Task {
         task.find_power(board, &roles, &intent);
         let alone = crate::layers::alone(&task, &roles);
         task.nets.iter_mut().filter(|n| n.edge.is_some()).for_each(|n| n.alone = alone);
+        crate::balls::mark(board, &mut task);
         task.find_chains(board, &intent);
         task.quiet = Quiet::find(board, &task, &roles, &intent);
         task.find_widths();
