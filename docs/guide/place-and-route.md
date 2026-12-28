@@ -63,6 +63,11 @@ If something cannot be kept, the check says so and why.
 - `P` draws a copper area, `B` fills all of them again.
 - `J` goes to the next open connection.
 
+On a board with four layers or more, a via can end at the next layer instead of going through the whole board: *To the
+next layer* in the panel beside the track. Falkonda takes a laser or a drilled hole, whichever fits. Such boards cost
+more. The page with the files for the board house says how often the board has to be pressed for it, and which holes
+nobody could make.
+
 ## Why is it like this?
 
 ![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-it-is-there.webp)

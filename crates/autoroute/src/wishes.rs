@@ -18,10 +18,11 @@
 //! | `ROUTE_GROUND_VIAS` | `no` |
 //! | `ROUTE_PAIRS_APART` | `CAN*` |
 //! | `ROUTE_LENGTHS` | `no` |
+//! | `ROUTE_SHORT_VIAS` | `no`, or `most 2; at U1 U3; in 10 20 40 50` |
 
 use crate::task::{MOST_WISHED, Task, ViaSize, Wide};
 use ecad_board::{Board, Layer, NetId};
-use ecad_geom::{Pt, Rect, Vec2};
+use ecad_geom::{Nm, Pt, Rect, Vec2, format_mm, parse_mm};
 use ecad_poly::PolySet;
 use ecad_rules::{DEFAULT, Rules, matches_ignoring_case};
 use ecad_sexpr::NodeId;
@@ -64,8 +65,100 @@ pub struct Wishes {
     /// The lengths of pairs and of nets that have to be equally long stay as they come out. The router does
     /// not do that itself, but `ecad_tune` does afterwards.
     pub no_lengths: bool,
+    /// Where vias may end inside the board.
+    pub short_vias: ShortVias,
     /// What the tracks tell that were there before. All of the wishes above count more.
     pub before: Before,
+}
+
+/// Blind, buried and laser vias. Without a wish they are used wherever they clearly make the board better,
+/// and the factory can make them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShortVias {
+    /// All vias go through the whole board.
+    pub never: bool,
+    /// So many at most.
+    pub most: Option<usize>,
+    /// Only at these parts, by their references.
+    pub parts: Vec<String>,
+    /// Only in here. With parts as well, either is enough.
+    pub areas: Vec<Rect>,
+}
+
+/// Whether the router lays them yet. The window asks where they may be only then.
+pub const LAYS_SHORT_VIAS: bool = false;
+
+/// So far from the outline of its pads a via still belongs to a part.
+const NEAR_PART: Nm = 2_000_000;
+
+impl ShortVias {
+    /// Reads texts such as `no` or `most 2; at U1 U3; in 10 20 40 50`. Also gives what makes no sense.
+    pub fn read(text: &str) -> (ShortVias, Vec<String>) {
+        let (mut out, mut wrong) = (ShortVias::default(), Vec::new());
+        for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+            let words: Vec<&str> = part.split([' ', ',']).filter(|w| !w.is_empty()).collect();
+            let lengths = || words[1..].iter().map(|w| parse_mm(w)).collect::<Option<Vec<Nm>>>();
+            match (words[0].to_lowercase().as_str(), words.len()) {
+                ("no", 1) => out.never = true,
+                ("yes", 1) => {}
+                ("most", 2) if words[1].parse::<usize>().is_ok() => out.most = words[1].parse().ok(),
+                ("at", 2..) => out.parts.extend(words[1..].iter().map(|&w| w.to_owned())),
+                ("in", 5) if lengths().is_some() => {
+                    let l = lengths().unwrap_or_default();
+                    out.areas.push(Rect::of([Pt { x: l[0], y: l[1] }, Pt { x: l[2], y: l[3] }]));
+                }
+                _ => wrong.push(part.to_owned()),
+            }
+        }
+        (out, wrong)
+    }
+
+    /// The text that [`ShortVias::read`] reads. Empty without a wish.
+    pub fn text(&self) -> String {
+        if self.never {
+            return "no".to_owned();
+        }
+        let most = self.most.map(|n| format!("most {n}"));
+        let parts = (!self.parts.is_empty()).then(|| format!("at {}", self.parts.join(" ")));
+        let areas = self.areas.iter().map(|a| {
+            let [x, y, x2, y2] = [a.min.x, a.min.y, a.max.x, a.max.y].map(format_mm);
+            format!("in {x} {y} {x2} {y2}")
+        });
+        most.into_iter().chain(parts).chain(areas).collect::<Vec<_>>().join("; ")
+    }
+
+    /// Whether they may be anywhere on the board, and any number of them.
+    pub fn is_free(&self) -> bool {
+        *self == ShortVias::default()
+    }
+
+    /// Where they may be. `None` means everywhere, and an empty list nowhere. Also says which parts there
+    /// are none of.
+    pub fn places(&self, board: &Board) -> (Option<Vec<Rect>>, Vec<String>) {
+        if self.never || self.most == Some(0) {
+            return (Some(Vec::new()), Vec::new());
+        }
+        if self.parts.is_empty() && self.areas.is_empty() {
+            return (None, Vec::new());
+        }
+        let (mut out, mut missing) = (self.areas.clone(), Vec::new());
+        for name in &self.parts {
+            let parts = board.footprints.iter().filter(|f| matches_ignoring_case(name, f.reference()));
+            let before = out.len();
+            out.extend(parts.map(|f| {
+                let around = |p: &ecad_board::Pad| {
+                    let size = p.stack.on(f.side).size;
+                    let half = size.x.max(size.y) / 2;
+                    [Pt { x: p.position.x - half, y: p.position.y - half }, Pt { x: p.position.x + half, y: p.position.y + half }]
+                };
+                Rect::of(f.pads.iter().flat_map(around)).grown(NEAR_PART)
+            }));
+            if out.len() == before {
+                missing.push(format!("No part is called {name}"));
+            }
+        }
+        (Some(out), missing)
+    }
 }
 
 /// What the tracks and vias of a board tell about what its maker wants. [`strip`](crate::strip) gives it.
@@ -113,7 +206,7 @@ pub enum Way {
 }
 
 /// The names of the text variables, in the order of [`Wishes::texts`].
-pub const VARIABLES: [&str; 12] = [
+pub const VARIABLES: [&str; 13] = [
     "ROUTE_FIRST",
     "ROUTE_SKIP",
     "ROUTE_LAYERS",
@@ -126,6 +219,7 @@ pub const VARIABLES: [&str; 12] = [
     "ROUTE_GROUND_VIAS",
     "ROUTE_PAIRS_APART",
     "ROUTE_LENGTHS",
+    "ROUTE_SHORT_VIAS",
 ];
 
 /// Whether a name in a wish means a net: by its own name, the last part of it, or its class.
@@ -154,9 +248,9 @@ impl Wishes {
     }
 
     /// Reads the texts of [`VARIABLES`], where an empty one is no wish. Also says what is wrong.
-    pub fn read(texts: &[&str; 12]) -> (Wishes, Vec<String>) {
+    pub fn read(texts: &[&str; 13]) -> (Wishes, Vec<String>) {
         let mut wrong = Vec::new();
-        let [first, skip, layers, no_vias, ways, via_price, in_pads, through, widths, ground_vias, apart, lengths] = *texts;
+        let [first, skip, layers, no_vias, ways, via_price, in_pads, through, widths, ground_vias, apart, lengths, short_vias] = *texts;
         let mut out = Wishes { first: list(first), skip: list(skip), no_vias: list(no_vias), apart: list(apart), ..Wishes::default() };
         for part in layers.split(';').map(str::trim).filter(|p| !p.is_empty()) {
             // Names of nets may have colons in them, those of layers do not.
@@ -206,11 +300,14 @@ impl Wishes {
         out.vias_in_pads = is_yes(in_pads, 6) == Some(true);
         out.no_ground_vias = is_yes(ground_vias, 9) == Some(false);
         out.no_lengths = is_yes(lengths, 11) == Some(false);
+        let (short, bad) = ShortVias::read(short_vias);
+        out.short_vias = short;
+        wrong.extend(bad.into_iter().map(|b| format!("{}: {b} should be like no, most 2, at U1 U3 or in 10 20 40 50", VARIABLES[12])));
         (out, wrong)
     }
 
     /// The wishes that are kept with a board, as texts for [`VARIABLES`]. Those without a wish are empty.
-    pub fn texts(&self) -> [String; 12] {
+    pub fn texts(&self) -> [String; 13] {
         let layers = self.layers.iter().map(|(name, on)| format!("{name}: {}", on.join(" ")));
         let ways = self.ways.iter().map(|(l, w)| format!("{l} {}", if *w == Way::Across { "across" } else { "down" }));
         [
@@ -226,6 +323,7 @@ impl Wishes {
             if self.no_ground_vias { "no".to_owned() } else { String::new() },
             self.apart.join(", "),
             if self.no_lengths { "no".to_owned() } else { String::new() },
+            self.short_vias.text(),
         ]
     }
 

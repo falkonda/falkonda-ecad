@@ -52,9 +52,9 @@ pub fn follow<T>(most: Option<Duration>, work: impl FnOnce(&Watch) -> T) -> (T, 
 }
 
 /// Options for what a person wants. Those from the fourth on are in the order of [`VARIABLES`].
-const WISHES: [&str; 15] = [
+const WISHES: [&str; 16] = [
     "--only", "--parts", "--area", "--first", "--skip", "--layers", "--no-vias", "--ways", "--via-price", "--vias-in-pads", "--gaps-through", "--widths",
-    "--ground-vias", "--pairs-apart", "--lengths",
+    "--ground-vias", "--pairs-apart", "--lengths", "--short-vias",
 ];
 
 /// Names after an option, with commas between them.
@@ -143,7 +143,8 @@ pub fn run(words: &[&str]) -> crate::Outcome {
                         11 => put(&mut wishes.widths, new.widths, is_more),
                         12 => wishes.no_ground_vias = new.no_ground_vias,
                         13 => put(&mut wishes.apart, new.apart, is_more),
-                        _ => wishes.no_lengths = new.no_lengths,
+                        14 => wishes.no_lengths = new.no_lengths,
+                        _ => wishes.short_vias = new.short_vias,
                     }
                 }
             }

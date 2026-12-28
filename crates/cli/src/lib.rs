@@ -328,6 +328,10 @@ ecad: tools for KiCad boards and schematics
       --ground-vias no          none that only join the ground areas of all layers
       --pairs-apart CAN*        pairs whose lines need not lie side by side
       --lengths no              leaves the lengths of fast signals as they come out
+      --short-vias \"no\"         all vias go through the whole board. Without it, blind, buried and
+                                laser vias are used where they clearly help and can be made. Also
+                                \"most 2\", \"at U1 U3\" or \"in 10 20 40 50\" (two corners in mm), or
+                                several of these with ; between them
       --gaps-through MM         gaps from so many millimetres on hold through all layers, 4 if left
                                 out; \"no\" is on the same layer only
       --save                    keep all this in the project, for the next time and the window
@@ -345,6 +349,8 @@ ecad: tools for KiCad boards and schematics
       --one-width               don't get narrower at pads that are smaller than the track
       --layer NAME              where to start if the first pad goes through the board
       --around                  don't push anything
+      --short-vias              vias end at the next layer for tracks, or at the one that is named, as
+                                blind, buried or laser vias; the board costs more
       -o FILE  --try            save it there, or nothing
   ecad drag BOARD FROM TO       drag the track or via at a point, as in 120.5,80 120.5,82, and
                                 push others aside; or 120.5,80 by 0,2. Its ends stay connected

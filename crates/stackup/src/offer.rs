@@ -1,12 +1,13 @@
 //! The layer stacks that a board could have, and what speaks for and against each.
 
-use crate::builds::Build;
+use crate::builds::{Build, is_soft};
 use crate::needs::{FAST_LINE, Needs};
 use crate::order::{Goal, Purpose, best, planned};
 use ecad_board::{Board, Layer};
 use ecad_geom::{MM, Nm};
 use ecad_intent::Bus;
 use ecad_roles::Roles;
+use ecad_shape::MOST_FOR_LASER;
 use ecad_signal::{Lines, Place};
 use std::cmp::Ordering;
 use std::ops::RangeInclusive;
@@ -122,6 +123,26 @@ pub fn usual(board: &Board) -> Option<Choice> {
     let builds = Build::with(order.len(), f64::from(board.thickness) / f64::from(MM));
     let build = builds.into_iter().find(|b| b.is_usual)?;
     let why = format!("{} builds {} layers as {} if nobody asks", build.maker, order.len(), build.name);
+    Some(Choice { order, build, why, loses: Vec::new(), is_controlled: true })
+}
+
+/// A build with the same layers in which a laser can make the holes from both outsides to the next layer.
+/// `None` if there is no such build.
+pub fn for_lasers(board: &Board) -> Option<Choice> {
+    let order: Vec<Purpose> = planned(board).into_iter().map(|p| p.1).collect();
+    let thickness = f64::from(board.thickness) / f64::from(MM);
+    let builds = (order.len() > 2).then(|| Build::with(order.len(), thickness)).unwrap_or_default();
+    let most = f64::from(MOST_FOR_LASER) / f64::from(MM);
+    // One sheet on each outside. The usual hole is 0.1 mm wide, and no hole should be deeper than wide.
+    let height = |b: &Build| {
+        let outer = [b.between.first()?, b.between.last()?];
+        let fits = outer.iter().all(|p| p.len() == 1 && is_soft(p) && p[0].height <= most);
+        fits.then(|| (outer[0][0].height - 0.1).max(0.0))
+    };
+    let order_of = |b: &Build| height(b).map(|h| (h, !b.is_usual));
+    let build = builds.into_iter().filter(|b| height(b).is_some());
+    let build = build.min_by(|a, b| order_of(a).partial_cmp(&order_of(b)).unwrap_or(Ordering::Equal))?;
+    let why = format!("{} builds it as {}, with thin sheets outside that a laser gets through", build.maker, build.name);
     Some(Choice { order, build, why, loses: Vec::new(), is_controlled: true })
 }
 

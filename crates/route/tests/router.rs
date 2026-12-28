@@ -372,3 +372,61 @@ fn a_wide_pair_gets_narrower_at_small_pads() {
         }
     }
 }
+
+/// Four layers, with so many millimetres between the outer ones and the next.
+fn four_layers(outside: f64) -> Board {
+    let ply = |i: u32, kind: &str, high: f64| format!("(layer \"dielectric {i}\" (type \"{kind}\") (thickness {high}))");
+    let copper = |name: &str| format!("(layer \"{name}\" (type \"copper\") (thickness 0.035))");
+    let text = format!(
+        r#"(kicad_pcb (version 20260710) (generator "x") (general (thickness 1.6))
+(layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+(setup (stackup {} {} {} {} {} {} {}))
+(footprint "P" (layer "F.Cu") (uuid "f1") (at 10 10)
+  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "A") (uuid "a1")))
+(footprint "P" (layer "F.Cu") (uuid "f2") (at 15 13)
+  (pad "1" smd rect (at 0 0) (size 1 1) (layers "B.Cu") (net "B") (uuid "b1"))))"#,
+        copper("F.Cu"),
+        ply(1, "prepreg", outside),
+        copper("In1.Cu"),
+        ply(2, "core", 1.2),
+        copper("In2.Cu"),
+        ply(3, "prepreg", outside),
+        copper("B.Cu"),
+    );
+    Board::parse(&text).unwrap()
+}
+
+#[test]
+fn short_vias_go_as_deep_as_they_have_to() {
+    use ecad_board::ViaKind::*;
+    let inner = |n| Layer::inner(n).unwrap();
+    // Layers one after another from the front, and what vias come out.
+    let cases = [
+        (0.0994, vec![inner(1)], vec![(Micro, Layer::F_CU, inner(1), 100_000)]),
+        // The hole is as wide as it is deep.
+        (0.1164, vec![inner(1)], vec![(Micro, Layer::F_CU, inner(1), 125_000)]),
+        (0.0994, vec![inner(2)], vec![(Blind, Layer::F_CU, inner(2), 300_000)]),
+        (0.0994, vec![Layer::B_CU], vec![(Through, Layer::F_CU, Layer::B_CU, 300_000)]),
+        (0.0994, vec![inner(1), inner(2)], vec![(Micro, Layer::F_CU, inner(1), 100_000), (Buried, inner(1), inner(2), 300_000)]),
+    ];
+    for (outside, layers, wanted) in cases {
+        let mut board = four_layers(outside);
+        route(&mut board, Mode::Shove, |r| {
+            let from = r.spot(&pointer(at(10.0, 10.0)));
+            r.start_route(from, Layer::F_CU, Wish { short_vias: true, ..Wish::default() }).unwrap();
+            for (i, &layer) in layers.iter().enumerate() {
+                r.add_via(layer);
+                // Also right over the pad on the back, which only a hole all the way through would touch.
+                let to = if layers == [inner(1)] { at(15.0, 13.0) } else { at(13.0 + 3.0 * i as f64, 8.0) };
+                r.go_to(to.into());
+                assert_eq!(r.ends().unwrap().1, to);
+                assert!(!r.fix(to.into(), false));
+            }
+            r.finish(false)
+        });
+        let mut vias: Vec<_> = board.vias.iter().map(|v| (v.kind, v.top, v.bottom, v.drill)).collect();
+        vias.sort_by_key(|v| v.1.copper_depth());
+        assert_eq!(vias, wanted, "{outside} {layers:?}");
+        assert!(board.vias.iter().all(|v| v.size_on(v.top) >= v.drill + 150_000));
+    }
+}

@@ -10,7 +10,7 @@ Worked off from the top. One is finished, with window, command, guide and tests,
 
 | | Tool | Who has it | State here |
 | --- | --- | --- | --- |
-| 1 | Blind, buried and laser vias as a choice, with what they gain and cost | all | Read, checked and drilled right; can't be laid yet. In work |
+| 1 | Blind, buried and laser vias as a choice, with what they gain and cost | all | Laid by hand and checked, with a choice where they may be; the autorouter doesn't use them yet. See [short-vias](short-vias.md) |
 | 2 | The finished board as a STEP file for the case | all | Parts are read from STEP, nothing is written |
 | 3 | Drawings for factory and assembly: sizes, layer stack, drill table, where each part goes | Altium (Draftsman), Allegro, KiCad in part | Drill map and prints in true size; dimensions are read and shown, not drawn |
 | 4 | IPC-2581 | all | Missing |

@@ -33,6 +33,8 @@ struct Order {
     layers: usize,
     holes: usize,
     parts: usize,
+    /// What holes that end inside the board ask of the factory.
+    pressing: Option<String>,
     doubts: Vec<Doubt>,
     files: Vec<Output>,
 }
@@ -69,6 +71,7 @@ fn order(board: &Board, name: &str, old: bool) -> Order {
         layers: board.layers.iter().filter(|l| l.layer.is_copper()).count(),
         holes: drilled.count() + board.vias.len(),
         parts,
+        pressing: ecad_stackup::Pressing::of(board).says(),
         doubts,
         files,
     }
@@ -248,19 +251,25 @@ impl App {
         let more: usize = told.iter().map(|lines| lines.len() - 1).sum();
         let lists =
             doubts.len().max(1) as f32 * ROW + more as f32 * STEP + files.len().max(1) as f32 * ROW;
-        let h = 36.0 + 22.0 + 22.0 + 14.0 + lists + 14.0 + 10.0 + 20.0 + 24.0 + 20.0 + 34.0;
+        let pressing = order.and_then(|o| o.pressing.as_deref()).unwrap_or("");
+        let small = text(theme::SMALL, theme::QUIET);
+        let pressing = self.ui.wrapped(pressing, w - 48.0, MOST, small);
+        let pressing: Vec<String> = pressing.into_iter().filter(|l| !l.is_empty()).collect();
+        let h = 36.0 + 22.0 + 22.0 + pressing.len() as f32 * STEP + 14.0 + lists + 14.0 + 10.0 + 20.0 + 24.0 + 20.0 + 34.0;
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         self.ui.panel(area);
         let mut rest = area.inset(24.0, 18.0);
         let head = text(theme::TITLE, theme::TEXT).semibold();
         let quiet = text(theme::BODY, theme::QUIET);
-        let small = text(theme::SMALL, theme::QUIET);
         self.ui.text(rest.cut_top(22.0), Side::Left, "Files for the board house", head);
         let is_filling = making.looking.is_none();
         let wait =
             if is_filling { "Filling the copper areas…" } else { "Looking at the board…" };
         let facts = order.map_or(wait.to_owned(), |o| o.facts(self.unit));
         self.ui.text(rest.cut_top(22.0), Side::Left, &facts, quiet);
+        for line in &pressing {
+            self.ui.text(rest.cut_top(STEP), Side::Left, line, small);
+        }
         rest.cut_top(14.0);
 
         let (mut show, mut fill) = (None, false);

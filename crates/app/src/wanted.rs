@@ -3,13 +3,14 @@
 
 use crate::app::{App, Command};
 use crate::document::{Document, Target, layer_title};
+use crate::drawing::Tool;
 use crate::icons::Icon;
 use crate::input::Key;
 use crate::line::Line;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
 use ecad_autoroute::task::VIA_PRICES;
-use ecad_autoroute::wishes::{THROUGH, VARIABLES, Way, Wishes, means};
+use ecad_autoroute::wishes::{LAYS_SHORT_VIAS, ShortVias, THROUGH, VARIABLES, Way, Wishes, means};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, Rect};
 use ecad_rules::Rules;
@@ -24,6 +25,9 @@ const FIELD: f32 = 76.0;
 const WAY: f32 = 58.0;
 /// So many names are said, and then only how many more there are.
 const NAMES: usize = 3;
+/// Where the number of short vias begins once there is one, and where it ends.
+const FEW: usize = 2;
+const MANY: usize = 99;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Length {
@@ -57,6 +61,8 @@ pub(crate) struct Wanted {
     board: Weak<Board>,
     rules: Option<Rules>,
     typing: Option<(Length, Line)>,
+    /// Ask where vias may end inside the board, also if the router can't do it yet.
+    asks_short_vias: bool,
     /// The nets that a typed width is for.
     typed_for: Vec<String>,
 }
@@ -69,6 +75,12 @@ enum Pressed {
     Only(Box<Wishes>),
     InView,
     Go(Vec<NetId>),
+    /// Draw where vias may end inside the board.
+    DrawArea,
+    /// Look at such an area.
+    Show(Rect),
+    /// Take a build of the board that a laser gets through.
+    ForLasers,
 }
 
 /// The name of a net as it is kept. What parts names in a list stands for any letter there.
@@ -161,6 +173,53 @@ impl App {
         }
     }
 
+    /// Asks where vias may end inside the board before the router can do it.
+    pub fn ask_for_short_vias(&mut self) {
+        self.wanted.asks_short_vias = true;
+    }
+
+    /// Vias may end inside the board in this area, and wherever that was said before.
+    pub(crate) fn allow_short_vias_in(&mut self, area: Rect) {
+        let mut wishes = self.wishes().clone();
+        let (w, h) = area.size();
+        if w > 0 && h > 0 && !wishes.short_vias.areas.contains(&area) {
+            wishes.short_vias.never = false;
+            wishes.short_vias.areas.push(area);
+            self.wish(wishes);
+        }
+    }
+
+    /// Changes what the board is made of, so that a laser gets through its outer sheets.
+    fn build_for_lasers(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        let Some(choice) = ecad_stackup::for_lasers(&doc.board) else { return };
+        let (stack, thickness) = ecad_stackup::stackup(&doc.board.doc, &choice);
+        let words = format!("The board is now built as {} by {}. Widths for fast signals may change", choice.build.name, choice.build.maker);
+        self.change("Layer stack", |e| {
+            e.set_stackup(&stack, thickness)?;
+            Ok(None)
+        });
+        self.tell(words, false);
+    }
+
+    /// Outlines the areas in which vias may end inside the board, while one can change them.
+    pub(crate) fn mark_via_areas(&mut self) {
+        if !self.shows_wanted() || self.wanted.wishes.short_vias.never {
+            return;
+        }
+        let k = f64::from(self.ui.scale);
+        for area in self.wanted.wishes.short_vias.areas.clone() {
+            let (a, b) = (area.min, area.max);
+            let corners = [a, Pt { x: b.x, y: a.y }, b, Pt { x: a.x, y: b.y }];
+            let on = |p: Pt| self.camera.to_screen([f64::from(p.x), f64::from(p.y)]).map(|v| (v / k) as f32);
+            let corners = corners.map(on);
+            let light = self.ui.light;
+            for i in 0..4 {
+                self.ui.line(corners[i], corners[(i + 1) % 4], 1.5, light.fade(0.8));
+            }
+        }
+    }
+
     /// The part of the board that is on the screen.
     fn in_view(&self) -> Rect {
         let [w, h] = self.camera.size();
@@ -192,6 +251,9 @@ impl App {
                 let wishes = Wishes { area, ..self.wishes().clone() };
                 self.begin_routing(false, Some(wishes));
             }
+            Some(Pressed::DrawArea) => self.take_tool(Tool::ViaArea),
+            Some(Pressed::Show(area)) => self.zoom_to(area),
+            Some(Pressed::ForLasers) => self.build_for_lasers(),
             Some(Pressed::Go(nets)) => {
                 self.select(nets.into_iter().map(Target::Net).collect());
                 self.zoom_to_selection();
@@ -331,6 +393,122 @@ impl Wanted {
             return out;
         }
         None
+    }
+
+    /// Whether and where vias may end inside the board. Gives where it ends.
+    fn short_vias(
+        &self,
+        ui: &mut Ui,
+        mut y: f32,
+        inner: &dyn Fn(f32) -> Area,
+        board: &Board,
+        picked: &Picked,
+        pressed: &mut Option<Pressed>,
+    ) -> f32 {
+        let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
+        let now = &self.wishes.short_vias;
+        let mut set = |short_vias: ShortVias| {
+            *pressed = Some(Pressed::Set(Box::new(Wishes { short_vias, ..self.wishes.clone() })));
+        };
+        y += GAP;
+        ui.text(Area { h: 22.0, ..inner(y) }, Side::Left, "Vias that end inside the board", body.semibold());
+        y += 26.0;
+        let mut row = Area { h: theme::BUTTON, ..inner(y).inset(-2.0, 0.0) };
+        y += theme::BUTTON + 4.0;
+        let w = row.w / 2.0;
+        for (never, label) in [(false, "Where they help"), (true, "Never")] {
+            let place = row.cut_left(w).inset(2.0, 0.0);
+            if ui.button(&format!("short vias {label}"), place, label, now.never == never) && now.never != never {
+                set(ShortVias { never, ..now.clone() });
+            }
+        }
+        let words = match now.never {
+            true => "All vias go through the whole board. That is the cheapest way to build it.",
+            false => "Blind, buried and laser vias leave room on the other layers. They make the board dearer, so they are only used for a clear gain, and you are told.",
+        };
+        y += ui.paragraph(inner(y), words, STEP, small) + GAP;
+        if now.never {
+            return y;
+        }
+        if ecad_stackup::short_vias(board).is_empty()
+            && let Some(thin) = ecad_stackup::for_lasers(board)
+        {
+            let words = "The sheets outside are too thick for a laser, so there are none on this board yet.";
+            y += ui.paragraph(inner(y), words, STEP, text(theme::SMALL, theme::WARNING)) + 4.0;
+            let row = Area { h: theme::BUTTON, ..inner(y) };
+            y += theme::BUTTON + GAP;
+            if ui.side_button("thin sheets", row, &format!("Build it as {}", thin.build.name)) {
+                *pressed = Some(Pressed::ForLasers);
+                return y;
+            }
+        }
+        // How many.
+        let mut row = Area { h: theme::BUTTON, ..inner(y) };
+        y += theme::BUTTON + 2.0;
+        let more = row.cut_right(24.0);
+        let value = row.cut_right(52.0);
+        let less = row.cut_right(24.0);
+        ui.text(row, Side::Left, "At most", body);
+        ui.text(value, Side::Center, &now.most.map_or("any".to_owned(), |n| n.to_string()), body);
+        if ui.button("fewer short vias", less, "−", false) {
+            let most = now.most.map_or(Some(FEW), |n| Some(n.saturating_sub(1).max(1)));
+            set(ShortVias { most, ..now.clone() });
+        }
+        if ui.button("more short vias", more, "+", false) {
+            set(ShortVias { most: now.most.map(|n| n + 1).filter(|n| *n <= MANY), ..now.clone() });
+        }
+        // Where.
+        let is_anywhere = now.parts.is_empty() && now.areas.is_empty();
+        ui.text(Area { h: 22.0, ..inner(y) }, Side::Left, if is_anywhere { "Anywhere on the board" } else { "Only here" }, body);
+        y += 24.0;
+        let mut kept: Vec<(String, Pressed, ShortVias)> = Vec::new();
+        for part in &now.parts {
+            let its = board.footprints.iter().find(|f| f.reference() == part);
+            let at = Rect::of(its.iter().flat_map(|f| f.pads.iter().map(|p| p.position)));
+            let without = now.parts.iter().filter(|p| *p != part).cloned().collect();
+            kept.push((format!("At {part}"), Pressed::Show(at), ShortVias { parts: without, ..now.clone() }));
+        }
+        for (i, area) in now.areas.iter().enumerate() {
+            let (w, h) = area.size();
+            let mm = |l: i64| (l as f64 / 1e5).round() / 10.0;
+            let mut areas = now.areas.clone();
+            areas.remove(i);
+            let words = format!("Area of {} × {} mm", mm(w), mm(h));
+            kept.push((words, Pressed::Show(*area), ShortVias { areas, ..now.clone() }));
+        }
+        for (i, (words, show, without)) in kept.into_iter().enumerate() {
+            let mut row = Area { h: theme::ROW, ..inner(y) };
+            y += theme::ROW;
+            let cross = row.cut_right(26.0);
+            if ui.icon_button(&format!("no short vias here {i}"), cross, Icon::Close, false) {
+                set(without);
+                continue;
+            }
+            let r = ui.sense(id(("short vias at", i)), row);
+            if r.hovered {
+                ui.fill(row, 0.0, theme::HOVER);
+            }
+            ui.text(row, Side::Left, &words, body);
+            if r.clicked {
+                *pressed = Some(show);
+                return y;
+            }
+        }
+        let new: Vec<String> = picked.parts.iter().filter(|p| !now.parts.contains(p)).cloned().collect();
+        let mut row = Area { h: theme::BUTTON, ..inner(y) };
+        y += theme::BUTTON + GAP;
+        let half = Area { w: (row.w - GAP) / 2.0, ..row };
+        row.cut_left(half.w + GAP);
+        if ui.side_button("area for short vias", half, "Draw an area") {
+            *pressed = Some(Pressed::DrawArea);
+            return y;
+        }
+        if new.is_empty() {
+            ui.text(row, Side::Left, "or select chips", small);
+        } else if ui.side_button("short vias at parts", row, &format!("Only at {}", said(&new))) {
+            set(ShortVias { parts: now.parts.iter().cloned().chain(new).collect(), ..now.clone() });
+        }
+        y
     }
 
     fn show(&mut self, ui: &mut Ui, area: Area, doc: &Document, busy: bool) -> Option<Pressed> {
@@ -636,6 +814,9 @@ impl Wanted {
                 pressed = set(Wishes { vias_in_pads, ..self.wishes.clone() });
             }
             says(ui, &mut y, "Saves room on tight boards. The factory has to fill them, which costs more.");
+            if copper.len() > 2 && (LAYS_SHORT_VIAS || self.asks_short_vias) {
+                y = self.short_vias(ui, y, &inner, board, &picked, &mut pressed);
+            }
             let row = Area { h: theme::BUTTON, ..inner(y) };
             y += theme::BUTTON + 2.0;
             let label = "Vias between ground areas";
