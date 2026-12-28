@@ -5,6 +5,8 @@
 - **What happens:** 8 seconds after the start, and then once a day, it asks GitHub for the newest release, which is never a
   draft. A newer one is fetched, compared with GitHub's size and SHA-256, and unpacked into `next/` beside the program. The window shows a button at its
   foot, and nothing else changes until a person clicks *Restart*. `versions by hand` in the preferences switches all of it off.
+- **How far it is:** `Step::Coming` with a share of 1 means that all of it is here and is being checked and unpacked. That has words
+  of its own and a line that moves, as a full line means finished.
 - **Where:** in the folder the program is installed in (`~/.local/share/ecad`, `%LOCALAPPDATA%\Programs\Falkonda`): `next/`
   (the new one), `before/` (the one before), `news.json` (what was new in this one), `renewal` (what is remembered) and
   `renewal.lock` (one window at a time). A program that was not installed never renews itself.
