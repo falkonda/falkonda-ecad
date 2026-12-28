@@ -4,7 +4,7 @@
 use crate::Page;
 
 /// Beginnings of names with small letters in them.
-const MIXED: [&str; 7] = ["ATmega", "ATtiny", "ATxmega", "nRF", "dsPIC", "ATSAM", "AVR"];
+const MIXED: [&str; 8] = ["VIPer", "ATmega", "ATtiny", "ATxmega", "nRF", "dsPIC", "ATSAM", "AVR"];
 
 /// Whether a name with small letters is one of the known kinds.
 pub fn is_mixed(word: &str) -> bool {
@@ -72,6 +72,13 @@ fn patterns(text: &str) -> Vec<String> {
                 // The last letters after the open place: `xI/G`, `GxxA/B/D`.
                 let at = stem.rfind('x').map_or(stem.len(), |a| a + 1);
                 format!("{}{piece}", &stem[..at])
+            } else if i > 0
+                && let Some(end) = piece.strip_prefix('x')
+                && let Some((stem, last)) = stem.rsplit_once('x')
+                && end.len() == last.len()
+            {
+                // `x6/x8/xB`
+                format!("{stem}{piece}")
             } else if i > 0 && piece.starts_with("DA") && stem.starts_with("SAMD") {
                 format!("SAM{piece}")
             } else {
@@ -126,7 +133,7 @@ pub fn products(pages: &[Page]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for w in pages.iter().flat_map(|p| &p.words) {
         for w in w.text.split(|c: char| !c.is_ascii_alphanumeric()) {
-            if is_product(w) && !out.iter().any(|o| o == w) {
+            if !w.contains('x') && is_product(w) && !out.iter().any(|o| o == w) {
                 out.push(w.to_owned());
             }
         }

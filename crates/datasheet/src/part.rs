@@ -211,6 +211,7 @@ fn is_like(row: &str, drawn: &str) -> bool {
         pieces.len() == 2 && pieces.contains(&plain(short))
     };
     let same = |n: &str| match plain(n).replace('0', "O").as_str() {
+        "NOTCONNECTED" | "NOCONNECT" | "NOCONNECTION" => "NC".to_owned(),
         "STDBY" => "STBY".to_owned(),
         "VOUT" => "OUT".to_owned(),
         n => n.strip_prefix("DB").map_or_else(|| n.to_owned(), |rest| format!("D{rest}")),
@@ -243,6 +244,26 @@ fn fit<'a>(drawn: &Pinout, lists: &'a [PinList], used: &[&PinList]) -> Option<&'
     let is_free = |l: &&PinList| !used.iter().any(|u| std::ptr::eq(*u, *l));
     let best = lists.iter().rev().max_by_key(|l| (score(l), is_free(l)))?;
     (score(&best) * 5 > drawn.pins.len() * 2).then_some(best)
+}
+
+/// `epad` in the column of the names as well, `to be connected to ground` beside it.
+fn metal_row(m: &RawPin, pins: &[(Pin, Sure)]) -> Pin {
+    let mut pin = from_row("EP", m);
+    let about = m.about.to_lowercase();
+    let is_ground = crate::pins::is_metal(&m.name)
+        && ["connected to ground", "connect to ground", "connected to gnd", "connect to gnd"]
+            .iter()
+            .any(|w| about.contains(w));
+    if is_ground {
+        let mut grounds: Vec<&str> =
+            pins.iter().map(|p| p.0.name.as_str()).filter(|n| n.ends_with("GND")).collect();
+        grounds.dedup();
+        let name = if let [one] = grounds[..] { one } else { "GND" };
+        let text = std::mem::take(&mut pin.description);
+        pin = Pin::with_kind("EP", name, Some(Kind::PowerIn));
+        pin.description = text;
+    }
+    pin
 }
 
 fn from_row(number: &str, row: &RawPin) -> Pin {
@@ -335,7 +356,8 @@ pub fn parts(lists: &[PinList], told: &[Told], drawings: &[Pinout]) -> Vec<Part>
         }
         if let Some(l) = list {
             let metal = l.pins.iter().find(|p| p.number == "EP");
-            pins.extend(metal.map(|m| (from_row("EP", m), Sure::OnlyTable)));
+            let metal = metal.map(|m| (metal_row(m, &pins), Sure::OnlyTable));
+            pins.extend(metal);
             if !used.iter().any(|u| std::ptr::eq(*u, l)) {
                 used.push(l);
             }
@@ -389,12 +411,27 @@ pub fn parts(lists: &[PinList], told: &[Told], drawings: &[Pinout]) -> Vec<Part>
         let mut pins: Vec<(Pin, Sure)> =
             l.pins.iter().map(|p| (from_row(&p.number, p), Sure::OnlyTable)).collect();
         pins.sort_by_key(|p| p.0.number.parse::<u32>().unwrap_or(u32::MAX));
+        if let Some(m) = l.pins.iter().find(|p| p.number == "EP") {
+            let metal = metal_row(m, &pins);
+            for (pin, _) in pins.iter_mut().filter(|p| p.0.number == "EP") {
+                *pin = metal.clone();
+            }
+        }
+        // A table such as `# | CC1 pin | CC2 pin` counts something else.
+        let least = out.iter().filter(|p| p.sides.is_some()).map(|p| p.pins.len()).min();
+        if least.is_some_and(|n| n > 7 && pins.len() * 3 < n) {
+            continue;
+        }
         let package = package_of(&l.heading);
         let title = l.heading.clone();
         // Newer sheets have the pins once more at their end.
         let has_all = |p: &Part| {
-            let same = |a: &Pin, b: &Pin| a.number == b.number && plain(&a.name) == plain(&b.name);
-            p.sides.is_some()
+            let same = |a: &Pin, b: &Pin| {
+                a.number == b.number
+                    && (plain(&a.name) == plain(&b.name)
+                        || p.sides.is_none() && is_like(&a.name, &b.name))
+            };
+            (p.sides.is_some() || p.package == package)
                 && p.pins
                     .iter()
                     .filter(|a| a.0.number != "EP")

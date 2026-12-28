@@ -149,6 +149,15 @@ pub fn names(pages: &[Page]) -> Vec<String> {
         }
         return all;
     }
+    if crate::st::is_mine(pages) {
+        for n in &mut all {
+            if let Some(stem) = n.strip_suffix("-E").filter(|_| !orders.is_empty()) {
+                *n = stem.to_owned();
+            }
+        }
+        all.sort();
+        all.dedup();
+    }
     if orders.is_empty() || all.iter().any(|n| orders.iter().any(|o| o.product.starts_with(n))) {
         return all;
     }
@@ -161,7 +170,7 @@ pub fn names(pages: &[Page]) -> Vec<String> {
     out
 }
 
-fn named(pages: &[Page]) -> Vec<String> {
+pub(crate) fn named(pages: &[Page]) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
     for name in names_of_title(pages) {
         // `HD74AC107/HD74ACT107` are two, `RL78/G13` is one.
@@ -207,7 +216,22 @@ fn names_of_title(pages: &[Page]) -> Vec<String> {
     top.sort_by(|a, b| {
         b.size.total_cmp(&a.size).then(a.base.total_cmp(&b.base)).then(a.from.total_cmp(&b.from))
     });
-    let Some(first) = top.iter().find(|w| !names_in(&w.text).is_empty()) else { return Vec::new() };
+    let Some(first) = top.iter().find(|w| !names_in(&w.text).is_empty()) else {
+        // `LSM6DSOX` has one digit only, but it stands largest here and at the top of all pages.
+        let is_plain = |t: &str| {
+            t.len() > 5
+                && t.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                && t.bytes().any(|b| b.is_ascii_digit())
+                && t.starts_with(|c: char| c.is_ascii_alphabetic())
+        };
+        let is_known = |w: &&&crate::page::Word| {
+            let has = |p: &&Page| {
+                p.words.iter().any(|v| v.base < p.size.1 * 0.12 && v.text == w.text)
+            };
+            is_plain(&w.text) && pages.iter().filter(has).count() * 2 > pages.len()
+        };
+        return top.iter().find(is_known).map(|w| w.text.clone()).into_iter().collect();
+    };
     let text: Vec<&str> =
         top.iter().filter(|w| (w.size - first.size).abs() < 0.5).map(|w| w.text.as_str()).collect();
     names_in(&text.join(" "))
@@ -301,7 +325,7 @@ fn doubts(part: &Part) -> Vec<String> {
     let signals: Vec<&Pin> = drawn
         .map(|(p, _)| p)
         .filter(|p| !p.name.is_empty() && !matches!(p.kind, Kind::PowerIn | Kind::NoConnect))
-        .filter(|p| !p.name.to_uppercase().contains("REF"))
+        .filter(|p| !p.name.to_uppercase().contains("REF") && !p.name.starts_with("VCAP"))
         .collect();
     let twice = signals.iter().enumerate().find_map(|(i, a)| {
         let same = |b: &&&Pin| a.name == b.name;

@@ -404,6 +404,23 @@ pub(crate) fn title(
             && (x0 - 60.0..x1 + 60.0).contains(&x)
             && !pins.iter().any(|(_, n)| *n == p.text)
     };
+    // The first caption of a page, with nothing drawn above it: there they stand above.
+    let first = phrases
+        .iter()
+        .filter(|p| p.turns == 0 && p.text.starts_with("Figure "))
+        .min_by(|a, b| a.base.total_cmp(&b.base));
+    if let Some(first) = first {
+        let is_number = |p: &&Word| p.text.parse::<u32>().is_ok();
+        let drawn = phrases.iter().filter(|p| p.base < first.base).filter(is_number).count();
+        let own = phrases
+            .iter()
+            .filter(|p| p.turns == 0 && p.text.starts_with("Figure ") && p.text.len() < 120)
+            .filter(|p| (4.0..110.0).contains(&(y0 - p.base)))
+            .max_by(|a, b| a.base.total_cmp(&b.base));
+        if let Some(own) = own.filter(|c| drawn < 4 && crate::outline::family(&c.text).is_some()) {
+            return own.text.clone();
+        }
+    }
     let mut above: Vec<&Word> = phrases.iter().filter(mine).filter(|p| p.base < y0 - 4.0).collect();
     above.sort_by(|a, b| b.base.total_cmp(&a.base));
     let mut lines: Vec<&Word> = Vec::new();

@@ -439,7 +439,10 @@ pub fn meaning(
         // From an edge to the first ball.
         for (body, edge) in [(across, get(&["ZD", "SD"])), (down, get(&["ZE", "SE"]))] {
             let Some(edge) = edge else { continue };
-            let steps = (body.nominal - 2.0 * edge.nominal) / pitch.nominal;
+            // `D1` goes from the first ball to the last. `SD` is measured from the middle then.
+            let inner = get(&[if body == across { "D1" } else { "E1" }]);
+            let field = inner.map_or(body.nominal - 2.0 * edge.nominal, |i| i.nominal);
+            let steps = field / pitch.nominal;
             if (steps - steps.round()).abs() > 0.15 {
                 doubts.push(format!("no whole number of balls fits along {}", body.nominal));
             }
@@ -504,7 +507,12 @@ pub fn meaning(
             if let Some(c) = get(&["c", "C"]) {
                 out.insert("thick", vec![c]);
             }
-            if let Some((d, e)) = middle.filter(|_| all.contains_key("D2")) {
+            // Some call the row of leads `D2`, which is nearly as long as the body.
+            let is_area = |(d, e): &(Size, Size)| {
+                form == Form::TwoSides
+                    || d.nominal < 0.8 * along.nominal && e.nominal < 0.8 * body.nominal
+            };
+            if let Some((d, e)) = middle.filter(is_area).filter(|_| all.contains_key("D2")) {
                 out.insert("pad", vec![e, d]);
             }
         }

@@ -71,8 +71,21 @@ fn parts(t: &str) -> Option<(&str, u32)> {
     Some((&t[..at], t[at..].parse().ok()?))
 }
 
+/// `M3(3)` and `17(4 )` without the number of the note below the table.
+fn without_note(text: &str) -> &str {
+    let bare = |rest: &str| {
+        let n = rest.trim();
+        (1..3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
+    };
+    match text.trim().strip_suffix(')').and_then(|t| t.rsplit_once('(')) {
+        Some((stem, note)) if bare(note) && !stem.contains('(') => stem.trim(),
+        _ => text.trim(),
+    }
+}
+
 /// The numbers in a cell such as `1, 4-6`. `None` if anything else is in it.
 fn numbers(text: &str) -> Option<Vec<String>> {
+    let text = without_note(text);
     let text = text.trim().trim_end_matches('.');
     // `EPAD33` beside 32 pins.
     let stem = text.trim_end_matches(|c: char| c.is_ascii_digit()).to_uppercase();
@@ -107,6 +120,7 @@ fn steps(from: u32, to: u32) -> Box<dyn Iterator<Item = u32>> {
 }
 
 fn is_blank(text: &str) -> bool {
+    let text = without_note(text);
     text.chars().all(|c| "-. *".contains(c))
         || ["N/A", "NA", "NONE"].contains(&text.to_uppercase().as_str())
 }
@@ -275,7 +289,8 @@ fn columns(t: &Table) -> Option<Columns> {
             let is_one = crate::outline::family(&heads[c]).is_some() && heads[c].len() < 40;
             (good >= body.len().min(2) || is_one)
                 && good * 10 >= all * 8
-                && ![&NAME[..], &ABOUT, &PORT].iter().any(|w| has(&heads[c], w))
+                // `Pin/ball name` can stand above the numbers of all packages.
+                && (is_one || ![&NAME[..], &ABOUT, &PORT].iter().any(|w| has(&heads[c], w)))
         })
         .collect();
     let others = |c: &usize| !numeric.contains(c);
@@ -285,8 +300,12 @@ fn columns(t: &Table) -> Option<Columns> {
             || ["NO", "NUMBER", "#", "NUMBERS", "NOS", "LOCATION"].contains(&w.as_str())
     };
     let label = |c: usize| {
-        let all: Vec<String> = words(&heads[c]).into_iter().filter(|w| !filler(w)).collect();
-        all.join(" ")
+        let is_one = crate::outline::family(&heads[c]).is_some();
+        // `Pin/ball name`
+        let is_name =
+            |w: &String| is_one && (NAME.contains(&w.as_str()) || w.as_str() == "PIN/BALL");
+        let all = words(&heads[c]).into_iter().filter(|w| !filler(w) && !is_name(w));
+        all.collect::<Vec<String>>().join(" ")
     };
     // Controllers: power in one column, ports in the next, then what each port can do.
     let is_port = |c: &usize| {
@@ -354,9 +373,12 @@ fn pairs(number: &Cell, name: &Cell) -> Vec<(String, String)> {
 
 /// Whether a table begins with the first pin, and so with another package.
 fn starts_again(t: &Table, c: &Columns, lists: &[PinList]) -> bool {
+    // Processors list their pins by name, and `A1` can be anywhere.
     c.numbers.iter().zip(lists).any(|((column, _), list)| {
         let first = t.rows[c.head..].iter().find_map(|r| numbers(&text_of(&r[*column])));
-        first.is_some_and(|n| ["1", "A1"].contains(&n[0].as_str()) && !list.pins.is_empty())
+        first.is_some_and(|n| {
+            ["1", "A1"].contains(&n[0].as_str()) && list.pins.iter().any(|p| p.number == n[0])
+        })
     })
 }
 
@@ -533,6 +555,22 @@ pub fn lists(tables: &[Table]) -> Vec<PinList> {
         last = Some((t, many));
     }
     out.retain(|l| l.pins.len() > 1);
+    for list in &mut out {
+        // `VDDIO(1)` has a note, but `OUT(1)` and `OUT(2)` are two pins.
+        let stems: Vec<String> =
+            list.pins.iter().map(|p| without_note(&p.name).to_owned()).collect();
+        let is_alone = |i: usize| {
+            stems.iter().enumerate().all(|(j, s)| {
+                j == i || *s != stems[i] || list.pins[j].name == list.pins[i].name
+            })
+        };
+        let bare: Vec<bool> = (0..stems.len()).map(|i| !stems[i].is_empty() && is_alone(i)).collect();
+        for ((pin, stem), is_bare) in list.pins.iter_mut().zip(stems).zip(bare) {
+            if is_bare {
+                pin.name = stem;
+            }
+        }
+    }
     out
 }
 

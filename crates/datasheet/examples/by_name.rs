@@ -63,10 +63,13 @@ fn is_same(ours: &[String], theirs: &str) -> bool {
             return true;
         }
         let o = plain(o);
-        let usual = |n: &str| match n {
+        // `VSS_1` is the first of several.
+        let usual = |n: &str| match n.trim_end_matches(|c: char| c == '_' || c.is_ascii_digit()) {
             "VSS" | "GND" | "AGND" | "DGND" | "GNDA" => "GND".to_owned(),
             "VDD" | "VCC" | "V+" => "VCC".to_owned(),
-            n => n.to_owned(),
+            "S" => "SOURCE".to_owned(),
+            "D" => "DRAIN".to_owned(),
+            _ => n.to_owned(),
         };
         let (o, a) = (usual(&o), usual(&a));
         o == a || o.is_empty() || o.len() > 1 && a.contains(&o) || a.len() > 1 && o.contains(&a)

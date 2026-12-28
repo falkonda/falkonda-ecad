@@ -147,6 +147,9 @@ pub fn orders(pages: &[Page]) -> Vec<Order> {
     if pages.iter().any(crate::sgmicro::is_mine) {
         return crate::sgmicro::orders(pages);
     }
+    if !words().any(is_peak) && crate::st::is_mine(pages) {
+        return crate::st::orders(pages);
+    }
     if !words().any(is_peak) {
         return crate::ti::orders(pages);
     }
