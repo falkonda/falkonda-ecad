@@ -135,7 +135,13 @@ impl Router<'_> {
         let mut out = Sketched::default();
         let points: Vec<Pt> = sketch.strokes.iter().flat_map(|s| s.points.iter().copied()).collect();
         let Some(guide) = Guide::new(&points, sketch.near) else { return out };
-        let guide = Arc::new(guide);
+        let [first, .., last] = points[..] else { return out };
+        let off = |t: &Tie| {
+            let to = t.to.map_or(0, |s| distance(s.at, last));
+            distance(t.from.at, first).max(to)
+        };
+        let ends = ties.iter().map(off).max().unwrap_or(0) + 2 * sketch.near;
+        let guide = Arc::new(guide.with_ends(ends));
         self.settings.guide = Some(guide.clone());
         let mut open: Vec<Vec<Tie>> = vec![in_a_row(ties)];
         let mut left: Vec<Tie> = Vec::new();

@@ -111,12 +111,14 @@ fn shaky(way: &[Pt], off: Nm) -> Vec<Pt> {
 /// Takes tracks from one part to another off real boards, and lays them along a shaky line where
 /// one of them was. `ROUTE_BOARDS` is a list of files, `ROUTE_CHECK` runs the design checks,
 /// `ROUTE_DETOUR` draws a line that swings out instead, `ROUTE_TALK` tells about each group,
-/// `ROUTE_SAVE` is a folder for the boards, `ROUTE_ONLY` the number of one group.
+/// `ROUTE_SAVE` is a folder for the boards, `ROUTE_ONLY` the number of one group, `ROUTE_PATIENCE` the seconds for each.
 #[test]
 #[ignore = "needs boards"]
 fn lays_what_was_drawn() {
     let is_set = |name: &str| std::env::var_os(name).is_some();
     let (checks, detour, talks) = (is_set("ROUTE_CHECK"), is_set("ROUTE_DETOUR"), is_set("ROUTE_TALK"));
+    let seconds = std::env::var("ROUTE_PATIENCE").map_or(5, |t| t.parse().unwrap());
+    let patience = Duration::from_secs(seconds);
     let save = std::env::var("ROUTE_SAVE").ok();
     let only: Option<usize> = std::env::var("ROUTE_ONLY").ok().map(|n| n.parse().unwrap());
     let files = std::env::var("ROUTE_BOARDS").expect("ROUTE_BOARDS lists boards");
@@ -155,7 +157,7 @@ fn lays_what_was_drawn() {
                 let sketch = Sketch { strokes, near: MM, may_change_layer: true };
                 let begin = Instant::now();
                 let wish = |_, _| Wish::default();
-                let done = router.follow_sketch(&ties, &sketch, &wish, Duration::from_secs(5));
+                let done = router.follow_sketch(&ties, &sketch, &wish, patience);
                 let took = begin.elapsed();
                 let changes = router.changes();
                 let mut after = bare.clone();

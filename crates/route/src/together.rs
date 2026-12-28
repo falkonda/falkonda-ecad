@@ -8,7 +8,7 @@ use crate::chain::Chain;
 use crate::guide::Guide;
 use crate::item::Kinds;
 use crate::line::Line;
-use crate::maze::{Fineness, Links, Maze, Port};
+use crate::maze::{Fineness, Maze, Port};
 use crate::world::{Filter, NodeId, Search, World};
 use ecad_geom::{Nm, Pt};
 use std::time::Instant;
@@ -60,17 +60,17 @@ impl Together<'_> {
         let maze =
             |line| Maze::new(self.world, self.node, search, line, all.iter().copied(), fineness);
         let mut mazes: Vec<Maze> = self.lines.iter().map(maze).collect();
-        let links: Option<Vec<Links>> =
-            mazes.iter().zip(ports).map(|(m, [from, into])| m.prepare(from, into)).collect();
-        let links = links?;
+        let wide = self.pitch * self.lines.len() as Nm;
+        let drawn = match self.guide {
+            Some(g) => g.for_width(wide).extra(mazes[0].squares()).to_vec(),
+            None => vec![Vec::new()],
+        };
+        let (links, guide) = drawn.into_iter().find_map(|drawn| {
+            Some((Maze::prepare(&mazes, ports, &drawn)?, drawn))
+        })?;
         let size = mazes[0].size();
         let step = i64::from(mazes[0].step());
         let reach = self.pitch - 20;
-        let wide = self.pitch * self.lines.len() as Nm;
-        let guide = self.guide.map(|g| {
-            let [_, all] = g.for_width(wide).extra(mazes[0].squares());
-            all
-        });
 
         let mut ways: Vec<Option<Tie>> = vec![None; ports.len()];
         let mut near: Vec<Vec<usize>> = vec![Vec::new(); ports.len()];
@@ -101,9 +101,7 @@ impl Together<'_> {
                             _ => t.saturating_mul(price).saturating_add(h).min(MOST_EXTRA),
                         };
                     }
-                    if let Some(guide) = &guide {
-                        extra.iter_mut().zip(guide).for_each(|(e, &g)| *e = e.saturating_add(g));
-                    }
+                    extra.iter_mut().zip(&guide).for_each(|(e, &g)| *e = e.saturating_add(g));
                     mazes[i].set_extra(&extra);
                     let to = ports[i][1].first()?.at;
                     let path = mazes[i].find_between(&links[i], to)?;

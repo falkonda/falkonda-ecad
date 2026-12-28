@@ -11,6 +11,8 @@ const MOST: u32 = 10;
 /// From one leg of the line to another one it is only allowed to jump where that saves less than
 /// so many times the distance to both. So the way around a chip is not cut short through it.
 const JUMP: i64 = 7;
+/// So many times that distance, a way may be off the line at first.
+const FARTHEST: Nm = 6;
 /// Squares of the grid with so many steps are looked up at once.
 const TILE: i32 = 8;
 
@@ -19,6 +21,8 @@ pub struct Guide {
     points: Vec<Pt>,
     /// Up to this distance it does not matter where a track is.
     near: Nm,
+    /// Up to this distance from its ends it does not matter either. That is where the pads are.
+    ends: Nm,
 }
 
 /// A grid as the searches have it: where it starts, its step, and how many of them there are across
@@ -36,7 +40,12 @@ impl Guide {
     pub fn new(points: &[Pt], near: Nm) -> Option<Guide> {
         let near = near.max(1000);
         let points = without_loops(&simplified(points, near / 3));
-        (points.len() > 1).then_some(Guide { points, near })
+        (points.len() > 1).then_some(Guide { points, near, ends: 0 })
+    }
+
+    /// For things to connect that are up to this far from its ends.
+    pub fn with_ends(self, ends: Nm) -> Guide {
+        Guide { ends, ..self }
     }
 
     pub fn points(&self) -> &[Pt] {
@@ -53,7 +62,8 @@ impl Guide {
     }
 
     /// How much more each place of a grid costs for each step. The largest number closes it. In the
-    /// first ones the places are closed where the way would jump from one leg to another.
+    /// first ones the places are closed where the way would jump from one leg to another, and those
+    /// far away.
     pub(crate) fn extra(&self, grid: Squares) -> [Vec<u32>; 2] {
         let mut before = Vec::with_capacity(self.points.len());
         let mut long = 0i64;
@@ -94,6 +104,13 @@ impl Guide {
         };
         let all: Vec<u32> = far.iter().map(|&f| price(f)).collect();
         let mut strict = all.clone();
+        let tips = [self.points[0], self.points[self.points.len() - 1]];
+        for (cell, cost) in strict.iter_mut().enumerate().filter(|(c, _)| far[*c] > near * i64::from(FARTHEST)) {
+            let p = place(cell as i32 % grid.across, cell as i32 / grid.across);
+            if tips.iter().all(|&t| distance(t, p) > self.ends) {
+                *cost = u32::MAX;
+            }
+        }
         let least = 4 * i64::from(grid.step);
         for y in 0..grid.down {
             for x in 0..grid.across {
@@ -131,7 +148,7 @@ impl Guide {
         }
         [first, rest].map(|mut points| {
             points.dedup();
-            (points.len() > 1).then_some(Guide { points, near: self.near })
+            (points.len() > 1).then_some(Guide { points, ..self.clone() })
         })
     }
 }

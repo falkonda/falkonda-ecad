@@ -23,6 +23,8 @@ const FINE: Nm = 4;
 /// for it once, not with each move. If there is no way on the first grid, a finer and larger one
 /// may show it.
 const GRIDS: [(Nm, Nm); 2] = [(600, 0), (1800, 10_000_000)];
+/// Along a drawn line there is one, as each search takes longer and there are other ways to go on.
+const DRAWN_GRIDS: [(Nm, Nm); 1] = [(1200, 2_000_000)];
 
 impl Router<'_> {
     /// Leads the track to a place and keeps it there, as [`Router::fix`] does. If it is to end with
@@ -82,9 +84,13 @@ impl Placer {
         }
     }
 
+    fn grids(&self) -> &'static [(Nm, Nm)] {
+        if self.settings.guide.is_some() { &DRAWN_GRIDS } else { &GRIDS }
+    }
+
     /// So many times [`Placer::way_between`] may find a way.
     pub fn attempts(&self) -> usize {
-        GRIDS.len() * self.goes_around().len()
+        self.grids().len() * self.goes_around().len()
     }
 
     /// Lays a track with the corners of this one, and fixes it up to the last one. False if it
@@ -123,7 +129,7 @@ impl Placer {
         attempt: usize,
     ) -> Option<(usize, usize, Chain)> {
         let all = self.goes_around();
-        let (kinds, (most, margin)) = (all[attempt % all.len()], GRIDS[attempt / all.len()]);
+        let (kinds, (most, margin)) = (all[attempt % all.len()], self.grids()[attempt / all.len()]);
         let node = self.current();
         let line = Line { via: None, ..self.trace() };
         let search = Search { limit: None, ..Search::any(kinds) };
