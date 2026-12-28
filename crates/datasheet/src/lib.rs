@@ -24,11 +24,13 @@ pub mod sold;
 mod power;
 pub mod st;
 pub mod standard;
+mod strokes;
 pub mod table;
 pub mod ti;
 pub mod truth;
 
-pub use page::{NotAPdf, Page, Rule, Word, read};
+pub use strokes::words as drawn_words;
+pub use page::{NotAPdf, Page, Rule, Stroke, Word, read};
 
 #[cfg(test)]
 mod tests;

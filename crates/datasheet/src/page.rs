@@ -66,6 +66,16 @@ pub struct Page {
     pub shapes: Vec<Rect>,
     /// Letters that the file gives no meaning.
     pub unknown: usize,
+    /// Small lines, as the letters of some drawings are made of them.
+    pub strokes: Vec<Stroke>,
+}
+
+/// A small line with corners.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Stroke {
+    pub points: Vec<Point>,
+    /// The room inside it is black.
+    pub is_filled: bool,
 }
 
 /// The file is no PDF that can be read.
@@ -195,7 +205,30 @@ impl Sheet {
         }
     }
 
+    /// Keeps the pieces of a path that are small enough for a letter.
+    fn strokes(&mut self, path: &BezPath, is_filled: bool) {
+        const LARGEST: f64 = 30.0;
+        let mut points: Vec<Point> = Vec::new();
+        let mut all = Vec::new();
+        kurbo::flatten(path.elements().iter().copied(), 0.05, |part| match part {
+            PathEl::MoveTo(p) => all.push(std::mem::replace(&mut points, vec![p])),
+            PathEl::LineTo(p) => points.push(p),
+            _ => points.extend(points.first().copied()),
+        });
+        all.push(points);
+        let is_small = |points: &Vec<Point>| {
+            let Some(first) = points.first() else { return false };
+            points.len() > 1
+                && points.iter().all(|p| {
+                    (p.x - first.x).abs().max((p.y - first.y).abs()) < LARGEST
+                })
+        };
+        let all = all.into_iter().filter(is_small);
+        self.page.strokes.extend(all.map(|points| Stroke { points, is_filled }));
+    }
+
     fn path(&mut self, path: &BezPath, is_filled: bool) {
+        self.strokes(path, is_filled);
         let room = path.bounding_box();
         if is_filled && room.width().min(room.height()) < 1.6 {
             // Many programs draw lines as thin boxes.
@@ -248,6 +281,14 @@ impl Sheet {
         let mut words = words(letters);
         words.iter_mut().for_each(|w| set_bars(w, &page));
         page.words = words.into_iter().map(|w| w.0).collect();
+        let drawn = crate::strokes::words(&page);
+        if crate::strokes::is_text(&drawn) {
+            page.words.extend(drawn);
+            page.words.sort_by(|a, b| {
+                let line = |w: &Word| (w.turns, (w.base / 1.5).round() as i64);
+                line(a).cmp(&line(b)).then(a.from.total_cmp(&b.from))
+            });
+        }
         page
     }
 }
