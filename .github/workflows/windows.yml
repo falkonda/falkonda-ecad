@@ -181,4 +181,7 @@ jobs:
     name: test (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v7
+      # A test program that Windows ends takes with it what it had kept to say later, so it says all at once.
       - run: cargo test --locked --no-fail-fast ${{ matrix.what }}
+        env:
+          RUST_TEST_NOCAPTURE: 1
