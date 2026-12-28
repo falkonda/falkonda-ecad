@@ -54,6 +54,7 @@ mod shift;
 mod signals;
 mod simulate;
 mod step;
+mod panel;
 mod suits;
 mod tidy;
 mod trace;
@@ -301,6 +302,11 @@ ecad: tools for KiCad boards and schematics
   ecad fab BOARD FOLDER         Gerbers, drill files, part positions and test points for making a
                                 board
       --drill-origin            measure from the board's drill and place origin
+  ecad panel BOARD FOLDER       several copies on one sheet with all files for the factory. How many, and
+                                whether grooves or bridges hold them, is chosen and explained
+      --across N  --down N      how many beside and below each other
+      --score  --tabs           grooves (V-cut) to break along, or small bridges with holes
+      --no-rails                without strips at the edges for the machine that puts parts on
   ecad roles BOARD [SCHEMATIC]  what the parts and nets are for, and what belongs together
   ecad advice BOARD             tips about signals, power and noise
   ecad names BOARD              printed names that are wrong, missing, twice or beside another part,
@@ -480,6 +486,7 @@ pub fn run() -> ExitCode {
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
+        ["panel", file, folder, options @ ..] => panel::run(file, folder, options),
         ["factory", file] => suits::run(file, None),
         ["factory", file, name] => suits::run(file, Some(name)),
         ["odb", file, out, options @ ..] => exchange::odb(file, out, options),
