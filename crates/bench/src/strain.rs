@@ -117,10 +117,10 @@ impl Bench<'_> {
         let any = |of: &dyn Fn(usize) -> Option<f64>| (0..self.inputs.len()).any(|i| of(i).is_some());
         let mut out = Vec::new();
         if any(&high) {
-            out.push(self.run_with(crate::Work::Normal, false, &high, &Default::default())?);
+            out.push(self.run_changed(crate::Work::Normal, &self.fed_with(high))?);
         }
         if any(&low) {
-            out.push(self.run_with(crate::Work::Most, false, &low, &Default::default())?);
+            out.push(self.run_changed(crate::Work::Most, &self.fed_with(low))?);
         }
         Ok(out)
     }

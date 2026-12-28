@@ -305,6 +305,28 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
         }).collect();
         table(&rows);
     }
+    let spreads = &runs.spreads;
+    let own: Vec<_> = spreads.nets.iter().filter(|s| options.all || !s.is_only_fed()).collect();
+    if !own.is_empty() {
+        println!("\nHow far voltages can be off, as no part has exactly its value");
+        let shown = if options.all { own.len() } else { 12 };
+        let rows: Vec<Vec<String>> = own.iter().take(shown).map(|s| {
+            let by: Vec<&str> = s.by.iter().filter(|b| b.1 > 0.1).map(|b| match b.0 {
+                Some(part) => roles.parts[part as usize].reference.as_str(),
+                None => "what comes in",
+            }).collect();
+            let range = |off: f64| format!("{} to {} V", three(s.volts - off), three(s.volts + off));
+            vec![net(s.net).to_owned(), range(s.likely), if s.worst > 1.02 * s.likely { format!("at worst {}", range(s.worst)) } else { String::new() }, format!("mostly {}", by.join(", "))]
+        }).collect();
+        table(&rows);
+        if rows.len() < own.len() {
+            println!("  {} more with --all.", own.len() - rows.len());
+        }
+        println!("  997 of 1,000 boards stay within the first range, if what comes in is within 5 %. For {} parts a usual tolerance is taken, as nothing tells theirs.", spreads.guessed);
+        if spreads.left_out > 0 {
+            println!("  {} parts that change least were left out.", spreads.left_out);
+        }
+    }
     let around = bench.air().celsius;
     let air = if options.wind > 0.0 { format!("wind of {} m/s", three(options.wind)) } else { "still air".into() };
     println!("\nWarmest parts, in {air} at {} °C", three(around));

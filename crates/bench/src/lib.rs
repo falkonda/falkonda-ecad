@@ -42,6 +42,7 @@ mod note;
 mod pins;
 mod relay;
 mod sounder;
+mod spread;
 mod report;
 mod stand;
 mod state;
@@ -70,6 +71,7 @@ pub use pins::pins;
 pub use report::{Fed, Hot, Rail, Report, Runs, all_pins, filled};
 pub use made::By;
 pub use state::{State, Supply};
+pub use spread::{Spread, Spreads};
 pub use strain::{Choice, Strain, What};
 pub use time::{Course, Plugged, Story};
 
@@ -171,6 +173,7 @@ pub struct Bench<'a> {
     pub switched: Vec<Switched>,
     /// Parts whose heat is told, with their watts normally and at most.
     pub heat: Vec<(u32, f64, f64)>,
+    sets: Vec<spread::Set>,
     rails: Rails,
 }
 
@@ -184,7 +187,7 @@ impl<'a> Bench<'a> {
         let view = View { board, roles, intent };
         let plain = Stand { grade: Grade::Value, says: String::new() };
         let parts = vec![plain; roles.parts.len()];
-        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new(), heat: Vec::new() };
+        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new(), heat: Vec::new(), sets: Vec::new() };
         let count = roles.parts.len() as u32;
         // Modules with a processor are plugged into connectors.
         let is_chip = |part: u32| match view.part_kind(part) {
@@ -264,7 +267,7 @@ impl<'a> Bench<'a> {
                 *volts = (above - at(e.ends[1]).unwrap_or(0.0)).abs().max(0.5);
             }
         }
-        let Builder { elements, parts, off, heat, .. } = b;
+        let Builder { elements, parts, off, heat, sets, .. } = b;
         Bench {
             board,
             roles,
@@ -278,6 +281,7 @@ impl<'a> Bench<'a> {
             off,
             switched,
             heat,
+            sets,
             rails,
         }
     }

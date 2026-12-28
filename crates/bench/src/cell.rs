@@ -31,7 +31,7 @@ impl Bench<'_> {
         let has_one = self.elements.iter().any(|e| matches!(e.does, Does::Charger { .. }));
         let empty = |i: usize| Some(self.inputs[i].cells).filter(|c| *c > 0).map(|c| EMPTY * f64::from(c));
         has_one
-            .then(|| self.run_with(Work::Normal, true, &empty, &HashMap::new()))
+            .then(|| self.run_with(Work::Normal, true, &self.fed_with(empty), &HashMap::new()))
             .transpose()
     }
 
@@ -59,7 +59,7 @@ impl Bench<'_> {
             };
             let at = |volts: f64| {
                 let own = |input: usize| (input == i).then_some(volts * cells);
-                self.run_with(Work::Most, false, &own, &HashMap::new())
+                self.run_changed(Work::Most, &self.fed_with(own))
             };
             let Some(mut net) = low(&at(EMPTY)?) else { continue };
             let (mut bad, mut good) = (EMPTY, (input.volts / cells).max(USUAL));

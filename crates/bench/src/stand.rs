@@ -3,6 +3,7 @@
 use crate::element::{Curve, Does, Element, End};
 use crate::known::{self, ChipKind};
 use crate::relay;
+use crate::spread::Set;
 use crate::triangle;
 use crate::view::{LAMP_MINUS, LAMP_PLUS, SUPPLY_PINS, View, is_called, is_supply_pin};
 use crate::{Grade, Stand};
@@ -236,6 +237,8 @@ pub(crate) struct Builder<'a> {
     pub parts: Vec<Stand>,
     /// Regulators that are turned off, and what they would make.
     pub off: Vec<(u32, NetId)>,
+    /// What sets the regulators.
+    pub sets: Vec<Set>,
     /// Heat that is told, in watts normally and at most.
     pub heat: Vec<(u32, f64, f64)>,
 }

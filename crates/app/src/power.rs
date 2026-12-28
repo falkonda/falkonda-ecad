@@ -11,7 +11,7 @@ use crate::line::Line;
 use crate::plot::{seconds, volts};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
-use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Story, Strain, amps, three};
+use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Spread, Story, Strain, amps, three};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, pt};
 use ecad_project::Picture;
@@ -74,6 +74,7 @@ enum List {
     Hot,
     Strains,
     Choices,
+    Spreads,
     Rails,
     Guessed,
 }
@@ -671,6 +672,8 @@ impl Power {
             }
             self.rest(ui, at, &mut y, List::Rails, rails.len());
 
+            self.spreads(ui, at, &mut y, doc, report, &mut goal);
+
             head(ui, at, &mut y, "Around the board", None);
             let now = &self.conditions;
             let around = (Spot::Around, "Air", degrees(now.around));
@@ -890,6 +893,54 @@ impl Power {
             }
             *y += GAP;
         }
+    }
+
+    /// How far voltages can be off, as no part has exactly its value.
+    fn spreads(
+        &mut self,
+        ui: &mut Ui,
+        at: Area,
+        y: &mut f32,
+        doc: &Document,
+        report: &Report,
+        goal: &mut Option<Goal>,
+    ) {
+        let has_net = |net: NetId| (net.0 as usize) < doc.board.nets.len();
+        let own: Vec<&Spread> =
+            report.spreads.nets.iter().filter(|s| has_net(s.net) && !s.is_only_fed()).collect();
+        if own.is_empty() {
+            return;
+        }
+        head(ui, at, y, "How far off they can be, as parts differ", Some(own.len()));
+        let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
+        let range = |s: &Spread, off: f64| format!("{} to {} V", three(s.volts - off), three(s.volts + off));
+        for s in &own[..self.shown(List::Spreads, own.len())] {
+            let (inner, clicked) = row(ui, at, y, theme::ROW + STEP - 3.0, ("spread", s.net.0));
+            if clicked {
+                *goal = Some(Goal::Net(s.net));
+            }
+            let mut line = Area { h: theme::ROW, ..inner };
+            ui.text(line.cut_right(118.0), Side::Right, &range(s, s.likely), body);
+            line.cut_right(6.0);
+            ui.text(line, Side::Left, &doc.net_shown(s.net), body);
+            let by = s.by.iter().filter(|b| b.1 > 0.1).filter_map(|b| match b.0 {
+                Some(part) => doc.board.footprints.get(part as usize).map(|f| f.reference()),
+                None => Some("what comes in"),
+            });
+            let mut words = format!("Because of {}", by.collect::<Vec<_>>().join(", "));
+            if s.worst > 1.02 * s.likely {
+                words += &format!("; at worst {}", range(s, s.worst));
+            }
+            let line = Area { y: inner.y + theme::ROW - 4.0, h: STEP, ..inner };
+            ui.text(line, Side::Left, &words, small);
+        }
+        self.rest(ui, at, y, List::Spreads, own.len());
+        let place = Area::new(at.x + 14.0, *y, at.w - 28.0, 1e4);
+        let words = format!(
+            "997 of 1,000 boards stay within this. {} parts don't say their tolerance, so a usual one is taken. Write it into the value, such as 10k 1%.",
+            report.spreads.guessed
+        );
+        *y += ui.paragraph(place, &words, STEP, small) + GAP;
     }
 
     /// How much of this to believe.
