@@ -258,6 +258,7 @@ impl App {
             (self.live.open, Command::Live),
             (self.analyzer.open, Command::Analyzer),
             (self.signals.open, Command::Signals),
+            (self.aide.open, Command::Aide),
         ];
         all.into_iter().filter(|a| a.0).map(|a| a.1).collect()
     }
@@ -266,6 +267,7 @@ impl App {
     pub(crate) fn close_beside(&mut self, keep: Command) {
         self.checks.open &= keep == Command::Check;
         self.wanted.open &= keep == Command::Wanted;
+        self.aide.open &= keep == Command::Aide;
         if self.power.open && keep != Command::Simulate {
             self.power_up_or_not();
         }

@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// What a change is called that makes tracks longer.
@@ -27,6 +28,19 @@ pub(crate) struct Versions {
     pub stamp: Option<Stamp>,
     /// The same for each page of a schematic.
     pub page_stamps: Vec<Option<Stamp>>,
+    /// A name for each change up to the present state, and then for those that were taken back.
+    marks: Vec<Mark>,
+}
+
+/// Names one change, so that it can be found again among others. No two documents have the same.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Mark(u64);
+
+impl Mark {
+    fn new() -> Mark {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Mark(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 impl Versions {
@@ -35,7 +49,48 @@ impl Versions {
         if matches!(self.saved, Saved::At(v) if v > self.now) {
             self.saved = Saved::Lost;
         }
+        // Those from before it was opened have none yet.
+        self.marks.resize_with(self.now, Mark::new);
+        self.marks.push(Mark::new());
         self.now += 1;
+    }
+
+    /// The last change was taken back.
+    pub fn went_back(&mut self) {
+        self.now = self.now.saturating_sub(1);
+    }
+
+    /// The last change.
+    pub fn mark(&self) -> Option<Mark> {
+        self.marks.get(self.now.checked_sub(1)?).copied()
+    }
+
+    fn done(&self) -> &[Mark] {
+        &self.marks[..self.now.min(self.marks.len())]
+    }
+
+    /// Whether this change is part of the present state.
+    pub fn is_in(&self, mark: Mark) -> bool {
+        self.done().contains(&mark)
+    }
+
+    /// Whether it was taken back and can be made again.
+    pub fn may_come_back(&self, mark: Mark) -> bool {
+        !self.is_in(mark) && self.marks.contains(&mark)
+    }
+
+    /// How many changes there are from this one on, and how many of them are not among `own`.
+    pub fn from(&self, mark: Mark, own: &HashSet<Mark>) -> (usize, usize) {
+        let done = self.done();
+        let at = done.iter().position(|m| *m == mark).unwrap_or(done.len());
+        (done.len() - at, done[at..].iter().filter(|m| !own.contains(m)).count())
+    }
+
+    /// How many changes came after this one that are not among `own`. All count if it is gone.
+    pub fn since(&self, mark: Option<Mark>, own: &HashSet<Mark>) -> usize {
+        let done = self.done();
+        let at = mark.and_then(|m| done.iter().position(|d| *d == m)).map_or(0, |i| i + 1);
+        done[at..].iter().filter(|m| !own.contains(m)).count()
     }
 
     pub fn now(&self) -> usize {
@@ -197,7 +252,7 @@ impl Document {
             true => self.step_page(true)?,
             false => self.step(Board::undo)?,
         };
-        self.versions.now = self.versions.now.saturating_sub(1);
+        self.versions.went_back();
         Some(label)
     }
 

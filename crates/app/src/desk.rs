@@ -149,6 +149,9 @@ impl Desk {
             app.scripts.load(file);
         }
         app.home = crate::welcome::home();
+        app.aide.folder = ecad_link::folder();
+        app.aide.server = crate::aide::server();
+        app.aide.home = std::env::home_dir();
         app.store = ecad_earlier::Store::here();
         app.rescue = recent::own_file("unsaved", "XDG_STATE_HOME", ".local/state")
             .and_then(|folder| Rescue::new(&folder).ok());

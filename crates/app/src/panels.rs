@@ -128,6 +128,7 @@ impl App {
             self.show_analyzer(rooms.checks);
             self.show_signals(rooms.checks);
             self.show_wanted(rooms.checks);
+            self.show_aide(rooms.checks);
         }
         if !self.is_at_start() {
             let rooms = self.rooms(window);
@@ -244,6 +245,7 @@ impl App {
         if unsaved || !looks_only {
             tools.push((Icon::Save, unsaved, unsaved, Command::Save));
         }
+        tools.push((Icon::Star, true, self.aide.open || self.aide.is_visited(), Command::Aide));
         tools.push((Icon::Panels, true, false, Command::Panels));
         let place = row.cut_right(tools.len() as f32 * TOOL + 4.0);
         self.tools(place.inset(0.0, 6.0), &tools);

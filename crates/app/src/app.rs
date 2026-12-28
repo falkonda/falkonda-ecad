@@ -2,6 +2,7 @@
 
 use crate::add_parts::{self, Adding};
 use crate::advice::Advice;
+use crate::aide::Aide;
 use crate::analyzer::Analyzer;
 use crate::around::Around;
 use crate::arrival::{self, Arrival};
@@ -265,6 +266,7 @@ commands! {
     What "What is this?" "?",
     Guide "Show the next step, or hide it" "F1",
     Script "Write and run a script" "F9",
+    Aide "Work with an AI" "",
     Reload "Read the file again" "F5",
     Look "Only look, or allow changes" "Ctrl L",
     Colors "Colours of the window and the design" "",
@@ -330,7 +332,7 @@ impl Command {
                 New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
-                || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
+                || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Aide | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
                 || matches!(self, Live | Analyzer | Signals);
         !looks
@@ -354,7 +356,7 @@ impl Command {
             || matches!(self, Loose | NextLoose | Check | Guide | Units | Pointer | Simulate)
             || matches!(self, Live | Analyzer | Signals);
         views
-            || matches!(self, New | Open | Window | Start | Search | Save | Copy | Reload)
+            || matches!(self, New | Open | Window | Start | Search | Save | Copy | Reload | Aide)
             || matches!(
                 self,
                 Look | What
@@ -593,6 +595,8 @@ pub struct App {
     pub(crate) minis: Minis,
     pub guide: Guide,
     pub scripts: Scripts,
+    /// AI programs that work on what is open.
+    pub aide: Aide,
     /// The start screen is seen, although something is open.
     pub(crate) at_start: bool,
     pub kept: Kept,
@@ -720,6 +724,7 @@ impl App {
             minis: Minis::default(),
             guide: Guide::default(),
             scripts: Scripts::default(),
+            aide: Aide::default(),
             at_start: false,
             kept: Kept::default(),
             looking: Looking::No,
@@ -842,6 +847,7 @@ impl App {
         } else {
             self.views.clear();
             self.other = None;
+            self.aide.forget();
             self.behind = false;
             self.forget_path(&doc.path);
             if doc.is_schematic() && self.camera.flipped() {
@@ -1238,6 +1244,7 @@ impl App {
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),
             Command::Script => self.script_or_not(),
+            Command::Aide => self.aide_or_not(),
             Command::Reload => {
                 self.shelves.forget();
                 if let Some(path) = self.doc.as_ref().map(|d| d.path.clone()) {
@@ -1384,6 +1391,7 @@ impl App {
         self.finish_script();
         self.camera.advance(dt);
         self.keep_hand();
+        let pose = self.camera.pose();
         for e in events {
             if e == Event::Key(Key::Enter) && self.hand_clicks() {
                 self.click_at_hand();
@@ -1406,6 +1414,9 @@ impl App {
         if self.moved_by() != before {
             // What is said about a move, and its lines, were laid out before it went on.
             self.pass(0.0);
+        }
+        if self.camera.pose() != pose {
+            self.stop_following_ai();
         }
         // Who places parts on a page aims at what is there. It must not slide away when a panel comes.
         if self.drawing.is_some() && self.on_schematic() {
@@ -1448,6 +1459,7 @@ impl App {
         self.look_at_new_parts();
         self.look_at_carried();
         self.look_at_bringing();
+        self.look_at_aide();
     }
 
     fn take(&mut self, e: Event) {
@@ -2247,7 +2259,11 @@ impl App {
     pub fn draw(&mut self, stage: &mut Stage, output: &wgpu::TextureView) -> bool {
         self.wear();
         let changed = std::mem::take(&mut self.changed);
-        let mut parts: [(Vec<Paint>, f32); 5] = Default::default();
+        let (fresh, fresh_light) = self.lit_by_ai(changed.board);
+        if let Some(scene) = fresh {
+            stage.set(Part::Fresh, scene.as_ref());
+        }
+        let mut parts: [(Vec<Paint>, f32); 6] = Default::default();
         if let Some(c) = self.chooser.as_mut().filter(|c| c.fresh) {
             c.fresh = false;
             stage.set(Part::Sample, c.sample().map(|s| &s.scene));
@@ -2351,10 +2367,15 @@ impl App {
             };
             let body = theme::look().body.filter(|_| !doc.is_schematic());
             let body = body.map(|c| Paint::new(crate::body::BODY, c)).into_iter().collect();
+            // In one light colour, so that it is not taken for the selection.
+            let shine = theme::over_text(self.over());
+            let shines = |p: &Paint| Paint { color: if is_fill(p.surface) { p.color } else { shine }, ..*p };
+            let fresh_paints = paints.iter().map(shines).collect();
             parts = [
                 (body, 1.0),
                 (App::map_paints(), if has_map { 1.0 } else { 0.0 }),
-                (paints, board),
+                (paints.clone(), board),
+                (fresh_paints, fresh_light),
                 (selected, if doc.has_zone() { 0.28 } else { 1.0 }),
                 (hovered, 1.0),
             ];
@@ -2396,6 +2417,7 @@ impl App {
         blurred
             || goes_on
             || self.camera.moving()
+            || self.fades_ai()
             || self.followed.as_ref().is_some_and(|f| f.is_moving())
             || self.ui.moving
             || self.ui.letters.is_full()
@@ -2412,7 +2434,7 @@ impl App {
         let own = own.chain(self.time_to_keep_work()).chain(self.time_to_lay());
         let own = own.chain(self.time_to_make()).chain(self.time_to_compare());
         let own = own.chain(self.time_to_film()).chain(self.time_to_analyze());
-        let own = own.chain(self.time_to_read_packs());
+        let own = own.chain(self.time_to_read_packs()).chain(self.time_to_aide());
         notice.into_iter().chain(own).chain(self.time_to_follow()).reduce(f64::min)
     }
 }

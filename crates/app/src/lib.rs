@@ -36,6 +36,7 @@ mod about;
 pub mod earlier;
 mod add_parts;
 mod advice;
+pub mod aide;
 mod analyzer;
 pub mod app;
 mod around;

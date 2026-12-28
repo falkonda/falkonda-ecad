@@ -37,6 +37,8 @@ pub struct Prefs {
     pub volume: u8,
     /// New versions of the app are looked for and fetched by itself.
     pub renew: bool,
+    /// AI programs on this computer may ask to work on a design that is open.
+    pub lets_ai_in: bool,
 }
 
 impl Default for Prefs {
@@ -52,6 +54,7 @@ impl Default for Prefs {
             keep_parts: true,
             volume: 80,
             renew: true,
+            lets_ai_in: false,
         }
     }
 }
@@ -87,6 +90,7 @@ impl Prefs {
                 "design" => p.paints = Paints::read(value),
                 "volume" => p.volume = value.parse().ok().filter(|v| *v <= 100).unwrap_or(p.volume),
                 "parts" => p.keep_parts = value != "elsewhere",
+                "ai" => p.lets_ai_in = value == "may ask",
                 "versions" => p.renew = value != "by hand",
                 _ => {}
             }
@@ -103,7 +107,8 @@ impl Prefs {
         let parts = if self.keep_parts { "" } else { "parts elsewhere\n" };
         let volume = self.volume;
         let renew = if self.renew { "" } else { "versions by hand\n" };
-        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{films}{parts}{renew}{colors}")
+        let ai = if self.lets_ai_in { "ai may ask\n" } else { "" };
+        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{films}{parts}{renew}{ai}{colors}")
     }
 }
 

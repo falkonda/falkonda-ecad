@@ -933,6 +933,7 @@ dependencies = [
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
+ "ecad-link",
  "ecad-mend",
  "ecad-migrate",
  "ecad-neat",
@@ -1179,6 +1180,7 @@ dependencies = [
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
+ "ecad-link",
  "ecad-mend",
  "ecad-migrate",
  "ecad-neat",
@@ -1604,6 +1606,15 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "ureq",
+]
+
+[[package]]
+name = "ecad-link"
+version = "0.1.1"
+dependencies = [
+ "dunce",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
