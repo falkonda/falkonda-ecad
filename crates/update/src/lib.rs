@@ -29,21 +29,25 @@ mod variants;
 
 pub use arrange::wait;
 pub use lend::lend;
-pub use links::{Link, links};
+pub use links::{Link, came_from_schematic, links};
 pub use parts::filters;
 pub use report::{Change, Note, NoteKind, Report, What};
 
 use ecad_board::{Board, EditError};
 use ecad_library::Libraries;
-use ecad_schematic::{Component, Variant};
+use ecad_schematic::{Component, Design, Variant};
 
-/// What an update may do. The defaults are those of KiCad.
+/// What an update may do. The defaults are those of KiCad, apart from [`Options::follow`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Options {
     /// Finds the footprint of a component by its reference, not by the link to its symbol.
     pub by_reference: bool,
     /// Changes footprints for which the schematic names another one.
     pub replace_footprints: bool,
+    /// Keeps up with symbols that were deleted: their footprints go too, and a new symbol of the same
+    /// name takes over the footprint with its place and tracks. KiCad leaves the footprint, unlinks
+    /// it, and puts a second one of that name beside the board.
+    pub follow: bool,
     /// Removes footprints that are not in the schematic.
     pub delete_extra: bool,
     /// Also changes and removes locked footprints.
@@ -59,11 +63,25 @@ impl Default for Options {
         Options {
             by_reference: false,
             replace_footprints: true,
+            follow: true,
             delete_extra: false,
             override_locks: false,
             update_fields: true,
             remove_extra_fields: false,
         }
+    }
+}
+
+impl Options {
+    /// Does what KiCad does if nobody changes its settings.
+    pub fn of_kicad() -> Options {
+        Options { follow: false, ..Options::default() }
+    }
+
+    /// The same for a design of which not every sheet could be read: a part that is missing there was
+    /// not deleted.
+    pub fn for_design(self, design: &Design) -> Options {
+        Options { follow: self.follow && design.warnings.is_empty(), ..self }
     }
 }
 

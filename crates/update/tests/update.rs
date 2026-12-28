@@ -241,15 +241,52 @@ fn parts_without_a_symbol_go_only_when_asked() {
     let one = p.components(&two[..1], "MID");
     let locked = part(&board, "R2").node;
 
+    // A sheet that could not be read has not lost its parts.
+    let mut design = Design::load(&p.0.join("p.kicad_sch")).unwrap();
+    assert!(Options::default().for_design(&design).follow);
+    design.warnings.push("sheet.kicad_sch: not found".to_owned());
+    assert!(!Options::default().for_design(&design).follow);
+
     let delete = Options { delete_extra: true, ..Options::default() };
-    preview(&mut board, &one, &[], &p.libraries(), &Options::default()).unwrap();
-    assert_eq!(board.footprints.len(), 2);
+    let mut other = board.clone();
+    apply(&mut other, &one, &[], &p.libraries(), &Options::of_kicad()).unwrap();
+    assert_eq!(other.footprints.len(), 2);
+    // It has no link any more, so it could be a part that never was in the schematic.
+    apply(&mut other, &one, &[], &p.libraries(), &Options::default()).unwrap();
+    assert_eq!(other.footprints.len(), 2);
+    let mut other = board.clone();
+    apply(&mut other, &one, &[], &p.libraries(), &Options::default()).unwrap();
+    assert_eq!(other.footprints.len(), 1, "it was deleted, so it goes");
     board.edit("Lock", |e| e.set_locked(locked, true)).unwrap();
     apply(&mut board, &one, &[], &p.libraries(), &delete).unwrap();
     assert_eq!(board.footprints.len(), 2, "locked parts stay");
     apply(&mut board, &one, &[], &p.libraries(), &Options { override_locks: true, ..delete })
         .unwrap();
     assert_eq!(board.footprints.len(), 1);
+}
+
+/// Somebody deletes a part and draws it again. One part is what they want, where the old one was.
+#[test]
+fn a_part_that_was_drawn_again_takes_the_old_place() {
+    let p = Project::new("again");
+    let mut board = Board::parse(EMPTY).unwrap();
+    let old = [symbol("R1", 1, 50, "10k", "Parts:Small"), symbol("R2", 2, 100, "22k", "Parts:Small")];
+    apply(&mut board, &p.components(&old, "MID"), &[], &p.libraries(), &Options::default()).unwrap();
+    let node = part(&board, "R2").node;
+    board.edit("Move", |e| e.translate(&[node], ecad_geom::Pt { x: 7_000_000, y: 3_000_000 })).unwrap();
+    let at = part(&board, "R2").transform.translate;
+
+    let new = [symbol("R1", 1, 50, "10k", "Parts:Small"), symbol("R2", 9, 100, "33k", "Parts:Small")];
+    let new = p.components(&new, "MID");
+    let mut other = board.clone();
+    apply(&mut other, &new, &[], &p.libraries(), &Options::of_kicad()).unwrap();
+    assert_eq!(other.footprints.len(), 3);
+    apply(&mut board, &new, &[], &p.libraries(), &Options::default()).unwrap();
+    assert_eq!(board.footprints.len(), 2);
+    let r2 = part(&board, "R2");
+    assert_eq!((r2.transform.translate, r2.value()), (at, "33k"));
+    // From now on it belongs to the new symbol.
+    assert!(preview(&mut board, &new, &[], &p.libraries(), &Options::of_kicad()).unwrap().is_empty());
 }
 
 /// `ECAD_PROJECTS` lists root schematics that have a board beside them. Every board is updated, and

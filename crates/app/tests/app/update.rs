@@ -168,6 +168,64 @@ fn a_value_that_the_board_does_not_have_yet_is_told_before_the_files_are_made() 
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A part alone on an empty screen says nothing about where it has to go.
+#[test]
+fn a_new_part_is_shown_together_with_the_board() {
+    let (mut p, dir) = Person::with_schematic("both-in-view");
+    library(&dir);
+    gives_footprints(&mut p);
+    p.app.run(Command::Whole);
+    p.waits_until("it is made", |p| p.sees_board() && !p.app.is_making_whole());
+    let board = p.doc().outline();
+    p.presses(Key::Tab);
+    p.clicks(50.8, 50.8);
+    p.app.run(Command::Duplicate);
+    p.wait(0.2);
+    p.clicks(101.6, 101.6);
+    p.presses(Key::Escape);
+    p.app.run(Command::Update);
+    p.wait(2.0);
+    assert!(p.sees_board());
+    assert_eq!(p.doc().selection.len(), 1);
+    let [w, h] = p.app.camera.size();
+    for x in [board.min.x, board.max.x] {
+        let at = p.app.camera.to_screen([f64::from(x), f64::from(board.min.y)]);
+        assert!(at[0] > 0.0 && at[0] < w && at[1] > 0.0 && at[1] < h, "{at:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_part_deleted_in_the_schematic_leaves_the_board_too() {
+    let (mut p, dir) = Person::with_schematic("deleted");
+    library(&dir);
+    gives_footprints(&mut p);
+    p.app.run(Command::Whole);
+    p.waits_until("it is made", |p| p.sees_board() && !p.app.is_making_whole());
+    let on_board = |p: &Person| {
+        let all = p.app.doc.iter().chain(p.app.other.as_ref().map(|o| &o.doc));
+        all.filter(|d| !d.is_schematic()).map(|d| d.board.footprints.len()).sum::<usize>()
+    };
+    let before = on_board(&p);
+    p.presses(Key::Tab);
+    p.clicks(50.8, 50.8);
+    p.app.run(Command::Delete);
+    p.waits_for_the_path();
+    assert_eq!(p.open_in(ecad_guide::Stage::Parts), ["The board is behind the schematic"]);
+    let is_told = |d: &String| d == "R1 is on the board, but no longer in the schematic";
+    let doubts = p.asks_for_files();
+    assert!(doubts.iter().any(is_told), "{doubts:?}");
+    p.presses(Key::Escape);
+    p.app.run(Command::Update);
+    // Something goes away, so it is shown first.
+    assert!(p.app.review.is_some());
+    p.presses(Key::Enter);
+    assert_eq!(on_board(&p), before - 1);
+    p.waits_for_the_path();
+    assert!(!p.asks_for_files().iter().any(is_told));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The button of the guide says "Set the value  V", so that key has to do it.
 #[test]
 fn the_key_on_the_button_of_the_guide_does_what_the_button_does() {

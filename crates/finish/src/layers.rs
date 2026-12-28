@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 pub fn stacks(design: &Design, board: &Board, libraries: &Libraries) -> Result<Offer, EditError> {
     let mut board = board.clone();
     let components = design.components(&Nets::new(design), Audience::Board);
-    let options = ecad_update::Options::default();
+    let options = ecad_update::Options::default().for_design(design);
     let report = ecad_update::apply(&mut board, &components, &design.variants(), libraries, &options)?;
     let mut offer = offer(&board, &Roles::with_hints(&board, &Drawn::of(design)));
     offer.missing = missing_parts(&report).into_iter().map(str::to_owned).collect();

@@ -247,7 +247,7 @@ ecad: tools for KiCad boards and schematics
       --harmonics               how well it sends the overtones of the chip, against FCC and CE limits
   ecad update SCHEMATIC BOARD   what the board needs to match its schematic
       --write                   also change the board, or make it if there is none
-      --delete-extra  --by-reference  --keep-footprints  --locked-too
+      --delete-extra  --by-reference  --keep-footprints  --locked-too  --as-kicad
   ecad variants SCHEMATIC       the versions of a design, and what is different in each
   ecad variants SCHEMATIC NAME  make a version of this name, or change it
       --without PART...  --with PART...         parts that are not fitted, or are

@@ -198,7 +198,7 @@ pub fn layouts(
         Some(board) => {
             let mut board = board.clone();
             let components = design.components(&Nets::new(design), Audience::Board);
-            let wish = ecad_update::Options::default();
+            let wish = ecad_update::Options::default().for_design(&design);
             let update = ecad_update::preview(&mut board, &components, &design.variants(), libraries, &wish)?;
             let mut all: Vec<_> = missing_doubt(&missing_parts(&update)).into_iter().collect();
             all.extend(doubts(&board, false));

@@ -126,6 +126,11 @@ fn refresh(data: &Path) {
         call.arg(data.join(folder)).stdout(Stdio::null()).stderr(Stdio::null());
         let _ = call.status();
     }
+    // Without this a desktop that is already running shows a gear instead of the logo: it looks for
+    // new icons only when the time of this folder has changed.
+    if let Ok(folder) = std::fs::File::open(data.join("icons/hicolor")) {
+        let _ = folder.set_modified(std::time::SystemTime::now());
+    }
 }
 
 fn entry(program: &Path) -> String {
@@ -180,5 +185,22 @@ mod tests {
     fn only_the_download_installs() {
         assert!(!is_installer(Path::new("/x/install/ecad-app")));
         assert_eq!(is_installer(Path::new("/x/Install Falkonda")), cfg!(target_os = "linux"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_running_desktop_sees_the_logo() {
+        let home = std::env::temp_dir().join(format!("ecad-install-logo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let icons = home.join("icons/hicolor");
+        std::fs::create_dir_all(icons.join("scalable/apps")).unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::open(&icons).unwrap().set_modified(old).unwrap();
+        let program = home.join("Install Falkonda");
+        std::fs::write(&program, "program").unwrap();
+        install(&program, &home).unwrap();
+        assert!(home.join(PICTURE).is_file());
+        assert!(std::fs::metadata(&icons).unwrap().modified().unwrap() > old);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

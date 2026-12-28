@@ -37,3 +37,8 @@ pub fn links(board: &Board, components: &[Component]) -> Vec<Link> {
     };
     board.footprints.iter().filter_map(find).collect()
 }
+
+/// Whether a footprint was made for a symbol, which may be gone since.
+pub fn came_from_schematic(board: &Board, footprint: &ecad_board::Footprint) -> bool {
+    !text_of(&board.doc, footprint.node, "path").is_empty()
+}

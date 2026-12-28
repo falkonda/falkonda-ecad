@@ -27,7 +27,7 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 - `signs/place.rs` puts them in one line beside the part, each at its pin; one by one if there is no room for a line. Names of parts make way, but not for words at LEDs and test points. `problem.rs` keeps 0.8 mm beside the courtyard free for them (`signs::rows`, `signs::room`).
 - `ecad_finish::complete` prints them on new boards. Where somebody printed such words, the rest stays blank and only the tip `no-words` offers them.
 - Names stay within 3 mm past the end of a part (`PAST` in `labels.rs`); on large ones a quarter of the side was 17 mm away, on the pins of others. In the middle of a large part is better than far away (`ON_LARGE`).
-- `signs/check.rs` finds words at the wrong pin. Stitching vias count as test points in `ecad_roles`, but nobody measures there.
+- `signs/check.rs` finds words at the wrong pin. A plus is right at every pin of the net that it belongs to, also at a test point of the battery beside the plug: the check called that wrong once, and its repair would have moved the plus to a solar plug. A new layout with a plus or minus at a wrong pin counts like five lost names. Stitching vias count as test points in `ecad_roles`, but nobody measures there.
 - When parts move, a label that people could take for another pin at every free place is left out, and `left_out` in `ecad-finish` says so. A wrong + is worse than none.
 
 - A word for a whole part, such as BOOT, has to be twice as near to its own part as to any other that people touch (`CLEARLY` in `signs/place.rs`). It was printed between two buttons before.

@@ -145,6 +145,15 @@ pub fn run(
     };
 
     run.list_variants(variants)?;
+    // Whom a footprint can go to whose own symbol is gone.
+    let mut orphans: HashMap<String, Vec<usize>> = HashMap::new();
+    if options.follow && !options.by_reference {
+        let all: HashSet<String> = components.iter().flat_map(paths).collect();
+        let is_orphan = |f: &Placed| !f.board_only && !all.contains(&f.path);
+        for (i, f) in footprints.iter().enumerate().filter(|(_, f)| is_orphan(f)) {
+            orphans.entry(f.reference.to_uppercase()).or_default().push(i);
+        }
+    }
     let mut known = HashMap::new();
     for (index, c) in components.iter().enumerate() {
         run.index = index;
@@ -157,6 +166,9 @@ pub fn run(
             keys.iter().filter_map(|k| by_key.get(k)).flatten().copied().collect();
         matching.sort();
         matching.dedup();
+        if matching.is_empty() {
+            matching.extend(orphans.get(&c.reference.to_uppercase()).into_iter().flatten());
+        }
         known.extend(keys.into_iter().map(|k| (k, index)));
         matching.retain(|&i| !footprints[i].used);
         let others = crate::variants::other_footprints(c);
@@ -200,7 +212,8 @@ pub fn run(
             }
         }
         let is_stale = component.is_some();
-        let delete = options.delete_extra || is_stale;
+        let is_gone = options.follow && !components.is_empty() && !f.path.is_empty();
+        let delete = options.delete_extra || is_stale || is_gone;
         let locked = f.locked && !options.override_locks;
         if delete && !f.board_only && !locked {
             run.report.changes.push(Change {
