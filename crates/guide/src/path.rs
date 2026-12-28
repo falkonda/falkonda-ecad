@@ -354,11 +354,47 @@ fn parts(design: &Design, components: &[Component], board: Option<&Board>) -> St
         };
         let tip = Tip::new("not-on-board", Level::Problem, title).says(says).lesson("update");
         step.tips.push(tip);
-    } else if let Some(tip) = board.and_then(|b| behind(b, components, &links)) {
-        step.tips.push(tip);
+    } else if let Some(board) = board {
+        let other = || other_values(design, board, components, &links);
+        step.tips.extend(behind(board, components, &links).or_else(other));
     }
     step.settle();
     step
+}
+
+/// Values that were changed since the board was updated. The list of parts to buy goes by the board, so
+/// they would be ordered and fitted as they were before.
+fn other_values(
+    design: &Design,
+    board: &Board,
+    components: &[Component],
+    links: &[ecad_update::Link],
+) -> Option<Tip> {
+    let footprints: HashMap<_, _> = board.footprints.iter().map(|f| (f.node, f)).collect();
+    let mut wrong: Vec<(&str, &str, &str)> = Vec::new();
+    for l in links {
+        let (c, Some(f)) = (&components[l.component], footprints.get(&l.footprint)) else {
+            continue;
+        };
+        // A variant has values of its own, and the board keeps those of the design as such.
+        let is_plain = design.variant().is_empty() && c.variants.is_empty() && c.in_bom;
+        if is_plain && !c.value.is_empty() && !f.value().is_empty() && f.value() != c.value {
+            wrong.push((&c.reference, &c.value, f.value()));
+        }
+    }
+    wrong.sort_by(|a, b| natural_order(a.0, b.0));
+    wrong.dedup();
+    let who = match wrong.as_slice() {
+        [] => return None,
+        [(r, new, old)] => format!("{r} is {new} in the schematic, but still {old} on the board"),
+        [a, b] => format!("{} and {} have other values in the schematic", a.0, b.0),
+        [a, rest @ ..] => {
+            format!("{} and {} others have other values in the schematic", a.0, rest.len())
+        }
+    };
+    let says = format!("{who}. The list of parts to buy goes by the board. Updating brings it over.");
+    let tip = Tip::new("behind", Level::Problem, "The board is behind the schematic");
+    Some(tip.says(says).lesson("update"))
 }
 
 /// Whether pads are joined in another way than in the schematic. Names do not count, as they

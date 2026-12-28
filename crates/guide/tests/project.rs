@@ -145,6 +145,10 @@ fn a_course_follows_the_design() {
 
 /// Three parts of two pads each, with the nets of the schematic.
 fn board(places: [(f64, f64); 3], more: &str) -> Board {
+    Board::parse(board_text(places, more)).unwrap()
+}
+
+fn board_text(places: [(f64, f64); 3], more: &str) -> String {
     let nets = [
         ["Net-(J1-Pin_1)", "Net-(D1-K)"],
         ["Net-(J1-Pin_1)", "Net-(D1-A)"],
@@ -170,13 +174,12 @@ fn board(places: [(f64, f64); 3], more: &str) -> Board {
         )
     };
     let parts: Vec<String> = ["J1", "R1", "D1"].into_iter().enumerate().map(one).collect();
-    let text = format!(
+    format!(
         r#"(kicad_pcb (version 20250101) (generator "t")
   (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user) (31 "F.CrtYd" user))
   {} {more})"#,
         parts.join("\n")
-    );
-    Board::parse(text).unwrap()
+    )
 }
 
 const APART: [(f64, f64); 3] = [(10.0, 10.0), (20.0, 10.0), (30.0, 10.0)];
@@ -281,4 +284,20 @@ fn power_may_come_through_a_resistor_or_from_outside() {
     // A line of a plug that is only pulled up feeds nobody.
     assert!(!feeds(&with(&[&jack, &to_jack])));
     assert!(feeds(&with(&[&flag])));
+}
+
+#[test]
+fn the_board_is_behind_once_a_value_changes() {
+    let value = r#"(property "Reference" "R1" (at 0 0 0) (layer "F.SilkS")) (property "Value" "330" (at 0 0 0) (layer "F.Fab"))"#;
+    let text = board_text(APART, "");
+    let text = text.replacen(r#"(property "Reference" "R1" (at 0 0 0) (layer "F.SilkS"))"#, value, 1);
+    let b = Board::parse(text).unwrap();
+    assert_eq!(path(&ready(), Some(&b)).step(Stage::Parts).state, State::Done);
+    let mut all = parts("t:t");
+    all[1] = part("Device:R", "R1", "1k", (60.0, 50.0), "t:t");
+    all.extend(wires());
+    let p = path(&design(&all), Some(&b));
+    let tip = &p.step(Stage::Parts).tips[0];
+    assert!(tip.says.starts_with("R1 is 1k in the schematic, but still 330 on the board."), "{}", tip.says);
+    assert_eq!(p.next().unwrap().act, Act::UpdateBoard);
 }
