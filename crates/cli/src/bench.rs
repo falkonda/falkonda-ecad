@@ -316,7 +316,10 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
                 None => "what comes in",
             }).collect();
             let range = |off: f64| format!("{} to {} V", three(s.volts - off), three(s.volts + off));
-            vec![net(s.net).to_owned(), range(s.likely), if s.worst > 1.02 * s.likely { format!("at worst {}", range(s.worst)) } else { String::new() }, format!("mostly {}", by.join(", "))]
+            vec![net(s.net).to_owned(), range(s.likely), if s.worst > 1.02 * s.likely { format!("at worst {}", range(s.worst)) } else { String::new() }, match s.knob {
+                Some(knob) => format!("set at {}", roles.parts[knob as usize].reference),
+                None => format!("mostly {}", by.join(", ")),
+            }]
         }).collect();
         table(&rows);
         if rows.len() < own.len() {

@@ -187,3 +187,27 @@ fn many_small_causes_hardly_ever_add_up() {
     near(middle.worst, 8.0 * each + outside, 0.05);
     near(middle.likely, (3.0 * (8.0 * each * each + outside * outside)).sqrt(), 0.05);
 }
+
+#[test]
+fn a_knob_makes_up_for_it() {
+    let knob = part(
+        "Potentiometer_THT:Potentiometer_Bourns_3296W",
+        "RV1",
+        "2k",
+        &[("1", "/A", "1", "passive"), ("2", "Net-(U2-FB)", "2", "passive"), ("3", "/B", "3", "passive")],
+    );
+    let chip = [("2", "+12V", "IN", "power_in"), ("3", "Net-(U2-SW)", "SW", "output"), ("4", "GND", "GND", "power_in"), ("5", "Net-(U2-FB)", "FB", "input")];
+    let board = board(&[
+        plug("12V"),
+        part("Package_SO:SOIC-8", "U2", "MP2307", &chip),
+        two("Inductor_SMD:L_0630", "L1", "10uH", "Net-(U2-SW)", "VOUT"),
+        two("Capacitor_SMD:C_0805_2012Metric", "C1", "22uF", "VOUT", "GND"),
+        resistor("R2", "22k 10%", "VOUT", "/A"),
+        knob,
+        resistor("R3", "10k 10%", "/B", "GND"),
+    ]);
+    let (all, _, notes) = found(&board, 100);
+    // RV1 is the sixth part.
+    assert_eq!(of(&all, "VOUT").knob, Some(5), "{all:?}");
+    assert!(notes.is_empty(), "{notes:?}");
+}

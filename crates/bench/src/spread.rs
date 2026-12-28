@@ -50,6 +50,8 @@ pub struct Spread {
     pub is_supply: bool,
     /// The parts that do most of it, with their share. `None` for what comes in from outside.
     pub by: Vec<(Option<u32>, f64)>,
+    /// The knob that sets it. Then it is as exact as the person who turns it.
+    pub knob: Option<u32>,
 }
 
 impl Spread {
@@ -244,7 +246,9 @@ impl Bench<'_> {
             });
             // Anywhere within its tolerance, a part is off by a third of its square on average.
             let likely = (3.0 * squares).sqrt().min(worst);
-            nets.push(Spread { net, volts, likely, worst, is_supply, by: by.collect() });
+            let by = by.collect();
+            let knob = self.knob(net);
+            nets.push(Spread { net, volts, likely, worst, is_supply, by, knob });
         }
         nets.sort_by(|a, b| {
             let off = |s: &Spread| s.likely / s.volts.abs();
@@ -252,6 +256,19 @@ impl Bench<'_> {
         });
         let guessed = causes.iter().filter(|c| !c.is_told).count();
         Ok(Spreads { nets, guessed, left_out })
+    }
+
+    /// The knob that sets the voltage of a net, if a regulator has one.
+    fn knob(&self, net: NetId) -> Option<u32> {
+        let view = self.view();
+        let makes = |set: &&Set| {
+            let e = &self.elements[set.element];
+            [e.ends[1], e.ends[3]].iter().any(|end| end.net(&view).is_some_and(|n| self.rails.of(n) == self.rails.of(net)))
+        };
+        // Its middle leads to both of its ends.
+        let is_knob = |part: &u32| self.elements.iter().filter(|e| e.part == *part && matches!(e.does, Does::Resistor { .. })).count() == 2
+            && view.by_number(*part).len() == 3;
+        self.sets.iter().filter(makes).flat_map(|s| &s.by).map(|b| b.0).find(is_knob)
     }
 
     /// Whether a net is one that a chip measures: between two supplies, through resistors.
@@ -280,7 +297,7 @@ impl Bench<'_> {
         const FINE: f64 = 0.05;
         let view = self.view();
         let mut out = Vec::new();
-        for s in spreads.nets.iter().filter(|s| s.is_supply) {
+        for s in spreads.nets.iter().filter(|s| s.is_supply && s.knob.is_none()) {
             let name = view.net_name(s.net);
             let by: Vec<String> = s.by.iter().filter(|b| b.1 > 0.2).filter_map(|b| Some(view.name(b.0?))).collect();
             let why = if by.is_empty() { String::new() } else { format!(" That is mostly because of {}.", by.join(" and ")) };

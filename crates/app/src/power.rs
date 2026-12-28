@@ -927,7 +927,10 @@ impl Power {
                 Some(part) => doc.board.footprints.get(part as usize).map(|f| f.reference()),
                 None => Some("what comes in"),
             });
-            let mut words = format!("Because of {}", by.collect::<Vec<_>>().join(", "));
+            let mut words = match s.knob.and_then(|k| doc.board.footprints.get(k as usize)) {
+                Some(knob) => format!("Turn {} to set it", knob.reference()),
+                None => format!("Because of {}", by.collect::<Vec<_>>().join(", ")),
+            };
             if s.worst > 1.02 * s.likely {
                 words += &format!("; at worst {}", range(s, s.worst));
             }
