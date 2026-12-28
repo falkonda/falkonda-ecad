@@ -853,6 +853,29 @@ fn tall_parts_keep_out_of_low_places() {
     assert_eq!(broken(&board)[0].text, "R1 is 8.0 mm tall, but only 3 mm are free on the front in that area");
 }
 
+/// Vias in the pad under a chip lead its heat away. No pins stick out of them, unlike out of other holes.
+#[test]
+fn vias_under_a_chip_are_no_pins() {
+    let area = |layer: &str| format!(
+        r#"(zone (net 0) (net_name "") (layer "{layer}") (name "max 1.2 mm") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25)
+        (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5))
+        (polygon (pts (xy -5 -5) (xy 60 -5) (xy 60 30) (xy -5 30))))"#
+    );
+    let chip = |hole: &str, height: &str| {
+        let part = format!(
+            r#"(footprint "Package_SON:WSON-8" (layer "F.Cu") (at 40 10 30) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) (property "Height" "{height}" (at 0 0) (layer "F.Fab"))
+            (fp_rect (start -2 -2) (end 2 2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+            (pad "9" smd rect (at 0 0 30) (size 3 1) (layers "F.Cu") (net "GND")) (pad "9" thru_hole circle (at {hole} 30) (size 0.5 0.5) (drill 0.2) (layers "*.Cu") (net "GND")))"#
+        );
+        let fields = ["R1", "R2", "R3"].map(|r| (r, "Height", "0.5"));
+        broken(&with_fields(&few(&(part + &area("F.Cu") + &area("B.Cu"))), &fields)).into_iter().map(|b| b.text).collect::<Vec<_>>()
+    };
+    // It is just as tall as there is room.
+    assert_eq!(chip("1.2 0", "1.2"), [""; 0]);
+    assert_eq!(chip("0 1.2", "1.2"), ["The pins of U1 stick out about 1.5 mm, but only 1.2 mm are free on the back in that area"]);
+    assert_eq!(chip("1.2 0", "1.3"), ["U1 is 1.3 mm tall, but only 1.2 mm are free on the front in that area"]);
+}
+
 #[test]
 fn what_is_too_tall_for_a_side_goes_to_the_other() {
     let folder = std::env::temp_dir().join(format!("ecad-tall-{}", std::process::id()));

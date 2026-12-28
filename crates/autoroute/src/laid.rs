@@ -2,7 +2,7 @@
 
 use crate::pairs::{Gate, Link, SHORTEST};
 use crate::parts::Line;
-use crate::route::Router;
+use crate::route::{NetRoute, Router};
 use crate::split::{self, Lines};
 use crate::task::Task;
 use crate::tidy::{self, Tidy};
@@ -16,6 +16,7 @@ use ecad_shape::Places;
 use std::collections::{BTreeMap, HashSet};
 
 /// A pair that has its lines.
+#[derive(Clone)]
 pub struct Laid {
     pub link: Link,
     pub lines: Lines,
@@ -33,6 +34,21 @@ pub struct Stuck {
     pub to: Vec2,
     /// Or its way is only long.
     pub is_missing: bool,
+}
+
+/// Ways around laid pairs that nothing crosses, though some are still missing. If it has to stop while pairs
+/// move for these, this is better than what a try gives that was cut short.
+pub struct Kept {
+    pub missing: usize,
+    made: Vec<Laid>,
+    routes: Vec<NetRoute>,
+}
+
+/// The board with the lines of pairs on it.
+struct Base {
+    paired: Board,
+    task: Task,
+    lines: Copper,
 }
 
 /// How often a pair makes way for others or looks for a better place to start.
@@ -244,19 +260,16 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
 
 /// Routes everything but the pairs around them. If that does not work and pairs may be to blame, it only says
 /// what is stuck. `hopeless` is how many connections are so without the pairs.
-pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, hopeless: usize) -> Option<Result<Outcome, Vec<Stuck>>> {
-    let (mut lines, mut there, mut cut) = (Copper::default(), Copper::default(), Vec::new());
-    for m in made {
-        m.lines.iter().flatten().for_each(|p| lines.add(p, router.task));
-        let own = m.cut(router.task);
-        own.iter().flat_map(|l| l.ends.iter().flatten().chain(&l.rest)).for_each(|p| there.add(p, router.task));
-        cut.extend(own);
-    }
-    let mut paired = board.clone();
-    there.add_to(&mut paired).ok()?;
-    let mut task = Task { via_price: router.task.via_price, ..Task::planned(&paired, rules, &Places::new(&paired), router.task.plan.clone()) };
-    task.take_apart(&cut);
-    let mut own = Router::after(router, &task, router.watch);
+pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, hopeless: usize, best: &mut Option<Kept>) -> Option<Result<Outcome, Vec<Stuck>>> {
+    let base = Base::new(router, made, board, rules)?;
+    let task = &base.task;
+    let mut own = Router::after(router, task, router.watch);
+    let mut keep = |own: &Router<'_>| {
+        let missing = own.missing() as usize;
+        if !own.is_stopped() && best.as_ref().is_none_or(|b| missing < b.missing) {
+            *best = Some(Kept { missing, made: made.to_vec(), routes: own.routes.clone() });
+        }
+    };
     let stuck = |own: &mut Router<'_>, is_known: bool| -> Vec<Stuck> {
         let mut out = Vec::new();
         for n in own.nets().into_iter().filter(|_| !router.is_stopped()) {
@@ -286,24 +299,56 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
     let next = own.settle();
     let left = stuck(&mut own, true);
     if !left.is_empty() {
+        keep(&own);
         return Some(Err(left));
     }
     own.settle_rest(next);
     let left = stuck(&mut own, true);
     if !left.is_empty() {
+        keep(&own);
         return Some(Err(left));
     }
     own.improve_ways();
-    let mut out = outcome(&mut own, &paired, rules);
-    // Lines join two pads each. From open gates, they still have to get there.
-    let open = |m: &Laid| m.gates.iter().filter(|g| g.is_open()).count() as i32;
-    let joined: i32 = made.iter().map(|m| 2 * (1 - open(m))).sum();
-    out.wanted = (out.wanted as i32 + joined).max(0) as u32;
-    trim(&task, &mut lines, &out);
-    lines.tracks.append(&mut out.copper.tracks);
-    lines.vias.append(&mut out.copper.vias);
-    out.copper = lines;
-    Some(Ok(out))
+    Some(Ok(base.finish(&mut own, made, rules)))
+}
+
+/// Finishes what was the best before it had to stop.
+pub fn finish(router: &Router<'_>, kept: Kept, board: &Board, rules: &Rules) -> Option<Outcome> {
+    let base = Base::new(router, &kept.made, board, rules)?;
+    let mut own = Router::after(router, &base.task, router.watch);
+    own.take_back(kept.routes);
+    Some(base.finish(&mut own, &kept.made, rules))
+}
+
+impl Base {
+    fn new(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules) -> Option<Base> {
+        let (mut lines, mut there, mut cut) = (Copper::default(), Copper::default(), Vec::new());
+        for m in made {
+            m.lines.iter().flatten().for_each(|p| lines.add(p, router.task));
+            let own = m.cut(router.task);
+            own.iter().flat_map(|l| l.ends.iter().flatten().chain(&l.rest)).for_each(|p| there.add(p, router.task));
+            cut.extend(own);
+        }
+        let mut paired = board.clone();
+        there.add_to(&mut paired).ok()?;
+        let mut task = Task { via_price: router.task.via_price, ..Task::planned(&paired, rules, &Places::new(&paired), router.task.plan.clone()) };
+        task.take_apart(&cut);
+        Some(Base { paired, task, lines })
+    }
+
+    fn finish(&self, own: &mut Router<'_>, made: &[Laid], rules: &Rules) -> Outcome {
+        let mut lines = self.lines.clone();
+        let mut out = outcome(own, &self.paired, rules);
+        // Lines join two pads each. From open gates, they still have to get there.
+        let open = |m: &Laid| m.gates.iter().filter(|g| g.is_open()).count() as i32;
+        let joined: i32 = made.iter().map(|m| 2 * (1 - open(m))).sum();
+        out.wanted = (out.wanted as i32 + joined).max(0) as u32;
+        trim(&self.task, &mut lines, &out);
+        lines.tracks.append(&mut out.copper.tracks);
+        lines.vias.append(&mut out.copper.vias);
+        out.copper = lines;
+        out
+    }
 }
 
 /// Cuts the ends of lines off that nothing is at. Other tracks of their nets may have come to them a bit
