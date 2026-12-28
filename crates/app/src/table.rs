@@ -21,6 +21,9 @@ enum Place {
     Column,
 }
 
+/// A line as it is seen: the names of its parts, and its cells.
+pub type Seen<'a> = (&'a [String], &'a [Option<String>]);
+
 /// The page.
 pub(crate) struct Parts {
     together: bool,
@@ -237,7 +240,7 @@ impl App {
     }
 
     /// The table as it is seen: the names of the parts and their texts, line by line.
-    pub fn part_table(&self) -> Option<Vec<(&[String], &[Option<String>])>> {
+    pub fn part_table(&self) -> Option<Vec<Seen<'_>>> {
         let t = self.table.as_ref()?;
         Some(t.shown.iter().map(|&i| &t.table.rows[i]).map(|r| (r.names.as_slice(), r.cells.as_slice())).collect())
     }
