@@ -17,7 +17,16 @@ On falkonda main since 2026-12-25: `ecad-solid` (PR 19), `ecad-space` (PR 22), `
 - The colour of the solder mask comes from the board's stackup (`space/src/look.rs`), green if it says nothing. A black one looked like bare copper until 2026-12-26. The named colours follow a photo of real boards, not KiCad's viewer. A new choice of layers keeps the colours and the finish.
 - The dots under "Solder mask" in the 3D panel, or `ecad mask BOARD COLOR [-o FILE]`, set it (`Edit::set_mask_color` in `board/src/stackup.rs`). KiCad 11 writes that colour into the gerber job file. A list of layers that has only colours is no choice of layers (`has_chosen_stack`).
 
+- `step` (from 2026-12-28) writes the board as a STEP file (AP214), text only and without the kernel. The board is exact: circles are
+  found again in its outline (`plate.rs`), as the outline comes as straight pieces. A part's own STEP file is copied record by record
+  (`ecad_solid::Exact`); all others are made of flat faces from their triangles (`shell.rs`), without what is printed on them. Copper,
+  print and mask are not in it.
+- A flaw found by it: the kernel gives the triangles of the largest face first and does not tell which way a face looks. Until then
+  hollow round faces of models were lit from the wrong side, and a face that was lost could stand for another one (`cut.rs`).
+
 ## Checks
+- STEP out: read with Open CASCADE itself (`pip install cadquery-ocp`, a tool for checking only): no invalid solid on a board with 31
+  parts, the volume of a test board right to 0.001 mm³. Opened in no mechanical program by hand yet.
 - Mask: `cargo test --release -p ecad-render3d --test mask -- --nocapture` draws a board in seven colours and measures them.
 - Positions: `kicad-cli pcb export glb --subst-models`, then `cargo run --release -p ecad-space --example against_kicad -- BOARD BOARD.glb ...`. 2,275 parts on 19 demo boards the same within 0.12 mm (2026-12-25). KiCad's export puts parts on the back about 0.09 mm lower than we do; accepted.
 - Bodies: `cargo run --release -p ecad-space --example bodies -- BOARD.kicad_pcb`, then `shot3d` of that board. Look at the leads from close by after each change.

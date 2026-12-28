@@ -401,6 +401,7 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Loose, &[OrCad], &["Show Rats"]),
     (Command::Loose, &[Pads], &["Unroutes"]),
     (Command::Guide, &[], &["Help", "What now?"]),
+    (Command::ForCase, &[], &["STEP", "Export 3D", "CAD model", "SolidWorks", "Fusion", "Enclosure", "Mechanical"]),
     (Command::Print, &[], &["PDF", "SVG", "Save as picture", "Plot the schematic", "Paper"]),
     (Command::Print, &[Altium], &["Smart PDF"]),
     (Command::Make, &[], &["Gerber files", "Drill files", "Fabrication", "Order the board"]),

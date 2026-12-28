@@ -129,6 +129,7 @@ mod plans;
 mod plot;
 pub mod power;
 pub mod prefs;
+mod case_file;
 mod print;
 pub mod project;
 mod properties;

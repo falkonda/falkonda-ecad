@@ -10,12 +10,8 @@ Worked off from the top. One is finished, with window, command, guide and tests,
 
 | | Tool | Who has it | State here |
 | --- | --- | --- | --- |
-| 1 | Blind, buried and laser vias as a choice, with what they gain and cost | all | Read, checked and drilled right; can't be laid yet. In work |
-| 2 | The finished board as a STEP file for the case | all | Parts are read from STEP, nothing is written |
-| 3 | Drawings for factory and assembly: sizes, layer stack, drill table, where each part goes | Altium (Draftsman), Allegro, KiCad in part | Drill map and prints in true size; dimensions are read and shown, not drawn |
-| 4 | IPC-2581 | all | Missing |
-| 5 | ODB++ | all | Missing |
-| 6 | Check against one factory's limits, before the order | Allegro (DesignTrue), Xpedition (Valor) | Rules by hand only |
+| 1 | Blind, buried and laser vias as a choice, with what they gain and cost | all | Laid by hand and checked, with a choice where they may be; the autorouter doesn't use them yet. See [short-vias](short-vias.md) |
+| 3 | Drawings that one can change: more views, own sizes and notes | Altium (Draftsman), Allegro | Factory and assembly drawings are made by themselves; nothing on them can be moved or added |
 | 7 | Panels: several boards on one sheet, V-cuts, tabs, fiducials | Altium, Allegro, Xpedition | Missing |
 | 8 | Compare two versions, and merge them | Altium, KiCad 11 | Earlier versions can be brought back, not compared |
 | 9 | Line up and spread parts evenly; find and replace; change many things at once | all | Missing |
@@ -47,7 +43,6 @@ Not proven: none of the four mentions them where we looked.
 | --- | --- | --- |
 | A | **First switch-on, step by step.** When the real board arrives: measure here, it should say 3.3 V. If it doesn't, the likely cause and the next place to measure | The simulation knows each voltage already. Today this is a day with a meter and the schematic |
 | B | **Pins chosen by the board.** The free pins of a processor are given out so that the tracks get short, and the program gets a file with the new pins | Everybody does this by hand, over and over. We have board, chip and program in one place |
-| C | **What makes this board dear.** Each reason in one list, with the change that removes it: "four vias of 0.2 mm; at 0.3 mm they cost nothing" | Prices are only seen at the end, when changes hurt |
 | D | **Broken on purpose.** Each part open, shorted or turned round once, in simulation: what dies, and would the test find it? | Safety reviews ask for this list, and people write it by hand |
 | E | **Two versions compared by what they do.** Not only which track moved, but "the regulator is 8 degrees cooler and starts 2 ms later" | A list of moved tracks doesn't say if it got better |
 | F | **Heat and buttons in the real case.** Air, screws, plugs and fingers checked with the case around the board | Board and case are in one program only here |

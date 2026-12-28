@@ -6,6 +6,9 @@ use ecad_geom::Nm;
 
 const COPPER: Nm = 35_000;
 const MASK: Nm = 10_000;
+/// The most insulation that a laser goes through (jlcpcb.com/help/article/hdi-pcb-capabilities-faq,
+/// December 2026).
+pub const MOST_FOR_LASER: Nm = 127_000;
 
 /// Copper and what lies between.
 #[derive(Clone, Debug)]
@@ -74,5 +77,29 @@ impl Stack {
             _ => l.thickness,
         };
         self.levels[a.min(b)..=a.max(b)].iter().map(part).sum()
+    }
+
+    /// What lies between two copper layers, without their own copper. 0 if one of them isn't there.
+    pub fn between(&self, a: Layer, b: Layer) -> Nm {
+        self.inside(a, b).iter().map(|l| l.thickness).sum()
+    }
+
+    fn inside(&self, a: Layer, b: Layer) -> &[Level] {
+        let place = |l| self.levels.iter().position(|level| level.layer == Some(l));
+        let (Some(a), Some(b)) = (place(a), place(b)) else { return &[] };
+        let (a, b) = (a.min(b), a.max(b));
+        if a == b { &[] } else { &self.levels[a + 1..b] }
+    }
+
+    /// Whether there is a sheet between them that is hard before the board is pressed.
+    pub fn has_core(&self, a: Layer, b: Layer) -> bool {
+        self.inside(a, b).iter().any(|l| l.is_core)
+    }
+
+    /// Whether a laser gets from one copper layer to the other: only through thin sheets that are soft
+    /// before the board is pressed.
+    pub fn suits_laser(&self, a: Layer, b: Layer) -> bool {
+        let is_copper = self.inside(a, b).iter().any(|l| l.layer.is_some());
+        !is_copper && !self.has_core(a, b) && (1..=MOST_FOR_LASER).contains(&self.between(a, b))
     }
 }

@@ -18,6 +18,7 @@ mod share;
 mod sizes;
 mod smaller;
 mod spokes;
+mod suits;
 mod trim;
 
 pub use build::{Built, How, Wish, build, build_with, complete};
@@ -34,6 +35,7 @@ pub use fine::{keep_sizes, sizes_beside};
 pub use ready::{Ready, is_open, marked, ready, with_open_edge};
 pub use sizes::{ALL_NETS, Limit, NetClass, Size, Sizes, amps, too_large, why, why_limit};
 pub use smaller::Swap;
+pub use suits::{Point, Suits, suits};
 pub use holes::widen_holes;
 pub use trim::trim_print;
 

@@ -12,32 +12,36 @@ pub struct Factory {
     /// The day on which they were read there.
     pub read: &'static str,
     /// By the number of copper layers.
-    can: fn(usize) -> Option<Can>,
+    pub(crate) can: fn(usize) -> Option<Can>,
+    /// The largest board, the longer side first, by the number of copper layers.
+    pub(crate) largest: fn(usize) -> Option<[f64; 2]>,
+    /// Whether it makes vias that end inside the board. Not said by all.
+    pub(crate) short_vias: Option<bool>,
 }
 
 /// The least that a board house makes, in millimetres.
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Can {
-    track: f64,
-    gap: f64,
-    hole: f64,
-    ring: f64,
-    edge: f64,
-    between_holes: f64,
+pub(crate) struct Can {
+    pub(crate) track: f64,
+    pub(crate) gap: f64,
+    pub(crate) hole: f64,
+    pub(crate) ring: f64,
+    pub(crate) edge: f64,
+    pub(crate) between_holes: f64,
     /// Not said by all.
-    hole_to_copper: Option<f64>,
+    pub(crate) hole_to_copper: Option<f64>,
     /// Smaller than this costs more.
-    cheap: Cheap,
+    pub(crate) cheap: Cheap,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Cheap {
-    track: f64,
-    gap: f64,
-    hole: f64,
-    ring: f64,
+pub(crate) struct Cheap {
+    pub(crate) track: f64,
+    pub(crate) gap: f64,
+    pub(crate) hole: f64,
+    pub(crate) ring: f64,
     /// A hole smaller than the first costs more in a via smaller than the second.
-    small: Option<(f64, f64)>,
+    pub(crate) small: Option<(f64, f64)>,
 }
 
 /// What a board house says to the sizes of a board.
@@ -62,14 +66,36 @@ pub const FACTORIES: [Factory; 4] = [
         page: "jlcpcb.com/capabilities/Capabilities",
         read: READ,
         can: jlcpcb,
+        largest: |layers| Some(match layers {
+            0..=2 => [670.0, 600.0],
+            3..=5 => [663.0, 593.0],
+            _ => [656.0, 586.0],
+        }),
+        short_vias: Some(true),
     },
-    Factory { name: "PCBWay", page: "www.pcbway.com/capabilities.html", read: READ, can: pcbway },
-    Factory { name: "OSH Park", page: "docs.oshpark.com/services", read: READ, can: osh_park },
+    Factory {
+        name: "PCBWay",
+        page: "www.pcbway.com/capabilities.html",
+        read: READ,
+        can: pcbway,
+        largest: |layers| Some(if layers > 2 { [1150.0, 560.0] } else { [1200.0, 600.0] }),
+        short_vias: Some(true),
+    },
+    Factory {
+        name: "OSH Park",
+        page: "docs.oshpark.com/services",
+        read: READ,
+        can: osh_park,
+        largest: |_| None,
+        short_vias: Some(false),
+    },
     Factory {
         name: "AISLER",
         page: "community.aisler.net/t/pcb-design-rules/41",
         read: READ,
         can: aisler,
+        largest: |_| None,
+        short_vias: None,
     },
 ];
 
@@ -144,7 +170,7 @@ fn aisler(layers: usize) -> Option<Can> {
 /// Rounding in files must not make a size too small.
 const NEARLY: f64 = 1e-4;
 
-fn is_less(a: f64, b: f64) -> bool {
+pub(crate) fn is_less(a: f64, b: f64) -> bool {
     a < b - NEARLY
 }
 

@@ -41,6 +41,8 @@ pub struct Hole {
     pub opens: [bool; 2],
     /// It cuts into the board's edge or into another hole, so [`Body::face`] leaves it out.
     pub in_outline: bool,
+    /// Drilled for a via and not for a part.
+    pub is_via: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -53,6 +55,8 @@ pub struct Body {
     pub walls: Mesh,
     /// Walls with copper, and the floors of blind holes.
     pub plating: Mesh,
+    /// The board as it lies in the file, less the holes that cut into its edge.
+    pub area: PolySet,
     /// Smallest and largest x and y.
     pub bounds: [[f32; 2]; 2],
     /// False if the drawings on `Edge.Cuts` do not make an outline, and a box stands in for it.
@@ -114,6 +118,7 @@ struct Drilled {
     top: f32,
     bottom: f32,
     opens: [bool; 2],
+    is_via: bool,
 }
 
 impl Drilled {
@@ -169,6 +174,7 @@ fn holes(board: &Board, stack: &Stack) -> Vec<Drilled> {
             top: if front { half } else { height(v.top, half) },
             bottom: if back { -half } else { height(v.bottom, -half) },
             opens: [front, back],
+            is_via: true,
         });
     }
     for p in board.footprints.iter().flat_map(|f| &f.pads) {
@@ -188,6 +194,7 @@ fn holes(board: &Board, stack: &Stack) -> Vec<Drilled> {
             top: half,
             bottom: -half,
             opens: [true; 2],
+            is_via: false,
         });
     }
     out
@@ -271,6 +278,7 @@ impl Body {
                 bottom: h.bottom,
                 opens: h.opens,
                 in_outline,
+                is_via: h.is_via,
             });
         }
 
@@ -278,6 +286,7 @@ impl Body {
         Body {
             thickness: stack.thickness,
             face: face(&area, origin),
+            area,
             holes,
             walls,
             plating,

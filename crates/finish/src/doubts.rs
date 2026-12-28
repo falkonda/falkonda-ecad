@@ -8,6 +8,7 @@ use ecad_rules::Item;
 use ecad_sexpr::NodeId;
 use ecad_shape::closed::{FaultKind, board_area};
 use ecad_shape::item::Outlines;
+use ecad_stackup::Pressing;
 use rayon::prelude::*;
 use std::collections::HashSet;
 
@@ -36,6 +37,8 @@ pub enum About {
     Copper,
     /// A part is not where a person wants it, or taller than it may be there.
     Wishes,
+    /// Nobody can make some of the holes as they are.
+    Holes,
 }
 
 pub(crate) fn count(n: usize, one: &str, many: &str) -> String {
@@ -181,6 +184,9 @@ pub fn doubts(board: &Board, old: bool) -> Vec<Doubt> {
     }
     for b in ecad_arrange::broken(board) {
         add(About::Wishes, b.text, vec![b.node]);
+    }
+    for (text, nodes) in Pressing::of(board).faults() {
+        add(About::Holes, text, nodes);
     }
     if old && empty.is_empty() && touching.is_empty() {
         let text = "The copper areas may be older than the last changes";

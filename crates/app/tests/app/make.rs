@@ -181,3 +181,18 @@ fn files_are_made_anew_without_a_question_unless_someone_changed_them() {
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn says_which_factory_can_make_it() {
+    let thin = TRACK.replace("0.5)", "0.13)");
+    let mut p = at("a.kicad_pcb".into(), board(EDGE, &thin, ""));
+    p.asks_for_files();
+    let words: Vec<_> = p.app.suits().unwrap().iter().map(|s| (s.factory.name, s.word())).collect();
+    let told = [
+        ("JLCPCB", "can make it"),
+        ("PCBWay", "can make it"),
+        ("OSH Park", "outside its limits"),
+        ("AISLER", "costs more"),
+    ];
+    assert_eq!(words, told);
+}
