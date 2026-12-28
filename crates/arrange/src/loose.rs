@@ -186,6 +186,30 @@ pub(crate) fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
     own.map_or(Rect::EMPTY, |p| pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds())))
 }
 
+/// Where people read a word for a pin: at its pad, and straight out from there to the edge of the body if no other
+/// pin is in between. A word right outside a terminal belongs to the pin behind it, also if a part across is nearer
+/// to it than that pin. The word of a button is for all of it, so its pads count alone.
+pub(crate) fn pin_rooms(f: &Footprint, pad: NodeId, side: usize) -> Vec<Rect> {
+    let own = pad_room(f, pad, side);
+    let mut out = vec![own];
+    if own.is_empty() || letters(f.reference()).is_some_and(|l| ["SW", "S", "BTN", "KEY"].contains(&l)) {
+        return out;
+    }
+    let all = body(f)[side].union(own);
+    let ways = [
+        Rect { min: pt(own.min.x, all.min.y), max: pt(own.max.x, own.min.y) }, Rect { min: pt(own.min.x, own.max.y), max: pt(own.max.x, all.max.y) },
+        Rect { min: pt(all.min.x, own.min.y), max: pt(own.min.x, own.max.y) }, Rect { min: pt(own.max.x, own.min.y), max: pt(all.max.x, own.max.y) },
+    ];
+    let others: Vec<Rect> = f.pads.iter().filter(|p| p.node != pad).map(|p| pad_room(f, p.node, side)).filter(|r| !r.is_empty()).collect();
+    out.extend(ways.into_iter().filter(|w| !others.iter().any(|o| overlap(w, o) > 0.0)));
+    out
+}
+
+/// How far a pin is from the middle of a label, by all the places where people read it for that pin.
+pub(crate) fn from_pin(label: &Rect, pin: &[Rect]) -> f64 {
+    pin.iter().map(|r| from_middle(label, r)).fold(f64::INFINITY, f64::min)
+}
+
 /// Whether a text is the name of the board, who made it, or its revision.
 fn is_title(board: &Board, text: &str) -> bool {
     // A revision such as "C" alone is in many texts.
@@ -225,7 +249,7 @@ fn owner(board: &Board, piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> 
         }
     }
     let f = best?.1;
-    let mut pads: Vec<(f64, &ecad_board::Pad)> = f.pads.iter().map(|p| (from_middle(&piece.room, &pad_room(f, p.node, piece.side)), p)).collect();
+    let mut pads: Vec<(f64, &ecad_board::Pad)> = f.pads.iter().map(|p| (from_pin(&piece.room, &pin_rooms(f, p.node, piece.side)), p)).collect();
     pads.sort_by(|a, b| a.0.total_cmp(&b.0));
     // The only pin of that name, or else the nearest one if it is clear which that is.
     let mut named = pads.iter().filter(|p| p.1.net != NetId::NONE && names_net(text, &board.nets[p.1.net.0 as usize]));
@@ -327,7 +351,7 @@ fn mistakes(board: &Board, l: &Label, side: usize, near: &Rect) -> Vec<Mistake> 
             continue;
         }
         let others = f.pads.iter().filter(|p| p.net != own.net || p.net == NetId::NONE && p.node != own.node);
-        out.extend(others.map(|p| pad_room(f, p.node, side)).filter(|r| r.touches(near)).map(|room| Mistake { room, is_for_people }));
+        out.extend(others.flat_map(|p| pin_rooms(f, p.node, side)).filter(|r| r.touches(near)).map(|room| Mistake { room, is_for_people }));
     }
     out
 }
@@ -481,11 +505,7 @@ pub(crate) fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
 /// The rooms of a pad and of others of the part that are connected to the same.
 fn own_rooms(f: &Footprint, pad: NodeId, side: usize) -> Vec<Rect> {
     let net = f.pads.iter().find(|p| p.node == pad).map(|p| p.net).filter(|n| *n != NetId::NONE);
-    f.pads.iter().filter(|p| p.node == pad || Some(p.net) == net).map(|p| pad_room(f, p.node, side)).collect()
-}
-
-fn nearest(pins: &[Rect], label: &Rect) -> f64 {
-    pins.iter().map(|p| from_middle(label, p)).fold(f64::INFINITY, f64::min)
+    f.pads.iter().filter(|p| p.node == pad || Some(p.net) == net).flat_map(|p| pin_rooms(f, p.node, side)).collect()
 }
 
 impl Label {
@@ -493,7 +513,7 @@ impl Label {
     fn is_mistaken(&self, board: &Board, side: usize, room: &Rect) -> bool {
         let part = board.footprints.iter().find(|f| f.node == self.part);
         let Some((f, pad)) = part.zip(self.pad).filter(|_| self.piece.text.is_some()) else { return false };
-        let own = nearest(&own_rooms(f, pad, side), room);
+        let own = from_pin(room, &own_rooms(f, pad, side));
         let near = Rect::of([middle(room)]).grown((own * f64::from(MM)) as Nm + MM);
         mistakes(board, self, side, &near).iter().any(|m| m.is_for_people && from_middle(room, &m.room) < own + CLEAR)
     }
@@ -550,7 +570,7 @@ impl Label {
                 let room = Rect { min: at - half, max: at + half };
                 let mut cost = far + extra + here.cost(&room, side);
                 if let Some(pins) = pins.as_ref().filter(|_| cost < best.0) {
-                    let own = nearest(pins, &room);
+                    let own = from_pin(&room, pins);
                     let is_nearer = |sure: bool| others.iter().any(|m| m.is_for_people == sure && from_middle(&room, &m.room) < own + CLEAR);
                     cost += (own - self.away).max(0.0) + if is_nearer(true) { WRONG_PIN } else { 0.0 }
                         + if is_nearer(false) { OTHER_PIN } else { 0.0 };

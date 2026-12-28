@@ -2,7 +2,7 @@
 
 use super::{Sign, is_for_people};
 use crate::labels::{self, GAP, LINES, body, gap, names_of};
-use crate::loose::{Label, ON_PRINT, Piece, Place, Taken, around, from_middle, half_of, overlap, pad_room, side_of, smaller};
+use crate::loose::{Label, ON_PRINT, Piece, Place, Taken, around, from_pin, half_of, overlap, pad_room, pin_rooms, side_of, smaller};
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
 use ecad_edit::values::quoted;
@@ -18,7 +18,7 @@ const SMALL_SIGN: f64 = 0.75;
 
 /// How far from the pins a line of words is looked for, and in what steps.
 const FAR: Nm = 14 * MM;
-const STEP: Nm = 250_000;
+const STEP: Nm = 125_000;
 /// Between two words in a line.
 const WORD: Nm = 350_000;
 /// How far from its part a word for the whole may be.
@@ -31,7 +31,7 @@ const MAKE_WAY: Nm = 3 * MM;
 const OVER: f64 = 0.2;
 const AWAY: f64 = 1.5;
 /// Hidden by its own part, for each word.
-const COVERED: f64 = 5.0;
+const COVERED: f64 = 10.0;
 /// On the name of a part that can find another place.
 const ON_NAME: f64 = 2.0;
 const UPRIGHT: f64 = 1.0;
@@ -53,7 +53,7 @@ pub struct Printed {
     pub no_room: Vec<NodeId>,
     /// Parts that cover the words at their pins once they are there.
     pub covered: Vec<NodeId>,
-    /// How many parts have no word at all, as none found a place. A plus or a minus that is missing counts twice,
+    /// How many parts have no word at all, as none found a place. Those that hide theirs count too. A plus or a minus that is missing counts twice,
     /// as something breaks without it. A row of 40 pins counts once, as nobody misses each of its words.
     pub lost: usize,
 }
@@ -78,9 +78,9 @@ struct Around {
     taken: Taken,
     names: [Vec<(NodeId, Rect)>; 2],
     /// Pins that people connect or measure at, with their nets, on the front and on the back.
-    pads: [Vec<(NodeId, NetId, Rect)>; 2],
+    pads: [Vec<(NodeId, NetId, Vec<Rect>)>; 2],
     /// Those of all others, which plus and minus can seem to belong to.
-    small: [Vec<(NetId, Rect)>; 2],
+    small: [Vec<(NetId, Vec<Rect>)>; 2],
     bodies: [Vec<(NodeId, Rect)>; 2],
     others: [Vec<Rect>; 2],
 }
@@ -93,19 +93,19 @@ impl Around {
     /// Whether another pin is as near as its own.
     fn is_mistaken(&self, room: &Rect, side: usize, pad: NodeId) -> bool {
         let Some((own, net)) = self.own(room, side, pad) else { return false };
-        self.pads[side].iter().any(|p| p.0 != pad && p.1 != net && from_middle(room, &p.2) < own + 0.1)
+        self.pads[side].iter().any(|p| p.0 != pad && p.1 != net && from_pin(room, &p.2) < own + 0.1)
     }
 
     /// How far its pin is, and the net there.
     fn own(&self, room: &Rect, side: usize, pad: NodeId) -> Option<(f64, NetId)> {
-        self.pads[side].iter().find(|p| p.0 == pad).map(|p| (from_middle(room, &p.2), p.1))
+        self.pads[side].iter().find(|p| p.0 == pad).map(|p| (from_pin(room, &p.2), p.1))
     }
 
     /// Whether a plus or minus seems to be a mark at a capacitor or the like.
     fn is_mark(&self, room: &Rect, side: usize, w: &Word) -> bool {
         let is_sign = w.piece.text.as_ref().is_some_and(|t| crate::loose::is_sign(&t.text));
         let Some((own, net)) = w.pad.filter(|_| is_sign).and_then(|p| self.own(room, side, p)) else { return false };
-        self.small[side].iter().any(|p| p.0 != net && from_middle(room, &p.1) < own + 0.1)
+        self.small[side].iter().any(|p| p.0 != net && from_pin(room, &p.1) < own + 0.1)
     }
 
     /// Whether people could take it for that of another part. Between two buttons a word has to be far nearer to
@@ -306,7 +306,7 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         for (others, body) in around.others.iter_mut().zip(body(f)) {
             others.extend(Some(body).filter(|b| !b.is_empty()));
         }
-        let pads = |side: usize| f.pads.iter().map(move |p| (p.node, p.net, pad_room(f, p.node, side))).filter(|p| !p.2.is_empty());
+        let pads = |side: usize| f.pads.iter().map(move |p| (p.node, p.net, pin_rooms(f, p.node, side))).filter(|p| !p.2[0].is_empty());
         if !is_for_people(f, role.kind) && role.kind != Kind::Led {
             for side in 0..2 {
                 around.small[side].extend(pads(side).map(|p| (p.1, p.2)));
@@ -369,14 +369,6 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
                 placed.insert(w.piece.nodes[0]);
             }
         }
-        let own = body(f)[side];
-        let hidden = |w: &&Word| w.pad.is_some() && placed.contains(&w.piece.nodes[0]) && {
-            let now = e.board().texts.iter().find(|t| t.node == w.piece.nodes[0]);
-            now.is_some_and(|t| own.contains(middle(&self::around(t))))
-        };
-        if words[i].iter().any(|w| hidden(&w)) {
-            out.covered.push(signs[i].part);
-        }
         if signs[i].is_polar && !words[i].iter().any(|w| w.pad.is_some() && placed.contains(&w.piece.nodes[0])) {
             out.no_room.push(signs[i].part);
         }
@@ -438,6 +430,16 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         placed.remove(&extra);
         e.delete(&[extra])?;
     }
+    let last = e.refresh();
+    let is_hidden = |s: &Sign, text: &NodeId| {
+        let at = last.texts.iter().find(|t| t.node == *text).map(|t| (side_of(t.layer).unwrap_or(0), middle(&self::around(t))));
+        at.is_some_and(|(side, at)| part(s.part).is_some_and(|f| body(f)[side].contains(at)))
+    };
+    for (i, s) in signs.iter().enumerate() {
+        if new.iter().any(|(n, text, pad)| *n == i && pad.is_some() && placed.contains(text) && is_hidden(s, text)) {
+            out.covered.push(s.part);
+        }
+    }
     out.texts = new.iter().map(|n| n.1).filter(|n| placed.contains(n)).collect();
     let is_there = |i: usize, is_pin: bool| new.iter().any(|(n, text, pad)| *n == i && pad.is_some() == is_pin && placed.contains(text));
     let signs_lost = |i: usize| 2 * new.iter().filter(|(n, text, pad)| *n == i && pad.is_some() && !placed.contains(text)).count();
@@ -445,6 +447,8 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         true => signs_lost(i),
         false => usize::from(!is_there(i, true) && !is_there(i, false)),
     }).sum();
+    // What its own part hides is read once, and not when something is plugged in again.
+    out.lost += out.covered.len();
     Ok(out)
 }
 
@@ -490,7 +494,7 @@ fn alone(board: &Board, around: &Around, f: &Footprint, w: &Word, side: usize) -
     ];
     let label = |to: Pt| Label {
         piece: Piece { nodes: w.piece.nodes.clone(), text: w.piece.text.clone(), ..w.piece },
-        part: w.part, pad: w.pad, away: from_middle(&Rect::of([to]), &pin), was_wrong: false,
+        part: w.part, pad: w.pad, away: from_pin(&Rect::of([to]), &[pin]), was_wrong: false,
     };
     let found = wanted.into_iter().map(|to| {
         let l = label(to);
