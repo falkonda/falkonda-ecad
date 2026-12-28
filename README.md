@@ -62,7 +62,7 @@ placed by hand. A line at the bottom always says what is still open, why it matt
 
 This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
 measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
-ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
+ATmega328P, STM32F103, RP2040 (Raspberry Pi Pico) and ESP32-C6 run the same file that you would flash.
 
 ### It shows what you will hold
 

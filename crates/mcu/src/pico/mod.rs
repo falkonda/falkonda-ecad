@@ -30,6 +30,8 @@ const RAM: u32 = 0x2000_0000;
 const RAM_SIZE: u32 = 0x4_2000;
 /// The same in four pieces, one after the other, which a program may ask for.
 const BANKS: u32 = 0x2100_0000;
+/// So much is burnt in, from address 0 on.
+const BURNT: u32 = 0x4000;
 /// The store in front of the flash is memory too, if a program doesn't want it as a store.
 const STORE: u32 = 0x1500_0000;
 const STORE_SIZE: u32 = 0x4000;
@@ -107,8 +109,9 @@ impl World {
     #[inline(always)]
     fn put(&mut self, at: u32, size: Size, value: u32) -> bool {
         let Some(k) = World::place_in_ram(at) else {
-            // The flash can't be written like that. The store in front of it forgets something then.
-            return at >> 26 == FLASH >> 26;
+            // The flash can't be written like that. The store in front of it forgets something then. What is
+            // burnt in stays as well: the maker's own USB code writes to address 0, and works on a chip.
+            return at >> 26 == FLASH >> 26 || at < BURNT;
         };
         match size {
             Size::Byte => self.ram.set_byte(k, value),

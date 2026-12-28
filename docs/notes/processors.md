@@ -5,7 +5,7 @@ Goal: the running board (F11, `ecad live`) runs the real, compiled program of it
 ## State
 - Crate `ecad-mcu`: `Avr`, an ATmega328P, 168, 88 or 48. All instructions with their cycles, pins with weak resistors, timers 0 to 2 with their waves, serial port, SPI and I²C as the one that gives the clock, converter, EEPROM, watchdog, sleep, interrupts of pins. `load.rs` reads Intel HEX, ELF and plain bytes. Nothing in it knows of circuits.
 - `Arm` in the same crate: an STM32F103, F101 or F102 up to 128 KB. Cortex-M3 with all instructions, interrupts by priority and faults (`arm/`), and around it (`arm/stm32/`) the clocks with quartz and PLL, ports with their remapping, timers 1 to 4 (waves, capture, encoders), serial ports, SPI, I²C as the one that gives the clock, converters, DMA, edges at pins, watchdog, checksum.
-- `Esp`: an ESP32-C6, see [esp32](esp32.md).
+- `Esp`: an ESP32-C6, see [esp32](esp32.md). `Pico`: an RP2040, see [rp2040](rp2040.md).
 - `chip.rs`: `Chip::of(name)` finds either, with its pins, `Facts` (resistances, thresholds) and `start(&firmware, quartz)`, which gives a `Core`. All times of a `Core` are in seconds, as an STM32 changes its clock while it runs. A new family is added there, and the board needs nothing new.
 - `crates/bench/src/live/brain.rs` joins it to the circuit. `Live::processors()`, `.load(part, &firmware)`, `.said(part)`, `.say(part, bytes)`.
 - Command: `ecad live BOARD [--program [U1=]FILE] say "text\n" ...`. Examples `avr` and `arm` of `ecad-mcu` run a program without a board.
@@ -42,4 +42,4 @@ Goal: the running board (F11, `ecad live`) runs the real, compiled program of it
 - Boards that carry a ready module (Arduino Nano, Pro Mini) don't run it yet.
 
 ## Next
-More chips around them, see [devices](devices.md). Then other families: STM32F4 and G0 (the core is there, F4 needs floating point), RP2040 (two cores, its own small machines at the pins), nRF52, ATtiny, ATmega2560 and 32U4. Ready modules (Arduino Nano, Blue Pill).
+More chips around them, see [devices](devices.md). Then other families: STM32F4 and G0 (the core is there, F4 needs floating point), nRF52, ATtiny, ATmega2560 and 32U4. Ready modules (Arduino Nano, Blue Pill).

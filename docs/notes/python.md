@@ -3,7 +3,7 @@
 Goal: a beginner saves `main.py` beside the board, and the board runs it. See [esp32](esp32.md) for the chip.
 
 ## State
-- `Program::open` in `crates/bench/src/live/python.rs` opens any program. For a `.py` it takes the MicroPython that lies near it, or else the official build that was loaded from micropython.org (`crates/library/src/python.rs`: one build with its checksum, kept in `~/.local/share/ecad/python`). It isn't part of our program.
+- `Program::open` in `crates/bench/src/live/python.rs` opens any program. For a `.py` it takes the MicroPython that lies near it, or else the official build that was loaded from micropython.org (`crates/library/src/python.rs`: a build for each chip with its checksum, kept in `~/.local/share/ecad/python`). It isn't part of our program.
 - `Live::begin` starts it and puts the files on it as `mpremote` does with a real board: over the serial port, with the raw prompt (Ctrl+A), 256 bytes at a time. Then it begins anew and runs `main.py`. What is said meanwhile is not shown.
 - Taken along: `boot.py`, what the program imports from beside it or from `lib/`, what those import, and data files that it names in quotes. Any other name of the program becomes `main.py`.
 - A `main.py` near a board is found by itself if it uses `machine`; any change of a `.py` file beside it starts it again.
@@ -22,4 +22,4 @@ MicroPython 1.29.0 for the ESP32-C6, unchanged, on a board with an SHT31, an SSD
 - Times of Python code follow the core, whose cycles aren't measured on a chip.
 
 ## Next
-CircuitPython, and MicroPython for other chips once they run: add a line to `ALL`.
+Files for CircuitPython (it runs on an RP2040, but `code.py` isn't put on it), and MicroPython for other chips once they run: add a line to `ALL`.
