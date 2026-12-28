@@ -12,6 +12,7 @@
 - [Schematics](guide/schematics.md)
 - [Parts](guide/parts.md)
 - [Place and route](guide/place-and-route.md)
+- [Set the routing rules](guide/routing-rules.md)
 - [Check and repair](guide/check.md)
 - [Run your board](guide/run.md)
 - [Files for the factory](guide/make.md)
@@ -20,5 +21,5 @@
 
 - [Other programs](guide/import.md)
 - [Commands and scripts](guide/commands.md)
-- [Keys](guide/keys.md)
+- [Keys for circuit boards](guide/keys.md)
 - [What works today](what-works.md)

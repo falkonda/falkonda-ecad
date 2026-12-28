@@ -47,6 +47,7 @@ mod quick;
 mod repair;
 mod rescue;
 mod schematic;
+mod ruled;
 mod scripts;
 mod shapes;
 mod signal;

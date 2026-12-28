@@ -69,3 +69,18 @@ fn a_change_ends_routing_and_is_kept() {
     p.waits_for_tracks();
     assert_eq!(p.doc().board.footprints.len(), 1);
 }
+
+/// Who sets a time gets the best until then, and may go on afterwards.
+#[test]
+fn routing_ends_after_the_time_that_was_set() {
+    let mut p = person();
+    p.app.prefs.route_minutes = Some(0);
+    p.app.run(Command::Route);
+    p.waits_for_tracks();
+    assert!(p.app.auto.outcome.as_ref().unwrap().is_stopped());
+    p.app.prefs.route_minutes = None;
+    p.app.run(Command::Route);
+    p.waits_for_tracks();
+    let found = p.app.auto.outcome.as_ref().unwrap();
+    assert!(!found.is_stopped() && found.open.is_empty());
+}

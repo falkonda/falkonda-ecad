@@ -13,6 +13,7 @@ experience.
 | Draw a circuit | [Schematics](guide/schematics.md) |
 | Find a part, or make one | [Parts](guide/parts.md) |
 | Turn a schematic into a board | [Place and route](guide/place-and-route.md) |
+| Choose widths, gaps and vias myself | [Set the routing rules](guide/routing-rules.md) |
 | Know if it is right | [Check and repair](guide/check.md) |
 | Try it before I order it | [Run your board](guide/run.md) |
 | Order it | [Files for the factory](guide/make.md) |

@@ -171,6 +171,9 @@ impl Bench<'_> {
             }
             state.amps.push(amps);
         }
+        for &(part, normal, most) in &self.heat {
+            state.watts[part as usize] = if work == Work::Most { most } else { normal };
+        }
         Ok(state)
     }
 

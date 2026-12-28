@@ -106,14 +106,23 @@ pub fn pair_name(name: &str) -> Option<(String, String, bool)> {
     known.iter().find_map(|(from, to, positive)| swap(from, to, *positive))
 }
 
-/// The voltage that a supply's name tells: `+3V3`, `1.8V`, `P0V85`, `-12V`, `VCC_5V0`.
+/// The voltage that a supply's name tells: `+3V3`, `1.8V`, `P0V85`, `-12V`, `VCC_5V0`. That of USB for
+/// `VBUS`, though motors have such a supply too: see [`says_volts`].
 pub fn volts(name: &str) -> Option<f64> {
+    says_volts(name).or_else(|| {
+        let name = unescape(&level(name)).to_uppercase();
+        let name = name.rsplit('/').next()?;
+        (name.contains("VBUS") || name == "+5F").then_some(5.0)
+    })
+}
+
+/// The same, only if there is a number in the name.
+pub fn says_volts(name: &str) -> Option<f64> {
     let name = unescape(&level(name));
     let name = name.rsplit('/').next()?.to_uppercase();
-    let words = name
+    let mut words = name
         .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-' | '.' | ',' | '#'));
-    let found = words.filter_map(voltage).next();
-    found.or_else(|| (name.contains("VBUS") || name == "+5F").then_some(5.0))
+    words.find_map(voltage)
 }
 
 fn voltage(word: &str) -> Option<f64> {

@@ -18,7 +18,6 @@ use ecad_link::mcp::{Answer, Content};
 use ecad_link::programs::Program;
 use ecad_schematic::{Design, Nets};
 use ecad_sexpr::{Doc, NodeId};
-use serde_json::Value;
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,7 +77,6 @@ pub(crate) struct Step {
     nodes: Vec<(usize, Vec<NodeId>)>,
     /// That in words, such as "3 parts and 1 track".
     what: String,
-    at: f64,
     /// The AI knows that it was taken back.
     is_told: bool,
 }
@@ -180,6 +178,8 @@ pub struct Aide {
     picked: Option<u64>,
     /// A click more takes back changes of the person, too.
     warned: Option<u64>,
+    /// The list of steps goes down to the newest, once it is drawn.
+    is_longer: bool,
     programs: Programs,
 }
 
@@ -308,7 +308,7 @@ impl Document {
     }
 
     /// Those of these that are on the board, or on the sheet that is shown.
-    fn targets_of(&self, nodes: &[(usize, Vec<NodeId>)]) -> Vec<Target> {
+    fn touched_here(&self, nodes: &[(usize, Vec<NodeId>)]) -> Vec<Target> {
         let page = self.pages.as_ref().map(|p| p.design.sheets[p.sheet].page);
         let own = nodes.iter().find(|(p, _)| page.is_none_or(|page| page == *p));
         let Some((_, nodes)) = own else { return Vec::new() };
@@ -822,10 +822,11 @@ impl App {
                 if let Some(mark) = mark {
                     self.aide.count += 1;
                     let id = self.aide.count;
-                    let (says, at) = (last.says.clone(), self.now);
+                    let says = last.says.clone();
                     text += &format!("changed: {what}\n");
-                    self.aide.steps.push(Step { id, from, says, on_page, mark, nodes, what, at, is_told: false });
+                    self.aide.steps.push(Step { id, from, says, on_page, mark, nodes, what, is_told: false });
                     last.step = Some(id);
+                    self.aide.is_longer = true;
                     self.light_up(id);
                     if self.aide.follows {
                         self.go_to_step(id);
@@ -850,16 +851,16 @@ impl App {
     fn words_for(&self, on_page: bool, nodes: &[(usize, Vec<NodeId>)]) -> String {
         let Some(doc) = self.half(on_page) else { return String::new() };
         let count: usize = nodes.iter().map(|n| n.1.len()).sum();
-        let targets = doc.targets_of(nodes);
+        let targets = doc.touched_here(nodes);
         // Each part once, without its names and pads.
-        let whole: Vec<Target> = targets.iter().copied().filter(|t| match t {
-            Target::Item(i) => doc.part_of(*i).is_none_or(|p| !targets.contains(&Target::Part(p))),
+        let whole: Vec<Target> = targets.iter().copied().filter(|t| match *t {
+            Target::Item(i) => doc.part_of(i).is_none_or(|p| !targets.contains(&Target::Part(p))),
             _ => true,
         }).take(2000).collect();
         let unit = self.unit;
-        let kinds: Vec<String> = whole.iter().map(|t| match t {
+        let kinds: Vec<String> = whole.iter().map(|&t| match t {
             Target::Part(_) if !on_page => "part".to_owned(),
-            _ => doc.facts(*t, unit).kind.to_string(),
+            _ => doc.facts(t, unit).kind.to_string(),
         }).collect();
         match (kinds.is_empty(), count) {
             (false, _) => counted(&kinds),
@@ -1013,7 +1014,7 @@ impl App {
             }
         }
         let Some(doc) = &self.doc else { return };
-        let area = doc.bounds_of(&doc.targets_of(&nodes));
+        let area = doc.bounds_of(&doc.touched_here(&nodes));
         // What is well in view already stays where it is.
         if area != Rect::EMPTY && !area.is_empty() && !(self.sees(area) && self.sees_whole(area)) {
             self.zoom_to(area);
@@ -1038,7 +1039,7 @@ impl App {
         let left = LIT + FADES - (self.now - lit.since);
         let bright = (left / FADES).clamp(0.0, 1.0) as f32;
         let shapes = is_new.then(|| {
-            let targets = doc.targets_of(&lit.nodes);
+            let targets = doc.touched_here(&lit.nodes);
             (!targets.is_empty()).then(|| doc.extract(&targets))
         });
         (shapes, bright)

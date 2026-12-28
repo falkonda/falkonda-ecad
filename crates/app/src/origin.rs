@@ -317,6 +317,22 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
             "Via cost",
         ],
     ),
+    (Command::Rules, &[KiCad], &["Board setup", "Constraints", "Net classes"]),
+    (Command::Rules, &[Altium], &["Design rules", "PCB rules and constraints"]),
+    (
+        Command::Rules,
+        &[],
+        &[
+            "Width of tracks",
+            "Clearance",
+            "Net class",
+            "Via size",
+            "Differential pair width",
+            "Edge clearance",
+            "JLCPCB",
+            "PCBWay",
+        ],
+    ),
     (Command::Around, &[], &["Decoupling", "Pull-up", "Connect chips", "Missing parts"]),
     (Command::Feed, &[], &["Power connector", "Power input", "Supply"]),
     (

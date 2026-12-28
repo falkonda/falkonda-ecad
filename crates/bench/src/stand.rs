@@ -236,6 +236,8 @@ pub(crate) struct Builder<'a> {
     pub parts: Vec<Stand>,
     /// Regulators that are turned off, and what they would make.
     pub off: Vec<(u32, NetId)>,
+    /// Heat that is told, in watts normally and at most.
+    pub heat: Vec<(u32, f64, f64)>,
 }
 
 impl Builder<'_> {
