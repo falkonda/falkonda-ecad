@@ -157,6 +157,7 @@ pub mod space;
 mod spots;
 mod stack;
 mod stand_in;
+pub mod switch_on;
 pub mod start;
 pub mod text;
 pub mod theme;

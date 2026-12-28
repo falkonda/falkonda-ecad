@@ -62,7 +62,7 @@ placed by hand. A line at the bottom always says what is still open, why it matt
 
 This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
 measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
-ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
+ATmega328P, STM32F103, RP2040 (Raspberry Pi Pico) and ESP32-C6 run the same file that you would flash.
 
 ### It shows what you will hold
 
@@ -158,9 +158,9 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 - **Windows** was only tried on test machines so far, not on a real PC. **macOS** has never been tried.
 - **Very large boards:** on a 12-layer board with 5,028 connections, with the parts where people placed them, the router
   leaves 35 open after 42 minutes. With parts that Falkonda placed itself it was 832, which was not measured again yet.
-- **Processors:** STM32F4, RP2040 and nRF52 don't run their programs yet; chips we don't know only draw current.
+- **Processors:** STM32F4 and nRF52 don't run their programs yet; chips we don't know only draw current.
 - **Blind and buried vias:** by hand they work; the autorouter does not use them yet.
-- **Next:** short vias in the autorouter, tolerances in the simulation, more import formats.
+- **Next:** short vias in the autorouter, more import formats.
   [CLAUDE.md](CLAUDE.md#in-work-and-next) has the whole list.
 
 ## How to help

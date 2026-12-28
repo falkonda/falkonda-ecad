@@ -31,7 +31,7 @@ impl Bench<'_> {
         let has_one = self.elements.iter().any(|e| matches!(e.does, Does::Charger { .. }));
         let empty = |i: usize| Some(self.inputs[i].cells).filter(|c| *c > 0).map(|c| EMPTY * f64::from(c));
         has_one
-            .then(|| self.run_with(Work::Normal, true, &self.fed_with(empty), &HashMap::new()))
+            .then(|| self.run_with(Work::Normal, true, &crate::state::Other::of(&self.fed_with(empty)), &HashMap::new()))
             .transpose()
     }
 

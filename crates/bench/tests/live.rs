@@ -669,8 +669,116 @@ fn an_esp32_with_its_button_held_waits() {
     let part = t.live.processors()[0].part;
     t.live.load(part, &read_firmware(&flash::flash()).unwrap()).unwrap();
     t.run(0.06);
-    assert_eq!(t.does(), Doing::Waits);
+    assert_eq!(t.does(), Doing::Waits("GPIO9"));
     assert_eq!(t.live.marks()[0].like, Likeness::Not);
+}
+
+/// An RP2040 with its pins only known by their numbers, its flash and the button that keeps it from its program.
+fn pico() -> Table {
+    let numbers: Vec<String> = (1..=57).map(|n| n.to_string()).collect();
+    let pads: Vec<_> = (1..=57)
+        .zip(&numbers)
+        .map(|(n, name)| match n {
+            19 | 57 => (&**name, "GND", "GND", "power_in"),
+            1 | 10 | 22 | 33 | 42 | 49 => (&**name, "+3.3V", "IOVDD", "power_in"),
+            43 | 44 | 48 => (&**name, "+3.3V", "", "passive"),
+            23 | 45 | 50 => (&**name, "+1V1", "", "passive"),
+            2 => (&**name, "/TX", "", "passive"),
+            4 => (&**name, "/WAVE", "", "passive"),
+            8 => (&**name, "/LAMPS", "", "passive"),
+            12 => (&**name, "/BUTTON", "", "passive"),
+            20 => (&**name, "/X1", "", "passive"),
+            21 => (&**name, "/X2", "", "passive"),
+            26 => (&**name, "/RUN", "", "passive"),
+            37 => (&**name, "/LAMP", "", "passive"),
+            38 => (&**name, "/TURN", "", "passive"),
+            56 => (&**name, "/SELECT", "", "passive"),
+            _ => (&**name, "", "", "passive"),
+        })
+        .collect();
+    Table::new(&[
+        plug("3.3V"),
+        part("Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm", "U1", "RP2040", &pads),
+        two("Crystal:Crystal_HC49-4H_Vertical", "Y1", "12MHz", "/X1", "/X2"),
+        capacitor("C1", "1uF", "+1V1"),
+        capacitor("C2", "1uF", "+3.3V"),
+        resistor("R1", "10k", "/RUN", "+3.3V"),
+        resistor("R2", "10k", "/WAVE", "GND"),
+        two("Button_Switch_THT:SW_PUSH_6mm", "SW1", "Button", "/BUTTON", "GND"),
+        resistor("R3", "1k", "/SELECT", "/BOOT"),
+        two("Button_Switch_THT:SW_PUSH_6mm", "SW2", "BOOTSEL", "/BOOT", "GND"),
+        resistor("R4", "220", "/LAMP", "/A"),
+        two("LED_SMD:LED_0805", "D1", "red", "GND", "/A"),
+        part(
+            "Potentiometer_THT:Potentiometer_Bourns_3386P_Vertical",
+            "RV1",
+            "10k",
+            &[
+                ("1", "GND", "1", "passive"),
+                ("2", "/TURN", "2", "passive"),
+                ("3", "+3.3V", "3", "passive"),
+            ],
+        ),
+        part(
+            "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm",
+            "D2",
+            "WS2812B",
+            &[
+                ("1", "+3.3V", "VDD", "power_in"),
+                ("2", "", "DOUT", "output"),
+                ("3", "GND", "VSS", "power_in"),
+                ("4", "/LAMPS", "DIN", "input"),
+            ],
+        ),
+    ])
+}
+
+const PICO: &[u8] = include_bytes!("../../mcu/tests/pico.bin");
+
+#[test]
+fn an_rp2040_runs_its_program() {
+    let mut t = pico();
+    let part = t.live.processors()[0].part;
+    t.live.load(part, &read_firmware(PICO).unwrap()).unwrap();
+    t.run(0.08);
+    assert_eq!((t.does(), t.live.processors()[0].hertz), (Doing::Runs, 125e6));
+    let ask = |t: &mut Table, letter: &str, seconds: f64| {
+        t.live.said(part);
+        t.live.say(part, letter.as_bytes());
+        t.run(seconds);
+        String::from_utf8(t.live.said(part)).unwrap()
+    };
+    let [up, down] = t.edges("/WAVE", 1.6, 0.01);
+    close(period(&up), 1e-3, 1e-6);
+    close(down.iter().find(|d| **d > up[0]).unwrap() - up[0], 250e-6, 1e-4);
+
+    let knob = t.hand(Touch::Knob);
+    t.live.set(knob, 0.8);
+    t.run(0.001);
+    let said = ask(&mut t, "a", 0.004);
+    let counts: f64 = said.split(' ').next().unwrap().parse().unwrap();
+    close(counts, t.volts("/TURN") / t.volts("+3.3V") * 4096.0, 2e-3);
+
+    // It lights the lamp and waits for the button.
+    assert_eq!(ask(&mut t, "b", 0.005), "");
+    let amps = |t: &Table| t.live.lights().iter().find(|l| l.colour[0] == 255).unwrap().amps;
+    close(amps(&t), 1.5 / 265.0, 0.1);
+    let buttons: Vec<usize> = (0..t.live.hands().len())
+        .filter(|k| t.live.hands()[*k].touch == Touch::Button)
+        .collect();
+    t.live.set(buttons[0], 1.0);
+    t.run(0.005);
+    assert_eq!(String::from_utf8(t.live.said(part)).unwrap(), "pressed\r\n");
+    assert!(amps(&t) < 1e-6);
+
+    // While BOOTSEL is held it waits for a computer after a start.
+    let plug = t.hand(Touch::Plug);
+    t.live.set(plug, 0.0);
+    t.live.set(buttons[1], 1.0);
+    t.run(0.5);
+    t.live.set(plug, 1.0);
+    t.run(0.1);
+    assert_eq!(t.does(), Doing::Waits("QSPI_SS"));
 }
 
 /// It reads the temperature of an LM75, says it over its serial port, and fills a display with it.
@@ -781,4 +889,115 @@ fn chips_say_how_real_they_are() {
     t.run(0.01);
     let marks: Vec<_> = t.live.marks().iter().map(|m| (m.part, m.like)).collect();
     assert_eq!(marks, [(1, Likeness::Typical), (2, Likeness::Not)]);
+}
+
+/// An Arduino Nano on a board with a lamp and a header for a servo. Its power comes by its own USB cable.
+fn nano(more: &[String]) -> Table {
+    let names = [
+        "D1/TX", "D0/RX", "~{RESET}", "GND", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12",
+        "D13", "3V3", "AREF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "+5V", "~{RESET}", "GND", "VIN",
+    ];
+    let numbers: Vec<String> = (1..=30).map(|n| n.to_string()).collect();
+    let pads: Vec<_> = (0..30)
+        .map(|k| {
+            let net = match names[k] {
+                "GND" => "GND",
+                "+5V" => "+5V",
+                "VIN" if !more.is_empty() => "/VIN",
+                "D9" => "/WAVE",
+                "D6" => "/DIM",
+                "A0" => "/TURN",
+                _ => "",
+            };
+            (&*numbers[k], net, names[k], if matches!(net, "GND" | "+5V" | "/VIN") { "power_in" } else { "bidirectional" })
+        })
+        .collect();
+    let mut parts = vec![
+        part("MCU_Module:Arduino_Nano", "A1", "Arduino_Nano_v3.x", &pads),
+        resistor("R3", "10k", "/WAVE", "GND"),
+        resistor("R4", "10k", "/DIM", "GND"),
+        part(
+            "Connector_PinHeader_2.54mm:PinHeader_1x04",
+            "J2",
+            "Sensor",
+            &[
+                ("1", "GND", "", "passive"),
+                ("2", "+5V", "", "passive"),
+                ("3", "/TURN", "", "passive"),
+                ("4", "/DIM", "", "passive"),
+            ],
+        ),
+    ];
+    parts.extend(more.iter().cloned());
+    Table::new(&parts)
+}
+
+#[test]
+fn a_ready_board_runs_from_its_own_usb_cable() {
+    let mut t = nano(&[]);
+    let hands: Vec<_> = t.live.hands().iter().map(|h| (h.touch, h.part)).collect();
+    let part = t.live.processors()[0].part;
+    assert_eq!(hands, [(Touch::Plug, Some(part))], "not the header for the sensor");
+    t.live.load(part, &read_firmware(PROGRAM.as_bytes()).unwrap()).unwrap();
+    t.run(0.1);
+    assert_eq!((t.does() == Doing::Nothing, t.live.processors()[0].hertz), (false, 16e6));
+    // A Schottky diode is between the socket and the pin.
+    let volts = t.volts("+5V");
+    assert!((4.6..4.85).contains(&volts), "{volts}");
+    // Its own lamp at D13 is one of the lights.
+    assert_eq!(t.live.lights().iter().map(|l| l.part).collect::<Vec<_>>(), [part]);
+    let [up, _] = t.edges("/WAVE", 2.0, 0.02);
+    assert!(up.len() > 3, "{up:?}");
+    t.live.set(0, 0.0);
+    t.run(0.5);
+    assert_eq!(t.does(), Doing::Held);
+}
+
+#[test]
+fn a_ready_board_runs_from_a_battery() {
+    let mut t = nano(&[part(
+        "Connector_PinHeader_2.54mm:PinHeader_1x02",
+        "J1",
+        "9V",
+        &[("1", "/VIN", "", "passive"), ("2", "GND", "", "passive")],
+    )]);
+    t.run(0.05);
+    let part = t.live.processors()[0].part;
+    assert!(t.live.hands().iter().all(|h| h.touch != Touch::Plug || h.part != Some(part)));
+    close(t.volts("/VIN"), 9.0, 0.01);
+    close(t.volts("+5V"), 5.0, 0.01);
+}
+
+/// A Blue Pill with the names that are printed on it. Its lamp at PC13 shines while the pin is low.
+#[test]
+fn a_blue_pill_runs_the_program_of_its_chip() {
+    let names = [
+        "B12", "B13", "B14", "B15", "A8", "A9", "A10", "A11", "A12", "A15", "B3", "B4", "B5", "B6", "B7", "B8", "B9",
+        "5V", "GND", "3.3V", "VBAT", "C13", "C14", "C15", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "B0", "B1",
+        "B10", "B11", "R", "3.3V", "GND", "GND",
+    ];
+    let numbers: Vec<String> = (1..=40).map(|n| n.to_string()).collect();
+    let pads: Vec<_> = (0..40)
+        .map(|k| match names[k] {
+            "GND" => (&*numbers[k], "GND", "GND", "passive"),
+            "3.3V" => (&*numbers[k], "+3.3V", "3.3V", "passive"),
+            "A0" => (&*numbers[k], "/DIM", "A0", "passive"),
+            name => (&*numbers[k], "", name, "passive"),
+        })
+        .collect();
+    let mut t = Table::new(&[
+        part("Module:BluePill", "U1", "BluePill", &pads),
+        resistor("R1", "10k", "/DIM", "GND"),
+    ]);
+    let part = load_other(&mut t);
+    t.run(0.05);
+    assert_eq!(t.live.processors()[0].hertz, 72e6);
+    assert!((3.25..3.35).contains(&t.volts("+3.3V")));
+    let [up, down] = t.edges("/DIM", 1.6, 0.02);
+    close(period(&up), 1e-3, 1e-6);
+    close(down.iter().find(|d| **d > up[0]).unwrap() - up[0], 250e-6, 1e-4);
+    // The lamp blinks every other millisecond.
+    let lights = t.live.lights();
+    let own = lights.iter().find(|l| l.part == part).unwrap();
+    close(own.amps, 0.5 * 1.3 / 535.0, 0.2);
 }

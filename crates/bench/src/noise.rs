@@ -483,7 +483,7 @@ impl Bench<'_> {
                         continue;
                     }
                     loads.push((place, most));
-                    if known::is_module(&view.names(e.part)) {
+                    if known::is_module(&view.names(e.part)) || view.ready(e.part).is_some() {
                         let (farads, henries) = INSIDE;
                         web.links.push((
                             place,

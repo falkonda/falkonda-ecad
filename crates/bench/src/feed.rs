@@ -1,6 +1,7 @@
 //! Finds out what each regulator makes from what.
 
 use crate::element::{Curve, Does, End};
+use crate::fault::Fault;
 use crate::figures::{Loss, USUAL};
 use crate::known::{self, Way};
 use crate::module::Makes;
@@ -221,7 +222,7 @@ fn divided(b: &Builder, rails: &Rails, net: NetId, goal: u32) -> Option<f64> {
             }
         }
     }
-    Some(m[0][n] / m[0][0]).filter(|part| (1e-3..0.9999).contains(part))
+    Some(m[0][n] / m[0][0]).filter(|part| b.is_loose && *part >= 0.0 || (1e-3..0.9999).contains(part))
 }
 
 /// The voltage that the resistors at the feedback pin set.
@@ -241,7 +242,8 @@ fn by_feedback(b: &Builder, rails: &Rails, o: &Output, known: known::Regulator) 
         Way::Adjust => held / (1.0 - part),
         _ => held / part,
     };
-    (volts < 200.0).then_some(volts)
+    // One that is broken makes as much as it can.
+    if b.is_loose { Some(volts) } else { (volts < 200.0).then_some(volts) }
 }
 
 /// The net where a regulator sends its set current through a resistor.
@@ -268,7 +270,7 @@ fn by_current(b: &Builder, o: &Output, known: known::Regulator) -> Option<f64> {
     let volts = known.feedback? * count as f64 / sum;
     // Those for voltages below ground have a name for it.
     let is_below = v.intent.net(o.sense).volts.is_some_and(|w| w < 0.0);
-    (sum > 0.0 && volts < 200.0).then_some(if is_below { -volts } else { volts })
+        (sum > 0.0 && (b.is_loose || volts < 200.0)).then_some(if is_below { -volts } else { volts })
 }
 
 /// Whether the pin that turns a regulator on is held at ground.
@@ -454,8 +456,8 @@ impl Builder<'_> {
         let (own, is_told) = v.accuracy(part);
         // If its net is called otherwise, the resistors didn't decide.
         let is_set = divided.is_some_and(|d| (d - volts).abs() < 1e-9);
-        let by = if is_set { self.set_by(rails, o, known) } else { Vec::new() };
-        self.sets.push(Set { element: self.elements.len(), own, is_told, by });
+        let (by, broken) = if is_set { self.set_by(rails, o, known) } else { Default::default() };
+        self.sets.push(Set { element: self.elements.len(), own, is_told, by, broken });
         self.add(part, does, [End::Pad(input), o.out, v.ground(part), End::Net(o.sense)]);
         if let Some((normal, most)) = v.idle(part).filter(|_| is_linear && !is_chip) {
             self.add(part, Does::Load { normal, most, volts: 1.0 }, [End::Pad(input), v.ground(part)]);
@@ -468,16 +470,18 @@ impl Builder<'_> {
     }
 
     /// The resistors that set the voltage of a regulator, and by which part of it that changes if one of
-    /// them does.
-    fn set_by(&mut self, rails: &Rails, o: &Output, known: Option<known::Regulator>) -> Vec<(u32, f64)> {
+    /// them does. And what it makes if one of them is broken: all that its input has, if nothing holds it back.
+    fn set_by(&mut self, rails: &Rails, o: &Output, known: Option<known::Regulator>) -> (Vec<(u32, f64)>, Vec<(Fault, f64)>) {
         /// So much each is changed, to see what happens.
         const STEP: f64 = 1e-3;
-        let Some(known) = known else { return Vec::new() };
+        /// No regulator makes more than so many times what it should.
+        const LIMIT: f64 = 8.0;
+        let Some(known) = known else { return Default::default() };
         let volts = |b: &Builder| match known.way {
             Way::Set => by_current(b, o, known),
             _ => by_feedback(b, rails, o, known),
         };
-        let Some(before) = volts(self) else { return Vec::new() };
+        let Some(before) = volts(self) else { return Default::default() };
         let v = self.view;
         // Those at pins of the regulator that are no supply, and their neighbours.
         let mut near: Vec<NetId> = v.pads(o.part).map(|r| v.net(r)).collect();
@@ -494,7 +498,7 @@ impl Builder<'_> {
             }
         }
         let mut out = Vec::new();
-        for i in found {
+        for &i in &found {
             let Does::Resistor { ohms } = self.elements[i].does else { continue };
             self.elements[i].does = Does::Resistor { ohms: ohms * (1.0 + STEP) };
             let after = volts(self);
@@ -504,7 +508,33 @@ impl Builder<'_> {
                 out.push((self.elements[i].part, slope));
             }
         }
-        out
+        let mut broken = Vec::new();
+        let own: Vec<(usize, u32, f64)> = found.iter().filter_map(|&i| {
+            let e = &self.elements[i];
+            let Does::Resistor { ohms } = e.does else { return None };
+            out.iter().any(|o: &(u32, f64)| o.0 == e.part).then_some((i, e.part, ohms))
+        }).collect();
+        self.is_loose = true;
+        let mut with = |b: &mut Self, fault: Fault, changed: &[(usize, f64)]| {
+            let was: Vec<Does> = changed.iter().map(|c| b.elements[c.0].does).collect();
+            changed.iter().for_each(|c| b.elements[c.0].does = Does::Resistor { ohms: c.1 });
+            // Most have a limit against far too much.
+            let most = LIMIT * before.abs();
+            broken.extend(volts(b).map(|volts| (fault, volts.clamp(-most, most))));
+            changed.iter().zip(was).for_each(|(c, does)| b.elements[c.0].does = does);
+        };
+        for (k, &(i, part, ohms)) in own.iter().enumerate() {
+            with(self, Fault::Open(part), &[(i, 1e9)]);
+            with(self, Fault::Shorted(part), &[(i, 0.01)]);
+            for times in [10.0, 0.1] {
+                with(self, Fault::Wrong(part, times), &[(i, ohms * times)]);
+            }
+            for &(j, other, far) in own[k + 1..].iter().filter(|o| o.1 != part && (o.2 - ohms).abs() > 0.01 * ohms) {
+                with(self, Fault::Swapped(part, other), &[(i, far), (j, ohms)]);
+            }
+        }
+        self.is_loose = false;
+        (out, broken)
     }
 
     /// A chip whose use isn't known gets a load by its size. One that turns out to feed other chips is

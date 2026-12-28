@@ -60,6 +60,7 @@ use crate::ui::{Area, Ui};
 use crate::update::Review;
 use crate::variants::Variants;
 use crate::ruled::Ruled;
+use crate::switch_on::SwitchOn;
 use crate::wanted::Wanted;
 use crate::whole::Whole;
 use ecad_earlier::Store;
@@ -255,6 +256,7 @@ commands! {
     Check "Look for mistakes" "F7",
     Simulate "Power the board up, and see how warm it gets" "F10",
     Live "Switch the board on and try it out" "F11",
+    FirstOn "First switch-on: where to measure on the real board, and what is broken" "Shift F10",
     Analyzer "Measure antennas and lines, as a network analyzer does" "F12",
     Signals "Check fast signals and radio noise" "Shift F7",
     Usual "Choose the usual footprints for all parts" "Shift U",
@@ -311,7 +313,7 @@ impl Command {
         matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill)
-            || matches!(self, Simulate | Live | Analyzer | Wanted | Rules | Signals)
+            || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Signals)
     }
 
     pub(crate) fn is_for_schematic(self) -> bool {
@@ -347,7 +349,7 @@ impl Command {
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
-                || matches!(self, Live | Analyzer | Signals);
+                || matches!(self, Live | FirstOn | Analyzer | Signals);
         !looks
     }
 
@@ -367,7 +369,7 @@ impl Command {
             || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack | Panels)
             || matches!(self, OpenSheet | SheetAbove | NextSheet | PreviousSheet | SelectNet | SelectAll)
             || matches!(self, Loose | NextLoose | Check | Guide | Units | Pointer | Simulate)
-            || matches!(self, Live | Analyzer | Signals);
+            || matches!(self, Live | FirstOn | Analyzer | Signals);
         views
             || matches!(self, New | Open | Window | Start | Search | Save | Copy | Reload)
             || matches!(
@@ -554,6 +556,7 @@ pub struct App {
     pub checks: Checks,
     pub(crate) repairs: Repairs,
     pub power: Power,
+    pub switch_on: SwitchOn,
     pub(crate) analyzer: Analyzer,
     pub(crate) signals: Signals,
     pub(crate) wanted: Wanted,
@@ -714,6 +717,7 @@ impl App {
             checks: Checks::default(),
             repairs: Repairs::default(),
             power: Power::default(),
+            switch_on: SwitchOn::default(),
             analyzer: Analyzer::default(),
             signals: Signals::default(),
             wanted: Wanted::default(),
@@ -920,6 +924,7 @@ impl App {
         (self.followed, self.buying, self.desk) = (None, None, None);
         self.forget_checks();
         self.forget_power();
+        self.forget_switch_on();
         self.forget_analyzer();
         self.forget_signals();
         self.forget_wanted();
@@ -1281,6 +1286,7 @@ impl App {
                 }
             }
             Command::Simulate => self.power_up_or_not(),
+            Command::FirstOn => self.switch_on_or_not(),
             Command::Live => self.plug_in_or_not(),
             Command::Analyzer => self.analyzer_or_not(),
             Command::Signals => self.signals_or_not(),
@@ -1336,7 +1342,7 @@ impl App {
     /// Jobs that belong to the board can be asked for in the schematic, too.
     fn run_on_board(&mut self, command: Command) {
         use Command::*;
-        let is_job = matches!(command, Make | Route | Fill | Simulate | Live | Analyzer | Signals);
+        let is_job = matches!(command, Make | Route | Fill | Simulate | Live | FirstOn | Analyzer | Signals);
         if !is_job {
             return self.tell_where_it_works(command);
         }
@@ -1381,7 +1387,7 @@ impl App {
             self.tell(format!("There are no parts yet. {} places one", self.keys_for(Part)), false);
             return true;
         }
-        if !matches!(command, Route | Arrange | Fill | Make | Space | Simulate | Live | Analyzer | Signals) || self.in_space() {
+        if !matches!(command, Route | Arrange | Fill | Make | Space | Simulate | Live | FirstOn | Analyzer | Signals) || self.in_space() {
             return false;
         }
         let Some(board) = self.halves().find(|d| !d.is_schematic()) else { return false };
@@ -1508,6 +1514,7 @@ impl App {
         self.look_at_checks();
         self.look_at_repairs();
         self.look_at_power();
+        self.look_at_switch_on();
         self.look_at_analyzer();
         self.look_at_signals();
         self.look_at_live();
@@ -1702,6 +1709,7 @@ impl App {
             || self.asks_for_words()
             || self.scripts.has_focus()
             || self.power.is_typing()
+            || self.switch_on.is_typing()
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
             || self.ruled.is_typing()
@@ -1828,7 +1836,7 @@ impl App {
             self.ui.input.keys.push(key);
             return;
         }
-        let types = self.power.is_typing() || self.live.is_typing();
+        let types = self.power.is_typing() || self.switch_on.is_typing() || self.live.is_typing();
         let types = types
             || self.types_length()
             || self.types_size()
@@ -1991,6 +1999,7 @@ impl App {
             (_, Key::F8) if mods.alt => Command::Compare,
             (_, Key::F8) => Command::Update,
             (_, Key::F9) => Command::Script,
+            (_, Key::F(10)) if mods.shift => Command::FirstOn,
             (_, Key::F(10)) => Command::Simulate,
             (_, Key::F(11)) => Command::Live,
             (_, Key::F(12)) => Command::Analyzer,
@@ -2029,8 +2038,8 @@ impl App {
             _ => return,
         };
         // What a finished board does is asked for from its pages, too.
-        use Command::{Analyzer, Live, Signals, Simulate};
-        if self.on_schematic() && matches!(command, Simulate | Live | Analyzer | Signals) {
+        use Command::{Analyzer, FirstOn, Live, Signals, Simulate};
+        if self.on_schematic() && matches!(command, Simulate | Live | FirstOn | Analyzer | Signals) {
             if self.lacks_something(command) {
                 return;
             }
@@ -2081,6 +2090,7 @@ impl App {
         self.measured_way();
         self.old_ways();
         self.mark_warmest();
+        self.mark_tips();
         self.draw_live(window);
         self.clash_marks();
         self.plan_lines();

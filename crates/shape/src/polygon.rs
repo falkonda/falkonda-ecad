@@ -43,13 +43,13 @@ impl Curves {
 
     /// A drawing with a pen of some width, grown by `grow`. The parts may overlap.
     pub fn drawing(self, g: &Geometry, width: Nm, filled: bool, grow: Nm) -> PolySet {
-        let width = width + 2 * grow;
+        let width = width.saturating_add(grow.saturating_mul(2));
         let mut out = PolySet::new();
         match g {
             Geometry::Line(a, b) => out = self.track(*a, *b, width),
             Geometry::Arc(arc) => out = self.arc(arc, width),
             Geometry::Circle { center, radius } if filled => {
-                out = self.circle(*center, radius + width / 2);
+                out = self.circle(*center, radius.saturating_add(width / 2));
             }
             Geometry::Circle { center, radius } => {
                 out = ecad_poly::ring(*center, *radius, width, self.max_error, self.fit);

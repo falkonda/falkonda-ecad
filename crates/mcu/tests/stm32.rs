@@ -7,65 +7,13 @@
 
 use ecad_mcu::{Arm, Fault, Pin, Reference, Source, Stm32, Stop, read};
 
+mod sensor;
+use sensor::Sensor;
+
 const PROGRAM: &str = include_str!("stm32.hex");
 const PC13: usize = 45;
 const SCL: usize = 22;
 const SDA: usize = 23;
-
-/// A chip at two lines that everybody only pulls low. It has 256 registers, each with twice its number.
-#[derive(Default)]
-struct Sensor {
-    lines: [bool; 2],
-    bits: u32,
-    count: u8,
-    register: Option<u8>,
-    is_asked: bool,
-    talks: bool,
-    pulls: bool,
-}
-
-impl Sensor {
-    /// The levels change. Gives whether it pulls the data line low.
-    fn see(&mut self, clock: bool, line: bool) -> bool {
-        let [was_clock, was_line] = std::mem::replace(&mut self.lines, [clock, line]);
-        if was_clock && clock && was_line != line {
-            // The line falls at a start, and rises at the end.
-            (self.count, self.bits, self.pulls, self.talks) = (0, 0, false, false);
-            self.is_asked = !line;
-        } else if !was_clock && clock && self.is_asked {
-            self.bits = self.bits << 1 | u32::from(line);
-            self.count += 1;
-        } else if was_clock && !clock && self.is_asked {
-            let value = self.register.unwrap_or(0).wrapping_mul(2);
-            match self.count {
-                8 if !self.talks => {
-                    let byte = self.bits as u8;
-                    self.pulls = true;
-                    if self.register.is_none() || byte >> 1 == 0x5C {
-                        self.is_asked = byte >> 1 == 0x5C || byte == 0x0F;
-                        self.pulls = self.is_asked;
-                    }
-                    if byte == 0x0F {
-                        self.register = Some(byte);
-                    }
-                    if byte == 0x5C << 1 | 1 {
-                        self.talks = true;
-                    }
-                }
-                8 => self.pulls = false,
-                9.. => {
-                    let refused = self.bits & 1 != 0;
-                    (self.count, self.bits) = (0, 0);
-                    self.pulls = self.talks && !refused && value >> 7 == 0;
-                    self.is_asked &= !refused;
-                }
-                k if self.talks => self.pulls = value >> (7 - k) & 1 == 0,
-                _ => {}
-            }
-        }
-        self.pulls
-    }
-}
 
 struct Table {
     arm: Arm,
@@ -239,7 +187,7 @@ fn it_reads_a_sensor() {
     t.run(0.01);
     // Nobody is there.
     assert_eq!(t.ask(b"i"), [0xEE]);
-    t.sensor = Some(Sensor { lines: [true; 2], ..Sensor::default() });
+    t.sensor = Some(Sensor::new());
     t.seen.clear();
     assert_eq!(t.ask(b"i"), [0x1E]);
     // The clock has 100 kHz. The shortest time between two of its edges is half of that.

@@ -7,12 +7,15 @@ and displays. Sliders set what its sensors feel. There is nothing to set up.
 
 ## With your program
 
-An ATmega328P, STM32F103 or ESP32-C6 runs the file that you would flash: `.hex`, `.elf` or `.bin`, and `main.py` on
-an ESP32-C6. Falkonda takes the newest one near the board, or choose one under *Program*.
+An ATmega328P, STM32F103, RP2040 or ESP32-C6 runs the file that you would flash: `.hex`, `.elf`, `.bin` or `.uf2`, and
+`main.py` on an RP2040 or ESP32-C6. Falkonda takes the newest one near the board, or choose one under *Program*.
 
 - What it prints stands below the program, and you can type to its serial port.
 - **Wi-Fi** of the ESP32-C6 needs no setup: your program joins, and you open the web page of the board in your browser. The
   internet stays closed until you allow it.
+
+Modules plugged onto your board run too: Raspberry Pi Pico, XIAO RP2040, Arduino Nano, Uno and Pro Mini, and Blue Pill.
+If nothing else brings power, their own USB cable does. Pull it out and plug it in like any other.
 
 Programs of other processors do not run yet. Those chips only draw their current.
 
@@ -50,6 +53,21 @@ the cause. If a supply can get too high for a chip, it says so. Write `10k 0.1%`
 
 It lists the values that nobody has checked against a data sheet. Give it the ones you know:
 `--supply VIN=12`, `--load +3V3=0.5`.
+
+## First switch-on
+
+Your real board is here. **First switch-on** (`Shift F10`, or in the list of *Make*) takes you through it: what to look at, what to
+measure without power, how to give it power with little current, then each voltage in the order in which it comes up.
+
+![First switch-on: a wrong voltage and its likely causes](../pictures/first-switch-on.webp)
+
+Both tips of your meter are marked on the board. Type what you read. If it is wrong, Falkonda names the parts that would
+cause just that, the likeliest first, and where to measure next to tell them apart. A click on one shows where it is.
+
+As a command, `ecad first board.kicad_pcb` prints all steps, and `ecad first board.kicad_pcb +5V=5.02 +3V3=0` names the causes.
+
+It breaks each part once in the simulation and compares. So it knows single mistakes, not two at once, and it can be wrong. On a
+board with mains it ends before the power: that is work for somebody who is trained.
 
 ## Antennas
 

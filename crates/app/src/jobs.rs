@@ -192,6 +192,11 @@ const MAKE: &[Entry] = &[
         "Make the files for the board house",
         "Copper, holes, mask and part places in one folder",
     ),
+    run(
+        Command::FirstOn,
+        "First switch-on",
+        "The real board is here: where to measure, and what is broken",
+    ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
     run(
         Command::ForCase,

@@ -61,6 +61,8 @@ pub(crate) struct Brain {
     pub core: Option<Core>,
     /// No other processor is on the board, so nothing comes as a surprise.
     pub is_alone: bool,
+    /// What of the ready module that it sits on isn't simulated.
+    pub lacks: &'static str,
     /// Which one it is on the board.
     pub number: u32,
     /// Its current is much more or less from now on.
