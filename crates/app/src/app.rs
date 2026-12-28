@@ -59,6 +59,7 @@ use crate::theme::{self, Over};
 use crate::ui::{Area, Ui};
 use crate::update::Review;
 use crate::variants::Variants;
+use crate::ruled::Ruled;
 use crate::wanted::Wanted;
 use crate::whole::Whole;
 use ecad_earlier::Store;
@@ -258,6 +259,7 @@ commands! {
     Arrange "Place all parts, or the selected ones" "Shift M",
     Route "Route all connections" "Shift W",
     Wanted "Say what I want of the tracks" "I",
+    Rules "Rules of this board: widths, gaps, vias and net classes" "Shift I",
     Fill "Fill all copper areas again" "B",
     Make "Make the files for the board house" "Ctrl M",
     NextLoose "Go to the next open connection" "J",
@@ -297,7 +299,7 @@ impl Command {
         matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill)
-            || matches!(self, Simulate | Live | Analyzer | Wanted | Signals)
+            || matches!(self, Simulate | Live | Analyzer | Wanted | Rules | Signals)
     }
 
     pub(crate) fn is_for_schematic(self) -> bool {
@@ -527,6 +529,7 @@ pub struct App {
     pub(crate) analyzer: Analyzer,
     pub(crate) signals: Signals,
     pub(crate) wanted: Wanted,
+    pub(crate) ruled: Ruled,
     pub(crate) jobs: Jobs,
     pub live: Live,
     pub(crate) numbering: Option<Numbering>,
@@ -674,6 +677,7 @@ impl App {
             analyzer: Analyzer::default(),
             signals: Signals::default(),
             wanted: Wanted::default(),
+            ruled: Ruled::default(),
             jobs: Jobs::default(),
             live: Live::default(),
             numbering: None,
@@ -873,6 +877,7 @@ impl App {
         self.forget_analyzer();
         self.forget_signals();
         self.forget_wanted();
+        self.forget_ruled();
         self.forget_live();
         self.saving = None;
         self.auto = Auto::default();
@@ -1231,6 +1236,7 @@ impl App {
             Command::Analyzer => self.analyzer_or_not(),
             Command::Signals => self.signals_or_not(),
             Command::Wanted => self.wanted_or_not(),
+            Command::Rules => self.ruled_or_not(),
             Command::Fill => self.fill_copper(),
             Command::Route => self.route_all(),
             Command::Arrange => self.place_from_anywhere(),
@@ -1630,6 +1636,7 @@ impl App {
             || self.power.is_typing()
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
+            || self.ruled.is_typing()
             || self.signals.is_typing()
             || self.packs.as_ref().is_some_and(|p| p.is_typing())
             || self.live.is_typing()
@@ -1746,6 +1753,7 @@ impl App {
             || self.types_size()
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
+            || self.ruled.is_typing()
             || self.signals.is_typing();
         let is_for_words = clipboard || !matches!(key, Key::Letter(l) if l != 'a');
         if types && self.palette.is_none() && (!mods.command || is_for_words) {
@@ -1859,6 +1867,7 @@ impl App {
             (_, Key::Letter('d')) if mods.shift => Command::Arc,
             (_, Key::Letter('p')) if mods.shift => Command::Footprint,
             (_, Key::Letter('p')) if !self.on_schematic() => Command::Zone,
+            (_, Key::Letter('i')) if mods.shift && !self.on_schematic() => Command::Rules,
             (_, Key::Letter('i')) if !self.on_schematic() => Command::Wanted,
             (_, Key::Letter('o')) if self.on_schematic() => Command::Fields,
             (_, Key::Letter('o')) => Command::Outline,

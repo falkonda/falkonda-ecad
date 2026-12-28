@@ -227,6 +227,14 @@ impl Settings {
         p
     }
 
+    /// Whether the board file itself has limits and net classes, as up to KiCad 5. Then those in the project
+    /// don't count.
+    pub fn are_in(board: &Board) -> bool {
+        let mut old = OldBoard::default();
+        old.read(board, &mut Setup::default());
+        old.has_setup || old.has_classes
+    }
+
     /// How much a kind of violation matters, by the name it has in reports.
     pub fn severity(&self, key: &str) -> Severity {
         self.severities.get(key).copied().unwrap_or_else(|| {

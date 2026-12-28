@@ -847,6 +847,27 @@ impl Ui {
         self.button(name, area, label, false)
     }
 
+    /// A few choices beside each other, of which one holds. Gives the one that was clicked.
+    pub fn one_of<T: Copy + PartialEq>(
+        &mut self,
+        name: &str,
+        mut area: Area,
+        choices: &[(String, T)],
+        now: T,
+    ) -> Option<T> {
+        self.frame(area, theme::SMALL_RADIUS, theme::FIELD, theme::PANEL_EDGE);
+        area = area.inset(3.0, 3.0);
+        let w = area.w / choices.len() as f32;
+        let mut chosen = None;
+        for (label, value) in choices {
+            let place = area.cut_left(w);
+            if self.button(&format!("{name} {label}"), place, label, *value == now) {
+                chosen = Some(*value);
+            }
+        }
+        chosen
+    }
+
     /// A line with a box that can be ticked. Gives `true` if it was clicked.
     pub fn check(&mut self, name: &str, area: Area, label: &str, on: bool) -> bool {
         let r = self.sense(id(("check", name)), area);

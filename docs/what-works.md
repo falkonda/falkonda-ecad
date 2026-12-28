@@ -5,7 +5,7 @@
 | **Schematics** | Several sheets, blocks to use again, variants, electrical check, the parts a chip needs around it drawn for you, tidying up |
 | **Parts** | KiCad's whole library built in; search by value or order number; parts made from a data sheet (PDF); downloads from part sites |
 | **Placing** | All parts at once, with a reason for each; any board shape, also from a DXF of the case; several finished boards to choose from: smallest, cheapest, coolest |
-| **Routing** | Whole boards by themselves; by hand with push and shove, pairs, buses, length tuning, and all pads of a chip led out at once |
+| **Routing** | Whole boards by themselves; by hand with push and shove, pairs, buses, length tuning, and all pads of a chip led out at once; widths, gaps, vias and net classes with the limits of four factories |
 | **Fast signals** | Layer stack chosen with its reason; widths for each impedance; eye diagrams; a network analyzer for antennas; an estimate of radio noise against FCC and CE limits (never a pass) |
 | **Checks** | KiCad's design rules and more, repairs with a preview, gaps for mains voltage |
 | **Simulation** | Whole boards without setup: supplies, heat, start-up, buttons, lamps, displays, sensors, motors and sound; programs for ATmega328P, STM32F103 and ESP32-C6, with MicroPython and Wi-Fi on the last one; SPICE |

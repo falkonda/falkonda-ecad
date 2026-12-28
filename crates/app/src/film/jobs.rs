@@ -34,6 +34,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
             "Click a pad and say how wide, or on which layer. Routing then follows it.",
             wanted,
         ),
+        Command::Rules => (4.4, "Type another width, and every new track goes by it.", rules),
         Command::Pair => (3.6, "Both lines go side by side, with the right gap.", pair),
         Command::Fill => (3.0, "The copper makes room for what has moved.", fill),
         Command::NextLoose => (3.4, "Goes from one gap to the next.", next_loose),
@@ -347,6 +348,24 @@ fn wanted(s: &mut Stage) {
     }
     s.key([100.0, 57.0], "Enter", 2.6);
     s.hand(&[(0.1, [70.0, 60.0]), (0.7, a)], &[0.8]);
+}
+
+/// Two tracks get wider as the number in the field changes.
+fn rules(s: &mut Stage) {
+    let grown = s.since(3.0, 0.7);
+    for (a, b) in [([20.0, 14.0], [116.0, 30.0]), ([20.0, 32.0], [116.0, 48.0])] {
+        s.line(&bend(a, b), 2.5 + 3.5 * grown, front());
+        s.pad(a, front());
+        s.pad(b, front());
+    }
+    s.words([16.0, 77.0], "Track width", 11.0, theme::QUIET);
+    if s.t > 1.0 {
+        s.typing([78.0, 68.0], 50.0, "0.4 mm", 1.4);
+    } else {
+        s.typing([78.0, 68.0], 50.0, "0.2 mm", 0.0);
+    }
+    s.key([100.0, 57.0], "Enter", 2.5);
+    s.hand(&[(0.1, [60.0, 50.0]), (0.7, [96.0, 74.0])], &[0.9]);
 }
 
 fn pair(s: &mut Stage) {

@@ -70,7 +70,7 @@ ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
 Real part shapes, in any colour of solder mask. Then one click makes the files for the factory.
 
-**Everything it chose can be changed.** Change the schematic later, and one key brings it to the board. What a
+**Everything it chose can be changed**, down to [each width, gap and via](docs/guide/routing-rules.md). Change the schematic later, and one key brings it to the board. What a
 save replaces is kept, so you can go back. Everything the window does is also a command. Falkonda also opens
 designs from Altium, Eagle, EasyEDA, Allegro, OrCAD and PADS. [The whole list](docs/what-works.md).
 
