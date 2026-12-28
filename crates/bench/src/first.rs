@@ -410,6 +410,19 @@ impl Bench<'_> {
                 let from = if i == 0 { "Set a supply that limits its current" } else { "Switch off, and set a second supply" };
                 let volts = input.span.map_or(input.volts, |s| s.0);
                 let guess = if input.is_guess { " That voltage is a guess: check it against the drawing first." } else { "" };
+                if input.net == NetId::NONE {
+                    // The socket of a ready board.
+                    steps.push(Step {
+                        act: Act::Feed, title: format!("Plug in the USB cable{at}"),
+                        text: format!("Use a cheap hub with its own power supply, or a charger, never the only port of your computer. Falkonda expects about {} at rest.", amps(normal)),
+                        net: None, tips: None, range: None,
+                        wrong: vec![
+                            "The lamp on the ready board stays dark, or the hub switches off: pull the cable out. Something is shorted or turned round, so go back to the ohms".into(),
+                        ],
+                        parts: input.part.into_iter().collect(),
+                    });
+                    continue;
+                }
                 let mut text = format!(
                     "{from} to {} V and {}, and join it to {}{at}. {poles}.{guess} Falkonda expects about {} at rest, less as long as chips have no program.",
                     three(volts), amps(limit), name(input.net), amps(normal)

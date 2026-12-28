@@ -753,14 +753,20 @@ impl Power {
         let mut place = Area::new(at.x, *y, at.w, h).inset(14.0, 2.0);
         *y += h;
         let field = Area { h: theme::BUTTON - 4.0, ..place.cut_right(FIELD) };
-        let middle = [field.x + field.w / 2.0, field.y + field.h / 2.0];
-        self.places.push((net.clone(), middle.map(|v| f64::from(v * ui.scale))));
         let value = format!("{} V", three(known.unwrap_or(f.volts)));
-        self.field(ui, field, Spot::Volts(net.clone()), &value);
+        // The USB socket on a ready board always has the same voltage.
+        let is_usb = f.net == NetId::NONE;
+        if is_usb {
+            ui.text(field, Side::Right, &value, text(theme::BODY, theme::TEXT));
+        } else {
+            let middle = [field.x + field.w / 2.0, field.y + field.h / 2.0];
+            self.places.push((net.clone(), middle.map(|v| f64::from(v * ui.scale))));
+            self.field(ui, field, Spot::Volts(net.clone()), &value);
+        }
         place.cut_right(8.0);
         let from = f.part.filter(|&p| (p as usize) < doc.board.footprints.len());
         let from = from.map(|p| doc.board.footprints[p as usize].reference().to_owned());
-        let shown = doc.net_shown(f.net);
+        let shown = if is_usb { "USB".to_owned() } else { doc.net_shown(f.net) };
         let name = match &from {
             Some(part) if shown.starts_with(&format!("{part} pin ")) => shown,
             Some(part) => format!("{shown} at {part}"),

@@ -15,6 +15,8 @@ pub enum End {
     /// On a net, but not at a pad of the part.
     Net(NetId),
     Ground,
+    /// A place inside of a part that no pad leads to, by its number.
+    Inside(u32, u8),
 }
 
 impl End {
@@ -22,7 +24,7 @@ impl End {
         match self {
             End::Pad(r) => Some(view.net(r)).filter(|&n| n != NetId::NONE),
             End::Net(net) => Some(net),
-            End::Ground => None,
+            End::Ground | End::Inside(..) => None,
         }
     }
 
@@ -42,6 +44,7 @@ impl End {
             (Some(net), _) if view.roles.kind(net) == NetKind::Ground => "0".to_owned(),
             (Some(net), _) => format!("n{}", net.0),
             (None, End::Pad(r)) => format!("p{}x{}", r.part, r.pad),
+            (None, End::Inside(part, k)) => format!("i{part}x{k}"),
             (None, _) => "0".to_owned(),
         }
     }

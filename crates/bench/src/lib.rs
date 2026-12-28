@@ -42,6 +42,7 @@ mod module;
 mod noise;
 mod note;
 mod pins;
+mod ready;
 mod relay;
 mod sounder;
 mod spread;
@@ -200,7 +201,9 @@ impl<'a> Bench<'a> {
             _ => false,
         };
         for part in 0..count {
-            if view.is_absent(part) && !view.is_entry(part) {
+            if let Some(own) = view.ready(part).filter(|_| !view.is_absent(part)) {
+                b.ready(part, own);
+            } else if view.is_absent(part) && !view.is_entry(part) {
                 b.plain(part);
             } else if let Some(own) = sounder::of(&view, part) {
                 b.add(part, own.does, own.ends.map(End::Pad));
@@ -221,7 +224,7 @@ impl<'a> Bench<'a> {
         let mut waiting = Vec::new();
         for part in 0..count {
             let is_regulator = view.part_kind(part) == Kind::Regulator;
-            if !is_regulator && !is_chip(part) || view.is_absent(part) {
+            if !is_regulator && !is_chip(part) || view.is_absent(part) || view.ready(part).is_some() {
                 continue;
             }
             let found = feed::outputs(&view, &rails, part);
@@ -238,6 +241,8 @@ impl<'a> Bench<'a> {
         }
         let mut conflicts = Vec::new();
         let mut inputs = Vec::new();
+        let outs: Vec<NetId> = waiting.iter().map(|w: &feed::Output| w.sense).collect();
+        b.ready_power(&mut rails, &mut inputs, &outs);
         for (guess, connects) in [(false, false), (false, true), (true, true)] {
             if connects {
                 b.inputs(&mut rails, &mut inputs, false);

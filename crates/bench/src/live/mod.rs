@@ -39,6 +39,7 @@ pub(crate) use analog::amplifier;
 use crate::element::End;
 use crate::known::{self, ChipKind};
 use crate::module;
+use crate::ready;
 use crate::time::{Made, Waits};
 use crate::triangle;
 use crate::view::View;
@@ -881,7 +882,7 @@ pub(crate) fn fit(view: &View, part: u32) -> Option<wired::Fit> {
     let is_other = view.part_kind(part) != Kind::Chip
         || ecad_chips::find(&names).is_some()
         || logic::chip(&names).is_some()
-        || ecad_mcu::Chip::of(&names).is_some();
+        || view.processor(part).is_some();
     if is_other {
         return None;
     }
@@ -924,7 +925,7 @@ pub fn work_of(names: &str, about: &str, pins: &[(&str, &str, PinKind)]) -> Opti
     }
     let known = known::chip(&names).map(|k| k.kind);
     Some(match known {
-        _ if ecad_mcu::Chip::of(&names).is_some() => "program",
+        _ if ecad_mcu::Chip::of(&names).is_some() || ready::of_name(&names).is_some() => "program",
         _ if ecad_chips::find(&names).is_some() => "bus",
         _ if logic::chip(&names).is_some() => "logic",
         _ if wired::find(&names, &legs()).is_some() => "wired",

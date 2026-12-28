@@ -190,7 +190,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
         };
         let at = |s: &State| amps(-s.amps[i.element][0]);
         vec![
-            net(i.net).to_owned(),
+            if i.net == NetId::NONE { "USB".to_owned() } else { net(i.net).to_owned() },
             format!("{} V{guess}", three(i.volts)),
             at(normal),
             format!("at most {}", at(most)),

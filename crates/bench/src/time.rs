@@ -263,7 +263,7 @@ impl Bench<'_> {
         // Boards that are put on one another first touch with ground, and have no cable between them.
         let is_no_cable = ["SOLAR", "JUMPER", "MEZZ", "SAMTEC", "BOARD-TO-BOARD", "BOARD TO BOARD"];
         let is_one = |w: &&str| name.contains(*w) || about.contains(*w);
-        if is_no_cable.iter().any(is_one) || looks(&view, part?) < 3 {
+        if is_no_cable.iter().any(is_one) || looks(&view, part?) < 3 && view.ready(part?).is_none() {
             return None;
         }
         // The mains have no such cable, and come up within a wave.
@@ -274,6 +274,9 @@ impl Bench<'_> {
             || part.is_some_and(|p| view.part(p).kind == Kind::Battery);
         Some(if is_battery {
             Cable { ohms, henries: 2e-7 }
+        } else if part.is_some_and(|p| view.ready(p).is_some()) {
+            // With the fuse, or what the large capacitor of a ready board resists.
+            Cable { ohms: 0.5, henries: 6e-7 }
         } else if about.contains("USB") {
             Cable { ohms: 0.15, henries: 6e-7 }
         } else {
