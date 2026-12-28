@@ -116,7 +116,7 @@ impl Collection {
                             } else if let Some(other) = names.get(&key) {
                                 out.look(format!("Falkonda has {other} already. Is this one better?"));
                             }
-                            pads(&doc, &footprints, known, &mut out);
+                            pads(&doc, &symbol, &footprints, known, &mut out);
                             shorts(&doc, &symbol, &touching, &mut out);
                         }
                         _ => out.bad("this file belongs to no part"),
@@ -247,7 +247,7 @@ fn symbol(doc: &Doc, stem: &str, out: &mut Findings) -> Option<LibSymbol> {
 }
 
 /// Whether the pins of a symbol and the pads of its footprint go together.
-fn pads(doc: &Doc, own: &HashMap<String, Doc>, known: &Libraries, out: &mut Findings) {
+fn pads(doc: &Doc, symbol: &LibSymbol, own: &HashMap<String, Doc>, known: &Libraries, out: &mut Findings) {
     let Some(node) = doc.find(doc.root(), "symbol") else { return };
     let Some(id) = field(doc, node, "Footprint").filter(|f| !f.is_empty()) else {
         return out.bad("Footprint is missing");
@@ -260,8 +260,11 @@ fn pads(doc: &Doc, own: &HashMap<String, Doc>, known: &Libraries, out: &mut Find
     if !pairing.pins.is_empty() {
         out.bad(format!("{id} has no pad for the pins {}", some(&pairing.pins)));
     }
-    if !pairing.pads.is_empty() {
-        out.look(format!("no pin has the pads {} of {id}", some(&pairing.pads)));
+    // A pin that is connected to nothing inside still tells what its pad is.
+    let is_open = |n: &&String| !symbol.pins.iter().any(|p| p.number == **n && p.kind == PinKind::NoConnect);
+    let lone: Vec<String> = pairing.pads.iter().filter(is_open).cloned().collect();
+    if !lone.is_empty() {
+        out.look(format!("no pin has the pads {} of {id}", some(&lone)));
     }
 }
 

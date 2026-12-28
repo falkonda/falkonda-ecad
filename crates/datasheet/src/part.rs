@@ -459,6 +459,15 @@ fn without_words(name: &str) -> Option<&str> {
 /// name has many forms.
 fn tidy(name: &str) -> String {
     let mut name = name.trim().to_owned();
+    if name.eq_ignore_ascii_case("exposed pad") {
+        return "EP".to_owned();
+    }
+    // `DISABLE (SGM8933 ONLY)`: the drawing is for two parts.
+    if let Some((first, note)) = name.split_once(" (")
+        && note.to_uppercase().ends_with(" ONLY)")
+    {
+        name = first.to_owned();
+    }
     // A line drawn with letters.
     if let Some((line, rest)) = name.split_once(' ')
         && line.len() > 2
