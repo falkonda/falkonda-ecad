@@ -5,7 +5,7 @@ is overridden: what can't be kept is an error in the check, with the reason.
 ## State (2026-12-26)
 - **Wish** (`arrange/src/wish.rs`): the field `Placement` of a part, in the schematic or on the board, so KiCad keeps it. A spot (`left edge`, `left edge 12`, `middle`, `at 10 5`), a side (`front`, `back`) and an angle (`turned 45`), each on its own or together. Numbers are millimetres from the upper left corner of the board's box; those of `at` go to the origin of the footprint, often pin 1. On a round board that corner is not on the board.
 - **Heights** (`arrange/src/tall.rs`): for a side by the project's text variables `MAX_HEIGHT_FRONT` and `MAX_HEIGHT_BACK`, for an area by a rule area with a name such as `max 5 mm`. A part too tall for one side goes to the other one if it fits there, else it is placed as if there were no limit, and the check says so.
-- **How tall a part is** (`space/src/heights.rs`): its field `Height`, else its 3D model, else the body we make for it. The last is a guess where the shape is not known well, and the message says so. Pins of parts with through holes take 1.5 mm on the other side.
+- **How tall a part is** (`space/src/heights.rs`): its field `Height`, else its 3D model, else the body we make for it. The last is a guess where the shape is not known well, and the message says so. Pins of parts with through holes take 1.5 mm on the other side (vias in the pad under a chip are no pins, since 2026-12-28).
 - A locked part stays where it is, whatever its wish.
 - New boards are made large enough for the spots that are asked for.
 - Check: `broken(board)` in `ecad drc` (`misplaced` in JSON, counts as errors), and `About::Wishes` in `ecad_finish::doubts`.

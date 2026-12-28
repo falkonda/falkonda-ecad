@@ -292,3 +292,13 @@ b.get(\"1\") = [1,x]
     let missing = "line 1: \"a\" is not in the book\n  fix: ask with .has(key) first, or write .get(key,0) to get 0 then\n";
     assert_eq!(says("book().get(\"a\")"), missing);
 }
+
+#[test]
+fn says_how_zones_join_pads() {
+    let mut b = board();
+    let a = go(&mut b, "g=zone(rect([5,5],[45,35]),\"GND\",join=\"whole\")\ng.join\ng.join(\"holes\")\ng.join\np=part(\"R1\").pad(1)\np.join\np.join(\"whole\")\np.join").text;
+    assert!(a.contains("whole") && a.contains("holes") && a.contains("as the zone"), "{a}");
+    let text = b.doc.write(Default::default());
+    assert!(text.contains("(connect_pads thru_hole_only") && text.contains("(zone_connect 2)"));
+    assert!(go(&mut b, "zones()[0].join(\"glue\")").text.contains("use whole, bridges, none"));
+}
