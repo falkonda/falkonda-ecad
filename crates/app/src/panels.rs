@@ -512,9 +512,10 @@ impl App {
                 ("Schematic", vec![("Parts", number(parts)), ("Sheets", number(p.design.sheets.len()))])
             }
             None => {
-                let (b, unit) = (&doc.board, self.unit);
+                let so_far = self.board_so_far();
+                let (b, unit) = (so_far.map_or(&doc.board, |s| &s.board), self.unit);
                 let mut rows = Vec::new();
-                let edge = doc.edge();
+                let edge = so_far.map_or_else(|| doc.edge(), |s| s.edge);
                 if !edge.is_empty() {
                     let (w, h) = edge.size();
                     let short = |v: i64| unit.length(v as f64).replace(&format!(" {}", unit.name()), "");
@@ -523,13 +524,13 @@ impl App {
                 rows.push(("Copper layers", number(crate::layers::count(b))));
                 rows.push(("Parts", number(b.footprints.len())));
                 rows.push(("Vias", number(b.vias.len())));
-                if let Some(loose) = doc.loose.as_ref().filter(|l| l.has_nets()) {
+                if let Some(loose) = doc.loose.as_ref().filter(|l| l.has_nets() && so_far.is_none()) {
                     rows.push(("To connect", match loose.lines.len() {
                         0 => "nothing".to_owned(),
                         n => number(n),
                     }));
                 }
-                ("Board", rows)
+                (if so_far.is_some() { "Board so far" } else { "Board" }, rows)
             }
         };
         let mut rest = area;
@@ -546,6 +547,7 @@ impl App {
             None => doc.board.footprints.is_empty(),
         };
         let hint = match is_empty {
+            _ if !doc.is_schematic() && self.board_so_far().is_some() => "It is still being made.",
             true if doc.is_schematic() => "Begin with a part from the list on the left.",
             true => "The parts come from the schematic.",
             false => "Click anything to see and change it.",
