@@ -23,6 +23,11 @@
 - The banner exists for light and dark pages: the board placed, routed, from above in 3D (`shot3d` with `flat`) and in the
   colours of its warmth, each cut at the same place. The page of the organization has the same without the logo, since
   GitHub shows the logo beside it.
+- The film at the top is one run of "Place and route in one go", a picture every 2 s (`sleep 2 save`), then the board, 3D and
+  the running board (`live`), joined by `ffmpeg` as a GIF: 1200 x 750, one palette, no dithering, about 1 MB. Moving WebP leaves
+  ghosts of earlier pictures. The time in its caption is what `whole` prints. The layouts need about 2.5 minutes until
+  the last one is there.
+- `board-running.webp` is still used by the start page of the website, which has its own pictures and numbers.
 - A changed picture gets a new name. GitHub shows the old one from its cache otherwise.
 - No boards of private people, and nothing that a reader could take for a measured or certified product.
 

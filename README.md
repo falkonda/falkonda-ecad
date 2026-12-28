@@ -25,32 +25,40 @@
   <a href="#how-to-help">How to help</a>
 </p>
 
-![Falkonda places the parts of a weather station, makes the board smaller, lays its tracks, shows it in 3D and switches it on](docs/pictures/from-parts-to-board.gif)
+![From the schematic of a weather station, Falkonda places the parts, makes the board smaller, lays its tracks, shows it in 3D and switches it on](docs/pictures/schematic-to-board.gif)
 
-<p align="center"><i>A weather station with 35 parts, placed and routed by itself in 100 seconds.</i></p>
+<p align="center"><i>A weather station with 35 parts: one click, and 66 seconds later it is placed, routed and checked.</i></p>
 
 ## What it does
+
+### It draws what a chip needs
+
+![One chip was placed on an empty page. Falkonda drew the capacitors, the reset, the crystal and the power connector around it](docs/pictures/chip-to-circuit.webp)
+
+Place a chip and press <kbd>Shift</kbd> <kbd>A</kbd>: its capacitors, reset, crystal and supplies are drawn and wired.
+One more click draws the connector for the power, and another marks the pins you don't need. Here only U1 was
+placed by hand. A line at the bottom always says what is still open, why it matters, and offers to do it.
 
 ### It makes the board, and tells you why
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/pictures/four-boards.webp" alt="Several finished boards side by side to choose from"><br>
+<td width="50%" valign="top"><img src="docs/pictures/pick-a-board.webp" alt="Finished boards side by side at the same scale, with what the smallest one costs more"><br>
 <b>Placing.</b> Several finished boards to choose from, each at its true size: smallest, cheapest, coolest. In any shape, also from a drawing of your case.</td>
-<td width="50%" valign="top"><img src="docs/pictures/tracks-close.webp" alt="Tracks around a chip, laid by the autorouter"><br>
+<td width="50%" valign="top"><img src="docs/pictures/tracks-around-a-chip.webp" alt="Tracks around a chip, laid by the autorouter"><br>
 <b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses and length tuning.</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/pictures/why-this-chip.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>
+<td valign="top"><img src="docs/pictures/why-it-is-there.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>
 <b>"Why?"</b> Point at a part, a track or a via and press <kbd>?</kbd> to read why it is there and what would be better.</td>
-<td valign="top"><img src="docs/pictures/heat-map.webp" alt="The board in the colours of its warmth, with the warmest chips listed"><br>
+<td valign="top"><img src="docs/pictures/power-and-heat.webp" alt="The board in the colours of its warmth, with the warmest chips listed"><br>
 <b>Power and heat.</b> How warm each chip gets, and what happens in the first microseconds after you plug it in.</td>
 </tr>
 </table>
 
 ### It runs your board before you order it
 
-![The weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows, and sliders set what the sensors feel](docs/pictures/board-running.webp)
+![The weather station running in Falkonda: its display shows the time and the weather, a blue lamp glows, and sliders set what the sensors feel](docs/pictures/station-runs.webp)
 
 This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
 measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
@@ -58,12 +66,12 @@ ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
 ### It shows what you will hold
 
-![The finished board in 3D with all its parts](docs/pictures/board-in-3d.webp)
+![The finished board in 3D with all its parts](docs/pictures/station-in-3d.webp)
 
 Real part shapes, in any colour of solder mask. Then one click makes the files for the factory.
 
-**Everything it chose can be changed**, and what a save replaces is kept, so you can go back. Everything the
-window does is also a command. It also brings over
+**Everything it chose can be changed.** Change the schematic later, and one key brings it to the board. What a
+save replaces is kept, so you can go back. Everything the window does is also a command. Falkonda also opens
 designs from Altium, Eagle, EasyEDA, Allegro, OrCAD and PADS. [The whole list](docs/what-works.md).
 
 > [!WARNING]

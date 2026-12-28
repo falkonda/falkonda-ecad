@@ -3,7 +3,7 @@
 Falkonda makes circuit boards, from the schematic to the files for the factory. It places the parts, lays the
 tracks, checks the result, and runs the board on your screen before you order it.
 
-![The weather station running in Falkonda](pictures/board-running.webp)
+![The weather station running in Falkonda](pictures/station-runs.webp)
 
 **New here?** [Install it](guide/install.md), then make [your first board](guide/first-board.md). You need no
 experience.

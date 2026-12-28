@@ -14,7 +14,7 @@ ecad make my-board.kicad_sch
 
 ## Choose from several boards
 
-![Four finished boards at the same scale, from the coolest to the smallest, and what the smallest one costs more](../pictures/four-boards.webp)
+![Finished boards at the same scale, from the coolest to the smallest, and what the smallest one costs more](../pictures/pick-a-board.webp)
 
 **Changed the schematic afterwards?** `F8` brings it over: new parts and values, other wires. A part that you deleted
 leaves the board too. If you draw it again, it gets its old place and tracks back.
@@ -61,7 +61,7 @@ If something cannot be kept, the check says so and why.
 
 ## Why is it like this?
 
-![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-this-chip.webp)
+![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-it-is-there.webp)
 
 Point at a part, a track or a via and press `?`. Or ask with a command:
 
