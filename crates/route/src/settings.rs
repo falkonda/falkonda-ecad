@@ -2,9 +2,11 @@
 //! How the router should behave.
 
 use crate::dir::{CornerMode, Dir};
+use crate::guide::Guide;
 use crate::item::Layers;
 use ecad_board::ViaKind;
 use ecad_geom::{Nm, pt};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// What to do with things in the way.
@@ -66,6 +68,8 @@ pub struct Settings {
     pub hug_limit: f64,
     /// Do nothing better than KiCad's router. Only for comparing the two step by step.
     pub like_kicad: bool,
+    /// Where [`Router::lead_to`](crate::Router::lead_to) should go along, if a person has drawn that.
+    pub guide: Option<Arc<Guide>>,
 }
 
 impl Default for Settings {
@@ -95,6 +99,7 @@ impl Default for Settings {
             necks: true,
             hug_limit: 1.5,
             like_kicad: false,
+            guide: None,
         }
     }
 }

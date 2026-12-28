@@ -204,6 +204,10 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Track, &[EasyEda], &["Single Routing"]),
     (Command::Track, &[OrCad], &["Add Connect"]),
     (Command::Track, &[Pads], &["Add Route"]),
+    (Command::Stroke, &[], &["Sketch", "Bus routing", "Guided routing", "Route a bus"]),
+    (Command::Stroke, &[Altium], &["ActiveRoute", "Route Guide"]),
+    (Command::Stroke, &[OrCad], &["Auto-interactive Trunk Route", "Route Vision"]),
+    (Command::Stroke, &[Pads], &["Sketch Router", "Sketch Plan"]),
     (Command::Lengths, &[], &["Length tuning", "Delay", "Skew", "Meander", "Serpentine"]),
     (
         Command::Lengths,

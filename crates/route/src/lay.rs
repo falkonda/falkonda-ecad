@@ -83,6 +83,11 @@ pub trait Lay: Debug + Send {
 
     fn is_placing_via(&self) -> bool;
 
+    /// Whether it goes along what a person has drawn.
+    fn is_guided(&self) -> bool {
+        false
+    }
+
     /// Whether it is complete.
     fn is_done(&self) -> bool;
 }
