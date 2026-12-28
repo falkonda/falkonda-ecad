@@ -471,6 +471,26 @@ mod tests {
     }
 
     #[test]
+    fn a_series_resistor_belongs_to_the_pin_that_drives() {
+        let of = |here: &str, there: &str| {
+            let chip = |name: &str, net: &str, way: &str| part("Package_SO:SOIC-8", name, "chip", &[("1", -2, net, "CLK", way), ("2", 2, "GND", "GND", "power_in"), ("3", 0, "+3V3", "VCC", "power_in")]);
+            bonds(&parse(&[chip("U1", "/A", here), two("Resistor_SMD:R_0402", "R7", "33", "/B", "/A"), chip("U2", "/B", there)]))
+        };
+        assert_eq!(of("output", "input"), ["R7 Series U1.1"]);
+        assert_eq!(of("input", "tri_state"), ["R7 Series U2.1"]);
+        // One that surely drives against one that may.
+        assert_eq!(of("output", "bidirectional"), ["R7 Series U1.1"]);
+        assert_eq!(of("bidirectional", "bidirectional"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_shunt_belongs_to_the_chip_that_measures() {
+        let load = part("Package_SO:SOIC-8", "U1", "charger", &[("1", -2, "+12V", "VIN", "power_in"), ("2", 2, "GND", "GND", "power_in"), ("3", 0, "/LOW", "VIN2", "power_in")]);
+        let meter = part("Package_SO:SOIC-8", "U2", "meter", &[("1", -2, "+12V", "VIN+", "input"), ("2", 2, "GND", "GND", "power_in"), ("3", 0, "/LOW", "VIN-", "input")]);
+        assert_eq!(bonds(&parse(&[load, meter, two("Resistor_SMD:R_2512", "R1", "0.01", "+12V", "/LOW")])), ["R1 Bridge U2.1"]);
+    }
+
+    #[test]
     fn unknown_letters_with_rows_of_pins_are_connectors() {
         let kind = |lib: &str| {
             let pads = r#"(pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers "*.Cu") (net "A")) (pad "2" thru_hole circle (at 2.54 0) (size 1 1) (drill 0.5) (layers "*.Cu") (net "B"))"#;

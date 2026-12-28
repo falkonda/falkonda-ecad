@@ -150,6 +150,8 @@ fn limits(kind: BondKind) -> Option<(f64, f64)> {
         BondKind::Sensitive => (5.0, 15.0),
         BondKind::Filter => (8.0, 25.0),
         BondKind::Protection => (5.0, 20.0),
+        // On boards of professionals 2 to 5.
+        BondKind::Series => (5.5, 20.0),
         // Works from anywhere on its supply.
         BondKind::Bulk => return None,
     })
@@ -167,6 +169,7 @@ fn purpose(kind: BondKind) -> &'static str {
         BondKind::Sensitive => "the signal there is weak",
         BondKind::Filter => "it keeps noise away from there",
         BondKind::Protection => "surges come in there",
+        BondKind::Series => "it stops echoes only right at the pin that drives",
     }
 }
 
