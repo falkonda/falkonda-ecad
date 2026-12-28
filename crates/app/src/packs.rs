@@ -3,6 +3,7 @@
 
 use crate::add_parts::is_address;
 use crate::app::{App, Request};
+use crate::give::{self, Given, Giving};
 use crate::icons::Icon;
 use crate::input::Key;
 use crate::line::Line;
@@ -37,6 +38,7 @@ enum News {
     Shared(Result<Shared, String>),
     /// Some work ended without an answer. It could have been any.
     Lost,
+    Given(Given),
 }
 
 struct Row {
@@ -55,6 +57,10 @@ enum Field {
     Address,
     Name,
     By,
+    /// Who makes the part that is given to everyone, its data sheet and what it is.
+    Maker,
+    Sheet,
+    What,
 }
 
 impl Field {
@@ -63,6 +69,9 @@ impl Field {
             Field::Address => "pack address",
             Field::Name => "pack name",
             Field::By => "pack by",
+            Field::Maker => "part maker",
+            Field::Sheet => "part sheet",
+            Field::What => "part is",
         }
     }
 }
@@ -87,6 +96,7 @@ pub(crate) struct Packs {
     address: String,
     typing: Option<(Field, Line)>,
     sharing: Option<Sharing>,
+    giving: Option<Giving>,
     news: Receiver<News>,
     send: Sender<News>,
     /// How high its contents were.
@@ -99,6 +109,9 @@ enum Pressed {
     Load(usize),
     Out(usize, bool),
     Share,
+    Give,
+    /// To write the zip and open the form.
+    Form,
     Pack,
     Save,
     Back,
@@ -156,6 +169,14 @@ impl Packs {
 
     /// The text of a field, where it is kept.
     fn kept(&mut self, field: Field) -> Option<&mut String> {
+        if let Some(giving) = &mut self.giving {
+            return match field {
+                Field::Maker => Some(&mut giving.gift.maker),
+                Field::Sheet => Some(&mut giving.gift.sheet),
+                Field::What => Some(&mut giving.gift.description),
+                _ => None,
+            };
+        }
         match (field, &mut self.sharing) {
             (Field::Address, _) => Some(&mut self.address),
             (Field::Name, Some(s)) => Some(&mut s.name),
@@ -189,13 +210,15 @@ impl Packs {
             let field = self.typing.as_ref().map(|t| t.0);
             match (key, field) {
                 (Key::Escape, Some(_)) => self.typing = None,
-                (Key::Escape, None) if self.sharing.is_some() => pressed = Some(Pressed::Back),
+                (Key::Escape, None) if self.sharing.is_some() || self.giving.is_some() => pressed = Some(Pressed::Back),
                 (Key::Escape | Key::Enter, None) => close = true,
                 (Key::Enter, Some(Field::Address)) => {
                     self.settle();
                     pressed = Some(Pressed::Fetch);
                 }
                 (Key::Tab, Some(Field::Name)) => self.begin(Field::By),
+                (Key::Tab, Some(Field::Maker)) => self.begin(Field::Sheet),
+                (Key::Tab, Some(Field::Sheet)) => self.begin(Field::What),
                 (Key::Enter | Key::Tab, Some(_)) => self.settle(),
                 (key, Some(_)) => {
                     let mods = ui.input.mods;
@@ -245,6 +268,10 @@ impl Packs {
         if has_own {
             if ui.side_button("share parts", line.cut_right(118.0), "Share them…") {
                 *pressed = Some(Pressed::Share);
+            }
+            line.cut_right(GAP);
+            if ui.side_button("give a part", line.cut_right(150.0), "Give to everyone…") {
+                *pressed = Some(Pressed::Give);
             }
             line.cut_right(GAP);
         }
@@ -325,6 +352,42 @@ impl Packs {
         let h = ui.paragraph(rest, words, LINE, small);
         rest.cut_top(h);
         rest.y - at.y
+    }
+
+    /// A part for everyone: which one, what has to be known about it, and what is wrong with it.
+    fn give(&mut self, ui: &mut Ui, at: Area) -> (f32, Option<String>) {
+        let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
+        let mut rest = Area { h: 1e6, ..at };
+        let is_empty = self.giving.as_ref().is_none_or(|g| g.parts.is_empty());
+        let words = match is_empty {
+            true => "You have no parts of your own yet. Make one from a data sheet, or add files. Then it can go to everyone.",
+            false => "Everybody who uses Falkonda can find your part then. A program and a person look at it first. You need a free account at GitHub.",
+        };
+        let h = ui.paragraph(rest, words, LINE, small);
+        rest.cut_top(h + 10.0);
+        if is_empty {
+            return (rest.y - at.y, None);
+        }
+        let go = self.giving.as_ref().and_then(|g| g.list(ui, &mut rest));
+        rest.cut_top(10.0);
+        for (field, name, hint) in [
+            (Field::Maker, "Maker", "Such as Texas Instruments"),
+            (Field::Sheet, "Data sheet", "Its address: https://…"),
+            (Field::What, "What it is", "Such as Step-down converter, 3 A, SOT-23-6"),
+        ] {
+            let mut line = rest.cut_top(theme::BUTTON);
+            rest.cut_top(GAP);
+            ui.text(line.cut_left(NAMES), Side::Left, name, body);
+            self.field(ui, line, field, hint);
+        }
+        rest.cut_top(4.0);
+        if let Some(giving) = &self.giving {
+            giving.findings(ui, &mut rest);
+        }
+        let words = "Give only what you drew yourself, or made with Falkonda. Files from part sites and makers may not be handed on.";
+        let h = ui.paragraph(rest, words, LINE, small);
+        rest.cut_top(h);
+        (rest.y - at.y, go)
     }
 
     /// The questions before a pack is made, and then what is in it. Gives the height.
@@ -448,6 +511,7 @@ impl App {
             address: String::new(),
             typing: None,
             sharing: None,
+            giving: None,
             news,
             send,
             tall: 300.0,
@@ -508,7 +572,8 @@ impl App {
     /// Whether this window still counts, loads or packs something.
     pub fn is_busy_with_packs(&self) -> bool {
         let is_busy = |p: &Packs| {
-            p.own.is_none() || p.is_loading() || p.sharing.as_ref().is_some_and(|s| s.is_busy)
+            let gives = p.giving.as_ref().is_some_and(Giving::is_looking);
+            gives || p.own.is_none() || p.is_loading() || p.sharing.as_ref().is_some_and(|s| s.is_busy)
         };
         self.packs.as_ref().is_some_and(is_busy)
     }
@@ -522,9 +587,22 @@ impl App {
     /// Takes what has become of the work.
     fn hear_packs(&mut self) {
         let Some(packs) = &mut self.packs else { return };
-        let mut said = None;
+        let (mut said, mut form) = (None, None);
         for news in packs.news.try_iter() {
             match news {
+                News::Given(Given::Checked(gift, found)) => {
+                    if let Some(g) = &mut packs.giving {
+                        g.take(gift, found);
+                    }
+                }
+                News::Given(Given::Ready(result)) => {
+                    let Some(g) = &mut packs.giving else { continue };
+                    g.is_busy = false;
+                    match result {
+                        Ok(ready) => form = Some(ready),
+                        Err(why) => g.why = Some(format!("The file could not be made: {why}")),
+                    }
+                }
                 News::Counted(all) => packs.own = Some(all),
                 News::Loaded(address, result) => {
                     let row = packs.rows.iter_mut().find(|r| r.added.address == address);
@@ -541,6 +619,9 @@ impl App {
                     packs.own.get_or_insert_with(|| Err(fault()));
                     for row in packs.rows.iter_mut().filter(|r| r.is_loading) {
                         (row.is_loading, row.why) = (false, Some(fault()));
+                    }
+                    if let Some(g) = &mut packs.giving {
+                        g.lose(fault());
                     }
                     if let Some(s) = packs.sharing.as_mut().filter(|s| s.is_busy) {
                         (s.is_busy, s.why) = (false, Some(fault()));
@@ -565,6 +646,32 @@ impl App {
         if let Some(words) = said {
             self.tell(words, false);
         }
+        if let Some((zip, page)) = form {
+            self.shelves.forget();
+            self.open_form(&zip, page);
+        }
+        // What was typed is checked once it stands.
+        let store = self.own_parts();
+        let asks = self.packs.as_mut().filter(|p| p.typing.is_none()).and_then(|p| p.giving.as_mut());
+        if let (Some(gift), Some(store)) = (asks.and_then(Giving::asks), store) {
+            self.in_background(move || News::Given(give::check(&store, gift)));
+        }
+    }
+
+    /// Opens the page to give an own part to everyone.
+    pub(crate) fn open_giving(&mut self) {
+        self.open_packs();
+        self.press_in_packs(Pressed::Give);
+    }
+
+    /// Whether the part that is chosen can go to everyone, and what was found.
+    pub fn can_give(&self) -> Option<bool> {
+        Some(self.packs.as_ref()?.giving.as_ref()?.is_good())
+    }
+
+    /// What was found about the part to give.
+    pub fn wrong_with_gift(&self) -> Vec<String> {
+        self.packs.as_ref().and_then(|p| p.giving.as_ref()).map(Giving::wrong).unwrap_or_default()
     }
 
     pub(crate) fn show_packs(&mut self, window: Area) {
@@ -581,6 +688,7 @@ impl App {
         self.ui.panel(area);
         let mut rest = area.inset(24.0, 18.0);
         let title = match &packs.sharing {
+            None if packs.giving.is_some() => "Give a part to everyone",
             None => "Your parts",
             Some(s) if s.made.is_some() => "Your pack is ready",
             Some(_) => "Share your parts",
@@ -593,11 +701,16 @@ impl App {
         let mut foot = rest.cut_top(30.0);
         // In line with the buttons above.
         foot.cut_right(8.0);
-        let mut now = 0.0;
+        let (mut now, mut chosen) = (0.0, None);
         self.ui.scrolled("packs", place, |ui, at| {
             let at = Area { w: at.w - 8.0, ..at };
             now = match packs.sharing.is_some() {
                 true => packs.share(ui, at),
+                false if packs.giving.is_some() => {
+                    let (h, go) = packs.give(ui, at);
+                    chosen = go;
+                    h
+                }
                 false => packs.list(ui, at, &mut pressed),
             };
             now
@@ -606,7 +719,27 @@ impl App {
             packs.tall = now;
             self.ui.moving = true;
         }
+        if let (Some(part), Some(store)) = (chosen, self.own_parts()) {
+            packs.typing = None;
+            if let Some(g) = &mut packs.giving {
+                (g.gift, g.why) = (ecad_collection::Gift::of(&store, &part), None);
+            }
+        }
         match &packs.sharing {
+            None if packs.giving.is_some() => {
+                let button = foot.cut_right(170.0);
+                let giving = packs.giving.as_ref();
+                if giving.is_some_and(|g| g.is_busy) {
+                    self.ui.text(button, Side::Right, "Packing…", text(theme::BODY, theme::QUIET));
+                } else if giving.is_some_and(Giving::is_good) && packs.typing.is_none() {
+                    if self.ui.main_button("Give it", button) {
+                        pressed = Some(Pressed::Form);
+                    }
+                }
+                if self.ui.side_button("back to packs", foot.cut_left(80.0), "Back") {
+                    pressed = Some(Pressed::Back);
+                }
+            }
             None => close |= self.ui.main_button("Done", foot.cut_right(80.0)),
             Some(s) => {
                 let is_made = s.made.is_some();
@@ -674,6 +807,17 @@ impl App {
                 });
                 packs.begin(Field::Name);
             }
+            Pressed::Give => {
+                packs.typing = None;
+                packs.giving = store.map(|s| Giving::new(&s));
+            }
+            Pressed::Form => {
+                let (Some(g), Some(store)) = (&mut packs.giving, store) else { return };
+                (g.is_busy, g.why) = (true, None);
+                let gift = g.gift.clone();
+                let folder = self.downloads.clone().or_else(ecad_parts::sheet::downloads);
+                self.in_background(move || News::Given(give::ready(&store, &gift, folder)));
+            }
             Pressed::Pack => {
                 let (Some(s), Some(store)) = (&mut packs.sharing, store) else { return };
                 let Some(licence) = s.licence else { return };
@@ -696,6 +840,7 @@ impl App {
             }
             Pressed::Back => {
                 packs.typing = None;
+                packs.giving = None;
                 // From what was made back to the questions, then to the list.
                 match &mut packs.sharing {
                     Some(s) if s.made.is_some() => s.made = None,
@@ -729,7 +874,11 @@ impl App {
         let Some(packs) = self.packs.take() else { return };
         let out: Vec<Row> = packs.rows.into_iter().filter(|r| r.is_out).collect();
         let Some(folder) = self.packs_folder().filter(|_| !out.is_empty()) else { return };
+        let followed = self.collection.as_ref().and_then(|c| folder.collection(c)).map(|a| a.address);
         for r in out {
+            if followed.as_ref() == Some(&r.added.address) && self.leave_collection(&folder) {
+                continue;
+            }
             if let Err(e) = folder.remove(&r.added.address) {
                 let name = &r.added.pack.about.name;
                 self.tell(format!("{name} could not be removed: {e}"), true);

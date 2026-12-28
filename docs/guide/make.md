@@ -32,6 +32,27 @@ before you order.
 
 As a command: `ecad factory board.kicad_pcb`, or `ecad factory board.kicad_pcb JLCPCB` for one of them.
 
+## Several boards on one sheet
+
+Small boards are often made as a **panel**: many of them on one sheet, which is broken apart at the end. Machines that
+put parts on need this for boards that are too small to hold.
+
+1. Click **Make** at the top, then **Several boards on one sheet**.
+2. Falkonda chooses how many boards fit well and what holds them together, shows the sheet, and says why. Change the
+   numbers with **−** and **+**. **Choose the best again** goes back.
+3. **Grooves** (V-cut) are straight lines along which the sheet breaks. They need a rectangular board with nothing close
+   to its edge. **Bridges** are small pieces with a row of holes, for any other shape.
+4. Keep **Strips for the machine that puts parts on** if a factory places the parts. They have three marks for its camera
+   and four holes to hold the sheet.
+5. Click **Make the files**. They are in the folder `fabrication-panel` beside your board, apart from those of the
+   single board. Send only one of the two.
+
+When you order, say that you bring the panel yourself, and that there is one design in it. In the lists of parts, `3-R7` is
+R7 on the third board. What is printed on the boards stays `R7`.
+
+As a command: `ecad panel board.kicad_pcb fabrication-panel`. With `--across 3 --down 2`, `--score` or `--tabs`, and
+`--no-rails` you choose yourself.
+
 ## The files
 
 They are in the folder `fabrication` beside your board:
@@ -65,7 +86,7 @@ As a command: `ecad drawing board.kicad_pcb board.pdf`.
 
 ## One file for everything
 
-Large factories often ask for **IPC-2581** or **ODB++**: one file with the copper, the holes, what each layer is made
+Large factories often ask for IPC-2581 or ODB++: one file with the copper, the holes, what each layer is made
 of, all nets and all parts, so nothing has to be put together from many files. Falkonda makes both together with the
 others, as `…-ipc2581.zip` and `…-odb.tgz`. Send one of them, or the files above, but never two kinds, so that nobody
 has to ask which one counts. If the factory takes either, choose IPC-2581, which belongs to no company.

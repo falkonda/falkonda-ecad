@@ -35,6 +35,8 @@ const VALUE: char = '\u{1f}';
 /// A piece ends with the part that makes it at least this long. Shorter ones are read faster,
 /// longer ones become smaller.
 const PIECE: usize = 1 << 22;
+/// In a collection that grows, one of so many parts ends a piece.
+const GROWING: u8 = 16;
 /// A damaged file must not fill the memory.
 const LONGEST: u64 = 1 << 28;
 
@@ -144,6 +146,12 @@ impl Head {
             && self.sums.get(number).is_none_or(|s| s[..] == Sha256::digest(bytes)[..])
     }
 
+    /// The piece that has the same bytes as piece `i` of another pack.
+    pub(crate) fn same(&self, other: &Head, i: usize) -> Option<usize> {
+        let sum = other.sums.get(i + 1)?;
+        self.sums.iter().skip(1).position(|s| s == sum)
+    }
+
     /// Whether changes in the file would be seen.
     pub(crate) fn is_checked(&self) -> bool {
         !self.sums.is_empty()
@@ -164,7 +172,7 @@ pub struct Packed {
     pub name: String,
     pub info: SymbolInfo,
     /// The piece, and from where to where it is there.
-    piece: usize,
+    pub(crate) piece: usize,
     from: usize,
     to: usize,
 }
@@ -345,6 +353,9 @@ fn read_table(text: &str, pieces: usize) -> Result<Vec<PackedLibrary>> {
 #[derive(Default)]
 pub struct Packer {
     about: About,
+    /// See [`Packer::growing`].
+    is_growing: bool,
+    is_full: bool,
     pieces: Vec<String>,
     symbols: Table,
     footprints: Table,
@@ -404,6 +415,12 @@ impl Packer {
         Packer { about, ..Packer::default() }
     }
 
+    /// For a collection that grows bit by bit: a new part changes only the piece it comes into, so
+    /// nobody has to load the others again.
+    pub fn growing(about: About) -> Packer {
+        Packer { is_growing: true, ..Packer::new(about) }
+    }
+
     /// Adds a library of symbols, given as files.
     pub fn add_symbols(
         &mut self,
@@ -424,7 +441,7 @@ impl Packer {
         self.symbols.library(name, description);
         for (symbol, text) in library.single_files() {
             let info = library.info(symbol)?;
-            let place = self.place(&text);
+            let place = self.place(symbol, &text);
             self.symbols.part(symbol, &info, place);
         }
         Ok(())
@@ -456,16 +473,18 @@ impl Packer {
             let (own, text) = footprint?;
             let info = SymbolInfo { name: own.clone(), ..skim(&text) };
             let text = without_ids(&text).map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
-            let place = self.place(&tight(&text));
+            let place = self.place(&own, &tight(&text));
             self.footprints.part(&own, &info, place);
         }
         Ok(())
     }
 
-    fn place(&mut self, text: &str) -> (usize, usize, usize) {
-        if self.pieces.last().is_none_or(|p| p.len() >= PIECE) {
+    fn place(&mut self, name: &str, text: &str) -> (usize, usize, usize) {
+        if self.is_full || self.pieces.last().is_none_or(|p| p.len() >= PIECE) {
             self.pieces.push(String::new());
         }
+        // The names say where a piece ends, and not how much came before.
+        self.is_full = self.is_growing && Sha256::digest(name.as_bytes())[0] % GROWING == 0;
         let i = self.pieces.len() - 1;
         let from = self.pieces[i].len();
         self.pieces[i].push_str(text);

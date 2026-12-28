@@ -1,4 +1,5 @@
 use crate::Outcome;
+use ecad_collection::Gift;
 use ecad_library::outside::Outside;
 use ecad_library::pack::{About, PackedLibrary};
 use ecad_library::search::{Query, Searchable};
@@ -27,13 +28,18 @@ pub fn run(what: &str, words: &[&str]) -> Outcome {
         "packages" => packages(),
         "packs" => packs(words),
         "share" => share(words),
+        "edit" => crate::draw_part::edit(words),
+        "give" => give(words),
+        "follow" => follow(words),
         "keep" => keep(words),
+        "check" => ecad_collection::command::check(words),
+        "collect" => ecad_collection::command::collect(words),
         "instead" => crate::instead::instead(words),
         "buy" => crate::buy::buy(words),
         "have" => crate::buy::have(words),
         "shops" => crate::buy::shops(words),
         _ => {
-            let all = "find, add, make, read, get, packages, packs, share, keep, instead, buy, have and shops";
+            let all = "find, add, make, edit, read, get, packages, packs, share, give, follow, check, collect, keep, instead, buy, have and shops";
             Err(format!("ecad parts can {all}, not {what}").into())
         }
     }
@@ -208,6 +214,71 @@ fn share(words: &[&str]) -> Outcome {
         shared.models,
         shared.bytes.len() as f64 / 1e6
     );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Checks an own part and packs it for the collection that everybody has.
+fn give(words: &[&str]) -> Outcome {
+    let (mut part, mut to, mut folder) = (None, None, None);
+    let (mut maker, mut sheet, mut description) = (None, None, None);
+    let mut words = words.iter();
+    while let Some(&word) = words.next() {
+        let mut next = || words.next().copied().ok_or(format!("{word} needs a value"));
+        match word {
+            "--maker" => maker = Some(next()?),
+            "--datasheet" => sheet = Some(next()?),
+            "--description" => description = Some(next()?),
+            "--to" => to = Some(next()?),
+            "--from" => folder = Some(next()?),
+            w if w.starts_with("--") => return Err(format!("unknown option {w}").into()),
+            w if part.is_none() => part = Some(w),
+            _ => return Err("one part at a time".into()),
+        }
+    }
+    let store = match folder {
+        Some(f) => Store::at(std::path::absolute(f)?),
+        None => Store::of_user().ok_or("no folder for own parts is known: use --from FOLDER")?,
+    };
+    let part = part.ok_or("say: ecad parts give NAME --maker WHO")?;
+    if !store.names().iter().any(|n| n == part) {
+        return Err(format!("{part} is not among your own parts").into());
+    }
+    let mut gift = Gift::of(&store, part);
+    let set = |text: &mut String, new: Option<&str>| {
+        if let Some(new) = new {
+            *text = new.to_owned();
+        }
+    };
+    set(&mut gift.maker, maker);
+    set(&mut gift.sheet, sheet);
+    set(&mut gift.description, description);
+    if gift.maker.trim().is_empty() {
+        return Err("say who makes it: --maker NAME".into());
+    }
+    let found = gift.check(&store, &Libraries::with(&Places { built_in: true, ..Places::default() }))?;
+    for f in &found {
+        println!("{}: {}", if f.is_bad { "wrong" } else { "look at" }, f.text);
+    }
+    if found.iter().any(|f| f.is_bad) {
+        return Err("repair this first".into());
+    }
+    let file = to.map_or_else(|| format!("{part}-for-everyone.zip"), str::to_owned);
+    std::fs::write(&file, gift.zip(&store)?)?;
+    println!("{file} is ready. Compare the pins with the data sheet, then drop the file on this page:");
+    println!("{}", gift.page());
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Looks for new parts in the collection now. The window does it by itself.
+fn follow(words: &[&str]) -> Outcome {
+    let address = match words {
+        [] => ecad_collection::ADDRESS,
+        [address] => address,
+        _ => return Err("say: ecad parts follow".into()),
+    };
+    let packs = Outside::of_user().ok_or("no folder for packs is known")?;
+    let has_new = packs.follow(address, std::time::Duration::ZERO)?;
+    println!("{}", if has_new { "there are new parts" } else { "nothing new" });
     Ok(ExitCode::SUCCESS)
 }
 

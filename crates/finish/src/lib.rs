@@ -26,7 +26,7 @@ pub use create::create;
 pub use doubts::{About, Doubt, count_open, doubts, left_out};
 pub use factories::{FACTORIES, Factory, Verdict};
 pub use facts::{Facts, Warmth};
-pub use files::{Output, files};
+pub use files::{Output, files, panel_files};
 pub use ground::add_ground;
 pub use layers::stacks;
 pub use making::extra_for_back;

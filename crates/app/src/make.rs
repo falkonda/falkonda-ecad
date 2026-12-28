@@ -439,6 +439,9 @@ impl App {
 
         rest.cut_top(20.0);
         let mut row = rest.cut_top(34.0);
+        if self.ui.side_button("many", row.cut_left(190.0), "Several on one sheet…") {
+            return self.run(Command::Many);
+        }
         if making.written {
             close |= self.ui.main_button("Done", row.cut_right(90.0)) || go;
             row.cut_right(8.0);

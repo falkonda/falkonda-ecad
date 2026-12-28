@@ -4,6 +4,7 @@ mod advice;
 mod around;
 mod block;
 mod buy;
+mod draw_part;
 mod instead;
 mod arrange;
 mod convert;
@@ -42,6 +43,7 @@ mod netlist;
 mod new;
 mod number;
 mod parts;
+mod pins;
 mod place;
 mod roles;
 mod route;
@@ -55,6 +57,7 @@ mod shift;
 mod signals;
 mod simulate;
 mod step;
+mod panel;
 mod suits;
 mod tidy;
 mod trace;
@@ -206,6 +209,15 @@ ecad: tools for KiCad boards and schematics
   ecad parts share FILE.pack --licence CC0-1.0
                                 make a pack of your own parts for others, 3D files included
       --name TEXT  --credits TEXT  --library NAME ...  --from FOLDER
+  ecad parts edit NAME          shows the pins of a symbol, and changes it. One of another library is
+                            copied into your own parts first
+      --pin 3 [--name EN] [--number 4] [--kind input] [--look inverted] [--side left]
+              [--at X Y] [--length MM] [--hidden yes]
+      --add-pin [the same]  --remove-pin 3  --swap 3 4  --arrange
+      --field Datasheet https://…  --rename NAME  --try
+  ecad parts give NAME --maker WHO   checks an own part and packs it for everyone, for falkonda/parts
+      [--datasheet ADDRESS] [--description TEXT] [--to FILE.zip]
+  ecad parts follow             looks for new parts in that collection now
   ecad parts keep SCHEMATIC     copy the parts it uses into the project, so that it opens anywhere,
                                 also in KiCad. The window does it when it saves
   ecad parts buy DESIGN         what its parts cost, who has them, and what is missing
@@ -220,6 +232,9 @@ ecad: tools for KiCad boards and schematics
       SCHEMATIC REFERENCE       for a part of a design
       --take NAME               put that one into the schematic
       --package FOOTPRINT  --all
+  ecad parts check FOLDER       looks for mistakes in a collection of parts, such as falkonda/parts
+      --card FILE...            shows these parts, to compare them with their data sheets
+  ecad parts collect FILE... --to FOLDER --maker NAME   adds parts to a collection
   ecad parts have [PART COUNT]  what you have at home, which needs not be bought
   ecad parts have used SCHEMATIC --boards NUMBER
                                 take what these boards needed out of it
@@ -306,6 +321,17 @@ ecad: tools for KiCad boards and schematics
   ecad fab BOARD FOLDER         Gerbers, drill files, part positions and test points for making a
                                 board
       --drill-origin            measure from the board's drill and place origin
+  ecad panel BOARD FOLDER       several copies on one sheet with all files for the factory. How many, and
+                                whether grooves or bridges hold them, is chosen and explained
+      --across N  --down N      how many beside and below each other
+      --score  --tabs           grooves (V-cut) to break along, or small bridges with holes
+      --no-rails                without strips at the edges for the machine that puts parts on
+  ecad pins BOARD [CHIP]        better pins for the processor, so that tracks get short and don't cross: what
+                                moves, what stays and why. The schematic lies next to the board
+      --write                   change the schematic and the board, and write pins.h and pins.py for the program
+      --code                    only write the pins as they are for the program
+      --keep 3,4  --free 7      pins that stay, and pins that may move although the schematic does not tell
+      --routed-too              also nets that have tracks already; those tracks go
   ecad roles BOARD [SCHEMATIC]  what the parts and nets are for, and what belongs together
   ecad advice BOARD             tips about signals, power and noise
   ecad names BOARD              printed names that are wrong, missing, twice or beside another part,
@@ -485,6 +511,8 @@ pub fn run() -> ExitCode {
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
+        ["panel", file, folder, options @ ..] => panel::run(file, folder, options),
+        ["pins", file, options @ ..] => pins::run(file, options),
         ["factory", file] => suits::run(file, None),
         ["factory", file, name] => suits::run(file, Some(name)),
         ["odb", file, out, options @ ..] => exchange::odb(file, out, options),
