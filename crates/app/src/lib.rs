@@ -107,6 +107,7 @@ mod matcher;
 mod matching;
 mod measure;
 mod mini;
+mod mini_file;
 mod moving;
 pub mod names;
 mod naming;
