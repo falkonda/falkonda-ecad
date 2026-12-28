@@ -43,6 +43,8 @@ ecad-space = { path = "crates/space" }
 ecad-step = { path = "crates/step" }
 ecad-drawing = { path = "crates/drawing" }
 ecad-exchange = { path = "crates/exchange" }
+ecad-panel = { path = "crates/panel" }
+ecad-pins = { path = "crates/pins" }
 ecad-render3d = { path = "crates/render3d" }
 ecad-compute = { path = "crates/compute" }
 ecad-channel = { path = "crates/channel" }

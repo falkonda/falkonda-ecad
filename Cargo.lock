@@ -1002,8 +1002,10 @@ dependencies = [
  "ecad-noise",
  "ecad-outline",
  "ecad-package",
+ "ecad-panel",
  "ecad-paper",
  "ecad-parts",
+ "ecad-pins",
  "ecad-player",
  "ecad-poly",
  "ecad-project",
@@ -1255,8 +1257,10 @@ dependencies = [
  "ecad-noise",
  "ecad-outline",
  "ecad-package",
+ "ecad-panel",
  "ecad-paper",
  "ecad-parts",
+ "ecad-pins",
  "ecad-project",
  "ecad-render",
  "ecad-renew",
@@ -1570,6 +1574,7 @@ dependencies = [
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
+ "ecad-panel",
  "ecad-paper",
  "ecad-poly",
  "ecad-project",
@@ -1859,6 +1864,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-panel"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-edit",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-sexpr",
+ "ecad-shape",
+ "serde_json",
+]
+
+[[package]]
 name = "ecad-paper"
 version = "0.1.1"
 dependencies = [
@@ -1881,6 +1899,20 @@ dependencies = [
  "ecad-sexpr",
  "flate2",
  "zip",
+]
+
+[[package]]
+name = "ecad-pins"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-edit",
+ "ecad-geom",
+ "ecad-helper",
+ "ecad-intent",
+ "ecad-roles",
+ "ecad-schematic",
+ "ecad-sexpr",
 ]
 
 [[package]]

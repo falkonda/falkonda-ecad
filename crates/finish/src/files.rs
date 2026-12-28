@@ -2,6 +2,8 @@
 
 use ecad_board::Board;
 use ecad_fab::{ExcellonOptions, GerberOptions, Job, Stamp};
+use ecad_panel::Panel;
+use ecad_sexpr::Style;
 
 /// A finished file that is not written yet.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -20,8 +22,11 @@ pub fn files(board: &Board, name: &str) -> Vec<Output> {
     let board = &board;
     let stamp = &Stamp::now();
     let job = Job { board, name, stamp };
+    // Factories look for the grooves of a panel on the layer of the edge.
+    let milled = ecad_panel::for_the_mill(board);
+    let plotted = Job { board: milled.as_ref().unwrap_or(board), ..job };
     let (plots, holes) = rayon::join(
-        || ecad_fab::gerbers(&job, &GerberOptions::to_make()),
+        || ecad_fab::gerbers(&plotted, &GerberOptions::to_make()),
         || ecad_fab::excellon(&job, &ExcellonOptions::default()),
     );
     let archive: Vec<_> = plots.into_iter().chain(holes).collect();
@@ -65,4 +70,21 @@ pub fn files(board: &Board, name: &str) -> Vec<Output> {
         }
     }
     files
+}
+
+/// The files for a sheet with several boards, and the sheet itself as a board with its settings.
+pub fn panel_files(board: &Board, panel: &Panel, name: &str) -> Vec<Output> {
+    let name = format!("{name}-panel");
+    let mut all = files(&panel.board, &name);
+    all.push(Output {
+        name: format!("{name}.kicad_pcb"),
+        about: "The panel itself, to look at or to change",
+        bytes: panel.board.doc.write(Style::Normal).into_bytes(),
+    });
+    let beside = || std::fs::read_to_string(board.path.with_extension("kicad_pro")).ok();
+    let settings = board.beside.settings.as_deref().map(str::to_owned).or_else(beside);
+    if let Some(text) = settings.and_then(|s| ecad_panel::settings(&s, panel.plan.count())) {
+        all.push(Output { name: format!("{name}.kicad_pro"), about: "Its rules", bytes: text.into_bytes() });
+    }
+    all
 }
