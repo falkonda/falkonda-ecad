@@ -116,6 +116,16 @@ impl App {
         self.hand = None;
     }
 
+    /// What the mouse does counts where it is, also if it did not move since the cross came. A part that was
+    /// taken from a list is shown on the page, but a second click is still meant for the list.
+    pub(crate) fn follow_mouse(&mut self) {
+        let Some(p) = self.mouse else { return };
+        self.drop_hand();
+        let k = self.ui.scale;
+        self.pointer = Some(p);
+        self.ui.input.pointer = Some([p[0] as f32 / k, p[1] as f32 / k]);
+    }
+
     /// Whether Enter is a click at the cross.
     pub(crate) fn hand_clicks(&self) -> bool {
         self.hand.is_some()
