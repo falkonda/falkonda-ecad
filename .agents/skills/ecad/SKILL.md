@@ -215,7 +215,7 @@ and what is missing. With `--ask` it asks shops over the internet: ask the perso
 ## A case around it
 
 `ecad step X.kicad_pcb X.step` gives the board with its parts to other CAD programs. Falkonda itself makes a case that fits,
-with openings for the plugs and a lid: `falkonda skill` tells how, if that command is there.
+with openings for the plugs and a lid: `ecad skill falkonda` tells how, if it is installed.
 
 ## Hand over
 
