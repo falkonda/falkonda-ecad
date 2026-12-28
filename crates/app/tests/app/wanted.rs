@@ -147,3 +147,110 @@ fn a_pair_may_go_apart_and_lengths_may_stay() {
     assert!(kept.contains("ROUTE_LENGTHS"), "{kept}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The board with two layers more. `outside` is what lies between the outer ones and the next, in mm.
+fn four_layers(name: &str, outside: f64) -> (Person, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("ecad-wanted-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ply = |i: u32, kind: &str, high: f64| {
+        format!("(layer \"dielectric {i}\" (type \"{kind}\") (thickness {high}))")
+    };
+    let copper = |name: &str| format!("(layer \"{name}\" (type \"copper\") (thickness 0.035))");
+    let stack = [
+        copper("F.Cu"),
+        ply(1, "prepreg", outside),
+        copper("In1.Cu"),
+        ply(2, "core", 1.6 - 0.14 - 2.0 * outside),
+        copper("In2.Cu"),
+        ply(3, "prepreg", outside),
+        copper("B.Cu"),
+    ];
+    let inner = r#"(4 "In1.Cu" power) (6 "In2.Cu" signal) (2 "B.Cu" signal)"#;
+    assert!(BOARD.contains(r#"(2 "B.Cu" signal)"#));
+    let board = BOARD.replacen(r#"(2 "B.Cu" signal)"#, inner, 1);
+    let end = board.find("(net 0").or(board.find("(footprint")).unwrap();
+    let setup = format!("(general (thickness 1.6)) (setup (stackup {})) ", stack.concat());
+    std::fs::write(dir.join("a.kicad_pcb"), format!("{}{setup}{}", &board[..end], &board[end..])).unwrap();
+    let mut p = Person::at(Document::open(&dir.join("a.kicad_pcb")).unwrap());
+    p.app.ask_for_short_vias();
+    p.app.run(Command::Wanted);
+    p.wait(0.3);
+    (p, dir)
+}
+
+fn scroll_down(p: &mut Person) {
+    p.does(Event::Pointer([200.0, 500.0]));
+    p.does(Event::Wheel(-50.0));
+    p.wait(0.6);
+}
+
+#[test]
+fn short_vias_only_where_and_as_often_as_wanted() {
+    let (mut p, dir) = four_layers("short", 0.0994);
+    scroll_down(&mut p);
+    p.clicks_button("short vias Never");
+    p.wait(0.1);
+    assert!(p.app.wishes().short_vias.never);
+    scroll_down(&mut p);
+    p.clicks_button("short vias Where they help");
+    p.wait(0.1);
+    assert_eq!(p.app.wishes(), &Wishes::default());
+    scroll_down(&mut p);
+    p.clicks_button("fewer short vias");
+    p.wait(0.1);
+    assert_eq!(p.app.wishes().short_vias.most, Some(2));
+
+    // An area that is drawn.
+    p.clicks_button("area for short vias");
+    p.wait(0.1);
+    p.drags([20.0, 5.0], [30.0, 15.0]);
+    p.wait(0.1);
+    let areas = p.app.wishes().short_vias.areas.clone();
+    assert_eq!(areas.len(), 1);
+    assert_eq!(areas[0].size(), (10_000_000, 10_000_000));
+    let kept = std::fs::read_to_string(dir.join("a.kicad_pro")).unwrap();
+    assert!(kept.contains("most 2; in 20 5 30 15"), "{kept}");
+    // Nothing went onto the board, and the tool is away.
+    assert!(!p.doc().is_unsaved());
+    scroll_down(&mut p);
+    p.clicks_button("no short vias here 0");
+    p.wait(0.1);
+    assert!(p.app.wishes().short_vias.areas.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_board_with_thick_sheets_can_be_built_for_a_laser() {
+    let (mut p, dir) = four_layers("thick", 0.2104);
+    assert!(ecad_stackup::short_vias(&p.doc().board).is_empty());
+    scroll_down(&mut p);
+    p.clicks_button("thin sheets");
+    p.wait(0.1);
+    assert_eq!(ecad_stackup::short_vias(&p.doc().board).len(), 3);
+    p.app.run(Command::Undo);
+    assert!(ecad_stackup::short_vias(&p.doc().board).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_track_goes_to_the_next_layer_for_tracks() {
+    let (mut p, dir) = four_layers("by-hand", 0.0994);
+    p.app.run(Command::Wanted);
+    p.app.run(Command::Track);
+    p.clicks_button("To the next layer");
+    p.clicks(15.0, 10.0);
+    p.waits_for_the_router();
+    p.points(18.0, 14.0);
+    p.presses(Key::Letter('v'));
+    p.waits_for_the_router();
+    p.clicks(18.0, 14.0);
+    p.waits_for_the_router();
+    p.points(22.0, 14.0);
+    p.presses(Key::Escape);
+    p.waits_for_the_router();
+    let vias: Vec<_> = p.doc().board.vias.iter().map(|v| (v.kind, v.top, v.bottom)).collect();
+    // The plane in between is no layer for tracks.
+    let inner = ecad_board::Layer::inner(2).unwrap();
+    assert_eq!(vias, [(ecad_board::ViaKind::Blind, ecad_board::Layer::F_CU, inner)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

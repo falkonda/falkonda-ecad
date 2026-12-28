@@ -377,6 +377,12 @@ impl Aide {
     }
 }
 
+/// Whatever an AI asks to see, a mistake while it is drawn must not end the window.
+fn drawn(draw: impl FnOnce() -> Answer) -> Answer {
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(draw));
+    done.unwrap_or_else(|_| Err("Falkonda could not draw this\n  fix: ask for the whole design, without x, y and width".to_owned()))
+}
+
 impl App {
     pub(crate) fn shows_aide(&self) -> bool {
         self.aide.open && !self.is_at_start() && self.doc.is_some() && !self.is_comparing()
@@ -698,11 +704,11 @@ impl App {
         match &doc.pages {
             Some(pages) => {
                 let design = pages.design.clone();
-                self.compute.pool.spawn(move || reply.send(picture_of_sheet(&design, &arguments)));
+                self.compute.pool.spawn(move || reply.send(drawn(|| picture_of_sheet(&design, &arguments))));
             }
             None => {
                 let board = doc.board.clone();
-                self.compute.pool.spawn(move || reply.send(picture_of_board(&board, &arguments)));
+                self.compute.pool.spawn(move || reply.send(drawn(|| picture_of_board(&board, &arguments))));
             }
         }
     }

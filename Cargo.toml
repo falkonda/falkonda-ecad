@@ -32,11 +32,15 @@ ecad-fill = { path = "crates/fill" }
 ecad-finish = { path = "crates/finish" }
 ecad-shape = { path = "crates/shape" }
 ecad-shops = { path = "crates/shops" }
+ecad-instead = { path = "crates/instead" }
 ecad-casing = { path = "crates/casing" }
 ecad-earlier = { path = "crates/earlier" }
 ecad-solid = { path = "crates/solid" }
 ecad-models = { path = "crates/models" }
 ecad-space = { path = "crates/space" }
+ecad-step = { path = "crates/step" }
+ecad-drawing = { path = "crates/drawing" }
+ecad-exchange = { path = "crates/exchange" }
 ecad-render3d = { path = "crates/render3d" }
 ecad-compute = { path = "crates/compute" }
 ecad-channel = { path = "crates/channel" }

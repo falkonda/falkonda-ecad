@@ -3,15 +3,32 @@
 use ecad_app::app::App;
 use ecad_app::document::Document;
 use ecad_app::input::{Button, Event, Key, Mods};
-use std::sync::Arc;
+use std::io::Write;
+use std::sync::{Arc, Once};
 
 pub struct Person {
     pub app: App,
     pub now: f64,
 }
 
+/// A mistake in background work ends the whole test program at once, and what it said is lost with
+/// it. So it is written past the harness, too.
+fn tells_what_ends_it() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let usual = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |what| {
+            if std::thread::current().name().is_some_and(|n| n.starts_with("work ")) {
+                let _ = writeln!(std::io::stderr(), "\nin the background: {what}");
+            }
+            usual(what);
+        }));
+    });
+}
+
 impl Person {
     pub fn at(doc: Document) -> Person {
+        tells_what_ends_it();
         let mut app = App::new([1200, 800], 1.0, Arc::new(|| {}));
         app.show(doc, false);
         let mut p = Person { app, now: 0.0 };

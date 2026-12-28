@@ -329,6 +329,12 @@ fn it_works_on_schematics_and_draws_what_it_sees() {
     assert_eq!(values(&p), ["1k"; 3]);
     let (is_good, said) = ai.asks(&mut p, "picture", json!({"on": "schematic"}));
     assert_eq!((is_good, &*said), (true, "image/png"));
+    // Whatever is asked for, the window stays.
+    for width in [0.0, -5.0, 1e-9, 1e300] {
+        for x in [0.0, -1e300, 1e12] {
+            ai.asks(&mut p, "picture", json!({"on": "schematic", "x": x, "y": x, "width": width}));
+        }
+    }
     let (is_good, said) = ai.asks(&mut p, "save", json!({}));
     assert!(is_good && said == "saved", "{said}");
     assert!(std::fs::read_to_string(dir.join("power.kicad_sch")).unwrap().contains("\"1k\""));

@@ -9,13 +9,15 @@ mod fields;
 mod needs;
 mod offer;
 mod order;
+mod pressing;
 mod room;
 mod write;
 
 pub use builds::{Build, Ply};
 pub use fields::{Field, fields};
 pub use needs::{Need, Needs};
-pub use offer::{Choice, MOST, Offer, offer, offer_for, usual};
+pub use offer::{Choice, MOST, Offer, offer, for_lasers, offer_for, usual};
 pub use order::{Goal, Purpose, best, cost, planned, purposes};
+pub use pressing::{Holes, Pressing, ShortVia, short_vias};
 pub use room::Room;
 pub use write::{stackup, with_layers};
