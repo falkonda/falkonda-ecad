@@ -11,7 +11,7 @@ use crate::line::Line;
 use crate::plot::{seconds, volts};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
-use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Story, amps, three};
+use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Story, Strain, amps, three};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, pt};
 use ecad_project::Picture;
@@ -29,6 +29,8 @@ const STEP: f32 = 19.0;
 const GAP: f32 = 7.0;
 /// Rows of each list, as long as nobody asks for more.
 const FEW: usize = 6;
+/// From this share of its limit on, a part is in the list.
+const HALF: f64 = 0.5;
 /// Lines of a note that is not picked.
 const SHORT: usize = 2;
 /// What is shown around a part that is gone to, in nanometres.
@@ -70,6 +72,8 @@ impl Default for Conditions {
 enum List {
     Notes,
     Hot,
+    Strains,
+    Choices,
     Rails,
     Guessed,
 }
@@ -587,6 +591,8 @@ impl Power {
             }
             self.rest(ui, at, &mut y, List::Hot, hot.len());
 
+            self.strains(ui, at, &mut y, doc, report, &mut goal);
+
             head(ui, at, &mut y, "Power comes from", None);
             self.places.clear();
             for f in report.fed.iter().filter(|f| has_net(f.net)) {
@@ -821,6 +827,68 @@ impl Power {
                 *y += 4.0;
                 hum::show(ui, area, y, (&report.noise, hum), Some(during), note.part, name);
             }
+        }
+    }
+
+    /// What parts have to bear, and which voltage to buy where the drawing tells none.
+    fn strains(
+        &mut self,
+        ui: &mut Ui,
+        at: Area,
+        y: &mut f32,
+        doc: &Document,
+        report: &Report,
+        goal: &mut Option<Goal>,
+    ) {
+        let is_there = |part: u32| (part as usize) < doc.board.footprints.len();
+        // Those that use less than half of what they bear need no look.
+        let near: Vec<&Strain> =
+            report.strains.iter().filter(|s| is_there(s.part) && s.share() >= HALF).collect();
+        let (body, small) = (text(theme::BODY, theme::TEXT), text(theme::SMALL, theme::QUIET));
+        if !report.strains.is_empty() {
+            head(ui, at, y, "Closest to what they are made for", Some(near.len()));
+        }
+        if near.is_empty() && !report.strains.is_empty() {
+            let place = Area::new(at.x + 14.0, *y, at.w - 28.0, 1e4);
+            let words = format!("None of the {} limits that are known is used by more than half.", report.strains.len());
+            *y += ui.paragraph(place, &words, STEP, small) + GAP;
+        }
+        for (i, s) in near[..self.shown(List::Strains, near.len())].iter().enumerate() {
+            let (mut inner, clicked) = row(ui, at, y, theme::ROW, ("strain", i));
+            if clicked {
+                *goal = Some(Goal::Part(s.part));
+            }
+            let share = match s.share() {
+                share if share.is_finite() => format!("{:.0} %", 100.0 * share),
+                _ => String::new(),
+            };
+            let color = if s.share() > 1.0 { theme::ERROR } else { theme::TEXT };
+            ui.text(inner.cut_right(54.0), Side::Right, &share, text(theme::BODY, color));
+            let name = doc.board.footprints[s.part as usize].reference();
+            ui.text(inner.cut_left(50.0), Side::Left, name, body);
+            inner.cut_right(4.0);
+            ui.text(inner, Side::Left, &format!("{} {}", s.shown(), s.about()), small);
+        }
+        self.rest(ui, at, y, List::Strains, near.len());
+
+        if report.choices.is_empty() {
+            return;
+        }
+        head(ui, at, y, "Buy capacitors for this voltage or more", None);
+        let is_whole = self.whole.contains(&List::Choices);
+        for c in &report.choices {
+            let parts: Vec<&str> =
+                c.parts.iter().filter(|p| is_there(**p)).map(|p| doc.board.footprints[*p as usize].reference()).collect();
+            let shown = if is_whole { parts.len() } else { parts.len().min(12) };
+            let more = if shown < parts.len() { format!(" and {} more", parts.len() - shown) } else { String::new() };
+            let top = *y;
+            ui.text(Area::new(at.x + 14.0, top, 50.0, STEP), Side::Left, &format!("{} V", three(c.volts)), body);
+            let place = Area::new(at.x + 64.0, top, at.w - 78.0, 1e4);
+            *y += ui.paragraph(place, &(parts[..shown].join(", ") + &more), STEP, small);
+            if shown < parts.len() && ui.sense(id(("choice", c.volts.to_bits())), Area { h: *y - top, ..place }).clicked {
+                self.whole.push(List::Choices);
+            }
+            *y += GAP;
         }
     }
 

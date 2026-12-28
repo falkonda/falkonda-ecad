@@ -550,11 +550,13 @@ impl Builder<'_> {
             };
             v.pads(part).find(|&r| has_name(r)).or_else(|| v.pads(part).find(|&r| is_usual(r)))
         };
+        // What the library knows of it by its name.
+        let made = v.made(part).map(|m| m.0).unwrap_or_default();
         let mut found = 0;
         let mut says = "";
         for n in ["", "1", "2"] {
             if let (Some(d), Some(g), Some(s)) = (one("D", n), one("G", n), one("S", n)) {
-                let is_p = has(about, &P_FIELD);
+                let is_p = made.is_p.unwrap_or_else(|| has(about, &P_FIELD));
                 let is_small = has(about, &["2N700", "BSS138", "BS170", "BSS84", "BSS123"]);
                 let is_large = has(about, &["IRF", "TO-220", "TO-247", "IRLZ", "STP"]);
                 let (starts, ohms) = match (is_small, is_large) {
@@ -564,6 +566,7 @@ impl Builder<'_> {
                     _ if has(about, &["SOIC-8", "SO-8", "SOP-8"]) => (1.8, 0.015),
                     _ => (1.2, 0.04),
                 };
+                let ohms = made.ohms.unwrap_or(ohms);
                 let does = Does::Field { is_n: !is_p, starts, ohms };
                 self.add(part, does, [d, g, s].map(End::Pad));
                 says = if is_p {
@@ -573,7 +576,7 @@ impl Builder<'_> {
                 };
                 found += 1;
             } else if let (Some(c), Some(b), Some(e)) = (one("C", n), one("B", n), one("E", n)) {
-                let is_npn = !has(about, &PNP);
+                let is_npn = !made.is_p.unwrap_or_else(|| has(about, &PNP));
                 self.add(part, Does::Bipolar { is_npn }, [c, b, e].map(End::Pad));
                 says = if is_npn { "a common NPN transistor" } else { "a common PNP transistor" };
                 found += 1;

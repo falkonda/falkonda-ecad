@@ -1,4 +1,4 @@
-use ecad_bench::{Bench, Grade, Hum, Mostly, Quiet, Reached, Runs, Settings, State, Switched, Way, Work, amps, three};
+use ecad_bench::{Bench, By, Choice, Grade, Hum, Mostly, Quiet, Reached, Runs, Settings, State, Switched, Way, Work, amps, three};
 use ecad_board::{Board, Layer, NetId};
 use ecad_heat::Body;
 use ecad_intent::Intent;
@@ -326,6 +326,38 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
             "  The board itself gets up to {celsius:.0} °C, at {}, {} on {}, from {} in all.",
             mm(at.x), mm(at.y), layer.name(), watts(warmth.watts)
         );
+    }
+    let states = runs.states();
+    let strains = bench.strains(&states);
+    // From half on it is worth a look.
+    let shown = strains.iter().filter(|s| options.all || s.share() >= 0.5).take(if options.all { usize::MAX } else { 8 });
+    let rows: Vec<Vec<String>> = shown.map(|s| {
+        let by = match s.by {
+            By::Drawing => "as drawn",
+            By::Library => "by its name",
+            By::Usual => "usual for its kind",
+        };
+        let share = if s.share().is_finite() { format!("{:.0} %", 100.0 * s.share()) } else { String::new() };
+        vec![part(s.part), s.shown(), s.about().to_owned(), share, by.to_owned()]
+    }).collect();
+    if !strains.is_empty() {
+        println!("\nClosest to what they are made for, of {} that are known", strains.len());
+        table(&rows);
+        if rows.is_empty() {
+            println!("  None gets more than half of it.");
+        }
+    }
+    let choices = bench.choices(&states);
+    if !choices.is_empty() {
+        println!("\nCapacitors that don't say their voltage should be made for");
+        let names = |c: &Choice| {
+            let mut names: Vec<&str> = c.parts.iter().map(|&p| roles.parts[p as usize].reference.as_str()).collect();
+            let more = names.len().saturating_sub(if options.all { usize::MAX } else { 12 });
+            names.truncate(names.len() - more);
+            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+            vec![format!("{} V", three(c.volts)), names.join(", ") + &more]
+        };
+        table(&choices.iter().map(names).collect::<Vec<_>>());
     }
     if let Some(file) = options.picture {
         let picture = warmth.picture(&body, around, 1800);
