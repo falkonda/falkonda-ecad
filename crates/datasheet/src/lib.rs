@@ -20,6 +20,7 @@ pub mod pins;
 pub mod sgmicro;
 pub mod sold;
 mod power;
+pub mod st;
 pub mod standard;
 pub mod table;
 pub mod ti;

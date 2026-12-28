@@ -271,7 +271,9 @@ fn columns(t: &Table) -> Option<Columns> {
             if has_port && !is_package(&heads[c]) && body.clone().any(is_ball) {
                 return false;
             }
-            good >= body.len().min(2)
+            // The part in the smallest package may have no pin on this page.
+            let is_one = crate::outline::family(&heads[c]).is_some() && heads[c].len() < 40;
+            (good >= body.len().min(2) || is_one)
                 && good * 10 >= all * 8
                 && ![&NAME[..], &ABOUT, &PORT].iter().any(|w| has(&heads[c], w))
         })
@@ -303,7 +305,16 @@ fn columns(t: &Table) -> Option<Columns> {
         return Some(Columns { numbers, names, uses, kind: None, about: None, head });
     }
     let kind = find(&KIND);
-    let about = find(&ABOUT);
+    // `Pin name (function after reset)` is the name.
+    let is_name = |c: &usize| has(&heads[*c], &NAME);
+    let is_use = |c: &usize| {
+        has(&heads[*c], &["ALTERNATE", "ADDITIONAL", "REMAP"])
+            && has(&heads[*c], &["FUNCTION", "FUNCTIONS"])
+    };
+    let about = (0..wide)
+        .filter(others)
+        .find(|c| has(&heads[*c], &ABOUT) && (!is_name(c) || wide < 5) && !is_use(c));
+    let uses: Vec<usize> = (0..wide).filter(others).filter(is_use).collect();
     let name = find(&NAME).or_else(|| {
         (0..wide).filter(others).filter(|c| Some(*c) != kind && Some(*c) != about).find(|&c| {
             let all: Vec<usize> = body.clone().map(|r| text(r, c).len()).collect();
@@ -316,7 +327,7 @@ fn columns(t: &Table) -> Option<Columns> {
         return None;
     }
     let numbers = numeric.iter().map(|&c| (c, label(c))).collect();
-    Some(Columns { numbers, names: vec![name], uses: Vec::new(), kind, about, head })
+    Some(Columns { numbers, names: vec![name], uses, kind, about, head })
 }
 
 /// Pairs of numbers and names in one row of a table.

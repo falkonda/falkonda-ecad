@@ -113,16 +113,32 @@ fn clean(name: &str) -> String {
 
 /// `PC1 (ADC1/PCINT9)` and `(PCINT6/XTAL1) PB6` with the port first, and what else it does after it.
 fn ported(name: &str) -> Option<String> {
+    let is_port = |t: &str| {
+        (3..5).contains(&t.len())
+            && t.starts_with('P')
+            && t.as_bytes()[1].is_ascii_uppercase()
+            && t[2..].bytes().all(|b| b.is_ascii_digit())
+    };
+    // `PC14-OSC32_IN(OSC32_IN)(1)`, broken anywhere.
+    if let Some((port, rest)) = name.split_once('-')
+        && is_port(port.trim())
+    {
+        let rest = rest.split('(').next().unwrap_or_default().replace(' ', "");
+        return Some(format!("{}/{rest}", port.trim()));
+    }
+    // `PC13(6)`
+    if let Some((port, note)) = name.split_once('(')
+        && is_port(port.trim())
+        && note.trim_end_matches(')').bytes().all(|b| b.is_ascii_digit())
+    {
+        return Some(port.trim().to_owned());
+    }
     let (port, uses) = match name.strip_prefix('(') {
         Some(rest) => rest.rsplit_once(')').map(|(uses, port)| (port, uses))?,
         None => name.strip_suffix(')')?.split_once('(')?,
     };
     let port = port.trim();
-    let is_port = (3..5).contains(&port.len())
-        && port.starts_with('P')
-        && port[2..].bytes().all(|b| b.is_ascii_digit())
-        && port.as_bytes()[1].is_ascii_uppercase();
-    (is_port && !uses.contains(['(', ')'])).then(|| format!("{port}/{}", uses.replace(' ', "")))
+    (is_port(port) && !uses.contains(['(', ')'])).then(|| format!("{port}/{}", uses.replace(' ', "")))
 }
 
 /// The names in `P010/VREFH0`, but not those in `R/~{W}` or `KI/O6`.

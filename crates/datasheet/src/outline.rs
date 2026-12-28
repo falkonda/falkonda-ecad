@@ -150,8 +150,21 @@ fn is_two(name: &str) -> bool {
     })
 }
 
+/// `D1(2)(5)` and `D1 (option1)` without the notes.
+fn unnoted(name: &str) -> String {
+    match name.split_once('(') {
+        Some((letter, _)) if (1..4).contains(&letter.trim().len()) => letter.trim().to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
 /// The sizes by their letters, if this is a table of sizes.
 pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
+    some_letters(t).filter(|l| l.len() >= 4)
+}
+
+/// The same, also of the end of a table that began on the page before.
+pub(crate) fn some_letters(t: &Table) -> Option<BTreeMap<String, Size>> {
     let mut cells: Vec<Vec<String>> =
         t.rows.iter().map(|r| r.iter().map(|c| text_of(c)).collect()).collect();
     // A letter and its first value can stand in one cell: `SYMBOL MIN` above `A1 0.10`.
@@ -190,7 +203,7 @@ pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
     let mut out = BTreeMap::new();
     for r in head + 1..t.rows.len() {
         // Microchip puts words before the letter: `Overall Height`, `A`.
-        let mut names = (0..first).map(|c| text(r, c)).filter(|t| !t.is_empty());
+        let mut names = (0..first).map(|c| unnoted(&text(r, c))).filter(|t| !t.is_empty());
         let Some(name) = names.find(|t| t.len() < 5 || is_two(t)) else { continue };
         // All limits can stand in one wide cell: `5.90 6.00 6.10`.
         let wide = text(r, block[0].0);
@@ -219,7 +232,7 @@ pub(crate) fn letters(t: &Table) -> Option<BTreeMap<String, Size>> {
             }
         }
     }
-    (out.len() >= 4).then_some(out)
+    (!out.is_empty()).then_some(out)
 }
 
 /// Names of families, longer ones first, and words that mean them.
@@ -567,6 +580,12 @@ pub fn meaning(
 
 /// The packages on these pages.
 pub fn read(pages: &[Page]) -> Vec<Outline> {
+    if crate::st::is_mine(pages) {
+        let all = crate::st::read(pages);
+        if !all.is_empty() {
+            return all;
+        }
+    }
     let mut out: Vec<Outline> = crate::ecad::read(pages);
     let made_for_us: Vec<(u32, usize)> = out.iter().map(|o| (o.pins, o.page)).collect();
     for (i, page) in pages.iter().enumerate() {

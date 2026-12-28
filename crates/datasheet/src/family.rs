@@ -135,24 +135,27 @@ pub fn products(pages: &[Page]) -> Vec<String> {
     out
 }
 
-/// How many pins a processor of ST has, by the letter after its number: `C` of `STM32F103C8`.
-pub fn pins_by_name(product: &str) -> Option<usize> {
+/// How many pins a processor of ST has, by the letter after its number: `C` of `STM32F103C8`. Some
+/// letters have a few more as balls.
+pub fn pins_by_name(product: &str) -> Option<&'static [usize]> {
     let rest = product.strip_prefix("STM32")?;
     let letter = rest.chars().nth(4)?;
     Some(match letter {
-        'F' => 20,
-        'G' => 28,
-        'K' => 32,
-        'T' => 36,
-        'C' => 48,
-        'R' => 64,
-        'M' => 80,
-        'V' => 100,
-        'Q' => 132,
-        'Z' => 144,
-        'I' => 176,
-        'B' => 208,
-        'N' => 216,
+        'F' => &[20],
+        'G' => &[28],
+        'K' => &[32],
+        'T' => &[36],
+        'C' => &[48, 49],
+        'R' => &[64],
+        'M' => &[80, 81],
+        'V' => &[100],
+        'Q' => &[132],
+        'Z' => &[144],
+        'A' => &[169],
+        'I' => &[176, 201],
+        'B' => &[208],
+        'N' => &[216],
+        'X' => &[240, 265],
         _ => return None,
     })
 }
@@ -224,7 +227,7 @@ mod tests {
 
     #[test]
     fn the_letter_tells_the_pins() {
-        assert_eq!(pins_by_name("STM32F103C8"), Some(48));
-        assert_eq!(pins_by_name("STM32G431KB"), Some(32));
+        assert_eq!(pins_by_name("STM32F103C8"), Some(&[48, 49][..]));
+        assert_eq!(pins_by_name("STM32G431KB"), Some(&[32][..]));
     }
 }

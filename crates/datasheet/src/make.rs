@@ -708,7 +708,9 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
         if is_processor {
             mine = family::meant(&part.title, &names).into_iter().cloned().collect();
             let count = part.pins.iter().filter(|(p, _)| p.number != "EP").count();
-            let by_name = |n: &&String| family::pins_by_name(n) == Some(count);
+            let by_name = |n: &&String| family::pins_by_name(n).is_some_and(|all| all.contains(&count));
+            let is_other =
+                |n: &String| family::pins_by_name(n).is_some_and(|all| !all.contains(&count));
             // The heading above the drawing.
             if mine.is_empty()
                 && let Some(page) = on
@@ -721,6 +723,7 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
             if mine.is_empty() {
                 mine = names.iter().filter(by_name).cloned().collect();
             }
+            mine.retain(|n| !is_other(n));
         }
         let is_named = !mine.is_empty();
         // Tables of a processor's uses look like tables of pins.
