@@ -103,6 +103,8 @@ pub mod live;
 pub mod looking;
 mod loose;
 pub mod make;
+mod many;
+mod pins;
 mod make_part;
 pub mod manual;
 mod matcher;

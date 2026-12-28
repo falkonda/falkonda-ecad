@@ -44,6 +44,9 @@ room on the other layers and make a board dearer.
   board only has `told_of`.
 - Trap: a project that KiCad made says "core" for the outer sheets if nobody chose a stack. Then no laser gets through, and none are used.
 
+## Checked
+The drill files of a board with a via from layer 1 to 2 are the same as those of KiCad 11.0.0-rc1, line by line (2026-12-28).
+
 ## Next
 - `LAYS_SHORT_VIAS` in `wishes.rs` is on. The questions of the window belong into the guide.
 - The result beside the same board with normal vias, one click apart.
