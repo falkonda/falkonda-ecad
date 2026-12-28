@@ -417,6 +417,15 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
             // Those around them make way too.
             moved = labels::labels_beside(now, &near(MAKE_WAY), &rooms);
         }
+        if moved.iter().any(|l| l.hide) {
+            // Then all of them, as one name after the other may have to move a little.
+            let all = (0..2).flat_map(|side| free_names(side).map(|n| n.0)).collect();
+            let whole = labels::labels_beside(now, &all, &rooms);
+            let lost = |of: &[labels::Label]| of.iter().filter(|l| l.hide).count();
+            if lost(&whole) < lost(&moved) {
+                moved = whole;
+            }
+        }
         // The name of a part says more than a word that only helps.
         let hidden: Vec<Pt> = moved.iter().filter(|l| l.hide).map(|l| l.from).collect();
         let far = |n: &NodeId| {
