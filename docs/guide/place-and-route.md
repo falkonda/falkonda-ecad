@@ -16,6 +16,9 @@ ecad make my-board.kicad_sch
 
 ![Four finished boards at the same scale, from the coolest to the smallest, and what the smallest one costs more](../pictures/four-boards.webp)
 
+**Changed the schematic afterwards?** `F8` brings it over: new parts and values, other wires. A part that you deleted
+leaves the board too. If you draw it again, it gets its old place and tracks back.
+
 **Smaller, cheaper or cooler boards** (`Alt F8`) makes several and shows them at the same scale. Beside each stands
 what it gains and what it costs. You say what may be given up for a smaller one, such as parts that are easy to
 solder by hand. As a command: `ecad layouts my-board.kicad_sch`.

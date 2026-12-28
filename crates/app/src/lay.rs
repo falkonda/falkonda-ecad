@@ -78,8 +78,24 @@ struct Own {
     vias: usize,
     doubts: Option<Vec<Doubt>>,
     review: Option<Review>,
+    /// Its parts that stand beside it, such as new ones from the schematic.
+    beside: Vec<String>,
     /// It is the one on the screen.
     is_on: bool,
+}
+
+/// The parts that stand beside the board, with nothing of them on it.
+fn beside(board: &Board) -> Vec<String> {
+    let outline = ecad_shape::closed::board_area(board, 10_000);
+    if !outline.is_good {
+        return Vec::new();
+    }
+    let is_beside = |f: &&ecad_board::Footprint| {
+        !f.pads.is_empty() && !f.pads.iter().any(|p| outline.area.contains(p.position))
+    };
+    let mut names: Vec<_> = board.footprints.iter().filter(is_beside).map(|f| f.reference().to_owned()).collect();
+    names.sort_by(|a, b| ecad_schematic::natural_order(a, b));
+    names
 }
 
 impl Own {
@@ -92,6 +108,7 @@ impl Own {
             vias: board.vias.len(),
             doubts: None,
             review: None,
+            beside: beside(board),
             is_on: true,
         })
     }
@@ -801,7 +818,8 @@ impl App {
                 if all.is_empty() || routing.is_stopped() {
                     return;
                 }
-                let is_whole = |l: &Layout| l.routed.as_ref().is_some_and(|r| r.open == 0);
+                let is_whole = |l: &Layout| l.routed.as_ref().is_some_and(|r| r.open == 0)
+                    && l.proposal.no_room.is_empty();
                 let mut fits = false;
                 let mut better = |all: Vec<Layout>| {
                     fits |= all.iter().any(is_whole);
@@ -852,14 +870,20 @@ impl App {
         }
         let Some(running) = &self.layouts.running else {
             let version = doc.versions.now();
+            let mut is_back = false;
             if let Some(c) = self.layouts.choice.as_mut().filter(|c| c.version != version) {
                 match &mut c.own {
                     // An undo leads back to the board as it was, and the others are still there.
                     Some(own) if !own.is_on && c.version == version + 1 => {
                         (own.is_on, c.is_picked, c.version) = (true, true, version);
+                        is_back = true;
                     }
                     _ => self.layouts.choice = None,
                 }
+            }
+            if is_back {
+                // It may lie elsewhere, and be larger.
+                self.run(Command::Fit);
             }
             self.look_at_doubts();
             return self.look_at_trial();
@@ -903,7 +927,8 @@ impl App {
                     then_routes: origin.routed || self.layouts.then_routes,
                     origin,
                 };
-                if choice.is_own() {
+                // One that lacks parts is nothing to stay with.
+                if choice.own.as_ref().is_some_and(|o| o.is_on && o.beside.is_empty()) {
                     self.layouts.choice = Some(choice);
                     return;
                 }
@@ -954,9 +979,15 @@ impl App {
             }
         };
         let Some(mut choice) = self.layouts.choice.take() else { return };
-        let is_kept = choice.all[choice.chosen].has_new_edge != has_new_edge;
+        let now = &choice.all[choice.chosen];
+        let lacks_room = !now.proposal.no_room.is_empty() || now.routed.as_ref().is_some_and(|r| r.open > 0);
+        // On another edge there is room for all.
+        let is_way_out = has_new_edge && !now.has_new_edge && lacks_room && !choice.is_picked && !choice.is_own();
+        let is_kept = now.has_new_edge != has_new_edge && !is_way_out;
         let same = choice.renew(all, has_new_edge);
-        choice.chosen = same.filter(|_| choice.is_picked || is_kept).unwrap_or(0);
+        let way_out = is_way_out.then(|| choice.all.iter().position(|l| l.has_new_edge)).flatten();
+        let stays = same.filter(|_| choice.is_picked || is_kept);
+        choice.chosen = way_out.or(stays).unwrap_or(0);
         // The tracks wait for the best layout.
         let routes = choice.trial.is_none() && std::mem::take(&mut choice.then_routes);
         let routes = routes && !choice.with_tracks && !choice.is_own();
@@ -1228,7 +1259,7 @@ impl App {
         let (mut pick, mut go, mut keep) = (None, None, false);
         let place = Area { x: area.x, w: area.w, ..rest };
         let doc = self.doc.as_ref();
-        let own_review = choice.own.as_ref().and_then(|o| o.review.as_ref());
+        let own_review = choice.own.as_ref().filter(|o| o.beside.is_empty()).and_then(|o| o.review.as_ref());
         let strengths = choice.strengths();
         self.ui.scrolled("layouts", place, |ui, at| {
             let mut y = at.y;
@@ -1241,13 +1272,22 @@ impl App {
                 keep = clicked;
                 let line = inner.cut_top(20.0);
                 ui.text(line, Side::Left, "Yours", name);
-                points(ui, line, own.review.as_ref());
+                points(ui, line, own_review);
                 let [w, h] = own.size;
                 let size = format!("{w:.0} × {h:.0} mm");
                 ui.text(inner.cut_top(STEP), Side::Left, &size, quiet);
                 let words = format!("{:.0} mm, {}", own.length, count(own.vias, "via", "vias"));
                 ui.text(inner.cut_top(STEP), Side::Left, &words, quiet);
-                verdict(ui, inner, &own.doubts);
+                match &own.beside[..] {
+                    [] => verdict(ui, inner, &own.doubts),
+                    all => {
+                        let words = match all {
+                            [one] => format!("{one} is not on it"),
+                            _ => format!("{} parts are not on it", all.len()),
+                        };
+                        ui.text(inner.cut_top(STEP), Side::Left, &words, warning);
+                    }
+                }
             }
             let has_both = choice.all.iter().any(|l| l.has_new_edge);
             let mut said = None;
