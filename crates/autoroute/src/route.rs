@@ -738,11 +738,16 @@ impl<'a> Router<'a> {
         /// Where so few nets push each other out of the same place for so many ways, there is only room for some of
         /// them, whatever the others do.
         const CORE: (usize, usize) = (6, 30);
+        /// If more are missing, others that had to go wait for so long that it never gets better on the way.
+        const MANY: usize = 12;
         let lacking = |r: &Self| r.missing() + 3 * links.iter().map(|&n| r.missing_of(n)).sum::<u32>();
         let is_repeated = self.effort.is_repeated.load(Relaxed);
         self.is_stuck = false;
         self.round = 1;
         self.effort.usual.fetch_max(self.looked - self.in_rescues, Relaxed);
+        if lacking(self) as usize > MANY {
+            self.make_room_singly(nets, &lacking);
+        }
         let mut next = first;
         for (i, price) in PRICES.into_iter().enumerate().skip(first) {
             let before = lacking(self);
@@ -811,6 +816,56 @@ impl<'a> Router<'a> {
         }
         self.costs.conflict = f32::INFINITY;
         next
+    }
+
+    /// Makes room for one net after the other, and takes back what did not help.
+    fn make_room_singly(&mut self, nets: &[u32], lacking: &impl Fn(&Self) -> u32) {
+        const PRICES: [f32; 2] = [20.0, 60.0];
+        /// So many nets may look for another way, and so many may wait for one.
+        const STEPS: usize = 25;
+        const WAITING: usize = 6;
+        let (old, all) = (self.routes.clone(), lacking(self));
+        self.margin = 40;
+        for price in PRICES {
+            let open: Vec<u32> = nets.iter().copied().filter(|&n| self.is_open(n)).collect();
+            for net in open {
+                let before = lacking(self);
+                let mut changed: HashMap<u32, NetRoute> = HashMap::new();
+                let mut queue = VecDeque::from([net]);
+                for _ in 0..STEPS {
+                    let Some(net) = queue.pop_front().filter(|_| !self.watch.is_stopped()) else { break };
+                    changed.entry(net).or_insert_with(|| self.routes[net as usize].clone());
+                    self.costs.conflict = price;
+                    self.route(&[(net, self.routes[net as usize].wires.clone())]);
+                    for other in nets.iter().copied().filter(|&n| n != net).chain([net]) {
+                        if self.fights(other).iter().any(|&b| b > 0) {
+                            changed.entry(other).or_insert_with(|| self.routes[other as usize].clone());
+                            self.clear_fights(other);
+                            if !queue.contains(&other) {
+                                queue.push_back(other);
+                            }
+                        }
+                    }
+                    if queue.is_empty() || queue.len() > WAITING {
+                        break;
+                    }
+                }
+                if lacking(self) >= before {
+                    for (net, route) in changed {
+                        let new = std::mem::replace(&mut self.routes[net as usize], route);
+                        self.maps.count(&new.spans, false);
+                        self.maps.count(&self.routes[net as usize].spans, true);
+                    }
+                }
+            }
+            self.costs.conflict = f32::INFINITY;
+            self.mend(nets);
+            self.say(|| format!("made room one by one: {all} missing to {}", lacking(self)));
+        }
+        if lacking(self) >= all {
+            self.restore(old);
+        }
+        self.maps.set_history(&self.bias);
     }
 
     /// Whether more rescues are not worth the time. Counts points that were looked at, since the

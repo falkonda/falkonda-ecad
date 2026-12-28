@@ -53,6 +53,8 @@ pub struct Pair {
     pub is_fast: bool,
     /// The width and gap to take on each layer where the lines above find no room.
     pub narrow: Vec<(f64, f64)>,
+    /// Whether its lines find their ways alone, because there is none where both have room.
+    pub is_apart: bool,
 }
 
 impl Pair {
@@ -162,7 +164,7 @@ pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Lay
         let is_fast = net.ohms.is_some() || net.bus.is_fast();
         // What KiCad gives to all classes is not anyone's choice.
         let is_chosen = (class.get(Size::PairWidth), class.get(Size::PairGap)) != (Some(200_000), Some(250_000));
-        let mut pair = Pair { nets: [p.0, n.0], width: Vec::new(), gap: Vec::new(), clearance: 0.0, pad_clearance: 0.0, is_fast, narrow: Vec::new() };
+        let mut pair = Pair { nets: [p.0, n.0], width: Vec::new(), gap: Vec::new(), clearance: 0.0, pad_clearance: 0.0, is_fast, narrow: Vec::new(), is_apart: false };
         let pads: Vec<Item<'_>> = Item::all(board).filter(|i| matches!(i, Item::Pad(..)) && (i.net() == Some(p) || i.net() == Some(n))).collect();
         for (l, &layer) in layers.iter().enumerate() {
             let track = |net: NetId| Track {
@@ -255,7 +257,7 @@ impl Task {
         let mut classes: HashMap<(usize, Vec<u64>, u64), usize> = HashMap::new();
         let mut plans: Vec<(usize, u32, Vec<Station>)> = Vec::new();
         for (i, pair) in self.pairs.clone().iter().enumerate() {
-            let stations = self.stations(pair);
+            let stations = if pair.is_apart { Vec::new() } else { self.stations(pair) };
             if stations.len() < 2 {
                 continue;
             }
