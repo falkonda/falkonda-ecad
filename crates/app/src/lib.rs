@@ -129,6 +129,7 @@ mod repair;
 pub mod rescue;
 mod rooms;
 mod routing;
+mod ruled;
 pub mod scripts;
 pub mod search;
 pub mod settings;

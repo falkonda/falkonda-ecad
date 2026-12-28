@@ -34,7 +34,9 @@ fn a_change_holds_at_once_and_can_be_undone_even_after_saving() {
     let theirs = json!({ "board": { "design_settings": { "defaults": { "x": 1 } } }, "mine": true,
         "net_settings": { "classes": [{ "name": "Default", "track_width": 0.3, "pcb_color": "red" }], "meta": { "version": 5 } } });
     std::fs::write(dir.join("a.kicad_pro"), theirs.to_string()).unwrap();
-    let read = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("a.kicad_pro")).unwrap()).unwrap();
+    let read = || {
+        serde_json::from_slice::<Value>(&std::fs::read(dir.join("a.kicad_pro")).unwrap()).unwrap()
+    };
 
     let mut sizes = Sizes::of(&board).unwrap();
     assert_eq!(sizes.get(ALL_NETS, Size::Track), 0.3);
@@ -53,10 +55,14 @@ fn a_change_holds_at_once_and_can_be_undone_even_after_saving() {
     keep(&mut board, &path).unwrap();
     let now = read();
     assert_eq!(now["mine"], true);
+    assert_eq!(now["text_variables"]["ROUTE_OLD_SIZES"], "0.3", "the router has to know what was usual");
     assert_eq!(now["board"]["design_settings"]["defaults"]["x"], 1);
     assert_eq!(now["board"]["design_settings"]["rules"]["min_copper_edge_clearance"], 0.3);
     assert_eq!(now["net_settings"]["classes"][0]["pcb_color"], "red");
-    assert_eq!(now["net_settings"]["netclass_patterns"][0], json!({ "netclass": "Power", "pattern": "+5V" }));
+    assert_eq!(
+        now["net_settings"]["netclass_patterns"][0],
+        json!({ "netclass": "Power", "pattern": "+5V" })
+    );
     assert_eq!(width_of(&board, "+5V"), 800_000);
 
     assert_eq!(board.undo().as_deref(), Some("Change the rules"));
@@ -92,13 +98,20 @@ fn factories_say_what_they_cannot_make_and_what_costs_more() {
     let [jlc, pcbway, osh, aisler] = FACTORIES;
     let mut sizes = Sizes::of(&board).unwrap();
     for f in FACTORIES {
-        let is_wider = matches!(f.judge(&sizes, 2), Verdict::Limits(w) if w.contains("hole to hole"));
-        assert_eq!(is_wider, ["PCBWay", "AISLER"].contains(&f.name), "{}", f.name);
-        assert!(is_wider || f.judge(&sizes, 2) == Verdict::Fine, "{}", f.name);
+        let is_right = match f.judge(&sizes, 2) {
+            Verdict::Fine => ["JLCPCB", "OSH Park"].contains(&f.name),
+            Verdict::Limits(w) => f.name == "PCBWay" && w.contains("hole to hole"),
+            // Its simple service asks for wider rings.
+            Verdict::Dearer(w) => f.name == "AISLER" && w.contains("rings"),
+            _ => false,
+        };
+        assert!(is_right, "{}", f.name);
     }
     sizes.set(ALL_NETS, Size::Track, Some(0.13)).unwrap();
     assert_eq!(jlc.judge(&sizes, 2), Verdict::Fine);
-    assert!(matches!(osh.judge(&sizes, 2), Verdict::No(w) if w.contains("tracks 0.1524 mm, not 0.13")));
+    assert!(
+        matches!(osh.judge(&sizes, 2), Verdict::No(w) if w.contains("tracks 0.1524 mm, not 0.13"))
+    );
     assert_eq!(osh.judge(&sizes, 4), Verdict::Fine);
     assert!(matches!(aisler.judge(&sizes, 2), Verdict::Dearer(_)));
     assert_eq!(osh.judge(&sizes, 10), Verdict::Unknown);
@@ -124,7 +137,11 @@ fn classes_and_their_nets() {
     assert_eq!(sizes.free_name(), "Class 1");
     sizes.add_class("One").unwrap();
     sizes.add_class("Two").unwrap();
-    assert!(sizes.add_class("Two").is_err() && sizes.add_class("a,b").is_err() && sizes.add_class("Default").is_err());
+    assert!(
+        sizes.add_class("Two").is_err()
+            && sizes.add_class("a,b").is_err()
+            && sizes.add_class("Default").is_err()
+    );
     sizes.set("One", Size::Track, Some(0.4)).unwrap();
     sizes.set("Two", Size::Track, Some(0.7)).unwrap();
     sizes.add_nets("One", &["+5V".to_owned()]).unwrap();

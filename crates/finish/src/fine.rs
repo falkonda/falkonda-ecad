@@ -151,6 +151,9 @@ pub fn keep_sizes(board: &Board, path: &Path) -> io::Result<()> {
         if from.is_object() {
             copy(&mut new["board"]["design_settings"]["rules"], from, &crate::sizes::limit_keys());
         }
+        if ours["text_variables"].get(crate::sizes::OLD_SIZES).is_some() || new["text_variables"].is_object() {
+            copy(&mut new["text_variables"], &ours["text_variables"], &[crate::sizes::OLD_SIZES]);
+        }
     }
     let is_default = |c: &&Value| c["name"] == "Default";
     let classes = ours["net_settings"]["classes"].as_array();

@@ -13,6 +13,9 @@ use ecad_stackup::fields;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+/// The text variable that the autorouter reads, `ecad_autoroute::wishes::OLD_SIZES`.
+pub(crate) const OLD_SIZES: &str = "ROUTE_OLD_SIZES";
+
 /// The class that all nets are in.
 pub const ALL_NETS: &str = "Default";
 
@@ -45,8 +48,16 @@ pub enum Limit {
 }
 
 impl Size {
-    pub const ALL: [Size; 8] =
-        [Size::Track, Size::Gap, Size::Via, Size::Hole, Size::PairTrack, Size::PairGap, Size::LaserVia, Size::LaserHole];
+    pub const ALL: [Size; 8] = [
+        Size::Track,
+        Size::Gap,
+        Size::Via,
+        Size::Hole,
+        Size::PairTrack,
+        Size::PairGap,
+        Size::LaserVia,
+        Size::LaserHole,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -244,7 +255,43 @@ impl Sizes {
 
     /// Lets the board go by them, as one change that can be undone.
     pub fn put(&self, board: &mut Board, label: &str) {
-        board.set_beside(label, self.json.to_string());
+        let mut new = self.clone();
+        if let Ok(old) = Sizes::of(board) {
+            new.remember(&old);
+        }
+        board.set_beside(label, new.json.to_string());
+    }
+
+    /// Writes down the sizes that nets had until now. Otherwise the autorouter takes tracks from before a
+    /// change for some that a person made wider by hand, and lays them as wide again.
+    fn remember(&mut self, old: &Sizes) {
+        /// Those from long ago tell nothing any more.
+        const MOST_KEPT: usize = 16;
+        let now = self.classes();
+        let all = [(ALL_NETS.to_owned(), Vec::new())];
+        let all = all.into_iter().chain(old.classes().into_iter().map(|c| (c.name, c.nets)));
+        let text = self.json["text_variables"][OLD_SIZES].as_str().unwrap_or_default();
+        let mut kept: Vec<String> =
+            text.split(',').map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect();
+        let count = kept.len();
+        for (name, nets) in all {
+            let same = name == ALL_NETS || now.iter().any(|c| c.name == name && c.nets == nets);
+            let size = |of: &Sizes, s: Size| short(of.get(&name, s));
+            let track = |of: &Sizes| size(of, Size::Track).to_string();
+            let via = |of: &Sizes| format!("{}/{}", size(of, Size::Via), size(of, Size::Hole));
+            for (before, today) in [(track(old), track(self)), (via(old), via(self))] {
+                if (!same || before != today) && !kept.contains(&before) {
+                    kept.push(before);
+                }
+            }
+        }
+        if kept.len() > count {
+            if !self.json["text_variables"].is_object() {
+                self.json["text_variables"] = json!({});
+            }
+            let kept = &kept[kept.len().saturating_sub(MOST_KEPT)..];
+            self.json["text_variables"][OLD_SIZES] = kept.join(", ").into();
+        }
     }
 
     fn class_json(&self, name: &str) -> Option<&Value> {
@@ -253,7 +300,8 @@ impl Sizes {
 
     fn class_mut(&mut self, name: &str) -> Result<&mut Value, String> {
         let all = self.json["net_settings"]["classes"].as_array_mut();
-        all.and_then(|a| a.iter_mut().find(|c| c["name"] == name)).ok_or(format!("There is no net class {name}"))
+        all.and_then(|a| a.iter_mut().find(|c| c["name"] == name))
+            .ok_or(format!("There is no net class {name}"))
     }
 
     /// What a class itself says.
@@ -273,30 +321,46 @@ impl Sizes {
     /// The net classes besides that of all nets, the most important first.
     pub fn classes(&self) -> Vec<NetClass> {
         let all = self.json["net_settings"]["classes"].as_array().into_iter().flatten();
-        let mut all: Vec<&Value> = all.filter(|c| c["name"] != ALL_NETS && c["name"].is_string()).collect();
+        let mut all: Vec<&Value> =
+            all.filter(|c| c["name"] != ALL_NETS && c["name"].is_string()).collect();
         all.sort_by_key(|c| c["priority"].as_i64().unwrap_or(i64::MAX));
         let nets = |name: &str| {
-            let all = self.json["net_settings"]["netclass_patterns"].as_array().into_iter().flatten();
+            let all =
+                self.json["net_settings"]["netclass_patterns"].as_array().into_iter().flatten();
             let own = all.filter(|p| p["netclass"] == name);
             own.filter_map(|p| p["pattern"].as_str().map(str::to_owned)).collect()
         };
         let read = |c: &Value| {
             let name = c["name"].as_str().unwrap_or_default().to_owned();
             let is_made = ecad_classes::is_ours(&name) || ecad_isolation::is_ours(&name);
-            NetClass { sizes: Size::ALL.map(|s| c[s.key()].as_f64()), nets: nets(&name), is_made, name }
+            NetClass {
+                sizes: Size::ALL.map(|s| c[s.key()].as_f64()),
+                nets: nets(&name),
+                is_made,
+                name,
+            }
         };
         all.into_iter().map(read).collect()
     }
 
     /// Changes a size of a class. Nothing means the same as for all nets, or the usual one there. Says what else
     /// changed with it.
-    pub fn set(&mut self, class: &str, size: Size, value: Option<f64>) -> Result<Option<String>, String> {
+    pub fn set(
+        &mut self,
+        class: &str,
+        size: Size,
+        value: Option<f64>,
+    ) -> Result<Option<String>, String> {
         let value = match value {
             None if class == ALL_NETS => Some(size.usual()),
             v => v,
         };
         if let Some(v) = value {
-            in_range(size.name(), v, if matches!(size, Size::Gap | Size::PairGap) { 0.0 } else { LEAST })?;
+            in_range(
+                size.name(),
+                v,
+                if matches!(size, Size::Gap | Size::PairGap) { 0.0 } else { LEAST },
+            )?;
         }
         let mut new = self.clone();
         let entry = new.class_mut(class)?;
@@ -306,14 +370,22 @@ impl Sizes {
             _ => {}
         }
         // A class can take one of the two from all nets, so each has to fit in all classes.
-        let names: Vec<String> = [ALL_NETS.to_owned()].into_iter().chain(new.classes().into_iter().map(|c| c.name)).collect();
+        let names: Vec<String> = [ALL_NETS.to_owned()]
+            .into_iter()
+            .chain(new.classes().into_iter().map(|c| c.name))
+            .collect();
         for name in &names {
             for (via, hole) in [(Size::Via, Size::Hole), (Size::LaserVia, Size::LaserHole)] {
                 let (v, h) = (new.get(name, via), new.get(name, hole));
                 let is_new = (v, h) != (self.get(name, via), self.get(name, hole));
                 if is_new && v <= h {
-                    let whose = if name == ALL_NETS { String::new() } else { format!(" in {name}") };
-                    return Err(format!("A via of {} has no copper around a hole of {}{whose}. Make the via wider or the hole smaller", mm(v), mm(h)));
+                    let whose =
+                        if name == ALL_NETS { String::new() } else { format!(" in {name}") };
+                    return Err(format!(
+                        "A via of {} has no copper around a hole of {}{whose}. Make the via wider or the hole smaller",
+                        mm(v),
+                        mm(h)
+                    ));
                 }
             }
         }
@@ -354,7 +426,14 @@ impl Sizes {
         let names: Vec<String> = self.classes().into_iter().map(|c| c.name).collect();
         for name in [ALL_NETS.to_owned()].into_iter().chain(names) {
             let (via, drill) = (self.get(&name, Size::Via), self.get(&name, Size::Hole).max(hole));
-            let least = [(Size::Track, track), (Size::PairTrack, track), (Size::Gap, gap), (Size::PairGap, gap), (Size::Hole, hole), (Size::Via, via.max(drill + 2.0 * ring))];
+            let least = [
+                (Size::Track, track),
+                (Size::PairTrack, track),
+                (Size::Gap, gap),
+                (Size::PairGap, gap),
+                (Size::Hole, hole),
+                (Size::Via, via.max(drill + 2.0 * ring)),
+            ];
             for (size, least) in least {
                 let is_small = self.get(&name, size) < least - 1e-4;
                 if is_small && let Ok(class) = self.class_mut(&name) {
@@ -372,7 +451,8 @@ impl Sizes {
             let all = names.iter().flat_map(|n| sizes.iter().map(|s| self.get(n, *s)));
             all.fold(f64::INFINITY, f64::min)
         };
-        let vias: Vec<(f64, f64)> = names.iter().map(|n| (self.get(n, Size::Via), self.get(n, Size::Hole))).collect();
+        let vias: Vec<(f64, f64)> =
+            names.iter().map(|n| (self.get(n, Size::Via), self.get(n, Size::Hole))).collect();
         Used {
             track: least(&[Size::Track, Size::PairTrack]).max(self.limit(Limit::Track)),
             gap: least(&[Size::Gap, Size::PairGap]).max(self.limit(Limit::Gap)),
@@ -445,7 +525,8 @@ impl Sizes {
     /// Puts nets into a class, by their names or with `*`. They leave the classes where they were by name.
     pub fn add_nets(&mut self, class: &str, nets: &[String]) -> Result<(), String> {
         self.class_mut(class)?;
-        self.patterns().retain(|p| !p["pattern"].as_str().is_some_and(|p| nets.iter().any(|n| n == p)));
+        self.patterns()
+            .retain(|p| !p["pattern"].as_str().is_some_and(|p| nets.iter().any(|n| n == p)));
         if class != ALL_NETS {
             self.patterns().extend(nets.iter().map(|n| json!({ "netclass": class, "pattern": n })));
         }
@@ -492,25 +573,41 @@ pub fn why(sizes: &Sizes, class: &str, size: Size) -> String {
         Size::Track => {
             let amps = amps(value);
             let digits = if amps < 10.0 { 1 } else { 0 };
-            format!("Carries about {amps:.digits$} A. Wider for more current, thinner for less room.")
+            format!(
+                "Carries about {amps:.digits$} A. Wider for more current, thinner for less room."
+            )
         }
-        Size::Gap if is_usual => "Every factory can make this. Smaller helps on tight boards.".to_owned(),
+        Size::Gap if is_usual => {
+            "Every factory can make this. Smaller helps on tight boards.".to_owned()
+        }
         Size::Gap => "Smaller helps on tight boards, larger is easier to make.".to_owned(),
         Size::Via => {
             let ring = (value - sizes.get(class, Size::Hole)) / 2.0;
-            format!("Leaves a ring of {} around the hole. Where room is tight, the router may take smaller ones, as far as the limits below allow.", mm(ring))
+            format!(
+                "Leaves a ring of {} around the hole. In tight places the router may go down to the limits.",
+                mm(ring)
+            )
         }
-        Size::Hole => "Under 0.2 mm most factories want more money.".to_owned(),
+        Size::Hole => "Under 0.2 mm some factories want more money.".to_owned(),
         Size::PairTrack | Size::PairGap => {
-            let is_free = [Size::PairTrack, Size::PairGap].iter().all(|s| (sizes.get(class, *s) - s.usual()).abs() < 1e-6);
+            let is_free = [Size::PairTrack, Size::PairGap]
+                .iter()
+                .all(|s| (sizes.get(class, *s) - s.usual()).abs() < 1e-6);
             match (is_free, size) {
-                (true, Size::PairTrack) => "Left like this, the router works out what USB and others need.".to_owned(),
+                (true, Size::PairTrack) => {
+                    "Left like this, the router works out what USB and others need.".to_owned()
+                }
                 (true, _) => "The same: worked out from the layers of the board.".to_owned(),
-                (false, Size::PairTrack) => "Set by hand, so the router takes just this.".to_owned(),
+                (false, Size::PairTrack) => {
+                    "Set by hand, so the router takes just this.".to_owned()
+                }
                 (false, _) => "Measured between the two tracks of a pair.".to_owned(),
             }
         }
-        Size::LaserVia => "Goes only from one layer to the next. Costs more, and the router doesn't use them yet.".to_owned(),
+        Size::LaserVia => {
+            "Goes only from one layer to the next. Costs more, and the router doesn't use them yet."
+                .to_owned()
+        }
         Size::LaserHole => "0.1 mm is what most lasers drill.".to_owned(),
     }
 }
@@ -523,7 +620,7 @@ pub fn why_limit(of: Limit) -> &'static str {
         Limit::Gap => "No gap gets smaller than this. 0 leaves it to the classes.",
         Limit::Via | Limit::Hole => "Anything smaller is a mistake in the check.",
         Limit::Ring => "Drills are never quite in the middle, so some copper has to be left.",
-        Limit::BetweenHoles => "The drill breaks if holes are closer.",
+        Limit::BetweenHoles => "A drill can break if holes are closer.",
         Limit::HoleToCopper => "For copper of other nets, on all layers.",
         Limit::LaserVia | Limit::LaserHole => "For vias that go only from one layer to the next.",
     }
@@ -540,10 +637,16 @@ pub fn too_large(board: &Board, roles: &Roles, sizes: &Sizes) -> Vec<String> {
         let (pitch, pad) = (f64::from(chip.pitch) / 1e6, f64::from(chip.pad) / 1e6);
         if !fits(pitch, pad, (track, via, hole), gap) {
             let words = match STEPS.into_iter().find(|s| fits(pitch, pad, *s, s.0)) {
-                Some((t, v, h)) => format!(" It would take tracks and gaps of {t} mm, and vias of {v} mm with holes of {h} mm."),
+                Some((t, v, h)) => format!(
+                    " It would take tracks and gaps of {t} mm, and vias of {v} mm with holes of {h} mm."
+                ),
                 None => " Its inner pins need vias in their pads.".to_owned(),
             };
-            out.push(format!("Too large for the pins of {}, which are {} apart.{words}", chip.reference, mm(pitch)));
+            out.push(format!(
+                "Too large for the pins of {}, which are {} apart.{words}",
+                chip.reference,
+                mm(pitch)
+            ));
         }
     }
     if let Some((name, apart)) = closest_pads(board, gap) {
@@ -565,16 +668,24 @@ fn closest_pads(board: &Board, gap: f64) -> Option<(String, f64)> {
         }
         let copper = |l: LayerSet| l & LayerSet::ALL_COPPER;
         let pads: Vec<_> = f.pads.iter().filter(|p| !copper(p.layers).is_empty()).collect();
-        let shapes: Vec<Shape> = pads.iter().map(|p| Shape::Group(pad_copper(p, p.stack.on(f.side), ERROR))).collect();
+        let shapes: Vec<Shape> =
+            pads.iter().map(|p| Shape::Group(pad_copper(p, p.stack.on(f.side), ERROR))).collect();
         let bounds: Vec<Rect> = shapes.iter().map(|s| s.bounds().grown(gap)).collect();
         for a in 0..pads.len() {
             for b in a + 1..pads.len() {
-                let is_same = pads[a].number == pads[b].number || pads[a].net == pads[b].net && pads[a].net != NetId::NONE;
-                if is_same || (copper(pads[a].layers) & copper(pads[b].layers)).is_empty() || !bounds[a].touches(&shapes[b].bounds()) {
+                let is_same = pads[a].number == pads[b].number
+                    || pads[a].net == pads[b].net && pads[a].net != NetId::NONE;
+                if is_same
+                    || (copper(pads[a].layers) & copper(pads[b].layers)).is_empty()
+                    || !bounds[a].touches(&shapes[b].bounds())
+                {
                     continue;
                 }
-                let hit = shapes[a].hit(&shapes[b], gap).filter(|h| h.distance > 0 && h.distance < gap - 1_000);
-                if let Some(hit) = hit.filter(|h| closest.as_ref().is_none_or(|c| h.distance < c.1)) {
+                let hit = shapes[a]
+                    .hit(&shapes[b], gap)
+                    .filter(|h| h.distance > 0 && h.distance < gap - 1_000);
+                if let Some(hit) = hit.filter(|h| closest.as_ref().is_none_or(|c| h.distance < c.1))
+                {
                     closest = Some((f.reference().to_owned(), hit.distance));
                 }
             }

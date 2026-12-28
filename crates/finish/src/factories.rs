@@ -57,16 +57,35 @@ pub enum Verdict {
 const READ: &str = "2026-12-27";
 
 pub const FACTORIES: [Factory; 4] = [
-    Factory { name: "JLCPCB", page: "jlcpcb.com/capabilities/Capabilities", read: READ, can: jlcpcb },
+    Factory {
+        name: "JLCPCB",
+        page: "jlcpcb.com/capabilities/Capabilities",
+        read: READ,
+        can: jlcpcb,
+    },
     Factory { name: "PCBWay", page: "www.pcbway.com/capabilities.html", read: READ, can: pcbway },
     Factory { name: "OSH Park", page: "docs.oshpark.com/services", read: READ, can: osh_park },
-    Factory { name: "AISLER", page: "community.aisler.net/t/pcb-design-rules/41", read: READ, can: aisler },
+    Factory {
+        name: "AISLER",
+        page: "community.aisler.net/t/pcb-design-rules/41",
+        read: READ,
+        can: aisler,
+    },
 ];
 
 fn jlcpcb(layers: usize) -> Option<Can> {
     let least = if layers > 2 { 0.09 } else { 0.1 };
     let cheap = Cheap { track: least, gap: least, hole: 0.2, ring: 0.05, small: Some((0.3, 0.45)) };
-    Some(Can { track: least, gap: least, hole: 0.15, ring: 0.05, edge: 0.2, between_holes: 0.2, hole_to_copper: Some(0.2), cheap })
+    Some(Can {
+        track: least,
+        gap: least,
+        hole: 0.15,
+        ring: 0.05,
+        edge: 0.2,
+        between_holes: 0.2,
+        hole_to_copper: Some(0.2),
+        cheap,
+    })
 }
 
 fn pcbway(layers: usize) -> Option<Can> {
@@ -78,7 +97,16 @@ fn pcbway(layers: usize) -> Option<Can> {
         _ => Some(0.254),
     };
     let cheap = Cheap { track: 0.1, gap: 0.1, hole: 0.2, ring: 0.15, small: None };
-    Some(Can { track: 0.1, gap: 0.1, hole: 0.15, ring: 0.15, edge: 0.25, between_holes: 0.28, hole_to_copper, cheap })
+    Some(Can {
+        track: 0.1,
+        gap: 0.1,
+        hole: 0.15,
+        ring: 0.15,
+        edge: 0.25,
+        between_holes: 0.28,
+        hole_to_copper,
+        cheap,
+    })
 }
 
 fn osh_park(layers: usize) -> Option<Can> {
@@ -89,7 +117,16 @@ fn osh_park(layers: usize) -> Option<Can> {
         _ => return None,
     };
     let cheap = Cheap { track, gap: track, hole, ring, small: None };
-    Some(Can { track, gap: track, hole, ring, edge: 0.381, between_holes: 0.127, hole_to_copper: None, cheap })
+    Some(Can {
+        track,
+        gap: track,
+        hole,
+        ring,
+        edge: 0.381,
+        between_holes: 0.127,
+        hole_to_copper: None,
+        cheap,
+    })
 }
 
 fn aisler(layers: usize) -> Option<Can> {
@@ -131,7 +168,9 @@ impl Factory {
         let used = sizes.used();
         let too_small = |list: &[(&str, f64, f64)]| {
             let small = list.iter().filter(|(_, is, least)| is_less(*is, *least));
-            let words = small.map(|(what, is, least)| format!("{what} {} mm, not {}", short(*least), short(*is)));
+            let words = small.map(|(what, is, least)| {
+                format!("{what} {} mm, not {}", short(*least), short(*is))
+            });
             words.collect::<Vec<_>>().join(", ")
         };
         let to_copper = can.hole_to_copper.unwrap_or(0.0);

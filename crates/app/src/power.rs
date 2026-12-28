@@ -254,6 +254,7 @@ impl App {
         let all = [
             (self.checks.open, Command::Check),
             (self.wanted.open, Command::Wanted),
+            (self.ruled.open, Command::Rules),
             (self.power.open, Command::Simulate),
             (self.live.open, Command::Live),
             (self.analyzer.open, Command::Analyzer),
@@ -266,6 +267,7 @@ impl App {
     pub(crate) fn close_beside(&mut self, keep: Command) {
         self.checks.open &= keep == Command::Check;
         self.wanted.open &= keep == Command::Wanted;
+        self.ruled.open &= keep == Command::Rules;
         if self.power.open && keep != Command::Simulate {
             self.power_up_or_not();
         }

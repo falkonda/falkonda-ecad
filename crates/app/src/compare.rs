@@ -317,6 +317,13 @@ impl App {
 
     /// Begins to make boards in the background, with what may be given up now.
     fn search_boards(&mut self) {
+        // They are made from the project, so rules that a person has set go there first.
+        if let Some(doc) = self.doc.as_mut().filter(|d| !d.is_schematic() && d.board.beside.is_set) {
+            let path = doc.path.clone();
+            if let Err(e) = ecad_finish::keep(Arc::make_mut(&mut doc.board), &path) {
+                return self.tell(format!("The rules could not be kept in the project: {e}"), true);
+            }
+        }
         let Some(c) = &mut self.compared else { return };
         let design = c.design.clone();
         let Some(project) = design.pages.first().map(|p| p.0.clone()) else { return };

@@ -40,3 +40,10 @@ Order: `rules`, `shape`, `connect`, `fill`, `drc`.
 - KiCad changes nets of tracks and vias to those of the pads they touch before it checks a board, so nets in broken boards differ from the file. `ecad_connect::settle_nets` does the same.
 - `kicad-cli pcb drc --refill-zones` makes teardrops anew before it fills.
 - KiCad cuts the direction of a track to whole numbers when it looks whether the track only grazes a pad. So only tracks along an axis can graze, and slanted ones always get a teardrop. We do the same.
+
+## Rules changed by a person (`ecad_finish::Sizes`)
+- `ecad rules BOARD` and the page "Rules of this board" change KiCad's own fields in `.kicad_pro`: net classes, their patterns, and the limits. Boards of KiCad 5 with rules in the board file can only be read; it says so.
+- `Board::set_beside` keeps changed settings in memory with a step of undo. `Beside::is_set` means a person set them: then saving writes all of `net_settings` and all limits, otherwise only what a new board needs.
+- A size below its limit takes the limit down with it and says so. A via no wider than its hole is refused.
+- `Sizes::put` writes the sizes that held before into the text variable `ROUTE_OLD_SIZES`. Without it, "Start over" took tracks of the former width for tracks that somebody made wide on purpose, and laid them as wide again. Rules changed in KiCad don't leave that trace, so there the old widths still come back.
+- `factories.rs` holds what factories make, read on 2026-12-27 from their own pages: jlcpcb.com/capabilities/Capabilities, www.pcbway.com/capabilities.html, docs.oshpark.com/services, and for AISLER community.aisler.net topics 3732, 3733 and 3735. Read them again now and then, and change `read` with them. `Dearer` is for sizes that work but cost more; `Limits` for limits of the check that allow more than the factory does, though nothing may use it.

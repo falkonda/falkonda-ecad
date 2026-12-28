@@ -325,6 +325,10 @@ impl App {
                 format!("Routing has stopped, as the board was changed. {keys} begins again");
             return self.tell(text, false);
         }
+        let most = self.prefs.route_minutes.map(|m| Duration::from_secs(60 * u64::from(m)));
+        if most.is_some_and(|m| running.since.elapsed() > m) {
+            running.watch.stop();
+        }
         // What is being drawn would be lost.
         if self.has_hands_full() {
             return;

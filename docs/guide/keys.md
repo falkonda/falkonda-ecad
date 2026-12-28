@@ -72,6 +72,7 @@ Falkonda's own.
 | `L` | match the lengths of tracks |
 | `P`, `B` | draw a copper area, fill all again |
 | `I` | what I want of the tracks |
+| `Shift I` | widths, gaps, vias and net classes |
 | `O` | shape and size of the board |
 | `Shift K` | keep this part here |
 | `Shift L` | lock |
