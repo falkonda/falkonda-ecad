@@ -9,7 +9,7 @@ use crate::problem::{BACK, FRONT, shifted};
 use crate::proposal::PartMove;
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
-use ecad_edit::{is_group, with_members};
+use ecad_edit::{is_group, Members};
 use ecad_geom::{Angle, MM, Nm, Pt, Rect, pt};
 use ecad_poly::PolySet;
 use ecad_sexpr::{Doc, Kind, NodeId};
@@ -125,14 +125,15 @@ fn pieces(board: &Board) -> Vec<Piece> {
         return all;
     }
     // Groups stay together, and drawings that touch.
-    let groups = doc.args(doc.root()).filter(|&n| is_group(doc, n));
+    let groups: Vec<NodeId> = doc.args(doc.root()).filter(|&n| is_group(doc, n)).collect();
+    let members = (!groups.is_empty()).then(|| Members::new(doc));
     let mut group_of: HashMap<NodeId, usize> = HashMap::new();
     let mut fixed: HashSet<usize> = HashSet::new();
-    for (i, group) in groups.enumerate() {
+    for (i, group) in groups.into_iter().enumerate() {
         if is_locked(doc, group) {
             fixed.insert(i);
         }
-        with_members(doc, &[group]).into_iter().for_each(|n| _ = group_of.insert(n, i));
+        members.iter().flat_map(|m| m.with(&[group])).for_each(|n| _ = group_of.insert(n, i));
     }
     all.retain(|p| group_of.get(&p.nodes[0]).is_none_or(|g| !fixed.contains(g)));
     let mut out: Vec<(Option<usize>, Piece)> = Vec::new();
@@ -181,9 +182,12 @@ pub(crate) fn from_middle(label: &Rect, pin: &Rect) -> f64 {
     gap(&Rect::of([middle(label)]), pin)
 }
 
+fn copper_on(p: &ecad_board::Pad, side: usize) -> Rect {
+    pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds()))
+}
+
 pub(crate) fn pad_room(f: &Footprint, pad: NodeId, side: usize) -> Rect {
-    let own = f.pads.iter().find(|p| p.node == pad);
-    own.map_or(Rect::EMPTY, |p| pad_copper(p, p.stack.on(COPPER[side]), MAX_ERROR).iter().fold(Rect::EMPTY, |a, s| a.union(s.bounds())))
+    f.pads.iter().find(|p| p.node == pad).map_or(Rect::EMPTY, |p| copper_on(p, side))
 }
 
 /// Whether people see a pad on this side of the board.
@@ -191,23 +195,44 @@ pub(crate) fn is_seen(p: &ecad_board::Pad, side: usize) -> bool {
     p.layers.contains(COPPER[side])
 }
 
-/// Where people read a word for a pin: at its pad, and straight out from there to the edge of the body if no other
-/// pin is in between. A word right outside a terminal belongs to the pin behind it, also if a part across is nearer
-/// to it than that pin. The word of a button is for all of it, so its pads count alone.
-pub(crate) fn pin_rooms(f: &Footprint, pad: NodeId, side: usize) -> Vec<Rect> {
-    let own = pad_room(f, pad, side);
-    let mut out = vec![own];
-    if own.is_empty() || letters(f.reference()).is_some_and(|l| ["SW", "S", "BTN", "KEY"].contains(&l)) {
-        return out;
+/// Where people read words for the pins of a part, on one side of the board. Made once for all of its pins, as
+/// some chips have a thousand.
+pub(crate) struct PinRooms {
+    pads: Vec<Rect>,
+    /// Around the pads and the body.
+    pub all: Rect,
+    /// The word of a button is for all of it, so its pads count alone.
+    is_button: bool,
+}
+
+impl PinRooms {
+    pub fn new(f: &Footprint, side: usize) -> PinRooms {
+        let pads: Vec<Rect> = f.pads.iter().map(|p| copper_on(p, side)).collect();
+        let all = pads.iter().copied().fold(body(f)[side], Rect::union);
+        PinRooms { pads, all, is_button: letters(f.reference()).is_some_and(|l| ["SW", "S", "BTN", "KEY"].contains(&l)) }
     }
-    let all = body(f)[side].union(own);
-    let ways = [
-        Rect { min: pt(own.min.x, all.min.y), max: pt(own.max.x, own.min.y) }, Rect { min: pt(own.min.x, own.max.y), max: pt(own.max.x, all.max.y) },
-        Rect { min: pt(all.min.x, own.min.y), max: pt(own.min.x, own.max.y) }, Rect { min: pt(own.max.x, own.min.y), max: pt(all.max.x, own.max.y) },
-    ];
-    let others: Vec<Rect> = f.pads.iter().filter(|p| p.node != pad).map(|p| pad_room(f, p.node, side)).filter(|r| !r.is_empty()).collect();
-    out.extend(ways.into_iter().filter(|w| !others.iter().any(|o| overlap(w, o) > 0.0)));
-    out
+
+    /// The pad of the part at this place in its list, and straight out from there to the edge of the body if no
+    /// other pin is in between. A word right outside a terminal belongs to the pin behind it, also if a part
+    /// across is nearer to it than that pin.
+    pub fn of(&self, pad: usize) -> Vec<Rect> {
+        let (own, all) = (self.pads[pad], &self.all);
+        let mut out = vec![own];
+        if own.is_empty() || self.is_button {
+            return out;
+        }
+        let ways = [
+            Rect { min: pt(own.min.x, all.min.y), max: pt(own.max.x, own.min.y) }, Rect { min: pt(own.min.x, own.max.y), max: pt(own.max.x, all.max.y) },
+            Rect { min: pt(all.min.x, own.min.y), max: pt(own.min.x, own.max.y) }, Rect { min: pt(own.max.x, own.min.y), max: pt(all.max.x, own.max.y) },
+        ];
+        let is_free = |w: &Rect| !self.pads.iter().enumerate().any(|(i, o)| i != pad && !o.is_empty() && overlap(w, o) > 0.0);
+        out.extend(ways.into_iter().filter(is_free));
+        out
+    }
+}
+
+pub(crate) fn pin_rooms(f: &Footprint, pad: NodeId, side: usize) -> Vec<Rect> {
+    f.pads.iter().position(|p| p.node == pad).map_or(vec![Rect::EMPTY], |i| PinRooms::new(f, side).of(i))
 }
 
 /// How far a pin is from the middle of a label, by all the places where people read it for that pin.
@@ -227,8 +252,8 @@ fn is_title(board: &Board, text: &str) -> bool {
         || own.iter().any(|w| w == "REV" || w == "REVISION")
 }
 
-/// The part that a piece speaks of.
-fn owner(board: &Board, piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> {
+/// The part that a piece speaks of. `bodies` are those of all parts.
+fn owner(board: &Board, bodies: &[[Rect; 2]], piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> {
     let (w, h) = piece.room.size();
     if piece.text.is_none() && w.max(h) > MARK {
         return None;
@@ -238,10 +263,13 @@ fn owner(board: &Board, piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> 
         return None;
     }
     let mut best: Option<(f64, &Footprint)> = None;
-    for f in board.footprints.iter().filter(|f| !f.pads.is_empty()) {
-        let room = body(f)[piece.side];
-        let room = if room.is_empty() { body(f)[1 - piece.side] } else { room };
+    for (f, body) in board.footprints.iter().zip(bodies).filter(|(f, _)| !f.pads.is_empty()) {
+        let room = if body[piece.side].is_empty() { body[1 - piece.side] } else { body[piece.side] };
         let away = gap(&piece.room, &room);
+        // Farther than any of the limits below.
+        if away > FROM_HANDS {
+            continue;
+        }
         let is_named = f.pads.iter().any(|p| p.net != NetId::NONE && names_net(text, &board.nets[p.net.0 as usize]));
         let far = match (is_for_people(f), is_named) {
             (true, _) => FROM_HANDS,
@@ -254,7 +282,8 @@ fn owner(board: &Board, piece: &Piece) -> Option<(NodeId, Option<NodeId>, f64)> 
         }
     }
     let f = best?.1;
-    let mut pads: Vec<(f64, &ecad_board::Pad)> = f.pads.iter().map(|p| (from_pin(&piece.room, &pin_rooms(f, p.node, piece.side)), p)).collect();
+    let rooms = PinRooms::new(f, piece.side);
+    let mut pads: Vec<(f64, &ecad_board::Pad)> = f.pads.iter().enumerate().map(|(i, p)| (from_pin(&piece.room, &rooms.of(i)), p)).collect();
     pads.sort_by(|a, b| a.0.total_cmp(&b.0));
     // The only pin of that name, or else the nearest one if it is clear which that is.
     let mut named = pads.iter().filter(|p| p.1.net != NetId::NONE && names_net(text, &board.nets[p.1.net.0 as usize]));
@@ -355,8 +384,12 @@ fn mistakes(board: &Board, l: &Label, side: usize, near: &Rect) -> Vec<Mistake> 
         if !is_for_people && !is_sign {
             continue;
         }
-        let others = f.pads.iter().filter(|p| is_seen(p, side) && (p.net != own.net || p.net == NetId::NONE && p.node != own.node));
-        out.extend(others.flat_map(|p| pin_rooms(f, p.node, side)).filter(|r| r.touches(near)).map(|room| Mistake { room, is_for_people }));
+        let rooms = PinRooms::new(f, side);
+        if !rooms.all.touches(near) {
+            continue;
+        }
+        let others = f.pads.iter().enumerate().filter(|(_, p)| is_seen(p, side) && (p.net != own.net || p.net == NetId::NONE && p.node != own.node));
+        out.extend(others.flat_map(|(i, _)| rooms.of(i)).filter(|r| r.touches(near)).map(|room| Mistake { room, is_for_people }));
     }
     out
 }
@@ -380,8 +413,9 @@ pub fn left_out(before: &Board, after: &Board) -> Vec<(String, String)> {
 impl Loose {
     pub fn new(board: &Board) -> Loose {
         let mut out = Loose { labels: Vec::new(), others: Vec::new() };
+        let bodies: Vec<[Rect; 2]> = board.footprints.iter().map(body).collect();
         for piece in pieces(board) {
-            match owner(board, &piece) {
+            match owner(board, &bodies, &piece) {
                 Some((part, pad, away)) => {
                     let mut label = Label { piece, part, pad, away, was_wrong: false };
                     label.was_wrong = label.is_mistaken(board, label.piece.side, &label.piece.room);
@@ -510,7 +544,8 @@ pub(crate) fn half_of(room: &Rect, is_across: bool, times: f64) -> Pt {
 /// The rooms of a pad and of others of the part that are connected to the same.
 fn own_rooms(f: &Footprint, pad: NodeId, side: usize) -> Vec<Rect> {
     let net = f.pads.iter().find(|p| p.node == pad).map(|p| p.net).filter(|n| *n != NetId::NONE);
-    f.pads.iter().filter(|p| p.node == pad || Some(p.net) == net).flat_map(|p| pin_rooms(f, p.node, side)).collect()
+    let rooms = PinRooms::new(f, side);
+    f.pads.iter().enumerate().filter(|(_, p)| p.node == pad || Some(p.net) == net).flat_map(|(i, _)| rooms.of(i)).collect()
 }
 
 impl Label {
