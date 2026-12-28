@@ -16,6 +16,7 @@
 - Tip `power-unit`: the power pins of an LM358 are a symbol of their own, and nothing on the page shows that it is missing. "Add its power pins" puts it beside the chip.
 - Tip `no-supply`: more supply pins on top of the first are passive in symbols. They counted as somebody who feeds the net, so that an ATmega328 without power was not told.
 - Tip `idle-regulator` (advice): nothing but its own capacitors is on the output of a regulator, though there are chips. It says which voltage the chip needs instead, if none fits (`ecad_roles::supply`). A supply pin that no regulator fits is never offered to be marked as unused. On 36 KiCad demos: no tip.
+- Tip `no-memory` (problem, `without_memory`): an RP2040 or RP2350 with nothing on the clock of its QSPI pins has no chip for its program. Its button "Add its memory" draws one (`ecad_helper::memory`). The RP2354 has it inside.
 - Tip `no-supply` for ground says that ground reaches no connector; "Nothing feeds GND" confused.
 - `Tip::fix_all` settles all like it at the same part: "Mark all 15 of U1", never the pins that take power.
 - Tip `bridged`: both pins of a resistor, capacitor, coil or diode are on one net. No false alarm on 38 schematics (KiCad's demos and test files).

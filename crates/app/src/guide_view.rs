@@ -37,6 +37,8 @@ pub(crate) enum Click {
     FixAll(usize),
     /// Goes to a tip and starts a command there.
     Settle(usize, Command),
+    /// Draws the memory for the program of the processor that a tip is about.
+    Memory(usize),
     Read(&'static str),
     /// Does what a task of a course is about.
     Act,
@@ -55,6 +57,8 @@ enum Piece {
     },
     /// How much of a course is done.
     Progress(usize, usize),
+    /// Something is at work, and nobody knows how far it is.
+    Moving,
     Title(String),
     /// What is open for a task.
     Part(String),
@@ -89,6 +93,8 @@ struct Prompt {
     /// The course that is taken, and how far one is.
     head: String,
     progress: Option<(usize, usize)>,
+    /// Something is at work, and nobody knows how far it is.
+    moves: bool,
     title: String,
     /// Lines of text.
     says: Vec<String>,
@@ -147,6 +153,9 @@ fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
     }
     if tip.key == "open-power" {
         all.insert(0, ("Connect the power".to_owned(), Click::Run(Command::Feed)));
+    }
+    if tip.key == "no-memory" {
+        all.insert(0, ("Add its memory".to_owned(), Click::Memory(i)));
     }
     if tip.key == "too-small" {
         all.push(("Choose another".to_owned(), Click::Settle(i, Command::Footprint)));
@@ -256,14 +265,13 @@ impl App {
     /// What the prompt says now.
     fn pieces(&self) -> Vec<Piece> {
         if let Some(now) = self.whole_progress() {
-            let mut all = vec![
+            return vec![
+                Piece::Moving,
                 Piece::Head { title: now.time, note: String::new() },
                 Piece::Title(now.title.to_owned()),
                 Piece::Says(now.says),
                 Piece::Buttons(vec![(now.button.to_owned(), Click::Stop)]),
             ];
-            all.extend(now.part.map(|(done, total)| Piece::Progress(done, total)));
-            return all;
         }
         let Some(path) = self.guide.path() else { return Vec::new() };
         let learn = |id: &'static str| ("Why?".to_owned(), Click::Read(id));
@@ -457,6 +465,7 @@ impl App {
                     out.head = format!("{title}{gap}{note}");
                 }
                 Piece::Progress(done, total) => out.progress = Some((done, total)),
+                Piece::Moving => out.moves = true,
                 Piece::Title(t) => out.title = t,
                 Piece::Part(t) => out.part = Some(t),
                 Piece::Says(t) => says = t,
@@ -510,6 +519,9 @@ impl App {
         }
         let all = self.laid_out(area.w);
         self.dock(area);
+        if all.moves {
+            self.ui.moving_line(Area { h: 2.0, ..area }, self.now);
+        }
         if let Some((done, total)) = all.progress {
             let part = done as f32 / total.max(1) as f32;
             let part = self.ui.glide(id("course progress"), part);
@@ -577,6 +589,7 @@ impl App {
             Some(Click::Fix(i)) => self.fix_tip(i),
             Some(Click::FixAll(i)) => self.fix_all_like(i),
             Some(Click::Settle(i, c)) => self.settle_tip(i, c),
+            Some(Click::Memory(i)) => self.draw_memory(i),
             Some(Click::Read(l)) => self.read(l),
             Some(Click::Act) => self.do_task(),
             Some(Click::Course) => self.guide.stage = None,

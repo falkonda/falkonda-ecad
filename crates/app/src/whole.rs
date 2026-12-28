@@ -91,7 +91,6 @@ impl Whole {
 pub(crate) struct Progress {
     pub title: &'static str,
     pub says: String,
-    pub part: Option<(usize, usize)>,
     pub time: String,
     pub button: &'static str,
 }
@@ -434,7 +433,7 @@ impl App {
 
     /// Seconds until its progress is to be drawn again.
     pub(crate) fn time_to_make(&self) -> Option<f64> {
-        self.whole.running.is_some().then_some(0.1)
+        self.whole.running.is_some().then_some(crate::auto::MOVES)
     }
 
     /// What it does right now.
@@ -443,19 +442,16 @@ impl App {
             return Some(Progress {
                 title: "Choosing the usual footprints",
                 says: "Reading the libraries.".to_owned(),
-                part: None,
                 time: String::new(),
                 button: "Stop",
             });
         }
         let running = self.whole.running.as_ref()?;
-        let (done, total) = running.watch.progress();
-        let is_count = total > 0;
-        let (title, says) = match running.watch.stage() {
+        let (title, mut says) = match running.watch.stage() {
             "placing the parts" => {
                 ("Placing the parts", "Trying thousands of places for each of them.".to_owned())
             }
-            "trying a smaller board" => {
+            "trying a smaller board" | "looking for the smallest board" => {
                 ("Making the board smaller", "As long as everything still gets connected.".to_owned())
             }
             "laying tracks" => {
@@ -472,13 +468,16 @@ impl App {
             }
             _ => ("Bringing the parts to the board", "With their connections.".to_owned()),
         };
-        let lays = title == "Laying the tracks" && is_count;
-        let s = running.since.elapsed().as_secs();
+        // Nobody knows how many tries it takes, so there is no part of a whole to show.
+        let searches = ["placing the parts", "trying a smaller board", "looking for the smallest board", "laying tracks"];
+        let tries = running.watch.tries().filter(|t| t.most > 1 && searches.contains(&running.watch.stage()));
+        if let Some(t) = tries {
+            says = format!("Try {} of at most {}. {says}", t.now, t.most);
+        }
         Some(Progress {
             title,
             says,
-            part: lays.then_some((done.min(total) as usize, total as usize)),
-            time: if s < 60 { format!("{s} s") } else { format!("{}:{:02} min", s / 60, s % 60) },
+            time: crate::auto::time(running.since.elapsed()),
             button: match (running.watch.is_stopped(), running.is_worth) {
                 (true, _) => "Stopping…",
                 (_, true) => "Stop and keep this",
@@ -491,7 +490,7 @@ impl App {
     pub(crate) fn whole_stage(&self) -> Option<Stage> {
         Some(match self.whole.running.as_ref()?.watch.stage() {
             "" => Stage::Parts,
-            "placing the parts" | "trying a smaller board" => Stage::Placement,
+            "placing the parts" | "trying a smaller board" | "looking for the smallest board" => Stage::Placement,
             "checking the board" => Stage::Check,
             _ => Stage::Tracks,
         })

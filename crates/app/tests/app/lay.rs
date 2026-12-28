@@ -204,7 +204,16 @@ fn a_new_board_gets_smaller_while_one_looks() {
     };
     let mut p = new();
     let first = area(&p);
-    p.waits_until("all is known", |p| p.app.layouts_wait() == Some((false, true)));
+    let said = std::cell::RefCell::new(Vec::<String>::new());
+    p.waits_until("all is known", |p| {
+        let is_known = p.app.layouts_wait() == Some((false, true));
+        assert_eq!(is_known, p.app.layouts_finished(), "it says that it is finished only then");
+        said.borrow_mut().extend(p.app.layouts_search().map(|w| w[0].clone()));
+        is_known
+    });
+    let said = said.into_inner();
+    assert!(!said.iter().any(|s| s.contains('%')), "{said:?}");
+    assert!(said.iter().any(|s| s == "Try 2 of at most 12: a smaller board"), "{said:?}");
     assert!(area(&p) < 0.9 * first, "{first} {}", area(&p));
 
     let mut p = new();

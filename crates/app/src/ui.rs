@@ -487,6 +487,21 @@ impl Ui {
         self.push(area, form, [1.0, 0.0, 0.0, 0.0], color, Color::CLEAR);
     }
 
+    /// A line for work that goes on, while nobody can say how much of it is done: a part of it is lit and moves.
+    pub fn moving_line(&mut self, line: Area, now: f64) {
+        let radius = line.h / 2.0;
+        self.fill(line, radius, theme::PRESSED);
+        let from = (now * 0.9).fract() as f32 * 1.3 - 0.3;
+        let lit = Area { x: line.x + line.w * from, w: line.w * 0.3, ..line };
+        self.fill(lit.overlap(line), radius, self.light);
+    }
+
+    /// A line that is lit as far as the work is done.
+    pub fn done_line(&mut self, line: Area, part: f32) {
+        self.fill(line, line.h / 2.0, theme::PRESSED);
+        self.fill(Area { w: line.w * part.clamp(0.0, 1.0), ..line }, line.h / 2.0, self.light);
+    }
+
     pub fn frame(&mut self, area: Area, radius: f32, fill: Color, edge: Color) {
         let line = self.scale.round().max(1.0);
         self.push(area, [radius * self.scale, line, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], fill, edge);

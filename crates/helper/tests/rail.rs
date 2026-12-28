@@ -12,8 +12,7 @@ fn empty() -> Design {
     Design::new(Path::new("t.kicad_sch"), Page::parse(text.to_owned()).unwrap())
 }
 
-/// Puts a part on the page and draws what it needs, as a beginner does.
-fn put(d: &mut Design, id: &str, x: f64) -> Vec<Runs> {
+fn place(d: &mut Design, id: &str, x: f64) {
     let doc = ecad_library::Libraries::for_project(".".as_ref()).symbol(id).unwrap().doc;
     d.edit_all("Add", |all| {
         let node = all.page(0).add_symbol(&doc, id, pt((x * 1.27e6) as i32, 127_000_000), 1)?;
@@ -21,6 +20,11 @@ fn put(d: &mut Design, id: &str, x: f64) -> Vec<Runs> {
         ecad_scene::place_fields(all, 0, &[node], false)
     })
     .unwrap();
+}
+
+/// Puts a part on the page and draws what it needs, as a beginner does.
+fn put(d: &mut Design, id: &str, x: f64) -> Vec<Runs> {
+    place(d, id, x);
     let nets = Nets::new(d);
     let part = d.parts.len() - 1;
     let needs = Helper::built_in().missing(d, &nets, Some(&[part]));
@@ -149,8 +153,80 @@ fn several_chips_share_a_regulator() {
 
 #[test]
 fn the_words_name_every_chip_once() {
-    let runs = |chip: &str| Runs { chip: chip.to_owned(), from: "U1".to_owned(), volts: 3.3 };
+    let runs = |chip: &str| Runs { chip: chip.to_owned(), from: "U1".to_owned(), volts: 3.3, or: Vec::new() };
     assert_eq!(words(&[]), "");
     assert_eq!(words(&[runs("U2"), runs("U2")]), "U2 runs from U1 (3.3 V)");
     assert_eq!(words(&[runs("U2"), runs("U3")]), "U2 and U3 run from U1 (3.3 V)");
+}
+
+#[test]
+fn of_two_regulators_the_right_one_is_taken() {
+    let (five, three) = ("Regulator_Linear:L7805", "Regulator_Linear:AMS1117-3.3");
+    // In any order: the 3.3 V one runs from the 5 V one, and each chip from what it takes.
+    for order in [[five, three], [three, five]] {
+        let mut d = empty();
+        put(&mut d, order[0], 50.0);
+        put(&mut d, order[1], 85.0);
+        let (u5, u3) = if order[0] == five { ("U1", "U2") } else { ("U2", "U1") };
+        put(&mut d, "Interface_UART:MAX485E", 130.0);
+        put(&mut d, "RF_Module:ESP32-C3-WROOM-02", 180.0);
+        let runs = put(&mut d, "MCU_Microchip_ATtiny:ATtiny85-20S", 240.0);
+        let fed = connect(&mut d);
+        assert!(joined(&d, (u5, "OUT"), ("U3", "VCC")), "{order:?}");
+        assert!(joined(&d, (u3, "VO"), ("U4", "3V3")), "{order:?}");
+        assert!(joined(&d, (u5, "OUT"), (u3, "VI")), "{order:?} {fed:?}");
+        // Both fit and both feed one chip, so the lower one.
+        assert!(joined(&d, (u3, "VO"), ("U5", "VCC")), "{order:?}");
+        assert_eq!(words(&runs), format!("U5 runs from {u3} (3.3 V), though {u5} (5 V) fits too"));
+        // Only what the first one takes comes in at the connector.
+        assert!(joined(&d, (u5, "IN"), ("J1", "Pin_1")) && joined(&d, ("U3", "GND"), ("J1", "Pin_2")), "{order:?}");
+    }
+}
+
+#[test]
+fn a_chip_runs_from_what_most_others_run_from() {
+    let mut d = empty();
+    put(&mut d, "Regulator_Linear:L7805", 50.0);
+    put(&mut d, "Regulator_Linear:AMS1117-3.3", 85.0);
+    put(&mut d, "Interface_UART:MAX485E", 130.0);
+    put(&mut d, "74xx:74HC595", 180.0);
+    put(&mut d, "MCU_Microchip_ATmega:ATmega328P-A", 240.0);
+    assert!(joined(&d, ("U1", "OUT"), ("U4", "VCC")) && joined(&d, ("U1", "OUT"), ("U5", "VCC")));
+}
+
+#[test]
+fn a_processor_gets_the_memory_for_its_program() {
+    for before in [&[][..], &["Regulator_Linear:AMS1117-3.3"][..]] {
+        for has_parts in [true, false] {
+            let mut d = empty();
+            for id in before {
+                put(&mut d, id, 50.0);
+            }
+            if has_parts {
+                put(&mut d, "MCU_RaspberryPi:RP2040", 150.0);
+            } else {
+                place(&mut d, "MCU_RaspberryPi:RP2040", 150.0);
+            }
+            let old = d.pages[0].1.doc.write(Default::default()).to_string();
+            let part = d.parts.iter().position(|p| p.value.starts_with("RP2040")).unwrap();
+            let chip = d.parts[part].reference.clone();
+            let memory = ecad_helper::memory::add_memory(&mut d, part).unwrap();
+            for (a, b) in [
+                ("QSPI_SCLK", "CLK"),
+                ("QSPI_SD0", "DI/IO_{0}"),
+                ("QSPI_SD1", "DO/IO_{1}"),
+                ("QSPI_SD2", "~{WP}/IO_{2}"),
+                ("QSPI_SD3", "~{HOLD}/~{RESET}/IO_{3}"),
+                ("~{QSPI_SS}", "~{CS}"),
+                ("IOVDD", "VCC"),
+            ] {
+                let names: Vec<String> = Nets::new(&d).all.iter().flat_map(|n| &n.nodes).filter(|n| n.reference == memory).map(|n| n.name.clone()).collect();
+                assert!(joined(&d, (&chip, a), (&memory, b)), "{before:?} {has_parts} {a} {b} {names:?}");
+            }
+            assert_eq!(joined(&d, ("U1", "VO"), (&memory, "VCC")), !before.is_empty());
+            // One step to undo.
+            d.undo().unwrap();
+            assert_eq!(d.pages[0].1.doc.write(Default::default()), old);
+        }
+    }
 }

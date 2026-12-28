@@ -820,10 +820,7 @@ impl App {
         let mut inner = area.inset(20.0, 12.0);
         self.ui.text(inner.cut_top(20.0), Side::Center, &label, style);
         let line = Area::new(inner.x, inner.bottom() - 6.0, inner.w, 3.0);
-        self.ui.fill(line, 1.5, theme::PRESSED);
-        let t = (time * 0.9).fract() as f32;
-        let part = Area { x: line.x + (line.w * 1.3) * t - line.w * 0.3, w: line.w * 0.3, ..line };
-        self.ui.fill(part.overlap(line), 1.5, self.ui.light);
+        self.ui.moving_line(line, time);
     }
 
     fn notices(&mut self, window: Area) {

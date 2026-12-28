@@ -16,6 +16,8 @@ pub struct Runs {
     pub chip: String,
     pub from: String,
     pub volts: f64,
+    /// Others that fit too, with their voltage.
+    pub or: Vec<(String, f64)>,
 }
 
 /// `U2 runs from U1 (3.3 V)`, or nothing.
@@ -37,6 +39,9 @@ pub fn words(runs: &[Runs]) -> String {
         let (last, first) = chips.split_last().map_or(("", &[][..]), |(l, f)| (*l, f));
         let all = if first.is_empty() { format!("{last} runs") } else { format!("{} and {last} run", first.join(", ")) };
         out += &format!("{gap}{all} from {} ({} V)", r.from, r.volts);
+        if let Some((other, volts)) = r.or.first() {
+            out += &format!(", though {other} ({volts} V) fits too");
+        }
     }
     out
 }
@@ -68,7 +73,12 @@ impl Drawer<'_> {
 
     /// Where the chips on a net can get their supply from, if all of them agree.
     fn source_of(&self, net: usize) -> Option<Rail> {
-        let mut found: Option<Rail> = None;
+        self.sources_of(net).map(|s| s.0)
+    }
+
+    /// The same, with the others that fit too.
+    fn sources_of(&self, net: usize) -> Option<(Rail, Vec<Rail>)> {
+        let mut found: Option<(Rail, Vec<Rail>)> = None;
         for c in &self.view.chips {
             let own: Vec<&Pin> = c.pins.iter().filter(|p| p.net == Some(net)).collect();
             if own.is_empty() {
@@ -77,25 +87,25 @@ impl Drawer<'_> {
             if own.iter().any(|p| p.kind == PinKind::PowerOut) {
                 return None;
             }
-            let of = |p: &&Pin| match source(self.design, c.part, &p.name) {
-                Source::From(rail) => Some(rail),
+            let of = |p: &&Pin| match source(self.design, self.nets, c.part, &p.name) {
+                Source::From(rail, others) => Some((rail, others)),
                 _ => None,
             };
             // Pins that go with the main supply have other names, such as `USB_VDD`.
-            let rail = own.iter().find_map(of)?;
+            let (rail, others) = own.iter().find_map(of)?;
             if own.iter().any(|p| of(p).is_none() && c.main_supply(p).is_none())
-                || found.as_ref().is_some_and(|f| *f != rail)
+                || found.as_ref().is_some_and(|f| f.0 != rail)
             {
                 return None;
             }
-            found = Some(rail);
+            found = Some((rail, others));
         }
         found
     }
 
     /// Connects a supply of a chip that was just placed with the regulator that is there. Nothing if there is
     /// none, if it does not fit, or if there is no room.
-    pub(crate) fn from_rail(&mut self, places: &[At], key: (usize, usize, usize)) -> Option<Tip> {
+    pub(crate) fn join_rail(&mut self, places: &[At], key: (usize, usize, usize)) -> Option<Tip> {
         let first = *places.first()?;
         let rail = self.source_of(first.group?)?;
         let before = self.state();
@@ -110,9 +120,30 @@ impl Drawer<'_> {
         Some(tip)
     }
 
+    /// Puts a pin that nothing is connected to on the supply of another.
+    pub(crate) fn share(&mut self, from: At, to: At) -> bool {
+        let tip = self.tip(from);
+        let places = self.mates(to);
+        if !self.reach(&places, &tip) {
+            return false;
+        }
+        self.made.insert(to.key(), tip);
+        self.joins.push(places.iter().chain([&from]).map(|p| (p.part, p.index)).collect());
+        true
+    }
+
     fn now_runs(&mut self, net: usize, rail: &Rail) {
         let chips = self.view.chips.iter().filter(|c| c.pins.iter().any(|p| p.net == Some(net)));
-        let runs = chips.map(|c| Runs { chip: c.reference.clone(), from: rail.reference.clone(), volts: rail.volts });
+        let or: Vec<(String, f64)> = (self.sources_of(net).into_iter())
+            .flat_map(|s| s.1)
+            .map(|r| (r.reference, r.volts))
+            .collect();
+        let runs = chips.map(|c| Runs {
+            chip: c.reference.clone(),
+            from: rail.reference.clone(),
+            volts: rail.volts,
+            or: or.clone(),
+        });
         self.runs.extend(runs.collect::<Vec<_>>());
         self.fed.insert(net);
     }
@@ -305,6 +336,14 @@ impl Drawer<'_> {
             }
         }
         let before = (self.things.clone(), self.rooms.clone());
+        if gone.is_empty() {
+            // Only wires so far, and no name that would have to go.
+            let of = |c: &crate::view::Chip| c.pins.iter().find(|p| p.net == Some(net)).map(|p| (c.part, p.number.clone()));
+            let taker = self.view.chips.iter().find_map(of).and_then(|(part, number)| self.pin_of(part, &number));
+            if !taker.is_some_and(|taker| self.stand(taker, tip)) {
+                return false;
+            }
+        }
         let nodes: Vec<NodeId> = gone.iter().map(|g| g.0).collect();
         if let Some(room) = self.rooms.get_mut(&sheet) {
             room.free(self.design, sheet, &nodes);
@@ -346,7 +385,7 @@ impl Drawer<'_> {
             Some(net) if self.fed.contains(&net) => true,
             Some(net) if net >= self.nets.all.len() => {
                 let places = self.mates(taker);
-                self.from_rail(&places, taker.key()).is_some()
+                self.join_rail(&places, taker.key()).is_some()
             }
             Some(net) if !self.is_fed(net) => {
                 let Some(rail) = self.source_of(net) else { return false };
@@ -380,18 +419,18 @@ impl Drawer<'_> {
             .filter(|p| p.net.is_some_and(|n| fresh(n) && self.view.kinds[n] == NetKind::Supply))
             .map(|p| p.number.clone())
             .collect();
-        let Some(rail) = rails(self.design).into_iter().find(|r| chip.units.contains(&r.part)) else {
-            for number in loose {
-                if let Some(at) = self.pin_of(part, &number).filter(|at| !self.made.contains_key(&at.key())) {
-                    self.runs_from(at);
-                }
+        let rail = rails(self.design).into_iter().find(|r| chip.units.contains(&r.part));
+        if let Some(rail) = rail.filter(|r| loose.contains(&r.pin)) {
+            let out = self.pin_of(part, &rail.pin);
+            if out.is_some_and(|out| !self.made.contains_key(&out.key())) {
+                self.settle(&rail);
             }
-            return;
-        };
+        }
         // An output that goes on to other parts is named by who drew it.
-        let is_done = self.pin_of(part, &rail.pin).is_none_or(|out| self.made.contains_key(&out.key()));
-        if loose.contains(&rail.pin) && !is_done {
-            self.settle(&rail);
+        for number in loose {
+            if let Some(at) = self.pin_of(part, &number).filter(|at| !self.made.contains_key(&at.key())) {
+                self.runs_from(at);
+            }
         }
     }
 
