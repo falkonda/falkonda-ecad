@@ -64,13 +64,13 @@ impl Bench<'_> {
     /// The circuit as text that any SPICE simulator reads, and which terminals make up the current
     /// into each end of each element.
     ///
-    /// `cells`: one battery or all of them have this voltage per cell. `drops`: how the voltages at
+    /// `change`: what elements do instead, by their place. `drops`: how the voltages at
     /// pads differ from those of their nets.
     fn circuit(
         &self,
         work: Work,
         is_charging: bool,
-        cells: Option<(Option<usize>, f64)>,
+        change: &dyn Fn(usize) -> Option<Does>,
         drops: &HashMap<PadRef, f64>,
     ) -> (String, Vec<Vec<Terminals>>) {
         let view = self.view();
@@ -86,14 +86,7 @@ impl Bench<'_> {
         }
         let mut ends = Vec::new();
         for (i, e) in self.elements.iter().enumerate() {
-            let changed = cells.and_then(|(only, volts)| {
-                let input =
-                    self.inputs.iter().position(|input| input.element == i && input.cells > 0)?;
-                let Does::Source { ohms, .. } = e.does else { return None };
-                let volts = volts * self.inputs[input].cells as f64;
-                let does = Does::Source { volts, ohms };
-                only.is_none_or(|only| only == input).then(|| Element { does, ..e.clone() })
-            });
+            let changed = change(i).map(|does| Element { does, ..e.clone() });
             let e = changed.as_ref().unwrap_or(e);
             let nodes: Vec<String> = e.ends.iter().map(|end| end.node(&view, drops)).collect();
             ends.push(e.write(i, work == Work::Most, is_charging, &nodes, &mut text));
@@ -104,22 +97,36 @@ impl Bench<'_> {
     }
 
     pub fn to_spice(&self, work: Work) -> String {
-        self.circuit(work, false, None, &HashMap::new()).0
+        self.circuit(work, false, &|_| None, &HashMap::new()).0
     }
 
     /// Powers the board up and waits until nothing changes any more.
     pub fn run(&self, work: Work) -> Result<State, String> {
-        self.run_with(work, false, None, &HashMap::new())
+        self.run_with(work, false, &|_| None, &HashMap::new())
+    }
+
+    /// The same with elements that do something else.
+    pub(crate) fn run_changed(&self, work: Work, change: &dyn Fn(usize) -> Option<Does>) -> Result<State, String> {
+        self.run_with(work, false, change, &HashMap::new())
+    }
+
+    /// What elements do if inputs have these voltages, by the places of the inputs.
+    pub(crate) fn fed_with(&self, volts: impl Fn(usize) -> Option<f64>) -> impl Fn(usize) -> Option<Does> {
+        move |element| {
+            let input = self.inputs.iter().position(|input| input.element == element)?;
+            let Does::Source { ohms, .. } = self.elements[element].does else { return None };
+            Some(Does::Source { volts: volts(input)?, ohms })
+        }
     }
 
     pub(crate) fn run_with(
         &self,
         work: Work,
         is_charging: bool,
-        cells: Option<(Option<usize>, f64)>,
+        change: &dyn Fn(usize) -> Option<Does>,
         drops: &HashMap<PadRef, f64>,
     ) -> Result<State, String> {
-        let (text, ends) = self.circuit(work, is_charging, cells, drops);
+        let (text, ends) = self.circuit(work, is_charging, change, drops);
         let netlist = Netlist::parse(&text, Dialect::LTSPICE_PSPICE).map_err(|e| e.to_string())?;
         let simulation = Simulation::new(&netlist).map_err(|e| e.to_string())?;
         let circuit = simulation.circuit();

@@ -68,6 +68,9 @@ fn a_board_under_power_shows_how_warm_it_is() {
     let hot = report.hot[0];
     assert!((hot.most - 1.0).abs() < 0.02 && hot.celsius > 60.0, "{hot:?}");
     assert_eq!(p.doc().board.footprints[hot.part as usize].reference(), "R1");
+    // Its size is made for 1 W, which is just what it gets.
+    let hardest = report.strains[0];
+    assert!(hardest.part == hot.part && (0.97..1.02).contains(&hardest.share()), "{hardest:?}");
     // It is warmer at the resistor than at the connector, and the pointer tells.
     p.points(35.0, 10.0);
     let near = p.app.warmth_here().unwrap();
