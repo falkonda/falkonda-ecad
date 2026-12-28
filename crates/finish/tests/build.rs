@@ -96,7 +96,7 @@ fn a_schematic_becomes_files() {
     assert!(!made.board.tracks.is_empty());
     // It has no holes, so there is no map of them.
     let names: Vec<String> = files(&made.board, "p").into_iter().map(|f| f.name).collect();
-    assert_eq!(names, ["p-gerber.zip", "p.d356", "p-all-pos.csv", "p-parts.csv"]);
+    assert_eq!(names, ["p-gerber.zip", "p-drawing.pdf", "p.d356", "p-all-pos.csv", "p-parts.csv"]);
 
     assert!(made.board.zones.is_empty());
 
