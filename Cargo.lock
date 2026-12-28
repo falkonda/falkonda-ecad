@@ -1170,6 +1170,7 @@ dependencies = [
  "ecad-drc",
  "ecad-earlier",
  "ecad-erc",
+ "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
  "ecad-finish",
@@ -1388,6 +1389,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-exchange"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-connect",
+ "ecad-fab",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-scene",
+ "ecad-shape",
+]
+
+[[package]]
 name = "ecad-fab"
 version = "0.1.1"
 dependencies = [
@@ -1455,6 +1469,7 @@ dependencies = [
  "ecad-drawing",
  "ecad-drc",
  "ecad-edit",
+ "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
  "ecad-geom",

@@ -34,7 +34,7 @@ fn part(f: &Footprint, side: Layer) -> Part<'_> {
     let front = side == Layer::F_CU;
     let (fab, yard) = if front { (Layer::F_FAB, Layer::F_COURTYARD) } else { (Layer::B_FAB, Layer::B_COURTYARD) };
     let on = |layer: Layer| -> Vec<Vec<Pt>> {
-        f.shapes.iter().filter(|s| s.layers.contains(layer)).flat_map(|s| lines(&s.geometry)).collect()
+        f.shapes.iter().filter(|s| s.layers.contains(layer)).map(|s| lines(&s.geometry)).collect()
     };
     let box_of = |lines: &[Vec<Pt>]| Rect::of(lines.iter().flatten().copied());
     let pads = Rect::of(f.pads.iter().map(|p| p.position));

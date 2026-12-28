@@ -18,6 +18,7 @@ They are in the folder `fabrication` beside your board:
 | `…-parts.csv` | the parts list: what to buy, and how many |
 | `…-all-pos.csv` | where each part sits, for a factory that puts them on |
 | `…-drawing.pdf` | sizes, layers, holes and notes on one page, and where each part goes on the next |
+| `…-ipc2581.zip` | the whole board with its parts in one file. Send it instead of the others if a factory asks for IPC-2581 |
 | `…-drill-map.pdf` | all holes on paper |
 | `….d356` | test points: which places have to be connected |
 
@@ -36,6 +37,14 @@ Open `…-drawing.pdf` before you order. It is made by itself from your board:
 Name, company, revision and date come from the title block of the board.
 
 As a command: `ecad drawing board.kicad_pcb board.pdf`.
+
+## One file for everything
+
+Large factories often ask for **IPC-2581**: one file with the copper, the holes, what each layer is made of, all nets
+and all parts, so nothing has to be put together from many files. Falkonda makes it together with the others, as
+`…-ipc2581.zip`. Send either this file or the files above, not both, so that nobody has to ask which one counts.
+
+As a command: `ecad ipc2581 board.kicad_pcb board.xml`.
 
 ## Before you order
 

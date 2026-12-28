@@ -14,65 +14,19 @@ const AROUND: f64 = 16.0;
 /// More holes than this without copper, and only the first are in the table.
 const MOST: usize = 30;
 
-/// Lines along a drawing, close to its curves.
-pub fn lines(g: &Geometry) -> Vec<Vec<Pt>> {
-    const NEAR: f64 = 10_000.0;
-    let close = |mut p: Vec<Pt>| {
-        p.extend(p.first().copied());
-        p
-    };
-    let round = |c: Vec2, r: [f64; 2], turn: f64, from: f64, to: f64| -> Vec<Pt> {
-        let steps = 48;
-        let on = |i: i32| {
-            let (sin, cos) = (from + (to - from) * f64::from(i) / f64::from(steps)).to_radians().sin_cos();
-            let (s, k) = turn.to_radians().sin_cos();
-            let (x, y) = (r[0] * cos, r[1] * sin);
-            (c + Vec2::new(x * k + y * s, y * k - x * s)).round()
-        };
-        (0..=steps).map(on).collect()
-    };
-    match g {
-        Geometry::Line(a, b) => vec![vec![*a, *b]],
-        Geometry::Arc(a) => vec![a.points(NEAR)],
-        Geometry::Circle { center, radius } => {
-            vec![round(center.vec(), [f64::from(*radius); 2], 0.0, 0.0, 360.0)]
-        }
-        Geometry::Rect { a, b, radius, angle } => {
-            let r = Rect::of([*a, *b]);
-            let d = f64::from(*radius);
-            let corner = |x: i32, y: i32, sx: f64, sy: f64, from: f64| {
-                let c = Vec2::new(f64::from(x) + sx * d, f64::from(y) + sy * d);
-                if d > 0.0 { round(c, [d, d], 0.0, from, from + 90.0) } else { vec![c.round()] }
-            };
-            let mut all = corner(r.min.x, r.min.y, 1.0, 1.0, 180.0);
-            all.extend(corner(r.max.x, r.min.y, -1.0, 1.0, 270.0));
-            all.extend(corner(r.max.x, r.max.y, -1.0, -1.0, 0.0));
-            all.extend(corner(r.min.x, r.max.y, 1.0, -1.0, 90.0));
-            all.iter_mut().for_each(|p| *p = (*p - *a).rotated(*angle) + *a);
-            vec![close(all)]
-        }
-        Geometry::Polygon(chain) => vec![close(chain.flat(NEAR))],
-        Geometry::Bezier(p) => {
-            let p = p.map(Pt::vec);
-            let on = |i: i32| {
-                let t = f64::from(i) / 24.0;
-                let u = 1.0 - t;
-                let sum = p[0].scaled(u * u * u) + p[1].scaled(3.0 * u * u * t);
-                (sum + p[2].scaled(3.0 * u * t * t) + p[3].scaled(t * t * t)).round()
-            };
-            vec![(0..=24).map(on).collect()]
-        }
-        Geometry::Ellipse { center, major, minor, rotation, arc } => {
-            let (from, to) = arc.map_or((0.0, 360.0), |(a, b)| (a.0, b.0));
-            vec![round(center.vec(), [f64::from(*major), f64::from(*minor)], rotation.0, from, to)]
-        }
+/// The line along a drawing.
+pub fn lines(g: &Geometry) -> Vec<Pt> {
+    let (mut points, is_closed) = ecad_scene::path(g);
+    if is_closed {
+        points.extend(points.first().copied());
     }
+    points
 }
 
 /// The lines on `Edge.Cuts`, also those inside of footprints.
 pub fn edge(board: &Board) -> Vec<Vec<Pt>> {
     let shapes = board.shapes.iter().chain(board.footprints.iter().flat_map(|f| &f.shapes));
-    shapes.filter(|s| s.layers.contains(Layer::EDGE)).flat_map(|s| lines(&s.geometry)).collect()
+    shapes.filter(|s| s.layers.contains(Layer::EDGE)).map(|s| lines(&s.geometry)).collect()
 }
 
 /// From the board to the paper.

@@ -12,7 +12,6 @@ Worked off from the top. One is finished, with window, command, guide and tests,
 | --- | --- | --- | --- |
 | 1 | Blind, buried and laser vias as a choice, with what they gain and cost | all | Laid by hand and checked, with a choice where they may be; the autorouter doesn't use them yet. See [short-vias](short-vias.md) |
 | 3 | Drawings that one can change: more views, own sizes and notes | Altium (Draftsman), Allegro | Factory and assembly drawings are made by themselves; nothing on them can be moved or added |
-| 4 | IPC-2581 | all | Missing |
 | 5 | ODB++ | all | Missing |
 | 6 | Check against one factory's limits, before the order | Allegro (DesignTrue), Xpedition (Valor) | Rules by hand only |
 | 7 | Panels: several boards on one sheet, V-cuts, tabs, fiducials | Altium, Allegro, Xpedition | Missing |

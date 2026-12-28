@@ -25,6 +25,7 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
     let mut files = gerbers(&job, &GerberOptions { origin, ..GerberOptions::default() });
     files.extend(excellon(&job, &ExcellonOptions { origin, ..ExcellonOptions::default() }));
     files.push(test_points(&job, origin));
+    files.push(ecad_exchange::ipc2581(&job));
     files.extend(assembly(&job, origin).into_iter().flat_map(|a| [a.places, a.parts]));
     std::fs::create_dir_all(folder)?;
     for f in &files {

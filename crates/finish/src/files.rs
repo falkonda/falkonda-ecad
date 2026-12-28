@@ -41,6 +41,11 @@ pub fn files(board: &Board, name: &str) -> Vec<Output> {
         about: "Sizes, layers and notes for the factory, and where each part goes",
         bytes: ecad_drawing::as_pdf(&drawings),
     });
+    files.push(Output {
+        name: format!("{name}-ipc2581.zip"),
+        about: "The whole board in one file, for factories that ask for IPC-2581",
+        bytes: ecad_fab::zip(&[ecad_exchange::ipc2581(&job)], stamp),
+    });
     let test = ecad_fab::test_points(&job, Default::default());
     files.push(Output {
         name: test.name,

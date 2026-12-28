@@ -18,6 +18,7 @@ ecad-connect.workspace = true
 ecad-drc.workspace = true
 ecad-edit.workspace = true
 ecad-drawing.workspace = true
+ecad-exchange.workspace = true
 ecad-fab.workspace = true
 ecad-fill.workspace = true
 ecad-geom.workspace = true

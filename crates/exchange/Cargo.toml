@@ -1,0 +1,21 @@
+[package]
+name = "ecad-exchange"
+description = "The whole board in one file for a factory: IPC-2581"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ecad-board.workspace = true
+ecad-fab.workspace = true
+ecad-geom.workspace = true
+ecad-poly.workspace = true
+ecad-scene.workspace = true
+ecad-shape.workspace = true
+
+[dev-dependencies]
+ecad-connect.workspace = true
+
+[lints]
+workspace = true
