@@ -38,7 +38,11 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
     }
     let after = mender.findings().count();
     let stopped = if is_stopped { ", stopped before the end" } else { "" };
-    println!("\n{} of {before} mistakes repaired, in {:.1} s{stopped}", before - after, start.elapsed().as_secs_f32());
+    if before == 0 {
+        println!("Nothing to repair: no mistakes were found");
+    } else {
+        println!("\n{} of {before} mistakes repaired, in {:.1} s{stopped}", before - after, start.elapsed().as_secs_f32());
+    }
     if !is_try && !done.is_empty() {
         crate::files::save(mender.board(), out)?;
     }

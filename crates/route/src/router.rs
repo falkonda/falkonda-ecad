@@ -25,7 +25,7 @@ use crate::world::{ItemId, NodeId, ROOT, Search, World};
 use ecad_board::{Layer, NetId, PadKind, Track, ViaKind};
 use ecad_geom::{Nm, Pt, Rect};
 use ecad_rules::{Checker, Item as Thing, Kind, Limit};
-use ecad_shape::Shape;
+use ecad_shape::{Shape, Stack};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -94,11 +94,14 @@ pub struct Wish {
     pub via: Option<(Nm, Nm)>,
     /// Vias other than through ones only go to the next layer that is asked for.
     pub via_kind: ViaKind,
+    /// Vias only go as deep as they have to, and get the kind that is made most easily: a laser hole
+    /// between an outer layer and the next one, a drilled one elsewhere. `via_kind` doesn't count then.
+    pub short_vias: bool,
 }
 
 impl Default for Wish {
     fn default() -> Wish {
-        Wish { width: None, gap: None, as_connected: true, via: None, via_kind: ViaKind::Through }
+        Wish { width: None, gap: None, as_connected: true, via: None, via_kind: ViaKind::Through, short_vias: false }
     }
 }
 
@@ -129,6 +132,8 @@ pub struct Router<'a> {
     /// Where the track goes on after the via at its end.
     pub(crate) next_layer: Option<i16>,
     pub(crate) last: Spot,
+    /// What the board is made of.
+    stack: Stack,
     /// What can only be moved by hand.
     locked: FastSet<Origin>,
     /// Locked things that are being dragged.
@@ -141,6 +146,7 @@ impl<'a> Router<'a> {
         let locked = world.placed().map(|id| world.item(id)).filter(|i| i.is_locked());
         let locked = locked.filter_map(|i| i.parent).collect();
         Router {
+            stack: Stack::new(checker.board),
             locked,
             checker,
             world,
@@ -406,6 +412,18 @@ impl<'a> Router<'a> {
         }
         self.renew_sizes();
         self.go_to(self.last);
+    }
+
+    /// The nearest layer below an outer one that is for tracks, and not a plane. From a layer inside it is
+    /// the outer one that is nearer.
+    pub fn next_for_tracks(&self, from: Layer) -> Option<Layer> {
+        let (at, last) = (self.layers.number(from)?, self.layers.count() - 1);
+        if at > 0 && at < last {
+            return self.layers.layer(if at <= last - at { 0 } else { last });
+        }
+        let is_plane = |l: &Layer| self.checker.board.layers.iter().any(|b| b.layer == *l && b.kind == "power");
+        let inside: Vec<Layer> = (1..last).filter_map(|n| self.layers.layer(n)).filter(|l| !is_plane(l)).collect();
+        if at == 0 { inside.first().copied() } else { inside.last().copied() }
     }
 
     /// Puts a via at the pointer, from where the track goes on on `layer`.
@@ -865,9 +883,18 @@ impl<'a> Router<'a> {
         let via = self.new_via(from, net, via_kind);
         let ruled =
             |kind| best(self.checker.eval(kind, Thing::Via(&via), None, Some(on))).unwrap_or(0);
-        let (via_diameter, via_drill) = wish.via.unwrap_or_else(|| {
-            let diameter = ruled(Kind::ViaDiameter).max(setup.via_diameter);
-            (diameter, ruled(Kind::HoleSize).max(setup.hole_size))
+        let is_laser = wish.short_vias && via_kind == ViaKind::Micro;
+        // A size that was chosen is for a drill.
+        let (via_diameter, via_drill) = wish.via.filter(|_| !is_laser).unwrap_or_else(|| {
+            let is_micro = via_kind == ViaKind::Micro;
+            let least = if is_micro {
+                (setup.microvia_diameter, setup.microvia_drill)
+            } else {
+                (setup.via_diameter, setup.hole_size)
+            };
+            let ring = |(diameter, drill): (Nm, Nm)| if is_laser { (diameter.max(drill + LASER_RING), drill) } else { (diameter, drill) };
+            let deep = if is_laser { self.laser_depth(via_layers) } else { 0 };
+            ring((ruled(Kind::ViaDiameter).max(least.0), ruled(Kind::HoleSize).max(least.1).max(deep)))
         });
         Sizes {
             width,
@@ -1015,20 +1042,51 @@ impl<'a> Router<'a> {
         via
     }
 
+    /// Whether a laser makes the holes between two neighbours. Too much between them can still be
+    /// mended with another stack, but no laser goes through a sheet that is hard already.
+    fn is_for_laser(&self, a: Layer, b: Layer) -> bool {
+        let is_known = self.stack.between(a, b) > 0;
+        !is_known || self.stack.suits_laser(a, b) || !self.stack.has_core(a, b)
+    }
+
+    /// How wide a laser hole has to be so that it isn't deeper than wide, if a laser gets through.
+    fn laser_depth(&self, layers: Layers) -> Nm {
+        const STEP: Nm = 25_000;
+        let ends = self.layers.layer(layers.start).zip(self.layers.layer(layers.end));
+        let fits = ends.filter(|&(a, b)| self.stack.suits_laser(a, b));
+        fits.map_or(0, |(a, b)| (self.stack.between(a, b) + STEP - 1) / STEP * STEP)
+    }
+
     /// Which layers a via has that leaves a layer, and what kind it is.
     fn via_span(&self, layer: i16) -> (Layers, ViaKind) {
         let all = self.layers.all();
         let next = self.next_layer.unwrap_or(if layer == all.start { all.end } else { all.start });
         let span = Layers::new(layer, next);
+        let is_outer = span.start == all.start || span.end == all.end;
+        if self.wish.short_vias && span != all {
+            let ends = self.layers.layer(span.start).zip(self.layers.layer(span.end));
+            let is_next = span.end - span.start == 1;
+            let kind = match is_outer {
+                true if is_next && ends.is_some_and(|(a, b)| self.is_for_laser(a, b)) => ViaKind::Micro,
+                true => ViaKind::Blind,
+                false => ViaKind::Buried,
+            };
+            return (span, kind);
+        }
         match self.wish.via_kind {
+            _ if self.wish.short_vias => (all, ViaKind::Through),
             ViaKind::Through => (all, ViaKind::Through),
             _ if span == all => (all, ViaKind::Through),
             ViaKind::Micro => (span, ViaKind::Micro),
-            _ if span.start == all.start || span.end == all.end => (span, ViaKind::Blind),
+            _ if is_outer => (span, ViaKind::Blind),
             _ => (span, ViaKind::Buried),
         }
     }
 }
+
+/// How much wider the copper around a laser hole is than the hole, at least
+/// (jlcpcb.com/help/article/hdi-pcb-capabilities-faq, December 2026).
+const LASER_RING: Nm = 150_000;
 
 /// The size that a rule asks for.
 pub(crate) fn best(limit: Option<Limit>) -> Option<Nm> {

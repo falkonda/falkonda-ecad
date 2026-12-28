@@ -201,6 +201,7 @@ commands! {
     Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
+    ForCase "Save as a STEP file for the case" "",
     MakePart "Make a part from its datasheet…" "",
     Power "Place a power symbol" "P",
     Wire "Draw a wire" "W",
@@ -339,7 +340,7 @@ impl Command {
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
-                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | Simulate)
+                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Simulate)
                 || matches!(self, Live | Analyzer | Signals);
         !looks
     }
@@ -376,6 +377,7 @@ impl Command {
                     | Signal
                     | Variants
                     | Print
+                    | ForCase
             )
     }
 
@@ -505,6 +507,8 @@ pub struct App {
     pub review: Option<Review>,
     pub(crate) making: Option<Making>,
     pub(crate) printing: Option<Printing>,
+    /// The board as a STEP file, while it is written.
+    pub(crate) case_file: Option<crate::case_file::Saving>,
     pub(crate) wishes: Wishes,
     pub(crate) tidying: Option<Tidying>,
     pub(crate) around: Around,
@@ -661,6 +665,7 @@ impl App {
             review: None,
             making: None,
             printing: None,
+            case_file: None,
             wishes: Wishes::default(),
             tidying: None,
             around: Around::default(),
@@ -1226,6 +1231,7 @@ impl App {
             Command::Compare => self.compare(),
             Command::Make => self.make_files(),
             Command::Print => self.print(),
+            Command::ForCase => self.save_for_case(),
             Command::Number => self.number_parts(),
             Command::Tidy => self.tidy_page(),
             Command::Around => self.draw_around(),
@@ -1407,6 +1413,7 @@ impl App {
         self.give_usual();
         self.follow_path();
         self.finish_script();
+        self.finish_case_file();
         self.camera.advance(dt);
         self.keep_hand();
         for e in events {

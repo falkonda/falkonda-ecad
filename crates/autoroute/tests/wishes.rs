@@ -1,6 +1,6 @@
 //! What a person wants of the routing.
 
-use ecad_autoroute::wishes::{Way, Wishes};
+use ecad_autoroute::wishes::{ShortVias, Way, Wishes};
 use ecad_autoroute::{NewTrack, Outcome, Why, route_as_wished};
 use ecad_board::{Board, Layer};
 use ecad_compute::{Compute, Watch};
@@ -175,18 +175,33 @@ fn names_that_do_not_exist_are_said() {
 
 #[test]
 fn wishes_are_kept_as_text_variables() {
-    let texts = ["USB_*, CLK", "ANT", "DDR_*: In2.Cu In4.Cu; SPI: B.Cu", "RF", "F.Cu across, B.Cu down", "3.5 mm", "yes", "6 mm", "VDD_*: 1.2 mm; USB_VBUS: 0.8 mm", "no", "CAN*", "no"];
+    let texts = ["USB_*, CLK", "ANT", "DDR_*: In2.Cu In4.Cu; SPI: B.Cu", "RF", "F.Cu across, B.Cu down", "3.5 mm", "yes", "6 mm", "VDD_*: 1.2 mm; USB_VBUS: 0.8 mm", "no", "CAN*", "no", "most 2; at U1 U3; in 10 20.5 40 50"];
     let (wishes, wrong) = Wishes::read(&texts);
     assert!(wrong.is_empty() && wishes.vias_in_pads && wishes.shape_tracks());
     assert_eq!((wishes.layers.len(), wishes.ways[1].1, wishes.via_price), (2, Way::Down, Some(3.5)));
     assert_eq!((wishes.widths[1].clone(), wishes.no_ground_vias, wishes.no_lengths), (("USB_VBUS".into(), 0.8), true, true));
+    assert_eq!((wishes.short_vias.most, wishes.short_vias.parts.len(), wishes.short_vias.areas.len()), (Some(2), 2, 1));
     assert_eq!(wishes.texts(), texts);
-    let (wishes, wrong) = Wishes::read(&["", "", "B.Cu", "", "F.Cu", "far", "maybe", "wide", "1 mm; VDD: 0; VDD: thick", "many", "", "short"]);
-    assert_eq!((wishes, wrong.len()), (Wishes::default(), 10), "{wrong:?}");
+    let (wishes, wrong) = Wishes::read(&["", "", "B.Cu", "", "F.Cu", "far", "maybe", "wide", "1 mm; VDD: 0; VDD: thick", "many", "", "short", "at; in 1 2 3; most"]);
+    assert_eq!((wishes, wrong.len()), (Wishes::default(), 13), "{wrong:?}");
     // As in the project of a board.
     let mut b = board(&PADS);
     b.beside.settings = Some(r#"{"text_variables": {"ROUTE_SKIP": "X"}}"#.into());
     assert_eq!(Wishes::of(&b).0.skip, ["X"]);
+}
+
+#[test]
+fn short_vias_only_where_they_are_wanted() {
+    let b = board(&PADS);
+    let of = |text| ShortVias::read(text).0;
+    assert!(of("").is_free() && of("yes").is_free() && !of("no").is_free());
+    assert_eq!(of("").places(&b), (None, vec![]));
+    assert_eq!((of("no").places(&b), of("most 0").places(&b)), ((Some(vec![]), vec![]), (Some(vec![]), vec![])));
+    let part = &b.footprints[0];
+    let (places, missing) = of(&format!("at {} U9; in 90 90 95 95", part.reference())).places(&b);
+    let places = places.unwrap();
+    assert!(places.len() == 2 && places.iter().any(|r| r.contains(part.pads[0].position)), "{places:?}");
+    assert_eq!(missing, ["No part is called U9"]);
 }
 
 /// Pads side by side with no room for tracks between them, and one far away for that in the middle.

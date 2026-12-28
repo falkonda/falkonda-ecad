@@ -13,9 +13,10 @@ mod layer;
 mod mask;
 mod pad;
 mod parts;
+pub mod seen;
 mod shape;
 mod solid;
-mod stackup;
+pub mod stackup;
 mod text;
 mod writer;
 

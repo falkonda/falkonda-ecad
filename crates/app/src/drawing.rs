@@ -65,6 +65,8 @@ pub enum Tool {
     Outline,
     /// An area of copper.
     Zone,
+    /// Where vias may end inside the board. It goes to the wishes and not on the board.
+    ViaArea,
 }
 
 pub(crate) struct Drawing {
@@ -920,6 +922,7 @@ impl App {
 
     /// Marks the place that a wire would be joined to.
     pub(crate) fn draw_mark(&mut self) {
+        self.mark_via_areas();
         if self.sketches() {
             return self.sketch_mark();
         }

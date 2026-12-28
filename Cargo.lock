@@ -990,6 +990,7 @@ dependencies = [
  "ecad-guide",
  "ecad-heat",
  "ecad-helper",
+ "ecad-instead",
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
@@ -1019,6 +1020,7 @@ dependencies = [
  "ecad-signal",
  "ecad-space",
  "ecad-stackup",
+ "ecad-step",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1226,9 +1228,11 @@ dependencies = [
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-drawing",
  "ecad-drc",
  "ecad-earlier",
  "ecad-erc",
+ "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
  "ecad-finish",
@@ -1237,6 +1241,7 @@ dependencies = [
  "ecad-guide",
  "ecad-heat",
  "ecad-helper",
+ "ecad-instead",
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
@@ -1265,6 +1270,7 @@ dependencies = [
  "ecad-simulate",
  "ecad-space",
  "ecad-stackup",
+ "ecad-step",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1356,6 +1362,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-drawing"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-fab",
+ "ecad-geom",
+ "ecad-paper",
+ "ecad-scene",
+ "ecad-shape",
+ "ecad-stackup",
+]
+
+[[package]]
 name = "ecad-drc"
 version = "0.1.1"
 dependencies = [
@@ -1434,6 +1453,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-exchange"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-connect",
+ "ecad-fab",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-scene",
+ "ecad-shape",
+ "ecad-text",
+ "flate2",
+ "tar",
+]
+
+[[package]]
 name = "ecad-fab"
 version = "0.1.1"
 dependencies = [
@@ -1498,8 +1533,10 @@ dependencies = [
  "ecad-classes",
  "ecad-compute",
  "ecad-connect",
+ "ecad-drawing",
  "ecad-drc",
  "ecad-edit",
+ "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
  "ecad-geom",
@@ -1607,6 +1644,17 @@ dependencies = [
  "ecad-text",
  "png",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-instead"
+version = "0.1.1"
+dependencies = [
+ "ecad-geom",
+ "ecad-library",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "rayon",
 ]
 
 [[package]]
@@ -2097,6 +2145,22 @@ dependencies = [
  "ecad-sexpr",
  "ecad-shape",
  "ecad-signal",
+]
+
+[[package]]
+name = "ecad-step"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-compute",
+ "ecad-geom",
+ "ecad-library",
+ "ecad-models",
+ "ecad-poly",
+ "ecad-project",
+ "ecad-solid",
+ "ecad-space",
+ "rayon",
 ]
 
 [[package]]

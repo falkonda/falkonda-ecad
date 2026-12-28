@@ -68,7 +68,7 @@ ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
 
 ![The finished board in 3D with all its parts](docs/pictures/station-in-3d.webp)
 
-Real part shapes, in any colour of solder mask. Then one click makes the files for the factory.
+Real part shapes, in any colour of solder mask. Then one click makes the files for the factory, and says which factories can make the board and what makes it dearer.
 
 **Everything it chose can be changed**, down to [each width, gap and via](docs/guide/routing-rules.md). Change the schematic later, and one key brings it to the board. What a
 save replaces is kept, so you can go back. Everything the window does is also a command. Falkonda also opens
@@ -156,8 +156,8 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 - **Very large boards:** on a 12-layer board with 5,028 connections, with the parts where people placed them, the router
   leaves 35 open after 42 minutes. With parts that Falkonda placed itself it was 832, which was not measured again yet.
 - **Processors:** STM32F4, RP2040 and nRF52 don't run their programs yet; chips we don't know only draw current.
-- **Factory files:** no IPC-2581 and no ODB++ yet.
-- **Next:** blind and buried vias, tolerances in the simulation, more import formats.
+- **Blind and buried vias:** by hand they work; the autorouter does not use them yet.
+- **Next:** short vias in the autorouter, tolerances in the simulation, more import formats.
   [CLAUDE.md](CLAUDE.md#in-work-and-next) has the whole list.
 
 ## How to help

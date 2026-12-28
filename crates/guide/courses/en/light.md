@@ -52,7 +52,7 @@ goal: joined Device:R*.* Device:LED*.A or joined Connector*:*|Device:Battery*.* 
 goal: joined Device:R*.* Device:LED*.*
 do: wire
 lesson: led
-Connect the other end of the resistor to the LED. Current flows the way the triangle points: in at A, out at K.
+Connect the other end of the resistor to the LED. Current flows the way the triangle points: in at its wide side, out at the line.
 
 ## Close the loop
 goal: joined Connector*:*|Device:Battery*.* Device:LED*.K or joined Connector*:*|Device:Battery*.* Device:R*.*
@@ -102,4 +102,4 @@ The check looks for what a manufacturer would send back.
 goal: stage Make
 do: next
 lesson: files
-That is a real board. Upload the folder to a board house, and in a week or two you hold it in your hand.
+That is a real board. Make the files, upload the one ending in gerber.zip to a board house, and in a week or two you hold it in your hand.

@@ -2,7 +2,7 @@
 
 use crate::person::Person;
 use crate::project::board;
-use ecad_app::app::Request;
+use ecad_app::app::{Command, Request};
 use ecad_app::document::Document;
 use ecad_app::input::Key;
 use std::path::{Path, PathBuf};
@@ -57,5 +57,35 @@ fn a_board_is_printed_layer_by_layer() {
     let file = p.prints().expect("it is shown");
     assert_eq!(file, dir.join("a board.pdf"));
     assert!(pages(&file) > 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_board_is_saved_for_its_case() {
+    let dir = std::env::temp_dir().join(format!("ecad-for-case-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.kicad_pcb");
+    std::fs::write(&path, board()).unwrap();
+    // This one is from another program.
+    std::fs::write(dir.join("a.step"), "ISO-10303-21;").unwrap();
+    let mut p = Person::at(Document::open(&path).unwrap());
+    for _ in 0..2 {
+        p.app.requests.clear();
+        p.app.run(Command::ForCase);
+        let mut shown = None;
+        for _ in 0..1000 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            p.wait(0.02);
+            let is_shown = |r: &Request| if let Request::Show(p) = r { Some(p.clone()) } else { None };
+            shown = p.app.requests.iter().find_map(is_shown);
+            if shown.is_some() {
+                break;
+            }
+        }
+        assert_eq!(shown, Some(dir.join("a 2.step")));
+    }
+    let text = std::fs::read_to_string(dir.join("a 2.step")).unwrap();
+    assert!(text.contains("MANIFOLD_SOLID_BREP('Board'") && text.ends_with("END-ISO-10303-21;\n"));
+    assert_eq!(std::fs::read(dir.join("a.step")).unwrap(), b"ISO-10303-21;");
     std::fs::remove_dir_all(dir).unwrap();
 }
