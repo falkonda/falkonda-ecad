@@ -33,6 +33,7 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 - Wished layers are 8 times cheaper than others and not forbidden, or pads on other layers could not be left. A rule is what forbids.
 - `Outcome.notes` says which names do not exist, `Open.why` why something is open. The command routes a second time without the wishes that shape tracks and says what they cost (`Sum::costs`), if the first time took less than 20 s or with `--costs`. `--only`, `--without` and others that take names may be given several times and add up; the rest only once.
 - In the window: "What I want", see [app-window](app-window.md). `wishes::means` tells whether a name means a net, for all who show wishes.
+- Widths, gaps and vias themselves are rules, not wishes: see [design-rules](design-rules.md). `Before::old_widths` and `old_vias` are sizes that a person has replaced since; tracks and vias that have them get the size of today.
 - These worked before: locked tracks stay, others stay unless asked, keepout areas, stopping with what is good so far and going on by hand or again.
 
 - `strip` gives what the old tracks tell (`Before`), and routing again takes it as a weak wish: tracks that were wider than usual become so again (`Wide::Before`; what a person asks for is `Wide::Asked`), and vias that joined areas of a net come back to their places where there is room. The search only knows a few widths (`find_widths`, each one is a map); `widen` makes tracks exactly as wide as wished.

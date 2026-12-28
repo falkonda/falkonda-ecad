@@ -55,8 +55,11 @@ The window tells you about these too, with a button that moves them.
 | a part at one place | select it, `Shift K` | `ecad fix my-board.kicad_sch J1 left edge` |
 | parts that are not too tall | | `ecad heights my-board.kicad_sch front 5` |
 | wishes for the tracks | *Route → What I want of the tracks* (`I`) | the options of `ecad route` |
+| widths, gaps, vias and net classes | *Route → Rules of this board* (`Shift I`) | `ecad rules board.kicad_pcb` |
 
 If something cannot be kept, the check says so and why.
+
+Widths, gaps, vias and net classes have [a page of their own](routing-rules.md).
 
 ## By hand
 

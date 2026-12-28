@@ -226,7 +226,7 @@ impl Gaps {
         let mut settings = settings(board);
         self.change(board, &mut settings);
         let rules = ecad_classes::set_block(old.as_deref(), MARKS, &self.rules(false)).or(old);
-        board.beside = Beside { settings: Some(settings.to_string().into()), rules: rules.map(Into::into) };
+        board.beside = Beside { settings: Some(settings.to_string().into()), rules: rules.map(Into::into), ..board.beside };
     }
 
     /// Lets a board go by these gaps alone, to see where they are missing.
@@ -238,7 +238,7 @@ impl Gaps {
         settings["board"]["design_settings"]["rule_severities"] = json!({});
         settings["board"]["design_settings"]["drc_exclusions"] = json!([]);
         let rules = ecad_classes::set_block(None, MARKS, &self.rules(true));
-        board.beside = Beside { settings: Some(settings.to_string().into()), rules: rules.map(Into::into) };
+        board.beside = Beside { settings: Some(settings.to_string().into()), rules: rules.map(Into::into), ..board.beside };
         board
     }
 }
@@ -252,7 +252,8 @@ fn settings(board: &Board) -> Value {
     }
 }
 
-fn is_ours(class: &str) -> bool {
+/// Whether a class has a name that only we give.
+pub fn is_ours(class: &str) -> bool {
     class.starts_with(OWN)
 }
 
