@@ -63,7 +63,7 @@ pub use wish::{Broken, FIELD, Wish};
 pub use held::old_tracks;
 pub use loose::{is_sign, left_out};
 pub use proposal::{PartMove, Proposal};
-pub use trial::{Prepare, Trial, place_and_route, place_and_route_from, place_and_route_with, smallest, try_out, try_out_with};
+pub use trial::{Prepare, Trial, is_shrunk, place_and_route, place_and_route_from, place_and_route_with, smallest, try_out, try_out_with};
 
 use anneal::{Found, Plan, Start, search};
 use ecad_board::Board;
@@ -86,9 +86,11 @@ pub struct Options {
     pub stay: HashSet<NodeId>,
     /// Also move connectors, switches and batteries that are on the board already.
     pub move_connectors: bool,
-    /// All parts may go to the other side of the board. Otherwise only capacitors do, to be right under
-    /// a chip with a field of pins.
+    /// Small parts may go to the back of the board. Otherwise only capacitors do, to be right under a chip with a
+    /// field of pins.
     pub both_sides: bool,
+    /// Also looks for a new board with small parts on the back, and offers it if it is clearly smaller.
+    pub offers_back: bool,
     /// Small parts may do so on a drawn board that is nearly full, once it is known that the front alone
     /// does not do. [`arrange`] sees by itself if they have no room there.
     pub spills: bool,
@@ -124,6 +126,7 @@ impl Default for Options {
             stay: HashSet::new(),
             move_connectors: false,
             both_sides: false,
+            offers_back: false,
             spills: false,
             room: 1.6,
             area: None,

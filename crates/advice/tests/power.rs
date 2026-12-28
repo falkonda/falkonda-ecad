@@ -181,3 +181,56 @@ fn the_capacitor_of_a_battery_guard_goes_to_the_battery() {
     assert!(!lacks("GND"));
     assert!(lacks("PACK_SENSE"));
 }
+
+/// A power transistor whose large pad and three pads of a source lie in areas, with a small one for the gate.
+fn stage(more: &str) -> Board {
+    let area = |net: &str, x: [f64; 2]| format!(
+        r#"(zone (net "{net}") (layer "F.Cu") (uuid "{net}") (hatch edge 0.5) (connect_pads (clearance 0.3)) (min_thickness 0.2) (fill yes (thermal_gap 0.4) (thermal_bridge_width 0.4))
+        (polygon (pts (xy {} 1) (xy {} 1) (xy {} 19) (xy {} 19))))"#, x[0], x[1], x[1], x[0]
+    );
+    let small = |i: usize, net: &str| format!(r#"(pad "{}" smd rect (at -3 {}) (size 1 0.7) (layers "F.Cu" "F.Mask") (net "{net}"))"#, i + 1, 1.27 * i as f64 - 1.9);
+    let pads: String = ["OUT", "OUT", "OUT", "GATE"].iter().enumerate().map(|(i, n)| small(i, n)).collect();
+    let mut b = Board::parse(format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (1 "F.Mask" user) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))
+        (footprint "Package_TO_SOT_SMD:TDSON-8" (layer "F.Cu") (at 20 10) (property "Reference" "Q1" (at 0 0) (layer "F.SilkS")) (property "Value" "BSC014" (at 0 0) (layer "F.Fab"))
+            {pads}(pad "5" smd rect (at 2 0) (size 4 4.5) (layers "F.Cu" "F.Mask") (net "IN") {more}))
+        (footprint "TestPoint:Pad" (layer "F.Cu") (at 5 5) (property "Reference" "TP1" (at 0 0) (layer "F.SilkS")) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (net "OUT")))
+        (footprint "TestPoint:Pad" (layer "F.Cu") (at 5 15) (property "Reference" "TP2" (at 0 0) (layer "F.SilkS")) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (net "GATE")))
+        (footprint "TestPoint:Pad" (layer "F.Cu") (at 35 5) (property "Reference" "TP3" (at 0 0) (layer "F.SilkS")) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (net "IN")))
+        {}{})"#, area("OUT", [1.0, 19.0]), area("IN", [19.2, 39.0])
+    )).unwrap();
+    fill(&mut b);
+    b
+}
+
+fn fill(b: &mut Board) {
+    let poured = ecad_fill::refill(b.clone());
+    b.edit("Fill zones", |e| poured.store(e)).unwrap();
+}
+
+#[test]
+fn pads_of_a_power_stage_do_not_hang_on_thin_bridges() {
+    let bridges = |b: &Board| tips(b).into_iter().filter(|t| t.key == "thin-bridges").collect::<Vec<_>>();
+    let b = stage("");
+    let found = bridges(&b);
+    let nodes: Vec<usize> = found.iter().map(|t| t.nodes.len()).collect();
+    assert_eq!(nodes.iter().sum::<usize>(), 4, "{found:?}");
+    assert!(found.iter().all(|t| t.title == "Q1 hangs on thin bridges of copper"));
+    let mut whole = found.iter().fold(b, |b, t| fixed(&b, t));
+    fill(&mut whole);
+    assert_eq!(bridges(&whole).len(), 0);
+    // Where somebody decided on the bridges, they stay.
+    let told = bridges(&stage("(zone_connect 1)"));
+    assert_eq!(told.iter().map(|t| t.nodes.len()).sum::<usize>(), 3);
+}
+
+#[test]
+fn strong_pads_are_joined_before_the_tracks_come() {
+    let mut b = stage("");
+    let rules = Rules::load(&b, &NoShapes);
+    assert_eq!(ecad_intent::join_strong_pads(&mut b, &rules).unwrap(), ["Q1"]);
+    assert_eq!(b.doc.write(Default::default()).matches("(zone_connect 2)").count(), 4);
+    // Once is enough.
+    assert!(ecad_intent::join_strong_pads(&mut b, &rules).unwrap().is_empty());
+}

@@ -5,7 +5,7 @@
 
 use crate::problem::{BACK, FRONT, keep_out_ring};
 use crate::wish::Broken;
-use ecad_board::{Board, Footprint, Layer, PadKind, Zone};
+use ecad_board::{Board, Footprint, Layer, Pad, PadKind, Zone};
 use ecad_poly::PolySet;
 use ecad_shape::closed::{board_area, courtyard};
 use ecad_space::Height;
@@ -16,6 +16,8 @@ use std::path::Path;
 pub const VARIABLES: [&str; 2] = ["MAX_HEIGHT_FRONT", "MAX_HEIGHT_BACK"];
 /// Pins of parts on the other side stick out so far once they are cut, in millimetres.
 const PINS: f64 = 1.5;
+/// Heights are read from drawings and sums of them, so a part that is just as tall as there is room may be this much off.
+const EXACT: f64 = 0.005;
 
 #[derive(Clone, Debug)]
 pub struct Limit {
@@ -70,9 +72,18 @@ pub fn limit(page: &Path, side: usize, mm: Option<f64>) -> io::Result<()> {
     })
 }
 
+/// Whether a pad with a hole is only a via that leads heat away, as in the pad under a chip. No pin is in it.
+fn is_heat_via(f: &Footprint, hole: &Pad) -> bool {
+    f.pads.iter().any(|p| {
+        let size = p.stack.on(f.side).size;
+        let at = (hole.position - p.position).vec().rotated(ecad_geom::Angle(-p.angle.0));
+        p.kind == PadKind::Smd && p.net == hole.net && p.number == hole.number && at.x.abs() < f64::from(size.x) / 2.0 && at.y.abs() < f64::from(size.y) / 2.0
+    })
+}
+
 /// How far a part reaches up from its own side, and from the other one.
 pub(crate) fn reach(f: &Footprint, height: Height) -> [f64; 2] {
-    let has_pins = f.pads.iter().any(|p| p.kind == PadKind::ThroughHole && p.drill.is_some());
+    let has_pins = f.pads.iter().any(|p| p.kind == PadKind::ThroughHole && p.drill.is_some() && !is_heat_via(f, p));
     [height.mm, if has_pins { PINS } else { 0.0 }]
 }
 
@@ -103,7 +114,7 @@ pub fn too_tall(board: &Board) -> Vec<Broken> {
                     common.area().abs() > 1e10
                 })
             };
-            let lowest = limits.iter().filter(|l| l.side == side && l.mm < mm).filter(is_under);
+            let lowest = limits.iter().filter(|l| l.side == side && l.mm + EXACT < mm).filter(is_under);
             let Some(l) = lowest.min_by(|a, b| a.mm.total_cmp(&b.mm)) else { continue };
             let name = f.reference();
             let place = format!("{}{}", ["on the front", "on the back"][side], if l.area.is_some() { " in that area" } else { "" });

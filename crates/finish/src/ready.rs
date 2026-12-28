@@ -7,7 +7,9 @@ use ecad_board::{Board, EditError, Footprint, Layer};
 use ecad_classes::{Plan, Scope, plan};
 use ecad_geom::{MM, Pt, Rect};
 use ecad_roles::{Drawn, Roles};
+use ecad_rules::Rules;
 use ecad_sexpr::NodeId;
+use ecad_shape::Places;
 use ecad_shape::closed::board_area;
 use ecad_stackup::{offer, with_layers};
 use std::collections::HashSet;
@@ -80,6 +82,8 @@ impl Ready {
     pub fn add_ground(&self, board: &mut Board) -> Result<(), EditError> {
         if self.is_bare {
             add_ground(board, &self.roles)?;
+            let rules = Rules::load(board, &Places::new(board));
+            ecad_intent::join_strong_pads(board, &rules)?;
             ecad_isolation::free_areas(board)?;
         }
         Ok(())

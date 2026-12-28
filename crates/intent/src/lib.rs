@@ -6,6 +6,7 @@
 //! from net classes that name an impedance, such as `90ohm`.
 
 mod amps;
+mod bridges;
 mod bus;
 mod chain;
 mod ends;
@@ -17,6 +18,7 @@ mod memory;
 mod source;
 mod words;
 
+pub use bridges::{Reason, Strong, is_told, join_strong_pads, join_well};
 pub use bus::{Bus, Needs, Ohms};
 pub use chain::Chain;
 pub use link::Link;

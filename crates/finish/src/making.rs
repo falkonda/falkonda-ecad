@@ -29,11 +29,16 @@ pub(crate) fn dearness(f: &Facts) -> f64 {
         + AREA * f.area
 }
 
+/// How many dollars more an order costs if there are parts on both sides, about.
+pub fn extra_for_back() -> f64 {
+    SETUP[1] - SETUP[0]
+}
+
 /// What costs extra about a board, in words.
 pub(crate) fn extras(f: &Facts) -> Vec<String> {
     let mut out = Vec::new();
     if f.on_back > 0 {
-        let more = SETUP[1] - SETUP[0];
+        let more = extra_for_back();
         out.push(format!("parts on both sides: about {more:.0} dollars more to set up an order"));
     }
     if f.layers > 2 {
