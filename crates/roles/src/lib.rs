@@ -213,6 +213,8 @@ impl Roles {
             let is_plugged = || name.rsplit('/').next().is_some_and(|n| n.starts_with('+'))
                 && self.nets[i].pads.iter().any(|r| matches!(self.part(*r).kind, Kind::Connector | Kind::Battery));
             let is_supply = match net::is_supply(name) {
+                // `VBUS_M`: what a chip measures of a supply.
+                true if self.is_divided(net, board) => false,
                 true => self.may_feed(net) || is_plugged(),
                 false => self.feeds(net),
             };
@@ -220,6 +222,37 @@ impl Roles {
                 self.nets[i].kind = NetKind::Supply;
             }
         }
+    }
+
+    /// Whether a net is the middle of two resistors that make a small voltage of a supply, for something
+    /// that measures it.
+    fn is_divided(&self, net: NetId, board: &Board) -> bool {
+        /// With less than this, in ohms, it could feed something.
+        const LEAST: f64 = 1e3;
+        let (mut up, mut down) = (0, 0);
+        for &r in &self.nets[net.0 as usize].pads {
+            let (part, pad) = (self.part(r), self.pad(r));
+            let takes = match pad.pin {
+                Some(PinKind::PowerIn | PinKind::PowerOut) => true,
+                Some(PinKind::Input | PinKind::Bidirectional | PinKind::TriState) => false,
+                _ => net::is_supply(&pad.function),
+            };
+            match part.kind {
+                Kind::Resistor if part.pads.len() == 2 && part.value.is_some_and(|v| v >= LEAST) => {
+                    let far = part.pads[1 - r.pad as usize].net;
+                    match self.kind(far) {
+                        NetKind::Ground => down += 1,
+                        _ if far != net && net::is_supply(&board.nets[far.0 as usize]) => up += 1,
+                        _ => return false,
+                    }
+                }
+                Kind::Capacitor if self.is_to_ground(r.part) => {}
+                Kind::TestPoint | Kind::Protection => {}
+                kind if kind.is_chip() && !takes => {}
+                _ => return false,
+            }
+        }
+        up == 1 && down == 1
     }
 
     /// Whether what is on a net without a telling name shows that it is a supply.
