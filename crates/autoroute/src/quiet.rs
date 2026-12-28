@@ -101,6 +101,7 @@ impl Quiet {
     fn under_module(task: &Task, footprint: &Footprint) -> Option<Quiet> {
         /// Chips are smaller, or have their pads closer together.
         const LEAST: f64 = 10e6;
+        const LEAST_KNOWN: f64 = 6e6;
         const PITCH: f64 = 1e6;
         const PINS: usize = 8;
         const NAMES: [&str; 2] = ["RF_Module:", "ESP32"];
@@ -110,7 +111,7 @@ impl Quiet {
         let all = Rect::of(pins.iter().map(|p| p.center.round()));
         let are_far = || pins.iter().enumerate().all(|(i, a)| pins[..i].iter().all(|b| (a.center - b.center).length() >= PITCH));
         let is_known = NAMES.iter().any(|n| footprint.lib_id.contains(n));
-        if pins.len() < PINS || (all.size().0.min(all.size().1) as f64) < LEAST || !is_known && !are_far() {
+        if pins.len() < PINS || (all.size().0.min(all.size().1) as f64) < if is_known { LEAST_KNOWN } else { LEAST } || !is_known && !are_far() {
             return None;
         }
         let ground = pins.iter().map(|p| p.net).find(|&n| task.nets[n as usize].is_ground)?;

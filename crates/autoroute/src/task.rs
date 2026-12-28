@@ -95,6 +95,8 @@ pub struct Net {
     pub no_vias: bool,
     /// How much worse each layer is for it than for others. Empty if it is the same.
     pub dear: Vec<f32>,
+    /// The layers where a fast signal would have no plane beside it, though it has on others.
+    pub alone: u32,
     /// The width that a person wants or had, on all layers.
     pub wished: Option<Wide>,
     pub is_ground: bool,
@@ -867,6 +869,8 @@ impl Task {
         task.find_cold_pads(board, &roles);
         task.find_ways_down(board, &roles);
         task.find_power(board, &roles, &intent);
+        let alone = crate::layers::alone(&task, &roles);
+        task.nets.iter_mut().filter(|n| n.edge.is_some()).for_each(|n| n.alone = alone);
         task.find_chains(board, &intent);
         task.quiet = Quiet::find(board, &task, &roles, &intent);
         task.find_widths();
@@ -918,6 +922,11 @@ impl Task {
         let switching: HashSet<u32> = roles.bonds.iter().filter(|b| b.kind == Switching).map(|b| b.to.part).collect();
         for b in roles.bonds.iter().filter(is_regulator).filter(|b| switching.contains(&b.to.part) && matches!(b.kind, HotLoop | Bulk | Decoupling)) {
             wanted.extend(b.back.iter().flat_map(|(x, y)| [(node(x), SWITCHED), (node(y), SWITCHED)]));
+        }
+        // Where the current of the output jumps from the ground of the chip to that of the capacitors there.
+        let is_ground = |r: &ecad_roles::PadRef| roles.kind(board.footprints[r.part as usize].pads[r.pad as usize].net) == NetKind::Ground;
+        for b in roles.bonds.iter().filter(is_regulator).filter(|b| switching.contains(&b.to.part) && b.kind == HotLoop && is_ground(&b.from) && is_ground(&b.to)) {
+            wanted.extend([(node(&b.from), SWITCHED), (node(&b.to), SWITCHED)]);
         }
         for pin in &mut self.pins {
             pin.ways_down = pin.node.and_then(|n| wanted.get(&n).copied()).unwrap_or(1);

@@ -1,7 +1,7 @@
 //! Takes the tracks off finished boards, routes them again, and lets KiCad compare both.
 
 use ecad_autoroute::wishes::{VARIABLES, Wishes};
-use ecad_autoroute::{Outcome, real::gaps, route_task, stitch::add_ground_vias, strip, task::Task};
+use ecad_autoroute::{Outcome, real::gaps, route_task, with_first_ways, stitch::add_ground_vias, strip, task::Task};
 use ecad_board::Board;
 use ecad_compute::Watch;
 use ecad_rules::Rules;
@@ -120,7 +120,16 @@ fn main() {
                 eprintln!("{c:?}");
             }
         }
-        let mut found = route_task(task, &board, &rules, &watch, log);
+        let with = with_first_ways(&board, &task, &rules);
+        let mut found = match with {
+            Some((with, task, first)) => {
+                let mut found = route_task(task, &with, &rules, &watch, log);
+                found.copper.tracks.extend(first.tracks);
+                found.copper.vias.extend(first.vias);
+                found
+            }
+            None => route_task(task, &board, &rules, &watch, log),
+        };
         add_ground_vias(&board, &rules, &plan, &watch, &mut found);
         let Outcome { copper: new, open: left, ground_vias, .. } = found;
         if log {

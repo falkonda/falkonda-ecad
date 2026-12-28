@@ -8,6 +8,7 @@ use ecad_guide::Level;
 use ecad_intent::Intent;
 use ecad_roles::Roles;
 use ecad_rules::Rules;
+use ecad_poly::{PolySet, Polygon};
 use ecad_shape::Places;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -29,6 +30,8 @@ struct Looks {
     supplies: [f64; 2],
     /// Millimetres on layers that are planes.
     on_planes: f64,
+    /// Millimetres of fast signals on boards with areas, and those of them without copper right there.
+    fast: [f64; 2],
     tips: BTreeMap<String, usize>,
     /// Millimetres of pairs, those of them side by side, and the differences in length.
     pairs: (f64, f64, Vec<(f64, String)>),
@@ -63,8 +66,22 @@ fn look(path: &Path) -> Looks {
     out.in_pads = board.vias.iter().filter(|v| cold.iter().any(|c| c.1.distance(v.position.vec(), 1.0) == 0.0)).count();
     let mut length: HashMap<NetId, f64> = HashMap::new();
     let mut ends: HashMap<(Pt, ecad_board::Layer), Vec<(Pt, i32)>> = HashMap::new();
+    let fills = |layer| {
+        let own = board.zones.iter().flat_map(|z| &z.fills).filter(|f| f.layer == layer);
+        PolySet { polygons: own.map(|f| Polygon::new(f.outline.points().to_vec())).collect() }
+    };
+    let areas: Vec<PolySet> = task.layers.iter().map(|&l| fills(l)).collect();
     for t in &board.tracks {
         let mm = t.start.distance(t.end) / 1e6;
+        if let Some(l) = task.layers.iter().position(|&l| l == t.layer).filter(|_| task.nets.get(t.net.0 as usize).is_some_and(|n| n.edge.is_some())) {
+            let beside: Vec<&PolySet> = [l.checked_sub(1), Some(l + 1)].into_iter().flatten().filter_map(|l| areas.get(l)).filter(|a| !a.polygons.is_empty()).collect();
+            let steps = (mm / 0.1).ceil().max(1.0) as usize;
+            let at = |i: usize| (t.start.vec() + (t.end.vec() - t.start.vec()).scaled((i as f64 + 0.5) / steps as f64)).round();
+            if !board.zones.is_empty() {
+                out.fast[0] += mm;
+                out.fast[1] += mm * (0..steps).filter(|&i| !beside.iter().any(|a| a.contains(at(i)))).count() as f64 / steps as f64;
+            }
+        }
         out.length += mm;
         let net = task.nets.get(t.net.0 as usize).filter(|n| !n.is_ground);
         let good = net.zip(task.layers.iter().position(|&l| l == t.layer)).map_or(0.0, |(n, l)| task.supply_width(n, l));
@@ -170,6 +187,7 @@ fn main() {
     let files: Vec<String> = std::env::args().skip(1).collect();
     let mut all: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut supplies = [[0.0; 2]; 2];
+    let mut fast = [[0.0; 2]; 2];
     println!("{:22} {:>13} {:>11} {:>9} {:>11} {:>11} {:>13} {:>11} {:>9} {:>9} {:>9}", "board", "mm", "vias", "most", "detour", "95 of 100", "worst", "bends", "sharp", "tiny", "odd");
     for pair in files.as_chunks::<2>().0 {
         let [a, b] = [look(pair[0].as_ref()), look(pair[1].as_ref())];
@@ -200,6 +218,12 @@ fn main() {
         if a.on_planes + b.on_planes > 0.0 {
             println!("    on planes: {} mm", two(&|l| format!("{:.0}", l.on_planes)));
         }
+        if a.fast[0] + b.fast[0] > 0.0 {
+            println!("    fast signals: {} mm, {} without copper beside them", two(&|l| format!("{:.0}", l.fast[0])), two(&|l| format!("{:.1}", l.fast[1])));
+            for (sum, l) in fast.iter_mut().zip([&a, &b]) {
+                *sum = [sum[0] + l.fast[0], sum[1] + l.fast[1]];
+            }
+        }
         if b.supplies[0] > 0.0 {
             println!("    supplies: {} mm, wide {}", two(&|l| format!("{:.0}", l.supplies[0])), two(&|l| format!("{:.0}%", 100.0 * l.supplies[1] / l.supplies[0].max(0.001))));
             for (sum, l) in supplies.iter_mut().zip([&a, &b]) {
@@ -224,5 +248,6 @@ fn main() {
     }
     println!("all boards");
     println!("    supplies that are wide: {}", supplies.map(|s| format!("{:.0}%", 100.0 * s[1] / s[0].max(0.001))).join("/"));
+    println!("    fast signals without copper beside them: {} mm", fast.map(|f| format!("{:.0} of {:.0}", f[1], f[0])).join("/"));
     all.iter().for_each(|(k, (x, y))| println!("    {k}: {x}/{y}"));
 }
