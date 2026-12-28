@@ -34,8 +34,8 @@ room on the other layers and make a board dearer.
   part of the `Plan`, as tasks are made anew from it.
 - All is routed without them first. Only what stays open is tried again with them (`Router::go_less_deep`), also what has no way at all with
   plain vias. If that connects nothing more, all goes back. So a board that has room never gets one, and each one that is there has a reason.
-- When: at the end of a try, before the tracks are drawn; with fast pairs, as soon as moving them once more left no fewer connections open
-  (`IN_VAIN` in `with_pairs`). On large boards one such move takes minutes, so to wait longer means that the time is over first. A later try that
+- When: at the end of a try, before the tracks are drawn; with fast pairs, as soon as moving them left no fewer connections open six times
+  (`IN_VAIN` in `with_pairs`), or once above 1,000 connections. There one such move takes minutes, so to wait longer means that the time is over first. A later try that
   connects all without them wins.
 - In the search they are kinds 2 and up beside the usual and the small via (`Task::shorts`), three times as dear, each with a map of its own that only
   has walls on the layers it joins. Pairs don't use them. They may be in pads, as the factory fills them anyway.

@@ -350,8 +350,9 @@ fn find_reasons(task: &Task, open: &mut [Open], watch: &Watch) {
 /// Also says how many connections cannot be made whatever it does. If `gives_up`, also fast pairs
 /// that are in the way are routed like other nets. Gives the task back if there are none.
 fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, effort: &Arc<Effort>, gives_up: bool) -> Result<(Outcome, usize), Box<Task>> {
-    /// So many times pairs may go elsewhere without fewer open connections.
-    const IN_VAIN: usize = 1;
+    /// So many times pairs may go elsewhere without fewer open connections. On a large board one such time takes minutes.
+    const IN_VAIN: usize = 6;
+    const LARGE: u32 = 1_000;
     if task.pairs.is_empty() {
         return Err(Box::new(task));
     }
@@ -445,7 +446,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
     while !made.is_empty() {
         let missing = kept.as_ref().map_or(usize::MAX, |k| k.missing);
         in_vain = if missing < in_vain.0 { (missing, 0) } else { (in_vain.0, in_vain.1 + 1) };
-        router.goes_less_deep |= in_vain.1 >= IN_VAIN;
+        router.goes_less_deep |= in_vain.1 >= if router.wanted > LARGE { 1 } else { IN_VAIN };
         let Some(out) = laid::around(&router, &made, board, rules, hopeless, &mut kept, &mut last) else { break };
         let out = match out {
             Ok(out) => out,

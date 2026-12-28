@@ -43,6 +43,7 @@ pub struct Wire {
 pub struct Ways {
     routes: Vec<NetRoute>,
     nodes: Vec<Option<NodeId>>,
+    no_help: Vec<Vec<(u32, u32)>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -138,6 +139,9 @@ pub struct Router<'a> {
     pub stay: HashSet<u32>,
     /// Whether what stays open may take vias that do not go through the board, if there are any.
     pub goes_less_deep: bool,
+    /// Nets that vias which go less deep did not help, with how much of them was missing. All of it was shut in by
+    /// what does not move.
+    no_help: Vec<Vec<(u32, u32)>>,
     /// Who had the points before that the lines of pairs closed.
     closed: HashMap<u32, Vec<u32>>,
     pub log: bool,
@@ -278,6 +282,7 @@ impl<'a> Router<'a> {
             leads,
             stay: HashSet::new(),
             goes_less_deep: true,
+            no_help: Vec::new(),
             closed: HashMap::new(),
             log: false,
             started: std::time::Instant::now(),
@@ -573,6 +578,7 @@ impl<'a> Router<'a> {
 
     /// The same with ways that were found later, on the grid of the other router.
     pub fn start_with(&mut self, old: &Router<'_>, ways: &Ways) {
+        self.no_help.clone_from(&ways.no_help);
         let kept = self.kept_of(old, ways);
         self.price_planes();
         self.route(&kept);
@@ -617,7 +623,7 @@ impl<'a> Router<'a> {
 
     /// All ways as they are now, for a router of almost the same board.
     pub fn ways(&self) -> Ways {
-        Ways { routes: self.routes.clone(), nodes: self.task.pins.iter().map(|p| p.node).collect() }
+        Ways { routes: self.routes.clone(), nodes: self.task.pins.iter().map(|p| p.node).collect(), no_help: self.no_help.clone() }
     }
 
     /// The wires of another router that can stay.
@@ -916,6 +922,10 @@ impl<'a> Router<'a> {
         let nets = self.nets();
         let old = self.routes.clone();
         let open: Vec<u32> = nets.iter().copied().filter(|&n| old[n as usize].missing > 0).collect();
+        let shut_in = (self.missing() == 0).then(|| open.iter().map(|&n| (n, old[n as usize].missing)).collect::<Vec<_>>());
+        if shut_in.as_ref().is_some_and(|s| self.no_help.contains(s)) {
+            return;
+        }
         self.costs.short = true;
         self.costs.conflict = f32::INFINITY;
         // What nothing could join before may be joined now.
@@ -944,6 +954,7 @@ impl<'a> Router<'a> {
         self.say(|| format!("{left} are missing with {} vias that go less deep", self.short_vias()));
         if left >= before {
             self.restore(old);
+            self.no_help.extend(shut_in);
         }
     }
 
