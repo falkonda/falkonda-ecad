@@ -855,6 +855,7 @@ impl App {
             self.views.clear();
             self.other = None;
             self.behind = false;
+            self.picked_offers.clear();
             self.forget_path(&doc.path);
             if doc.is_schematic() && self.camera.flipped() {
                 self.camera.flip();
@@ -875,6 +876,8 @@ impl App {
         }
         let view = doc.first_view();
         self.doc = Some(doc);
+        // They show parts of the design from before.
+        (self.followed, self.buying) = (None, None);
         self.forget_checks();
         self.forget_power();
         self.forget_analyzer();
