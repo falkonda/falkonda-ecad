@@ -203,7 +203,7 @@ pub fn report(problem: &str) {
 /// What one has to know about a computer to find the reason.
 #[cfg(windows)]
 fn computer() -> String {
-    format!("Version: {}\nSystem: {}\n", crate::VERSION, crate::windows::version())
+    format!("Version: {}\nSystem: {}\n", crate::version(), crate::windows::version())
 }
 
 /// What one has to know about a computer to find the reason.
@@ -215,7 +215,7 @@ fn computer() -> String {
     let var = |name| std::env::var(name).unwrap_or_else(|_| "unknown".to_owned());
     let mut out = format!(
         "Version: {}\nSystem: {}\nDesktop: {}, {}\n",
-        crate::VERSION,
+        crate::version(),
         system.trim_matches('"'),
         var("XDG_CURRENT_DESKTOP"),
         var("XDG_SESSION_TYPE"),
