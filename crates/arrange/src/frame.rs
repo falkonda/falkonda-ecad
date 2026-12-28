@@ -29,6 +29,8 @@ pub(crate) const MARGIN: Nm = 1_250_000;
 /// New boards end at whole millimetres, small ones at halves.
 const STEPS: [Nm; 2] = [MM, MM / 2];
 const SMALL: i64 = 20 * MM as i64;
+/// Their edges lie on whole hundredths of a millimetre.
+const FINE: Nm = MM / 100;
 /// Holes keep this far from the edge, those that say what room they need and others.
 const HOLE_GAP: [Nm; 2] = [MM / 2, MM * 3 / 2];
 
@@ -369,6 +371,8 @@ impl Problem {
                 _ => {
                     // Nothing holds the board where it was, so its parts get the same room on both sides.
                     let start = ((i64::from(around.0) + i64::from(around.1) - i64::from(long)) / 2) as Nm;
+                    // Places counted from its corner are written down in thousandths.
+                    let start = (start + FINE / 2).div_euclid(FINE) * FINE;
                     let is_good = least.0 > least.1 || start <= least.0 && start + long >= least.1;
                     if part == 1.0 && is_good {
                         return (start, start + long);
@@ -453,7 +457,10 @@ impl Problem {
         if half >= old {
             return outline;
         }
+        let fine = |v: Nm| (v + FINE / 2).div_euclid(FINE) * FINE;
+        let at = pt(fine(best.1.x), fine(best.1.y));
+        let middle = if far(&all, at) <= half { at } else { best.1 };
         let half = pt(half as Nm, half as Nm);
-        Outline { bounds: Rect { min: best.1 - half, max: best.1 + half }, ..outline }
+        Outline { bounds: Rect { min: middle - half, max: middle + half }, ..outline }
     }
 }
