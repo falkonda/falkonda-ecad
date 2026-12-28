@@ -17,9 +17,14 @@ pub fn part_of(version: &'static str) {
     let _ = WHOLE.set(version);
 }
 
+/// The version of the program around this one, if there is one.
+fn whole() -> Option<&'static str> {
+    WHOLE.get().copied()
+}
+
 /// The version as people read it. Inside another program it begins with that one's.
 pub fn version() -> String {
-    says_version(WHOLE.get().copied())
+    says_version(whole())
 }
 
 fn says_version(whole: Option<&str>) -> String {
@@ -96,6 +101,7 @@ pub mod looking;
 mod loose;
 pub mod make;
 mod make_part;
+pub mod manual;
 mod matcher;
 mod matching;
 mod measure;

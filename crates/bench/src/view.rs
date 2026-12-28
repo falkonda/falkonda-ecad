@@ -280,6 +280,17 @@ pub struct Rails {
     pub volts: Vec<Option<f64>>,
 }
 
+/// Whether a net is called `VBUS` on a board without anything of USB: then it is what drives motors,
+/// with any voltage.
+fn is_bus_of_motors(view: &View, net: NetId) -> bool {
+    let name = view.net_name(net);
+    let is_usb = |text: &str| ["USB", "TYPE-C", "TYPEC", "TYPE_C"].iter().any(|w| text.contains(w));
+    ecad_intent::says_volts(name).is_none()
+        && name.to_uppercase().contains("VBUS")
+        && !is_usb(&name.to_uppercase())
+        && !(0..view.roles.parts.len() as u32).any(|p| is_usb(&view.about(p)))
+}
+
 /// Up to this many ohms count as hardly any.
 const JOINS: f64 = 1.0;
 
@@ -323,7 +334,8 @@ impl Rails {
         }
         let volts = |net: &NetId| {
             let told = told.iter().find(|t| t.0 == *net).map(|t| t.1);
-            told.or(view.intent.net(*net).volts)
+            let named = || view.intent.net(*net).volts.filter(|_| !is_bus_of_motors(view, *net));
+            told.or_else(named)
         };
         let is_told = |net: &NetId| told.iter().any(|t| t.0 == *net);
         out.volts = out

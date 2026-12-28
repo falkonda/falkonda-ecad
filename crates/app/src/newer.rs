@@ -39,6 +39,18 @@ impl Known {
     }
 }
 
+/// All of it is here. What comes now, checking and unpacking, has no share that could be told.
+fn is_here(share: f32) -> bool {
+    share >= 0.995
+}
+
+fn on_its_way(share: f32) -> String {
+    match is_here(share) {
+        true => "All of it is here. Checking and unpacking it.".to_owned(),
+        false => format!("{:.0} % is here.", (share * 100.0).floor()),
+    }
+}
+
 /// Begins to look for new versions, if this is an installed Falkonda.
 pub fn begin(alone: bool, wake: Arc<dyn Fn() + Send + Sync>) -> Option<Renewal> {
     Some(Renewal::new(FALKONDA, ecad_renew::installed()?, alone, wake))
@@ -111,11 +123,12 @@ impl App {
 
     /// What stands beside "New versions" on the start screen.
     pub(crate) fn newer_note(&self) -> String {
-        let own = env!("CARGO_PKG_VERSION");
+        let own = crate::whole().unwrap_or(env!("CARGO_PKG_VERSION"));
         match self.renewal.as_ref().map(Renewal::step) {
             Some(Step::Ready(r)) => format!("{} is ready", r.version),
             Some(Step::Found(r)) => format!("{} is out", r.version),
-            Some(Step::Coming(_, share)) => format!("{:.0} %", share * 100.0),
+            Some(Step::Coming(_, share)) if is_here(share) => "Unpacking".to_owned(),
+            Some(Step::Coming(_, share)) => format!("{:.0} %", (share * 100.0).floor()),
             _ => own.to_owned(),
         }
     }
@@ -203,7 +216,7 @@ impl App {
             ),
             Some(Step::Coming(r, share)) => (
                 format!("Falkonda {} is on its way", r.version),
-                format!("{:.0} % is here. You can go on with your work.", share * 100.0),
+                format!("{} You can go on with your work.", on_its_way(*share)),
                 None,
                 Some(r),
             ),
@@ -224,10 +237,21 @@ impl App {
         let failed = matches!(step, Some(Step::Failed { .. }));
         let style = if failed { text(theme::BODY, theme::WARNING) } else { quiet };
         self.ui.paragraph(rest.cut_top(38.0), &more, LINE, style);
-        if let Some(Step::Coming(_, share)) = &step {
+        // How long looking and unpacking take, nobody knows. A full line would say that it is finished.
+        let line = match &step {
+            Some(Step::Looking) => Some(None),
+            Some(Step::Coming(_, share)) => Some(Some(*share).filter(|s| !is_here(*s))),
+            _ => None,
+        };
+        if let Some(share) = line {
             let line = rest.cut_top(3.0);
-            self.ui.fill(line, 1.5, theme::PRESSED);
-            self.ui.fill(Area { w: line.w * share.clamp(0.0, 1.0), ..line }, 1.5, self.ui.light);
+            match share {
+                Some(share) => self.ui.done_line(line, share),
+                None => {
+                    self.ui.moving_line(line, self.now);
+                    self.ui.moving = true;
+                }
+            }
             rest.cut_top(9.0);
         }
 
@@ -303,5 +327,17 @@ impl App {
         if !close {
             self.newer = Some(page);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_its_way;
+
+    #[test]
+    fn everything_is_never_told_before_the_end() {
+        assert_eq!(on_its_way(0.0), "0 % is here.");
+        assert_eq!(on_its_way(0.994), "99 % is here.");
+        assert_eq!(on_its_way(1.0), "All of it is here. Checking and unpacking it.");
     }
 }

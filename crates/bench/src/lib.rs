@@ -118,6 +118,9 @@ pub struct Settings {
     pub loads: Vec<(NetId, f64)>,
     /// Currents that parts take altogether.
     pub parts: Vec<(u32, f64)>,
+    /// Heat that parts make, in watts, in place of what is worked out. Such as that of transistors that
+    /// switch, which isn't seen at rest.
+    pub heat: Vec<(u32, f64)>,
     /// The temperature around the board, in °C.
     pub around: f64,
     /// Wind along the board, in metres a second.
@@ -130,6 +133,7 @@ impl Default for Settings {
             volts: Vec::new(),
             loads: Vec::new(),
             parts: Vec::new(),
+            heat: Vec::new(),
             around: 25.0,
             wind: 0.0,
         }
@@ -161,6 +165,8 @@ pub struct Bench<'a> {
     pub off: Vec<(u32, NetId)>,
     /// Supplies that chips turn on, which are taken as on.
     pub switched: Vec<Switched>,
+    /// Parts whose heat is told, with their watts normally and at most.
+    pub heat: Vec<(u32, f64, f64)>,
     rails: Rails,
 }
 
@@ -174,7 +180,7 @@ impl<'a> Bench<'a> {
         let view = View { board, roles, intent };
         let plain = Stand { grade: Grade::Value, says: String::new() };
         let parts = vec![plain; roles.parts.len()];
-        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new() };
+        let mut b = Builder { view, elements: Vec::new(), parts, off: Vec::new(), heat: Vec::new() };
         let count = roles.parts.len() as u32;
         // Modules with a processor are plugged into connectors.
         let is_chip = |part: u32| match view.part_kind(part) {
@@ -241,6 +247,11 @@ impl<'a> Bench<'a> {
         for &(part, amps) in &settings.parts {
             set_load(&mut b, part, amps);
         }
+        for &(part, watts) in &settings.heat {
+            b.heat.retain(|h| h.0 != part);
+            b.heat.push((part, watts, watts));
+            b.say(part, Grade::Value, format!("makes {} of heat, as told", note::watts(watts)));
+        }
         // Loads take less than their current only where the voltage is far too low.
         for e in &mut b.elements {
             if let Does::Load { volts, .. } = &mut e.does {
@@ -249,7 +260,7 @@ impl<'a> Bench<'a> {
                 *volts = (above - at(e.ends[1]).unwrap_or(0.0)).abs().max(0.5);
             }
         }
-        let Builder { elements, parts, off, .. } = b;
+        let Builder { elements, parts, off, heat, .. } = b;
         Bench {
             board,
             roles,
@@ -262,6 +273,7 @@ impl<'a> Bench<'a> {
             conflicts,
             off,
             switched,
+            heat,
             rails,
         }
     }
@@ -304,6 +316,9 @@ fn is_module(view: &View, part: u32) -> bool {
 
 /// Shares a current among the supply pins of a part, as it was shared before.
 fn set_load(b: &mut Builder, part: u32, amps: f64) {
+    if !b.elements.iter().any(|e| e.part == part && matches!(e.does, Does::Load { .. })) {
+        return b.say(part, Grade::Out, "takes nothing from a supply by itself, so only heat can be told for it");
+    }
     let own = |e: &&mut Element| e.part == part && matches!(e.does, Does::Load { .. });
     let shares = b.elements.iter_mut().filter(own).filter_map(|e| match &mut e.does {
         Does::Load { normal, most, .. } => Some((normal, most)),

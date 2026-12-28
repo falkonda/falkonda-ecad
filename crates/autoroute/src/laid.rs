@@ -233,6 +233,8 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
     let nets: Vec<u32> = again.iter().map(|l| l.net).collect();
     tidy::draw(router, &mut tidy, &nets);
     let mut new = split::split(router, &mut tidy, &again);
+    // They go at the end, as the places of the others count until then. Pairs that moved together are in no order.
+    let mut gone = Vec::new();
     for (i, old, stays) in before.into_iter().rev() {
         let net = made[i].link.net;
         if let Some(k) = new.iter().position(|n| n.0.net == net) {
@@ -252,9 +254,11 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
             router.set_lines(net, &m.lines);
             (m.is_whole, m.tries) = (stays, TRIES);
         } else {
-            made.remove(i);
+            gone.push(i);
         }
     }
+    gone.sort_unstable();
+    gone.into_iter().rev().for_each(|i| _ = made.remove(i));
     true
 }
 
