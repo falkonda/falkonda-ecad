@@ -1,5 +1,5 @@
 # Scripting with PartScript
-Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT [-o FILE] [--try]`, `ecad script --guide [--sheets]`, `ecad serve FILE` (MCP server for a language model). Guides: `crates/script/GUIDE.md` (boards), `SHEET_GUIDE.md` (schematics); their examples run as tests.
+Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT [-o FILE] [--try]`, `ecad script --guide [--sheets]`, `ecad serve [FILE]` (MCP server for a language model; without a file for the design in the open window). Guides: `crates/script/GUIDE.md` (boards), `SHEET_GUIDE.md` (schematics); their examples run as tests.
 
 ## State
 - 2026-12-25: all on main in falkonda: boards (PR 24), server (PR 25), `Design::edit_all` (PR 27), schematics (PR 37), server for schematics (PR 42), script panel in the window, F9 (PR 53, `crates/app/src/scripts.rs`), `R?` numbered by the project's rules (PR 58).
@@ -17,6 +17,16 @@ Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT 
 
 - 2026-12-26: texts can be taken apart (`.split`, `.join`, `.replace`, `.slice`, ...) and `book()` keeps values under names, also from inside of functions, which get copies of lists. Both are words of the host (`words.rs`), the same on boards and schematics; PartScript is unchanged. Pins show their plain name also where letters stand higher or lower (`V_{DD}` was `V_{DD`), and `.low` says that there is a line above. Still not there: texts over several lines.
 
+## An AI in the open window
+- 2026-12-28. Panel "Work with an AI" (star in the bar, More): `crates/app/src/aide.rs`, `aide/panel.rs`. Guide: `docs/guide/work-with-an-ai.md`.
+- Way: the AI program starts `ecad serve` (`ecad_link::bridge`), which finds open doors in `~/.local/state/ecad/doors` and connects to 127.0.0.1. Each open design has a door (`ecad_link::door`), only while `Prefs::lets_ai_in`. The file of a door holds a key and only its owner can read it. The window asks about each program, by the name it gives itself, once for each design. That name proves nothing: whoever can read that file runs as the same person anyway.
+- `ecad serve FILE` goes to the window if the file is open there to an AI, else it works on the file as before.
+- What a script does is worked out on a copy in a thread and taken over as one step, if the design is still the same; else it runs again on the new one. It waits (45 s, `PATIENCE`) while a person moves, draws, types or is asked something (`ai_has_to_wait`): something new that a person does with the mouse has to be named there.
+- Each change has a mark (`change::Mark`), so a step is known to be done, taken back or gone, however that came about. The AI is told of it with its next call (`news_for`).
+- What changed is found by comparing the files before and after (`touched`), and shines as `Part::Fresh`.
+- Pictures: example `shot` with `ECAD_COMMAND=target/debug/ecad` and its steps `ai` and `heard`, which go through the real command.
+- Tried on Linux: *Connect* with the real Claude Code 2 and the list of Claude Desktop. Not tried: Windows and macOS with a real AI program; whether Codex, Gemini CLI and Cursor take the setup as we write it.
+
 ## Design
 - PartScript stays free of board things. A host adds words with `Words::new`, implements `World`, and runs `Runner::run_in`.
 - The whole script runs in one `Board::edit` or `Design::edit_all`, so it is one undo step, named after the first-line comment. A mistake changes nothing.
@@ -30,4 +40,4 @@ Code: crate `ecad-script` (`crates/script`). Commands: `ecad script FILE SCRIPT 
 - Files write some net names with `{slash}`; scripts show and accept the plain name.
 
 ## Next, when scripting continues
-- Show live what an AI does: the MCP server connected to the open window, changes appear and light up, a list of steps in plain words, stop at any time, one undo per step, optional preview to accept. Today `ecad serve` works on the saved file only.
+- For the live view below: tools for the check, the autorouter and placement, so that an AI needs no command beside the window. The same for 3D parts in the CAD app.

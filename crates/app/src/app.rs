@@ -1398,6 +1398,7 @@ impl App {
         self.camera.advance(dt);
         self.keep_hand();
         let pose = self.camera.pose();
+        self.aide.leads = false;
         for e in events {
             if e == Event::Key(Key::Enter) && self.hand_clicks() {
                 self.click_at_hand();
@@ -1421,7 +1422,7 @@ impl App {
             // What is said about a move, and its lines, were laid out before it went on.
             self.pass(0.0);
         }
-        if self.camera.pose() != pose {
+        if self.camera.pose() != pose && !std::mem::take(&mut self.aide.leads) {
             self.stop_following_ai();
         }
         // Who places parts on a page aims at what is there. It must not slide away when a panel comes.

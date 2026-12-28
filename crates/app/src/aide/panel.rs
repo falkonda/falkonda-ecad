@@ -133,7 +133,7 @@ impl App {
         let ui = &mut self.ui;
         ui.scrolled("aide closed", area, |ui, at| {
             let mut c = Column { at: at.inset(14.0, 0.0), y: at.y };
-            c.says(ui, "An AI program on this computer, such as Claude, works on this design while you watch. You can look around and work on yourself meanwhile.", theme::TEXT);
+            c.says(ui, "An AI program on this computer, such as Claude, works on this design while you watch. Meanwhile you can look around and make changes of your own.", theme::TEXT);
             c.says(ui, "It sees and changes only the design that is open here, and only after you allow it. You can stop it at any time and take back each step.", theme::QUIET);
             c.says(ui, "Falkonda itself sends nothing to the internet. What the AI program looks at, it may send to its maker.", theme::QUIET);
             c.y += 4.0;
@@ -155,21 +155,27 @@ impl App {
         let mut pressed = None;
         let mut rest = area;
 
-        let mut foot = rest.cut_bottom(4.0 * theme::BUTTON + 3.0 * GAP + 2.0).inset(14.0, 0.0);
+        // Nobody has to be followed or stopped before somebody came.
+        let is_used = is_visited || aide.stopped || !rows.is_empty();
+        let foot = if is_used { 4.0 * theme::BUTTON + 3.0 * GAP } else { theme::BUTTON + 2.0 * GAP };
+        let mut foot = rest.cut_bottom(foot + 2.0).inset(14.0, 0.0);
         let line = foot.cut_top(1.0);
         ui.fill(Area { x: area.x, w: area.w, ..line }, 0.0, theme::PANEL_EDGE);
         foot.cut_top(GAP);
-        if ui.check("follow the ai", foot.cut_top(theme::BUTTON), "Follow the AI", aide.follows) {
-            pressed = Some(Pressed::Follow);
-        }
-        let row = foot.cut_top(theme::BUTTON);
-        if ui.check("ai asks first", row, "Wait for my OK after each step", aide.asks_first) {
-            pressed = Some(Pressed::AskFirst);
-        }
-        foot.cut_top(GAP);
-        let label = if aide.stopped { "Go on" } else { "Stop" };
-        if ui.main_button(label, foot.cut_top(theme::BUTTON)) {
-            pressed = Some(Pressed::Stop(!aide.stopped));
+        if is_used {
+            if ui.check("follow the ai", foot.cut_top(theme::BUTTON), "Follow the AI", aide.follows) {
+                pressed = Some(Pressed::Follow);
+            }
+            let row = foot.cut_top(theme::BUTTON);
+            if ui.check("ai asks first", row, "Wait for my OK after each step", aide.asks_first) {
+                pressed = Some(Pressed::AskFirst);
+            }
+            foot.cut_top(GAP);
+            let row = foot.cut_top(theme::BUTTON);
+            let is_pressed = if aide.stopped { ui.main_button("Go on", row) } else { ui.side_button("Stop", row, "Stop") };
+            if is_pressed {
+                pressed = Some(Pressed::Stop(!aide.stopped));
+            }
         }
         if ui.button("no ai", foot.cut_top(theme::BUTTON), "Let no AI in", false) {
             pressed = Some(Pressed::LetIn(false));
@@ -326,6 +332,7 @@ impl App {
                 self.aide.follows = !self.aide.follows;
                 let last = self.aide.steps.last().map(|s| s.id);
                 if let Some(last) = last.filter(|_| self.aide.follows) {
+                    self.light_up(last);
                     self.go_to_step(last);
                 }
             }

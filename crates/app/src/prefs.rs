@@ -340,6 +340,7 @@ mod tests {
                 volume: 0,
                 route_minutes: Some(5),
                 renew: false,
+                lets_ai_in: true,
             },
             Prefs {
                 shade: Shade::Strong,

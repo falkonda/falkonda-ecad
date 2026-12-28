@@ -56,6 +56,9 @@ These are names, not colours: what each looks like is decided when it is drawn. 
   `theme.rs` check this; add new colours there.
 - Never by colour alone: an active row is also bold, a hidden layer has a crossed-out eye.
 
+What somebody else than the person has just changed, such as an AI, shines in the colour of words for five seconds and then
+fades. It never takes the colour of the selection, and the view does not go there by itself.
+
 ## The logo
 An F whose middle arm is a cut stone (`docs/logo`, the icon in `crates/app/linux`). In the window `Ui::mark` draws it,
 beside the name on the start screen and in About, and at the left end of the bar, where it leads to the start screen. Its orange, `theme::STONE`, is the one colour

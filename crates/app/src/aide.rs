@@ -5,7 +5,7 @@
 
 mod panel;
 
-use crate::app::{App, Command};
+use crate::app::{App, Command, Drag};
 use crate::change::Mark;
 use crate::document::{Document, Target};
 use crate::drawing::Drawing;
@@ -166,6 +166,8 @@ pub struct Aide {
     count: u64,
     /// The view goes where the AI works.
     pub(crate) follows: bool,
+    /// The view was just moved because of that, and not by the person.
+    pub(crate) leads: bool,
     /// Each step waits until the person says that it is fine.
     pub(crate) asks_first: bool,
     /// The step that waits for that.
@@ -469,6 +471,7 @@ impl App {
             let from = ask.guest;
             match ask.what {
                 What::Came(name) => {
+                    let name = plain(ecad_link::programs::known_as(&name));
                     let leave = if self.aide.allowed.contains(&name) { Leave::Given } else { Leave::Open };
                     self.aide.guests.push(Guest { from, name, leave, last: None, seen: [None; 2] });
                 }
@@ -536,6 +539,7 @@ impl App {
             return Some("Falkonda is making the board itself right now\n  fix: wait until that is done, or ask the person to stop it");
         }
         let hands = self.moving.is_some()
+            || matches!(self.drag, Some(Drag::Press { .. } | Drag::Box { .. }))
             || self.is_dragging_copper()
             || self.drawing.as_ref().is_some_and(Drawing::is_busy)
             || self.typing.is_some()
@@ -902,7 +906,8 @@ impl App {
             out += &match &d.pages {
                 Some(p) => {
                     let names: Vec<&str> = (0..p.design.sheets.len()).map(|i| p.sheet_name(i)).collect();
-                    format!("schematic: {} parts, sheets: {}\n", p.design.parts.len(), names.join(", "))
+                    let parts = p.design.parts.iter().filter(|q| !q.reference.starts_with('#')).count();
+                    format!("schematic: {parts} parts, sheets: {}\n", names.join(", "))
                 }
                 None => {
                     let b = &d.board;
@@ -997,6 +1002,7 @@ impl App {
     pub(crate) fn go_to_step(&mut self, id: u64) {
         let Some(step) = self.aide.step(id) else { return };
         let (on_page, nodes) = (step.on_page, step.nodes.clone());
+        self.aide.leads = true;
         if self.on_schematic() != on_page {
             if self.half(on_page).is_none() {
                 return;

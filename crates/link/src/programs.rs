@@ -85,6 +85,18 @@ fn found_in(home: &Path, path: &OsString, roaming: Option<&Path>) -> Vec<Program
     .collect()
 }
 
+/// What people call a program that gives itself such a name.
+pub fn known_as(name: &str) -> &str {
+    let all = [
+        ("claude-code", "Claude Code"),
+        ("claude-ai", "Claude Desktop"),
+        ("codex", "Codex"),
+        ("gemini-cli", "Gemini CLI"),
+        ("cursor", "Cursor"),
+    ];
+    all.iter().find(|(start, _)| name.starts_with(start)).map_or(name, |known| known.1)
+}
+
 /// What to enter by hand in any other program.
 pub fn by_hand(server: &[String]) -> String {
     let whole = json!({"mcpServers": {NAME: entry(server)}});

@@ -8,7 +8,7 @@ macro_rules! pages {
 /// the program for circuit boards alone.
 pub const PAGES: &[(&str, &str)] = pages![
     "first-board.md", "schematics.md", "parts.md", "place-and-route.md", "routing-rules.md", "check.md", "run.md", "make.md",
-    "import.md", "commands.md", "keys.md"
+    "import.md", "work-with-an-ai.md", "commands.md", "keys.md"
 ];
 
 #[cfg(test)]
