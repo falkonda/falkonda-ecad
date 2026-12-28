@@ -51,7 +51,10 @@ fn wrong(board: &Board, roles: &Roles) -> Vec<Tip> {
 
 /// Connectors with a plus but no minus, or the other way round.
 fn half(board: &Board, roles: &Roles) -> Option<Tip> {
-    let all = half_marked(board, roles);
+    // A sign that stands at another part is told already, and moving it back is the better repair.
+    let told: Vec<NodeId> = strays(board, roles).iter().filter(|s| s.is_sign).filter_map(|s| Some(s.means?[0])).collect();
+    let mut all = half_marked(board, roles);
+    all.retain(|s| !told.contains(&s.part));
     let name = |s: &Sign| board.footprints.iter().find(|f| f.node == s.part).map_or("", |f| f.reference());
     let names: Vec<&str> = all.iter().map(name).collect();
     let word = |s: &Sign| if s.pins[0].1 == "+" { ("minus", "plus") } else { ("plus", "minus") };
