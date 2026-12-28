@@ -3,6 +3,7 @@ Goal: very accurate, no LLM, one click without setup. Report numbers honestly, a
 
 ## State (2026-12-25, all on main)
 - `ecad-roles` (PR 35): what parts and nets are for, bonds such as "C1 steadies U1 pin 8".
+- A capacitor steadies a pin that takes power, not an input that is tied to the same supply (`sinks` in `bond.rs`): the 100n of an NE555 stood at its reset pin.
 - Step-up converters: `output_capacitors` in `bond.rs` joins a large and a small capacitor of the output to the diode and to the ground of the chip, or to the output pin of a chip without a diode. Before, they counted as "energy for the supply" and could stand anywhere on it, while the points said 10 of 10. `ecad judge`, the tip `far-capacitor` and the noise estimate know the same loop.
 - `ecad-arrange`: PR 57 the search; PR 70 new boards get an outline, connectors at the edge, holes in the corners; PR 89 longer search on small boards, fast signals weigh more, readable names; PR 112 routes its best layouts and keeps the best (`try_out`, `place_and_route`, because layouts with the same estimate differ by up to 25 vias once routed); PR 128 repeated sheets are laid out alike (`alike.rs`), equal knobs, switches and connectors stand in rows, very large boards faster.
 - Commands: `ecad arrange BOARD -o OUT [--why] [--route [--seconds N]]`. With `--route` it finishes the board as `ecad make` does, says what is still wrong, and without `-o` it writes `BOARD-arranged.kicad_pcb`. Window: Shift M (`crates/app/src/lay.rs`).

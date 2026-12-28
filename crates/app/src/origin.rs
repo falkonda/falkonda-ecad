@@ -427,6 +427,8 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Buy, &[KiCad], &["Generate Bill of Materials"]),
     (Command::Buy, &[Altium], &["ActiveBOM"]),
     (Command::Packs, &[], &["My parts", "Share my parts", "Work offline", "Component library"]),
+    (Command::DrawSymbol, &[], &["Symbol editor", "Edit symbol", "Edit pins", "New symbol", "Schematic library editor"]),
+    (Command::Give, &[], &["Contribute a part", "Publish a part", "Upload a component", "Share a part with the community"]),
     (Command::Packs, &[KiCad], &["Plugin and Content Manager", "Manage Symbol Libraries"]),
     (Command::Colors, &[], &["Theme", "Dark mode", "Light mode", "Appearance"]),
     (Command::Panels, &[Altium], &["View Configuration"]),
