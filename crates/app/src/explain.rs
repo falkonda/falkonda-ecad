@@ -402,6 +402,7 @@ impl Circuit<'_> {
                     format!("Here it sets what {at} measures. That signal picks up noise easily.")
                 }
                 BondKind::Filter => format!("Here it keeps noise away from {at}."),
+                BondKind::Series => format!("Here it takes the echo of the signal that starts at {at}."),
                 BondKind::Protection => {
                     format!(
                         "Here it catches surges that come in at {}.",
@@ -574,7 +575,7 @@ fn lesson_of(kind: BondKind) -> &'static str {
         BondKind::Clock | BondKind::ClockLoad => "crystal",
         BondKind::HotLoop | BondKind::Switching => "return-path",
         BondKind::Sensitive | BondKind::Filter => "noise",
-        BondKind::Bridge | BondKind::Protection => "placement",
+        BondKind::Bridge | BondKind::Protection | BondKind::Series => "placement",
     }
 }
 
