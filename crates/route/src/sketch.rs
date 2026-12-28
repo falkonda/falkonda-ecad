@@ -37,12 +37,62 @@ pub struct Sketch {
     pub may_change_layer: bool,
 }
 
+impl Sketch {
+    /// The same line, drawn from its end.
+    pub fn reversed(mut self) -> Sketch {
+        self.strokes.reverse();
+        self.strokes.iter_mut().for_each(|s| s.points.reverse());
+        self
+    }
+}
+
 /// Two things to connect along a drawn line.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Tie {
     pub from: Spot,
     /// None if the track ends where the line does.
     pub to: Option<Spot>,
+}
+
+/// What is where a drawn line starts or ends.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct End {
+    pub at: Pt,
+    /// Pads, tracks or vias that are meant themselves. If there are several, one track goes to each.
+    pub things: Vec<Place>,
+    /// The part there, with all its pads.
+    pub part: Option<u32>,
+}
+
+impl End {
+    fn is_free(&self) -> bool {
+        self.things.is_empty() && self.part.is_none()
+    }
+}
+
+/// What a line is to connect.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Meaning {
+    pub ties: Vec<Tie>,
+    /// Grounds and supplies that would be connected too, but are better led to copper areas.
+    pub left_out: Vec<NetId>,
+    /// The line was drawn towards what the tracks start at.
+    pub is_reversed: bool,
+}
+
+/// Why a line connects nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoTie {
+    /// Neither end is on something to connect.
+    Nowhere,
+    /// It starts at a whole part and ends on nothing.
+    NoEnd,
+    /// Both ends are on one part.
+    SamePart,
+    /// What it starts at has no net.
+    NoNet,
+    /// The ends share no net.
+    NotShared,
 }
 
 /// What came out.
@@ -65,6 +115,80 @@ struct Leg {
 }
 
 impl Router<'_> {
+    /// What a line from here to there connects. `is_supply` tells which nets are grounds and
+    /// supplies. Between whole parts they are left out, unless there is nothing else.
+    pub fn meaning(
+        &self,
+        from: &End,
+        to: &End,
+        is_supply: &dyn Fn(NetId) -> bool,
+    ) -> Result<Meaning, NoTie> {
+        let is_reversed = from.is_free();
+        let (from, to) = if is_reversed { (to, from) } else { (from, to) };
+        if from.is_free() {
+            return Err(NoTie::Nowhere);
+        }
+        let found = |ties| Meaning { ties, is_reversed, ..Meaning::default() };
+        if !from.things.is_empty() {
+            return self.ties_from(from, to).map(found);
+        }
+        let part = from.part.ok_or(NoTie::Nowhere)?;
+        if !to.things.is_empty() {
+            // One pad there says which of the many here.
+            let back = End { at: from.at, things: Vec::new(), part: from.part };
+            let ties = self.ties_from(to, &back)?;
+            return Ok(Meaning { ties, is_reversed: !is_reversed, ..Meaning::default() });
+        }
+        let other = to.part.ok_or(NoTie::NoEnd)?;
+        if part == other {
+            return Err(NoTie::SamePart);
+        }
+        let all = self.ties_between(part, other, &|_| false);
+        let net = |t: &Tie| t.from.item.map_or(NetId::NONE, |i| self.net_of(i));
+        let (left_out, ties): (Vec<Tie>, Vec<Tie>) = all.iter().partition(|t| is_supply(net(t)));
+        match (ties.is_empty(), left_out.is_empty()) {
+            (true, true) => Err(NoTie::NotShared),
+            (true, false) => Ok(found(left_out)),
+            _ => {
+                let left_out = left_out.iter().map(net).collect();
+                // Of what is open, or of what is joined already, not of both.
+                let ties = self.ties_between(part, other, &is_supply);
+                Ok(Meaning { ties, left_out, is_reversed })
+            }
+        }
+    }
+
+    /// From each of these to the same net at the other end.
+    fn ties_from(&self, from: &End, to: &End) -> Result<Vec<Tie>, NoTie> {
+        let spots = |end: &End| -> Vec<(NetId, Spot)> {
+            let ids = end.things.iter().flat_map(|&p| self.items_of(&[p]).into_iter().next());
+            ids.map(|id| (self.net_of(id), Spot { at: self.on(id, end.at), item: Some(id) })).collect()
+        };
+        let (mut starts, ends) = (spots(from), spots(to));
+        starts.retain(|s| s.0 != NetId::NONE);
+        if starts.is_empty() {
+            return Err(NoTie::NoNet);
+        }
+        let mut seen = std::collections::HashSet::new();
+        starts.retain(|s| seen.insert(s.0));
+        let tie = |&(net, from): &(NetId, Spot)| {
+            if to.is_free() {
+                return Some(Tie { from, to: None });
+            }
+            let there = ends.iter().find(|e| e.0 == net && e.1.item != from.item).map(|e| e.1);
+            let there = there.or_else(|| self.pad_on(to.part?, net, to.at));
+            there.filter(|t| t.item != from.item).map(|t| Tie { from, to: Some(t) })
+        };
+        let ties: Vec<Tie> = starts.iter().filter_map(tie).collect();
+        if ties.is_empty() { Err(NoTie::NotShared) } else { Ok(ties) }
+    }
+
+    /// Where a track joins a thing: at its middle, or on a track where the line comes to it.
+    fn on(&self, id: ItemId, near: Pt) -> Pt {
+        let item = self.world.item(id);
+        if item.is_track() { item.ends().nearest(near) } else { place_of(item) }
+    }
+
     /// What a line from one part to another one is to connect: all that is not connected yet and
     /// has pads on both. If there is nothing left to connect, what is joined by tracks already,
     /// to lead it anew. `leave` tells what is no work for tracks, such as a ground with its areas.

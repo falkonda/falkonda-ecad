@@ -3,7 +3,7 @@
 use ecad_board::{Board, Layer, LayerSet, NetId};
 use ecad_drc::Kind;
 use ecad_geom::{Nm, Pt, Vec2, pt};
-use ecad_route::{Copper, Router, Settings, Sketch, Stroke, Tie, Wish};
+use ecad_route::{Copper, Router, Settings, Sketch, Stroke, Wish};
 use ecad_rules::Rules;
 use ecad_shape::Places;
 use std::collections::{BTreeMap, HashSet};

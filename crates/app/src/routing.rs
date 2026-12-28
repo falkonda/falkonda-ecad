@@ -221,7 +221,8 @@ impl App {
     /// Whether the router still works on what was asked for.
     pub fn is_routing(&self) -> bool {
         let fans = self.fanout().is_some_and(Fanout::is_due);
-        self.laying().is_some_and(Laying::is_due) || self.is_matching() || fans
+        let lays = self.drawn().is_some_and(crate::stroke::Drawn::is_due);
+        self.laying().is_some_and(Laying::is_due) || self.is_matching() || fans || lays
     }
 
     /// What is being laid, dragged or made longer, other copper that moves aside, and the items

@@ -16,6 +16,7 @@ mod colors;
 mod drawing;
 mod earlier;
 mod fanout;
+mod stroke;
 mod filling;
 mod film;
 mod fit_case;

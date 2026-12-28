@@ -67,6 +67,7 @@ pub mod exchange;
 mod explain;
 pub mod facts;
 mod fanout;
+mod stroke;
 mod filling;
 pub mod film;
 pub mod fit_case;
