@@ -32,7 +32,8 @@ pub struct PlacedVia {
     pub at: Vec2,
     pub half: f64,
     pub drill: f64,
-    pub is_small: bool,
+    /// 0 for the usual one, 1 for the small one, and then those of [`Task::shorts`].
+    pub kind: u8,
     pub(crate) handle: Option<Handle>,
 }
 
@@ -359,22 +360,31 @@ impl<'a> Tidy<'a> {
         let n = &task.nets[net as usize];
         let Some(class) = task.classes.get(n.class) else { return };
         let sheet = router.maps.grid.sheet;
-        let via_maps = router.maps.via_of[n.class];
+        let via_maps = &router.maps.via_of[n.class];
         let mut count: HashMap<u32, u32> = HashMap::new();
-        let mut vias: BTreeMap<u32, (bool, Vec2)> = BTreeMap::new();
+        // By their places, and each kind that does not go through the board by itself.
+        let mut vias: BTreeMap<(u32, u8), (u8, Vec2)> = BTreeMap::new();
+        let key = |cell: u32, kind: u8| (cell, if kind < 2 { 0 } else { kind });
         for w in wires {
             w.nodes.iter().for_each(|&i| *count.entry(i).or_default() += 1);
             for (s, &thin) in w.nodes.windows(2).zip(&w.thin).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet) {
                 let at = s[0] as usize % sheet;
                 // Where one wire has room for the usual one, the others have it, too.
-                if vias.get(&(at as u32)).is_none_or(|v| v.0) {
-                    vias.insert(at as u32, (thin, router.maps.via_place(via_maps[thin as usize] as usize, at)));
+                if vias.get(&key(at as u32, thin)).is_none_or(|v| v.0 == 1) {
+                    vias.insert(key(at as u32, thin), (thin, router.maps.via_place(via_maps[thin as usize] as usize, at)));
                 }
             }
         }
-        self.vias.extend(vias.iter().map(|(&cell, &(is_small, at))| {
-            let size = class.small_via.filter(|_| is_small).unwrap_or(class.via);
-            PlacedVia { net, cell, at, half: size.width / 2.0, drill: size.drill, is_small, handle: None }
+        // One through the whole board joins all that others do there.
+        let whole: BTreeSet<u32> = vias.keys().filter(|k| k.1 == 0).map(|k| k.0).collect();
+        vias.retain(|k, _| k.1 == 0 || !whole.contains(&k.0));
+        let via_at = |node: u32| {
+            let (layer, cell) = (node as usize / sheet, node % sheet as u32);
+            vias.range((cell, 0)..=(cell, u8::MAX)).map(|v| v.1).find(|v| task.layers_of(v.0) >> layer & 1 == 1)
+        };
+        self.vias.extend(vias.iter().map(|(&(cell, _), &(kind, at))| {
+            let size = task.size_of(class, kind);
+            PlacedVia { net, cell, at, half: size.width / 2.0, drill: size.drill, kind, handle: None }
         }));
         // All other tracks that end somewhere without a pin end in planes there.
         let mut ends: BTreeMap<u32, u32> = BTreeMap::new();
@@ -383,15 +393,15 @@ impl<'a> Tidy<'a> {
                 node.into_iter().for_each(|&n| *ends.entry(n).or_default() += 1);
             }
         }
-        ends.retain(|n, ends| count[n] == *ends && !vias.contains_key(&(n % sheet as u32)));
+        ends.retain(|n, ends| count[n] == *ends && via_at(*n).is_none());
         self.plane_ends.retain(|e| e.0 != net);
         self.plane_ends.extend(ends.keys().map(|&n| (net, router.maps.place(n as usize / sheet, n as usize % sheet))));
         // A track that ends on a via or runs over one goes to its middle.
         let place = |i: u32| {
             let at = i as usize % sheet;
-            vias.get(&(at as u32)).map_or_else(|| router.maps.place(i as usize / sheet, at), |v| v.1)
+            via_at(i).map_or_else(|| router.maps.place(i as usize / sheet, at), |v| v.1)
         };
-        let is_joint = |i: u32| count[&i] > 1 || vias.contains_key(&(i % sheet as u32));
+        let is_joint = |i: u32| count[&i] > 1 || via_at(i).is_some();
         let half = |layer: usize, thin: bool| if thin { n.neck[layer] } else { n.width[layer] } / 2.0;
         for (wire, w) in wires.iter().enumerate() {
             let layer_of = |i: usize| w.nodes[i] as usize / sheet;
@@ -399,24 +409,24 @@ impl<'a> Tidy<'a> {
             // Pieces with a layer and a width, from one end to the other.
             let mut sides: Vec<(usize, f64, Vec2, Vec2, bool)> = Vec::new();
             // A via that stands in the pad needs no track there.
-            let has_via = |pin: u32, node: u32, next: u32| {
-                node as usize / sheet != next as usize / sheet && task.pins[pin as usize].takes_vias && {
+            let has_via = |pin: u32, node: u32, next: u32, kind: u8| {
+                node as usize / sheet != next as usize / sheet && (kind > 1 || task.pins[pin as usize].takes_vias) && {
                     let on = task.pins[pin as usize].on(node as usize / sheet);
                     on.is_some_and(|s| s.distance(place(node), 1.0) == 0.0)
                 }
             };
-            if let Some((p, l)) = w.pins[0] && !has_via(p, w.nodes[0], w.nodes[1]) {
-                let thin = w.thin[0] && layer_of(0) == layer_of(1) || l.is_thin;
+            if let Some((p, l)) = w.pins[0] && !has_via(p, w.nodes[0], w.nodes[1], w.thin[0]) {
+                let thin = w.thin[0] > 0 && layer_of(0) == layer_of(1) || l.is_thin;
                 sides.push((layer_of(0), half(layer_of(0), thin), l.at, place(w.nodes[0]), is_joint(w.nodes[0])));
             }
             for (k, &thin) in w.thin.iter().enumerate() {
                 if layer_of(k) == layer_of(k + 1) {
                     let (a, b) = (w.nodes[k], w.nodes[k + 1]);
-                    sides.push((layer_of(k), half(layer_of(k), thin), place(a), place(b), is_joint(b)));
+                    sides.push((layer_of(k), half(layer_of(k), thin > 0), place(a), place(b), is_joint(b)));
                 }
             }
-            if let Some((p, l)) = w.pins[1] && !has_via(p, w.nodes[last], w.nodes[last - 1]) {
-                let thin = w.thin[last - 1] && layer_of(last) == layer_of(last - 1) || l.is_thin;
+            if let Some((p, l)) = w.pins[1] && !has_via(p, w.nodes[last], w.nodes[last - 1], w.thin[last - 1]) {
+                let thin = w.thin[last - 1] > 0 && layer_of(last) == layer_of(last - 1) || l.is_thin;
                 if is_joint(w.nodes[last]) && let Some(s) = sides.last_mut() {
                     s.4 = true;
                 }
@@ -870,8 +880,7 @@ pub(crate) fn track_piece(s: &Strand, a: Vec2, b: Vec2) -> Piece {
 }
 
 pub(crate) fn via_piece(task: &Task, v: &PlacedVia) -> Piece {
-    let layers = (1u32 << task.layers.len()) - 1;
-    Piece { net: v.net, layers, a: v.at, b: v.at, half: v.half, drill: v.drill }
+    Piece { net: v.net, layers: task.layers_of(v.kind), a: v.at, b: v.at, half: v.half, drill: v.drill }
 }
 
 fn add_pieces(world: &mut World<'_>, s: &Strand) -> Vec<Handle> {

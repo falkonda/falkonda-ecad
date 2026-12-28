@@ -16,6 +16,8 @@ pub struct Costs {
     pub layers: Vec<[f32; 3]>,
     /// How much worse each net in the way makes a point. Infinite if nets must not be crossed.
     pub conflict: f32,
+    /// Whether vias may be used that do not go through the board.
+    pub short: bool,
 }
 
 /// Where a search may start or end, with what it costs to get there.
@@ -118,8 +120,17 @@ const TURN_AT_VIAS: [f32; 5] = [0.0, 0.5, 3.0, 12.0, 20.0];
 const MORE: (f32, f32) = (1.02, 2.0);
 /// How much worse a small via is than the usual one.
 pub const SMALL_VIA: f32 = 1.3;
+/// The same for a via that does not go through the board: each step more at the factory makes the whole board
+/// dearer, so they are only for places where no other one fits.
+pub const SHORT_VIA: f32 = 3.0;
 /// How much worse a via in a small pad is: it has to be filled and capped.
 pub const VIA_IN_PAD: f32 = 2.5;
+
+/// How much worse a kind of via is: the usual one, the small one, and those that do not go through the board.
+#[inline]
+pub fn of_kind(kind: usize) -> f32 {
+    [1.0, SMALL_VIA].get(kind).copied().unwrap_or(SHORT_VIA)
+}
 
 /// Room for searches, kept from one to the next.
 #[derive(Default)]
@@ -306,39 +317,48 @@ impl Query<'_> {
         (View::of_tracks(self, wide), View::of_tracks(self, neck))
     }
 
-    /// Of the usual and the small vias.
-    fn via_views(&self) -> [View<'_>; 2] {
-        let view = |k: usize| {
-            let map = self.maps.via_of[self.class][k] as usize;
-            View { cells: &self.maps.vias[map].cells, own: self.own, bits: self.own.of_vias(k == 1), net: self.net, conflict: self.costs.conflict }
+    /// Of the usual and the small vias, and those that do not go through the board. Pairs only have the first two.
+    fn via_views(&self) -> Vec<(View<'_>, u32)> {
+        let kinds = if self.is_pair || !self.costs.short { 2 } else { usize::MAX };
+        let view = |(k, &map): (usize, &u16)| {
+            let map = &self.maps.vias[map as usize];
+            (View { cells: &map.cells, own: self.own, bits: self.own.of_vias(k), net: self.net, conflict: self.costs.conflict }, map.layers)
         };
-        [view(0), view(1)]
+        self.maps.via_of[self.class].iter().enumerate().take(kinds).map(view).collect()
     }
 
-    /// The factor for a via, and whether it has to be a small one.
+    /// The factor for a via between two layers, and which kind it has to be.
     #[inline]
-    fn via_factor(&self, views: &[View<'_>; 2], at: usize) -> (f32, bool) {
-        let f = views[0].factor(at);
-        if f <= SMALL_VIA {
-            return (f, false);
+    fn via_factor(&self, views: &[(View<'_>, u32)], at: usize, layers: [usize; 2]) -> (f32, u8) {
+        let mut best = (f32::INFINITY, 0);
+        for (k, (view, joins)) in views.iter().enumerate() {
+            let own = of_kind(k);
+            if best.0 <= own {
+                break;
+            }
+            if layers.iter().all(|l| joins >> l & 1 == 1) {
+                let f = own * view.factor(at);
+                if f < best.0 {
+                    best = (f, k as u8);
+                }
+            }
         }
-        let small = SMALL_VIA * views[1].factor(at);
-        if small < f { (small, true) } else { (f, false) }
+        best
     }
 
-    /// For each step of a way, whether the track has to be thin there, or the via small.
-    pub fn thin_steps(&self, nodes: &[u32]) -> Vec<bool> {
+    /// For each step of a way, 1 where the track has to be thin, and the kind of each via.
+    pub fn thin_steps(&self, nodes: &[u32]) -> Vec<u8> {
         let grid = &self.maps.grid;
         let (views, vias) = (self.views(), self.via_views());
         let thin = nodes.windows(2).map(|w| {
             let (a, b) = (w[0] as usize, w[1] as usize);
             if a / grid.sheet != b / grid.sheet {
-                return self.via_factor(&vias, a % grid.sheet).1;
+                return self.via_factor(&vias, a % grid.sheet, [a / grid.sheet, b / grid.sheet]).1;
             }
             let place = |i: usize| ((i % grid.sheet % grid.columns) as i32, (i % grid.sheet / grid.columns) as i32);
             let ((ax, ay), (bx, by)) = (place(a), place(b));
             let d = STEPS.iter().position(|&s| s == (bx - ax, by - ay));
-            d.is_some_and(|d| step_factor(views, self.maps.narrow[self.net as usize], a, b, d).1)
+            d.is_some_and(|d| step_factor(views, self.maps.narrow[self.net as usize], a, b, d).1) as u8
         });
         thin.collect()
     }
@@ -460,6 +480,7 @@ impl Query<'_> {
 
         let (wide, neck) = self.views();
         let vias = self.via_views();
+        let is_hub = self.is_hub(&vias);
         let mut best = (f32::INFINITY, u32::MAX);
         let mut is_extended = false;
         loop {
@@ -571,7 +592,7 @@ impl Query<'_> {
             // Vias next to each other on the same way make no sense. And if they were looked at from
             // another layer that is cheaper to get to, the other layers are reached already.
             if how < VIA && !self.no_vias {
-                if !self.is_pair {
+                if is_hub {
                     let hub = &mut s.hubs[ly * w + lx];
                     if hub.0 == round && hub.1 <= node.cost {
                         continue;
@@ -624,15 +645,22 @@ impl Query<'_> {
         here.map(|(i, p)| (cost(p), i)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f32::INFINITY, 0))
     }
 
+    /// Whether all layers can be reached from any other at a place. Then only the one that is cheapest to get to
+    /// needs a look.
+    fn is_hub(&self, vias: &[(View<'_>, u32)]) -> bool {
+        !self.is_pair && vias.len() == 2
+    }
+
     /// Goes on from a node to the other layers.
-    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, i: usize, vias: &[View<'_>; 2], neck: &View<'_>, past: f32) {
+    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, i: usize, vias: &[(View<'_>, u32)], neck: &View<'_>, past: f32) {
         let (maps, grid, round) = (self.maps, &self.maps.grid, s.round);
         let Window { x0, y0, x1, y1 } = self.window;
         let (w, h) = (x1 - x0, y1 - y0);
         let (level, lx, ly) = (i / (w * h), i % w, i / w % h);
         let (layer, copy) = (level % grid.layers, level / grid.layers);
         let node = s.nodes.get(i);
-        if !self.is_pair && s.hubs[ly * w + lx].1 < node.cost {
+        let is_hub = self.is_hub(vias);
+        if is_hub && s.hubs[ly * w + lx].1 < node.cost {
             return;
         }
         let (x, y) = (lx + x0, ly + y0);
@@ -640,19 +668,30 @@ impl Query<'_> {
         if self.closed.is_some_and(|c| c.has_via(at)) {
             return;
         }
-        let (f, _) = self.via_factor(vias, at);
-        if f == f32::INFINITY || !self.keeps_from_own_vias(maps.via_of[self.class][0] as usize, at) {
+        if !self.keeps_from_own_vias(maps.via_of[self.class][0] as usize, at) {
             return;
         }
-        if self.is_pair && self.has_via_near(&s.nodes, i, (w, h)) {
+        if !is_hub && self.has_via_near(&s.nodes, i, (w, h)) {
             return;
         }
         let history = maps.history[maps.history_at(grid.layers, x, y)];
         let is_in_pad = maps.is_in_pad(at);
-        let in_pad = if is_in_pad { VIA_IN_PAD } else { 1.0 };
-        let cost = node.cost + (self.costs.via + (f - 1.0) * self.costs.via.max(4.0)) * (1.0 + history) * in_pad;
+        let of = |(f, kind): (f32, u8)| {
+            // A short one is filled anyway.
+            let in_pad = if is_in_pad && kind < 2 { VIA_IN_PAD } else { 1.0 };
+            node.cost + (self.costs.via + (f - 1.0) * self.costs.via.max(4.0)) * (1.0 + history) * in_pad
+        };
+        let through = (vias.len() == 2).then(|| self.via_factor(vias, at, [0, grid.layers - 1]));
+        if through.is_some_and(|t| t.0 == f32::INFINITY) {
+            return;
+        }
         let after = if self.is_pair { copy | 2 } else { copy };
         for l in (0..grid.layers).filter(|&l| l != layer && (self.barred >> l & 1 == 0 || is_in_pad)) {
+            let factor = through.unwrap_or_else(|| self.via_factor(vias, at, [layer, l]));
+            let cost = of(factor);
+            if cost == f32::INFINITY {
+                continue;
+            }
             let n = i % (w * h) + (l + after * grid.layers) * w * h;
             let old = s.nodes.get(n);
             if old.mark >> ROUND == round && old.cost <= cost {

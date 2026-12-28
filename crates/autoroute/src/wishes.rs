@@ -19,7 +19,7 @@
 //! | `ROUTE_PAIRS_APART` | `CAN*` |
 //! | `ROUTE_LENGTHS` | `no` |
 
-use crate::task::{MOST_WISHED, Task, ViaSize, Wide};
+use crate::task::{Short, MOST_WISHED, Task, ViaSize, Wide};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, Rect, Vec2};
 use ecad_poly::PolySet;
@@ -328,6 +328,7 @@ impl Wishes {
             // Who routes only a part gets nothing else.
             no_ground_vias: self.no_ground_vias || !self.only.is_empty() || !self.parts.is_empty() || self.area.is_some(),
             is_tight: false,
+            shorts: Vec::new(),
         };
         let is_wanted = |n: &u32| whole.nets.as_ref().is_none_or(|all| all.contains(n));
         let mut plans = Vec::new();
@@ -365,6 +366,8 @@ pub struct Plan {
     pub no_ground_vias: bool,
     /// Supplies are only planned as wide as they need, as there is little room.
     pub is_tight: bool,
+    /// Vias that need not go through the whole board, if any may be used.
+    pub shorts: Vec<Short>,
 }
 
 impl Plan {

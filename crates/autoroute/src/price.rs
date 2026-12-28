@@ -1,7 +1,7 @@
 //! What each square costs to tracks and vias, worked out once for all searches that look ahead.
 
 use crate::grid::{Maps, Rough, SQUARE};
-use crate::search::{Costs, SMALL_VIA};
+use crate::search::{Costs, of_kind};
 use rayon::prelude::*;
 
 /// How tracks of some nets see squares: the maps of their full and their least width, and how much
@@ -23,9 +23,10 @@ pub struct Prices {
     kinds: Vec<Kind>,
     /// For each kind, all squares.
     steps: Vec<Vec<Steps>>,
-    /// For each class, its kind of vias, and for each kind the maps of the usual and the small one.
+    /// For each class, its kind of vias, and for each kind the maps of the usual and the small one, and those
+    /// of vias that do not go through the board.
     via_kind_of: Vec<u16>,
-    via_kinds: Vec<[u16; 2]>,
+    via_kinds: Vec<Vec<u16>>,
     /// The whole costs of vias.
     vias: Vec<Vec<f32>>,
     /// One more than the least history in each square, layer by layer, and for vias.
@@ -47,7 +48,7 @@ impl Prices {
         }
         let mut out = Prices::default();
         out.kind_of = maps.of_net.iter().zip(&maps.narrow).map(|(&(wide, neck), &narrow)| number(&mut out.kinds, Kind { wide, neck, narrow })).collect();
-        out.via_kind_of = maps.via_of.iter().map(|&maps| number(&mut out.via_kinds, maps)).collect();
+        out.via_kind_of = maps.via_of.iter().map(|maps| number(&mut out.via_kinds, maps.clone())).collect();
         out
     }
 
@@ -76,7 +77,7 @@ impl Prices {
             self.history = (0..all).into_par_iter().map(|i| 1.0 + maps.least_history(i / sheet, i % sheet)).collect();
             self.via_history = (0..sheet).into_par_iter().map(|i| 1.0 + maps.least_history(grid.layers, i)).collect();
             self.steps = self.kinds.iter().map(|k| (0..all).into_par_iter().map(|i| self.step(maps, k, i)).collect()).collect();
-            self.vias = self.via_kinds.iter().map(|k| (0..sheet).into_par_iter().map(|i| self.via(maps, *k, i)).collect()).collect();
+            self.vias = self.via_kinds.iter().map(|k| (0..sheet).into_par_iter().map(|i| self.via(maps, k, i)).collect()).collect();
             return;
         }
         let mut learned: Vec<usize> = changed.history.iter().map(|&i| maps.square_of_history(i as usize)).collect();
@@ -97,7 +98,7 @@ impl Prices {
         });
         vias.par_iter_mut().zip(&this.via_kinds).for_each(|(vias, k)| {
             let own = changed.squares.iter().filter_map(|&i| (i as usize).checked_sub(tracks * all)).filter(|i| k.contains(&((i / sheet) as u16)));
-            own.map(|i| i % sheet).chain(by_vias.iter().map(|i| i - all)).for_each(|i| vias[i] = this.via(maps, *k, i));
+            own.map(|i| i % sheet).chain(by_vias.iter().map(|i| i - all)).for_each(|i| vias[i] = this.via(maps, k, i));
         });
         (self.steps, self.vias) = (steps, vias);
     }
@@ -122,19 +123,19 @@ impl Prices {
         [wide[0].min(neck[0]) * self.history[i], wide[1].min(neck[1]) * self.history[i]]
     }
 
-    fn via(&self, maps: &Maps, kind: [u16; 2], i: usize) -> f32 {
-        self.via_with(kind.map(|m| maps.vias[m as usize].rough[i]), i)
+    fn via(&self, maps: &Maps, kind: &[u16], i: usize) -> f32 {
+        self.via_with(kind.iter().map(|&m| maps.vias[m as usize].rough[i]), i)
     }
 
-    /// The same in a square of vias.
-    pub fn via_with(&self, [usual, small]: [Rough; 2], i: usize) -> f32 {
+    /// The same in a square of vias, for all kinds that the net may have. It does not ask which layers they join.
+    pub fn via_with(&self, kinds: impl Iterator<Item = Rough>, i: usize) -> f32 {
         let cost = |r: Rough| {
             if r == Rough::SHUT || r.least > 0 && self.conflict == f32::INFINITY {
                 return f32::INFINITY;
             }
             1.0 + if r.least == 0 { 0.0 } else { self.conflict * r.least as f32 }
         };
-        let f = cost(usual).min(SMALL_VIA * cost(small));
+        let f = kinds.zip(0..).map(|(r, k)| of_kind(k) * cost(r)).fold(f32::INFINITY, f32::min);
         if f == f32::INFINITY {
             return f;
         }

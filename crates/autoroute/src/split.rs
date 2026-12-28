@@ -170,7 +170,7 @@ fn middle_of<'a>(router: &'a Router<'_>, tidy: &Tidy<'_>, net: u32) -> Option<Mi
     let (Some(first), Some(last)) = (gates.next(), gates.next()) else { return None };
     let gates = [first, last];
     let mut left: Vec<(usize, Vec<Vec2>)> = tidy.strands.iter().filter(|s| s.net == net).map(|s| (s.layer, s.points.clone())).collect();
-    let vias: Vec<(Vec2, bool)> = tidy.vias.iter().filter(|v| v.net == net).map(|v| (v.at, v.is_small)).collect();
+    let vias: Vec<(Vec2, bool)> = tidy.vias.iter().filter(|v| v.net == net).map(|v| (v.at, v.kind == 1)).collect();
     let mut legs: Vec<(usize, Vec<Vec2>)> = vec![(gates[0].layer, vec![from.at])];
     let mut used = Vec::new();
     while !left.is_empty() {

@@ -7,7 +7,7 @@ use crate::pairs::{self, Gate, Pair};
 use crate::quiet::Quiet;
 use crate::solid::{Outline, Part, Solid};
 use crate::wishes::Plan;
-use ecad_board::{Board, Islands, Layer, LayerSet, NetId, Footprint, Pad, PadCopper, PadKind, PadShape, Track, Unconnected, Via, Zone};
+use ecad_board::{Board, Islands, Layer, LayerSet, NetId, Footprint, Pad, PadCopper, PadKind, PadShape, Track, Unconnected, Via, ViaKind, Zone};
 use ecad_connect::Contacts;
 use ecad_geom::{Angle, Nm, Pt, Rect, Vec2};
 use ecad_intent::{Feed, Intent};
@@ -184,17 +184,18 @@ impl Pin {
     }
 
     /// How much is missing until a via of the same net may be at a place: small pads would lose their
-    /// solder to one next to them, or to an open hole.
-    pub fn misses(&self, at: Vec2, via: ViaSize) -> f64 {
+    /// solder to one next to them, or to an open hole. `short` are the layers of one that does not go through
+    /// the board. Its hole is closed with copper, so it may stand in a pad.
+    pub fn misses(&self, at: Vec2, via: ViaSize, short: Option<u32>) -> f64 {
         let half = via.width / 2.0;
         if !self.is_pad || !self.needs_solder(via) {
             return f64::NEG_INFINITY;
         }
         let missing = |solid: &Solid| {
             let off = half - solid.distance(at, half);
-            if self.takes_vias && off >= half { via.drill / 2.0 - solid.depth(at) } else { off }
+            if (self.takes_vias || short.is_some() && !self.keeps_solder) && off >= half { via.drill / 2.0 - solid.depth(at) } else { off }
         };
-        self.copper.iter().map(|c| missing(&c.1)).fold(f64::NEG_INFINITY, f64::max)
+        self.copper.iter().filter(|c| short.is_none_or(|s| s & c.0 != 0)).map(|c| missing(&c.1)).fold(f64::NEG_INFINITY, f64::max)
     }
 
     /// Whether an open hole in it would do harm.
@@ -360,6 +361,16 @@ pub struct Plane {
     pub keeps: Option<f64>,
 }
 
+/// A via that does not go through the whole board: a laser hole between two layers, or one drilled before the
+/// board was pressed together.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Short {
+    /// A bit for each layer that it joins.
+    pub layers: u32,
+    pub size: ViaSize,
+    pub kind: ViaKind,
+}
+
 #[derive(Clone)]
 pub struct Task {
     pub layers: Vec<Layer>,
@@ -400,6 +411,8 @@ pub struct Task {
     pub cuts: Option<Arc<Cuts>>,
     /// Places that others stay out of if they can.
     pub quiet: Vec<Quiet>,
+    /// Vias that need not go through the whole board, if any may be used.
+    pub shorts: Vec<Short>,
 }
 
 struct Reader<'a> {
@@ -851,6 +864,7 @@ impl Task {
             area: Outline::new(&area),
             bounds,
             pairs: Vec::new(),
+            shorts: plan.shorts.clone(),
             plan,
             cuts,
             quiet: Vec::new(),
@@ -1110,6 +1124,20 @@ impl Task {
     pub fn via_air(&self, thing: &Thing, class: usize, size: ViaSize) -> f64 {
         let ring = size.width / 2.0 + self.gap(thing, class).air;
         if thing.is_copper { ring.max(size.drill / 2.0 + self.hole_to_copper) } else { ring }
+    }
+
+    /// A bit for each layer that a kind of via joins: 0 is the usual one, 1 the small one, then those of `shorts`.
+    pub fn layers_of(&self, kind: u8) -> u32 {
+        (kind as usize).checked_sub(2).map_or((1 << self.layers.len()) - 1, |k| self.shorts[k].layers)
+    }
+
+    /// How large a kind of via of a class is.
+    pub fn size_of(&self, class: &Class, kind: u8) -> ViaSize {
+        match kind {
+            0 => class.via,
+            1 => class.small_via.unwrap_or(class.via),
+            k => self.shorts[k as usize - 2].size,
+        }
     }
 
     pub fn class(&self, net: usize) -> &Class {

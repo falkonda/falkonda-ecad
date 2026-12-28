@@ -107,7 +107,11 @@ fn main() {
         }
         let (mut plans, notes) = wishes.plans(&board, &rules);
         wrong.iter().chain(&notes).for_each(|n| eprintln!("{n}"));
-        let plan = Arc::new(plans.pop().unwrap());
+        let mut plan = plans.pop().unwrap();
+        if std::env::var("SHORT").is_ok_and(|s| s == "1") {
+            plan.shorts = ecad_autoroute::short::laser(&board, &rules);
+        }
+        let plan = Arc::new(plan);
         let mut task = Task::planned(&board, &rules, &places, plan.clone());
         if std::env::var("PAIRS").is_ok_and(|p| p == "0") {
             task.pairs.clear();
