@@ -53,5 +53,5 @@ ecad simulate work/blink/blink.kicad_pcb
 ecad live work/blink/blink.kicad_pcb --watch OUT --table blink.csv wait 3
 ```
 
-`OUT` goes up and down about once a second: the lamp blinks. To look at the board, open
-`work/blink/blink.kicad_pro` in Falkonda or KiCad.
+The line of `OUT` ends with `0.99 Hz`: it goes up and down about once a second, so the lamp blinks. The list of
+lights below shows only the last moment. To look at the board, open `work/blink/blink.kicad_pro` in Falkonda or KiCad.

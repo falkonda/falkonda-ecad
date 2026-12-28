@@ -424,7 +424,7 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Earlier, &[], &["Backups", "History", "Restore", "Revert", "Undo a save"]),
     (Command::Earlier, &[KiCad], &["Local History"]),
     (Command::Earlier, &[Altium], &["Storage Manager"]),
-    (Command::Buy, &[], &["Bill of materials", "BOM", "Order parts", "Cost", "Prices", "Stock", "Part list", "Digikey", "Mouser", "LCSC", "Farnell"]),
+    (Command::Buy, &[], &["Bill of materials", "BOM", "Order parts", "Cost", "Prices", "Stock", "Part list", "Digikey", "Mouser", "LCSC", "Farnell", "Replacement", "Alternative part", "Substitute", "Second source"]),
     (Command::Buy, &[KiCad], &["Generate Bill of Materials"]),
     (Command::Buy, &[Altium], &["ActiveBOM"]),
     (Command::Packs, &[], &["My parts", "Share my parts", "Work offline", "Component library"]),

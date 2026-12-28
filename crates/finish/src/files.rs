@@ -32,7 +32,7 @@ pub fn files(board: &Board, name: &str) -> Vec<Output> {
     let archive: Vec<_> = plots.into_iter().chain(holes).collect();
     let mut files = vec![Output {
         name: format!("{name}-gerber.zip"),
-        about: "Copper, mask, silkscreen, outline and holes",
+        about: "The board itself. Upload this one to a board house",
         bytes: ecad_fab::zip(&archive, stamp),
     }];
     if let Some(bytes) = ecad_paper::drill_map(board, name) {

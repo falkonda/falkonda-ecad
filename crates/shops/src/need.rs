@@ -173,6 +173,11 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     split(a).cmp(&split(b))
 }
 
+/// Whether a field tells how to buy this one part: a number, a maker, a shop's page or price.
+pub fn is_of_buying(name: &str) -> bool {
+    says(name).is_some() || Shop::named(name).is_some()
+}
+
 /// Where a symbol keeps what one orders it by.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Place {
@@ -181,6 +186,8 @@ pub struct Place {
     /// The names of its fields, the usual ones if it has none yet.
     pub number: String,
     pub maker: String,
+    /// All its fields that tell how to buy this one part.
+    pub of_buying: Vec<String>,
 }
 
 /// The symbols of these parts. One that is on a page used twice is there once.
@@ -198,6 +205,7 @@ pub fn places(design: &Design, references: &[String]) -> Vec<Place> {
                 symbol: symbol.node,
                 number: own(is_number_field, "MPN"),
                 maker: own(is_maker_field, "Manufacturer"),
+                of_buying: symbol.fields.iter().map(|f| &*f.name).filter(|n| is_of_buying(n)).map(str::to_owned).collect(),
             }
         })
         .collect();
