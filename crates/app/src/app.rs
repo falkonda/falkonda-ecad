@@ -732,6 +732,10 @@ impl App {
 
     /// Opens a project or a file of one. A design of another program becomes a project first.
     pub fn open(&mut self, path: PathBuf) {
+        // A folder, as a terminal or a file manager gives it, is looked through as if it was dropped.
+        if path.is_dir() {
+            return self.bring(path);
+        }
         let mut path = file_of(path);
         // Alone, a sheet lacks all that it is connected with.
         let mut sheet = None;
@@ -775,6 +779,8 @@ impl App {
         let Some(loading) = self.loading.take() else { return };
         match result {
             Ok((doc, imported)) => {
+                // What went wrong with the last one says nothing about this one.
+                self.notice.take_if(|n| n.error);
                 let is_back = doc.is_unsaved();
                 let is_old = doc.pages.as_ref().is_some_and(|p| p.design.is_converted);
                 self.show(doc, loading.again);
@@ -860,6 +866,7 @@ impl App {
         self.look_at_seal(&file);
         self.after_change();
         self.load_other();
+        self.expect_parts();
     }
 
     /// Names the window after the board, with a mark while there are unsaved changes.
@@ -1370,6 +1377,10 @@ impl App {
         if self.moved_by() != before {
             // What is said about a move, and its lines, were laid out before it went on.
             self.pass(0.0);
+        }
+        // Who places parts on a page aims at what is there. It must not slide away when a panel comes.
+        if self.drawing.is_some() && self.on_schematic() {
+            self.camera.stay();
         }
         // A panel that opens doesn't cover a board that was seen as a whole.
         let is_calm = self.drag.is_none() && self.moving.is_none() && self.drawing.is_none();

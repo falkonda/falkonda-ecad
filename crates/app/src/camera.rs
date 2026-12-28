@@ -180,6 +180,11 @@ impl Camera {
         }
     }
 
+    /// Leaves the view as it is from now on, also when the room for it changes.
+    pub fn stay(&mut self) {
+        self.framed = None;
+    }
+
     /// Fits the same area again if the room for it is another than it was, and nobody has moved
     /// the view since. Tells whether it did.
     pub fn keep_framed(&mut self, insets: Insets) -> bool {

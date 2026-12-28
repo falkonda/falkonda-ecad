@@ -66,6 +66,16 @@ fn a_folder_that_needs_nothing_done_is_opened() {
     waits(&mut p);
     assert_eq!(p.doc().path, board);
 
+    // The same for a folder that a terminal gives, and an old mistake is not told about a new design.
+    let mut other = Person { app: App::new([1200, 800], 1.0, Arc::new(|| {})), now: 0.0 };
+    other.app.open(dir.join("Old/Gone.kicad_pcb"));
+    waits(&mut other);
+    assert!(other.app.notice.as_ref().is_some_and(|n| n.error));
+    other.app.open(dir.join("Old"));
+    waits(&mut other);
+    assert_eq!(other.doc().path, board);
+    assert!(other.app.notice.is_none());
+
     fs::create_dir_all(dir.join("Empty")).unwrap();
     p.does(Event::File(dir.join("Empty")));
     waits(&mut p);

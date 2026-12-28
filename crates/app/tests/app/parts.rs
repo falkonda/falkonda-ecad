@@ -2,7 +2,7 @@
 
 use crate::person::Person;
 use ecad_app::app::Command;
-use ecad_app::input::Key;
+use ecad_app::input::{Event, Key};
 use std::path::Path;
 use std::time::Duration;
 
@@ -265,4 +265,34 @@ fn the_last_choice_counts_while_the_libraries_are_read() {
     reads(&mut p);
     p.clicks(140.0, 120.0);
     assert_eq!(p.parts().len(), before + 1);
+}
+
+/// A page that slid as a panel came moved the parts away from where the pointer was aimed.
+#[test]
+fn the_page_stays_where_it_is_once_a_part_is_placed() {
+    let dir = std::env::temp_dir().join(format!("ecad-stays-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut p, _) = Person::with_project("stays");
+    p.does(Event::Create(dir.join("New")));
+    while p.app.is_loading() || p.app.is_loading_other() || p.app.is_reading_libraries() {
+        std::thread::sleep(Duration::from_millis(2));
+        p.wait(0.01);
+    }
+    let at = |p: &Person| p.app.camera.to_screen([100e6, 100e6]);
+    let first = at(&p);
+    p.app.run(Command::Panels);
+    p.wait(0.5);
+    assert_ne!(at(&p), first, "an untouched page makes room");
+    p.app.run(Command::Panels);
+    p.wait(0.5);
+    p.chooses('a', "resistor");
+    p.presses(Key::Enter);
+    p.clicks(150.0, 100.0);
+    p.presses(Key::Escape);
+    assert_eq!(p.parts(), ["R1 R"]);
+    let before = at(&p);
+    p.app.run(Command::Panels);
+    p.wait(0.5);
+    assert_eq!(at(&p), before);
+    std::fs::remove_dir_all(dir).unwrap();
 }
