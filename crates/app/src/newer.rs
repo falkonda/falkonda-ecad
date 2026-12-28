@@ -215,7 +215,7 @@ impl App {
             ),
             Some(Step::Failed { why, .. }) => (
                 format!("This is Falkonda {own}"),
-                format!("{why}."),
+                if why.ends_with('?') { why.clone() } else { format!("{why}.") },
                 Some((Main::Look, "Try again".to_owned())),
                 None,
             ),
