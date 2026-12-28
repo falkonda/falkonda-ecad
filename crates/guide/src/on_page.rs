@@ -1,20 +1,28 @@
 //! What a schematic still needs before a board can be made from it.
 
 use crate::tip::{Basis, Fix, Level, Mark, Tip};
-use ecad_geom::{Pt, format_mm};
-use ecad_schematic::{Component, Design, Item, Net, Nets, Node, PinKind, Power, unescape};
-use std::collections::HashMap;
+use ecad_geom::{Pt, Rect, format_mm, pt};
+use ecad_roles::NetKind;
+use ecad_schematic::{Component, Design, Item, Net, Nets, Node, Part, PinKind, Power, unescape};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// More tips of one kind than this say the same thing over and over.
 const MOST: usize = 200;
 
-/// Whether this is the only pin on its net, with nothing that says it is meant to be.
+/// Whether this is the only pin on its net, with nothing that says it is meant to be. Chips have several
+/// pins of one name, such as GND, that lie on each other: with nothing else they are as open as one, if they
+/// take power. Others may well be joined and lead nowhere, such as the coil pins of a converter.
 pub fn is_open_pin(net: &Net) -> Option<&Node> {
-    let mut nodes = net.nodes.iter();
-    let first = nodes.next()?;
-    let is_alone = nodes.all(|n| n.reference == first.reference && n.pin == first.pin);
+    let first = net.nodes.first()?;
+    let takes = net.nodes.iter().any(|n| n.kind == PinKind::PowerIn);
+    let is_named = takes && first.name.chars().any(char::is_alphabetic);
+    let is_same = |n: &Node| n.pin == first.pin || is_named && n.name == first.name;
+    let is_alone = net.nodes.iter().all(|n| n.reference == first.reference && is_same(n));
     let is_free = matches!(first.kind, PinKind::NoConnect | PinKind::Free);
-    (is_alone && !is_free && !first.no_connect && net.members.is_empty()).then_some(first)
+    let is_meant = net.nodes.iter().any(|n| n.no_connect);
+    // The one that is seen, as the others are hidden mostly.
+    let shown = net.nodes.iter().find(|n| n.kind == PinKind::PowerIn).unwrap_or(first);
+    (is_alone && !is_free && !is_meant && net.members.is_empty()).then_some(shown)
 }
 
 /// Where the pins of parts are, by reference and number.
@@ -85,10 +93,55 @@ pub(crate) fn open_points(design: &Design, nets: &Nets) -> Vec<Tip> {
     tips.extend(nets.all.iter().filter_map(|n| fight(n, &places)));
     tips.extend(nets.all.iter().filter_map(|n| unfed(n, nets, &places)));
     let open = nets.all.iter().filter_map(is_open_pin);
-    tips.extend(open.take(MOST).map(|n| open_pin(n, &places)));
+    let open: Vec<&Node> = open.take(MOST).collect();
+    let mut pins: Vec<Tip> = open.iter().map(|n| open_pin(n, &places)).collect();
+    mark_all(&open, &mut pins, design);
+    for (n, tip) in open.iter().zip(&mut pins) {
+        if to_feed(n, nets, &places) {
+            tip.key = "open-power";
+            tip.says = "The chip takes its power there, and nothing is connected to it.".to_owned();
+            tip.fix = None;
+            tip.lesson = Some(if is_ground(n, nets) { "ground" } else { "power" });
+        }
+    }
+    // Without power nothing else matters.
+    pins.sort_by_key(|t| t.key != "open-power");
+    tips.extend(without_power_unit(design));
+    tips.extend(pins);
     tips.extend(bridged(design, nets));
     tips.extend(without_value(design));
     tips
+}
+
+/// More open pins of one part than this can be marked in one go.
+const FEW: usize = 2;
+
+/// Chips have many pins that nobody needs. Those that take power are not among them.
+fn mark_all(open: &[&Node], tips: &mut [Tip], design: &Design) {
+    let mut parts: HashMap<(usize, ecad_sexpr::NodeId), Vec<usize>> = HashMap::new();
+    for (i, (n, tip)) in open.iter().zip(&*tips).enumerate() {
+        if let (Some(sheet), [node], Some(_)) = (tip.sheet, &tip.nodes[..], tip.at)
+            && n.kind != PinKind::PowerIn
+        {
+            parts.entry((sheet, *node)).or_default().push(i);
+        }
+    }
+    for ((sheet, _), all) in parts.into_iter().filter(|p| p.1.len() > FEW) {
+        let at: Vec<Pt> = all.iter().filter_map(|i| tips[*i].at).collect();
+        let marks: Vec<String> = at.iter().map(|at| cross(*at)).collect();
+        let change = move |e: &mut ecad_schematic::Edit| marks.iter().try_for_each(|m| e.add(m).map(drop));
+        let label = format!("Mark all {} of {}", all.len(), open[all[0]].reference);
+        let fix = Fix::page(&label, design.sheets[sheet].page, change);
+        let fix = fix.with_ghost(at.into_iter().map(Mark::point).collect());
+        for i in all {
+            tips[i].fix_all = Some(fix.clone());
+        }
+    }
+}
+
+/// The cross that says that a pin stays open.
+fn cross(at: Pt) -> String {
+    format!("(no_connect (at {} {}))", format_mm(at.x), format_mm(at.y))
 }
 
 fn open_pin(n: &Node, places: &Places) -> Tip {
@@ -98,7 +151,7 @@ fn open_pin(n: &Node, places: &Places) -> Tip {
     let tip = Tip::new("open-pin", Level::Problem, title).says(says).lesson("open-pin");
     let mut tip = places.point(tip, n);
     if let (Some(at), Some(sheet)) = (tip.at, tip.sheet) {
-        let mark = format!("(no_connect (at {} {}))", format_mm(at.x), format_mm(at.y));
+        let mark = cross(at);
         let page = places.design.sheets[sheet].page;
         let fix = Fix::page("Mark as unused", page, move |e| e.add(&mark).map(drop));
         tip = tip.fix(fix.with_ghost(vec![Mark::point(at)]));
@@ -130,11 +183,16 @@ fn unfed(net: &Net, nets: &Nets, places: &Places) -> Option<Tip> {
         // It is not used, or an open pin, which says more.
         return None;
     }
+    // Of several supply pins on top of each other, symbols say that all but the first are passive.
+    let is_twin = |n: &Node| {
+        let is_same = |t: &Node| t.kind == PinKind::PowerIn && t.reference == n.reference && t.name == n.name;
+        n.kind == PinKind::Passive && net.nodes.iter().any(is_same)
+    };
     // Anything but a capacitor or resistor may bring power in: a connector, a battery, a coil.
     let is_kind = |n: &Node, stem| is_stem(&n.reference, stem);
     let gives = |n: &Node| {
         let only_helps = is_kind(n, "C") || is_kind(n, "R");
-        n.kind == PinKind::PowerOut || (n.kind != PinKind::PowerIn && !only_helps)
+        n.kind == PinKind::PowerOut || (n.kind != PinKind::PowerIn && !only_helps && !is_twin(n))
     };
     if places.is_flagged(net) || net.nodes.iter().any(gives) {
         return None;
@@ -160,6 +218,133 @@ fn unfed(net: &Net, nets: &Nets, places: &Places) -> Option<Tip> {
     );
     let tip = Tip::new("no-supply", Level::Problem, title).says(says).lesson("power");
     Some(places.point(tip, taker))
+}
+
+/// Whether a pin of a chip is its ground. Beside a `GND`, and without a `VDD`, `VSS` is a supply, such as the
+/// one for the logic of an L298.
+fn is_ground(n: &Node, nets: &Nets) -> bool {
+    let name = unescape(&n.name);
+    let own = || nets.all.iter().flat_map(|net| &net.nodes).filter(|o| o.reference == n.reference);
+    let is_supply = || {
+        name.eq_ignore_ascii_case("VSS")
+            && own().any(|o| o.kind == PinKind::PowerIn && o.name.to_uppercase().contains("GND"))
+            && !own().any(|o| ["VDD", "VCC"].iter().any(|v| o.name.to_uppercase().contains(v)))
+    };
+    NetKind::of_name(&name) == Some(NetKind::Ground) && !is_supply()
+}
+
+/// Whether it is clear where an open pin gets its power from: ground is one for all, and what comes in from
+/// outside goes to the only one that takes it. Behind a regulator, only a person knows which supply is meant.
+fn to_feed(open: &Node, nets: &Nets, places: &Places) -> bool {
+    if open.kind != PinKind::PowerIn {
+        return false;
+    }
+    if is_ground(open, nets) {
+        return true;
+    }
+    let mut makers = nets.all.iter().flat_map(|n| &n.nodes).filter(|n| n.kind == PinKind::PowerOut).peekable();
+    let may_be = makers.peek().is_none() || makers.any(|n| n.reference == open.reference);
+    let is_fed = |n: &Net| {
+        let takes = n.nodes.iter().any(|p| p.kind == PinKind::PowerIn && !is_ground(p, nets));
+        takes && is_open_pin(n).is_none() && unfed(n, nets, places).is_none()
+    };
+    may_be && !nets.all.iter().any(is_fed)
+}
+
+/// The pins that take power and get none, though it is clear from where: one for each supply that nothing
+/// feeds, and the open ones. Each with its sheet and where it ends.
+pub fn unfed_pins(design: &Design, nets: &Nets) -> Vec<(usize, Pt)> {
+    let places = Places::new(design);
+    let tips = nets.all.iter().filter_map(|n| unfed(n, nets, &places));
+    let open = nets.all.iter().filter_map(is_open_pin).filter(|n| to_feed(n, nets, &places));
+    tips.chain(open.map(|n| open_pin(n, &places))).filter_map(|t| t.sheet.zip(t.at)).collect()
+}
+
+/// The pins on nets that power comes in on, by sheet and place: those with a connector or a battery, also
+/// behind a fuse, a coil or a switch. The electrical check asks for a mark there, though anybody sees it.
+pub fn pins_with_a_source(design: &Design, nets: &Nets) -> HashSet<(usize, Pt)> {
+    let is = |n: &Node, stems: &[&str]| stems.iter().any(|s| is_stem(&n.reference, s));
+    let mut from: HashSet<usize> = HashSet::new();
+    let mut new: Vec<usize> = Vec::new();
+    let mut through: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, net) in nets.all.iter().enumerate() {
+        if net.nodes.iter().any(|n| !n.no_connect && is(n, &["J", "P", "CN", "BT"])) {
+            new.push(i);
+        }
+        for n in net.nodes.iter().filter(|n| is(n, &["F", "FB", "L", "SW"])) {
+            through.entry(&n.reference).or_default().push(i);
+        }
+    }
+    while let Some(i) = new.pop() {
+        if from.insert(i) {
+            let parts = nets.all[i].nodes.iter().filter_map(|n| through.get(n.reference.as_str()));
+            new.extend(parts.flatten());
+        }
+    }
+    let pins = from.into_iter().flat_map(|i| &nets.all[i].items).filter_map(|(sheet, item)| {
+        let Item::Pin { part, pin } = *item else { return None };
+        let mut pins = design.pins(&design.parts[part as usize]).into_iter();
+        Some((*sheet, pins.find(|p| p.index == pin as usize)?.at))
+    });
+    pins.collect()
+}
+
+/// Parts of several symbols, such as an amplifier, whose power pins are one that is not on any page. Nothing on
+/// the page shows that these exist.
+fn without_power_unit(design: &Design) -> Vec<Tip> {
+    let mut units: BTreeMap<&str, Vec<&Part>> = BTreeMap::new();
+    for part in &design.parts {
+        let lib = design.page(part.sheet).lib(design.symbol(part));
+        if lib.is_some_and(|l| l.units > 1) && !part.reference.is_empty() && !part.reference.ends_with('?') {
+            units.entry(&part.reference).or_default().push(part);
+        }
+    }
+    let tip = |(reference, placed): (&str, Vec<&Part>)| {
+        let first = placed[0];
+        let (symbol, page) = (design.symbol(first), design.sheets[first.sheet].page);
+        let lib = design.page(first.sheet).lib(symbol)?;
+        let powers = |u: u32| lib.pins.iter().any(|p| p.unit == u && p.kind == PinKind::PowerIn);
+        let unit = (1..=lib.units).find(|u| powers(*u) && !placed.iter().any(|p| p.unit == *u))?;
+        let title = format!("{reference} has no power pins on the page");
+        let says = "They are a symbol of their own, which is still missing. Without it the chip gets no power.";
+        let tip = Tip::new("power-unit", Level::Problem, title).says(says).lesson("power");
+        let by = free_beside(design, first, lib.pins.iter().filter(|p| p.unit == unit).map(|p| p.at));
+        // A page that is used several times has one symbol for all its sheets.
+        let paths: Vec<String> = (design.parts.iter())
+            .filter(|p| design.sheets[p.sheet].page == page && p.symbol == first.symbol)
+            .map(|p| design.sheets[p.sheet].path.clone())
+            .collect();
+        let node = symbol.node;
+        let fix = Fix::page("Add its power pins", page, move |e| {
+            for copy in e.duplicate(&[node])? {
+                paths.iter().try_for_each(|path| e.set_unit(copy, path, unit))?;
+                e.translate(&[copy], by)?;
+            }
+            Ok(())
+        });
+        Some(tip.about([node]).on_sheet(first.sheet).at(symbol.at).fix(fix))
+    };
+    units.into_iter().filter_map(tip).take(MOST).collect()
+}
+
+/// How far a symbol with these pins goes from a part, so that it lies on nothing: to its right, or below.
+fn free_beside(design: &Design, part: &Part, pins: impl Iterator<Item = Pt>) -> Pt {
+    const STEP: i32 = 2_540_000;
+    let page = design.page(part.sheet);
+    let taken: Vec<Rect> = (design.parts.iter().filter(|p| p.sheet == part.sheet))
+        .map(|p| Rect::of(design.pins(p).map(|q| q.at).chain([design.symbol(p).at])).grown(STEP))
+        .chain(page.lines.iter().map(|l| Rect::of([l.from, l.to]).grown(STEP / 2)))
+        .chain(page.labels.iter().map(|l| Rect::of([l.at]).grown(2 * STEP)))
+        .collect();
+    let at = design.symbol(part).at;
+    // Its name and value stand beside it.
+    let own = Rect::of(pins.map(|p| at + p).chain([at])).grown(2 * STEP);
+    let ways = (6..40).flat_map(|n| [pt(n * STEP, 0), pt(0, n * STEP), pt(-n * STEP, 0)]);
+    let is_free = |by: &Pt| {
+        let new = Rect { min: own.min + *by, max: own.max + *by };
+        new.min.x > 5 * STEP && !taken.iter().any(|t| t.touches(&new))
+    };
+    ways.into_iter().find(is_free).unwrap_or(pt(12 * STEP, 0))
 }
 
 /// Parts that do nothing, as all of their pins are on one net. A wire that runs over another one
@@ -231,18 +416,19 @@ fn unnamed(design: &Design) -> Vec<Tip> {
 /// Resistors and the like that nobody has given a value. Nobody can buy them, so the page is not done.
 fn without_value(design: &Design) -> Vec<Tip> {
     let lacks = |part: &&ecad_schematic::Part| {
-        let known = [("R", "resistor"), ("C", "capacitor"), ("L", "inductor")];
+        let known = ["R", "C", "L", "Y"];
         let symbol = design.symbol(part);
         let name = symbol.lib_id.rsplit(':').next().unwrap_or("");
-        let is_kind = known.iter().any(|(stem, _)| is_stem(&part.reference, stem));
+        let is_kind = known.iter().any(|stem| is_stem(&part.reference, stem));
         let value = part.value.trim();
         let is_power = design.page(part.sheet).lib(symbol).is_some_and(|l| l.power != Power::No);
-        is_kind && !is_power && !symbol.dnp && (value.is_empty() || value == "~" || value == name)
+        is_kind && !is_power && !symbol.dnp && (value.is_empty() || ["~", "?"].contains(&value) || value == name)
     };
     let tip = |part: &ecad_schematic::Part| {
         let example = match part.reference.as_bytes().first() {
             Some(b'C') => "100n",
             Some(b'L') => "10u",
+            Some(b'Y') => "16M",
             _ => "10k",
         };
         let says = format!("Select it and press V to type one, such as {example}.");

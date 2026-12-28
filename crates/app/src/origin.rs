@@ -318,6 +318,7 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
         ],
     ),
     (Command::Around, &[], &["Decoupling", "Pull-up", "Connect chips", "Missing parts"]),
+    (Command::Feed, &[], &["Power connector", "Power input", "Supply"]),
     (
         Command::Blocks,
         &[],

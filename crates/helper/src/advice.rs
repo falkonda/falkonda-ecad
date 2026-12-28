@@ -1,7 +1,7 @@
 //! The parts that are missing around chips, in words that a person can act on.
 
 use crate::around::Far;
-use crate::rules::{FEEDBACKS, OUTPUTS, SWITCHES, clock_mate};
+use crate::rules::{FEEDBACKS, OUTPUTS, SWITCHES, clock_mate, is_connector, is_regulator};
 use crate::suggest::{Proof, Same, Suggestion, Weights, is_large};
 use crate::table::Table;
 use crate::view::{Kind, View};
@@ -73,6 +73,17 @@ impl Helper {
         let view = View::of(design, nets);
         let mut all = self.table.suggest(&view, &self.weights, 0.0);
         whole_crystals(&view, &mut all);
+        bare_supplies(&view, &mut all);
+        // The regulator inside is not steady with less, whatever others get away with.
+        for (c, chip) in view.chips.iter().enumerate().filter(|c| c.1.name.starts_with("RP2040")) {
+            let Some(out) = chip.pins.iter().find(|p| p.name == "VREG_VOUT") else { continue };
+            let is_there = |s: &&mut Suggestion| {
+                s.chip == c && chip.pins[s.pin].net == out.net && s.kind == Kind::Capacitor && s.far == Far::Ground
+            };
+            if let Some(s) = all.iter_mut().filter(is_there).max_by(|a, b| a.sure.total_cmp(&b.sure)) {
+                s.value = Some(1e-6);
+            }
+        }
         all.retain(|s| s.sure >= WORTH);
         all.retain(|s| s.sure >= LIKELY || s.why.is_some());
         all.sort_by(|a, b| b.sure.total_cmp(&a.sure));
@@ -152,12 +163,61 @@ fn whole_crystals(view: &View, all: &mut [Suggestion]) {
     }
     for s in all.iter_mut() {
         if let Some(key) = set(s) {
+            if s.kind == Kind::Crystal && s.value.is_none() {
+                let chip = &view.chips[s.chip];
+                s.value = crate::rules::usual_clock(&chip.name, &chip.pins[s.pin].name);
+            }
             s.sure = sets[&key].0 / sets[&key].1;
             if s.kind == Kind::Capacitor {
                 s.value = loads[&key].1;
             }
         }
     }
+}
+
+/// A chip whose supply has no capacitor at all wants one, whatever the designs did that were counted: they may
+/// have drawn it on another page, or left it out.
+fn bare_supplies(view: &View, all: &mut Vec<Suggestion>) {
+    const SURE: f64 = 0.6;
+    /// Large processors stand on many pins that share one.
+    const MOST_AT: usize = 8;
+    let mut fed = HashSet::new();
+    for s in view.supports.iter().filter(|s| s.kind == Kind::Capacitor) {
+        fed.extend(s.nets);
+    }
+    let mut first: HashMap<(usize, usize), usize> = HashMap::new();
+    for (i, s) in all.iter().enumerate() {
+        let chip = &view.chips[s.chip];
+        let pin = &chip.pins[s.pin];
+        let Some(net) = pin.net.filter(|n| view.kinds[*n] == NetKind::Supply && !fed.contains(n)) else {
+            continue;
+        };
+        let is_it = s.kind == Kind::Capacitor && s.far == Far::Ground && !is_large(s.value);
+        if is_it && pin.kind == PinKind::PowerIn && !is_connector(chip) && !is_regulator(chip) {
+            let best = first.entry((s.chip, net)).or_insert(i);
+            if all[*best].sure < s.sure {
+                *best = i;
+            }
+        }
+    }
+    let mut more: Vec<Suggestion> = Vec::new();
+    for ((c, net), i) in first {
+        let s = &mut all[i];
+        s.sure = s.sure.max(SURE);
+        s.value = s.value.or(Some(1e-7));
+        // A processor wants one at each of its supply pins.
+        let (chip, own) = (&view.chips[c], all[i].clone());
+        if chip.library.starts_with("MCU_") {
+            let is_like = |s: &&Suggestion| {
+                let is_there = s.chip == c && chip.pins[s.pin].net == Some(net) && s.sure >= LIKELY;
+                is_there && s.kind == Kind::Capacitor && s.far == Far::Ground && !is_large(s.value)
+            };
+            let pins = chip.pins.iter().filter(|p| p.net == Some(net)).count().min(MOST_AT);
+            let there = all.iter().filter(is_like).count();
+            more.extend(std::iter::repeat_n(own, pins.saturating_sub(there)));
+        }
+    }
+    all.extend(more);
 }
 
 /// What is on the page already, so that it is not offered.

@@ -35,22 +35,38 @@ pub fn is_group(doc: &Doc, n: NodeId) -> bool {
 
 /// The nodes together with everything in the groups among them.
 pub fn with_members(doc: &Doc, nodes: &[NodeId]) -> HashSet<NodeId> {
-    let mut all: HashSet<NodeId> = nodes.iter().copied().collect();
-    let mut groups: Vec<NodeId> = nodes.iter().copied().filter(|&n| is_group(doc, n)).collect();
-    if groups.is_empty() {
-        return all;
+    if !nodes.iter().any(|&n| is_group(doc, n)) {
+        return nodes.iter().copied().collect();
     }
-    let by_id: HashMap<String, NodeId> =
-        doc.args(doc.root()).filter_map(|n| Some((id(doc, n)?, n))).collect();
-    while let Some(g) = groups.pop() {
-        for m in doc.find(g, "members").into_iter().flat_map(|m| doc.args(m)) {
-            if let Some(&n) = by_id.get(&*doc.text(m))
-                && all.insert(n)
-                && is_group(doc, n)
-            {
-                groups.push(n);
+    Members::new(doc).with(nodes)
+}
+
+/// What is in the groups of a file. For asking about many groups, as it reads the ids of the whole file once.
+pub struct Members<'a> {
+    doc: &'a Doc,
+    by_id: HashMap<String, NodeId>,
+}
+
+impl<'a> Members<'a> {
+    pub fn new(doc: &'a Doc) -> Members<'a> {
+        Members { doc, by_id: doc.args(doc.root()).filter_map(|n| Some((id(doc, n)?, n))).collect() }
+    }
+
+    /// The nodes together with everything in the groups among them.
+    pub fn with(&self, nodes: &[NodeId]) -> HashSet<NodeId> {
+        let doc = self.doc;
+        let mut all: HashSet<NodeId> = nodes.iter().copied().collect();
+        let mut groups: Vec<NodeId> = nodes.iter().copied().filter(|&n| is_group(doc, n)).collect();
+        while let Some(g) = groups.pop() {
+            for m in doc.find(g, "members").into_iter().flat_map(|m| doc.args(m)) {
+                if let Some(&n) = self.by_id.get(&*doc.text(m))
+                    && all.insert(n)
+                    && is_group(doc, n)
+                {
+                    groups.push(n);
+                }
             }
         }
+        all
     }
-    all
 }

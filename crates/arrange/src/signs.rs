@@ -168,9 +168,13 @@ impl Reader<'_> {
 
     /// The voltage in the name of a supply, or another word for it.
     fn supply(&self, wire: &Wire) -> String {
-        let words = split(&wire.name);
+        // "U1_VBAT" is a name that was made from a pin.
+        let is_part = |w: &str| self.board.footprints.iter().any(|f| f.reference() == w);
+        let own = wire.name.split_once('_').filter(|(part, rest)| is_part(part) && !rest.is_empty());
+        let name = own.map_or(wire.name.as_str(), |o| o.1);
+        let words = split(name);
         let volts = words.iter().find(|w| is_voltage(w)).filter(|_| !words.iter().any(|w| is_in(&SIGNALS, w)));
-        volts.map_or_else(|| wire.name.clone(), |v| (*v).to_owned())
+        volts.map_or(name, |v| v).to_owned()
     }
 }
 

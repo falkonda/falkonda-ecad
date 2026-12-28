@@ -159,3 +159,78 @@ fn some_parts_never_belong_on_a_pin() {
     assert!(far("REG9000").len() > 1);
     assert!(!on(&with_chip("REG9000", "", &pins), Kind::Capacitor, "MGTRREF"));
 }
+
+/// Where a pin of the first part ends.
+fn end_of(d: &Design, number: &str) -> (usize, ecad_geom::Pt) {
+    (0, d.pins(&d.parts[0]).find(|p| p.pin.number == number).unwrap().at)
+}
+
+#[test]
+fn a_connector_brings_the_power_in() {
+    let mut d = design("");
+    // First what belongs around the chip, so that the supply has a name.
+    let all = missing(&d);
+    add(&mut d, &all).unwrap();
+    let before = d.pages[0].1.doc.write(Default::default()).to_string();
+    let pins = [end_of(&d, "1"), end_of(&d, "8")];
+    let added = ecad_helper::feed::feed(&mut d, &pins).unwrap();
+    assert_eq!(added.part.as_deref(), Some("J1"));
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(has("J1.1", "U1.1") && has("J1.2", "U1.8") && !has("J1.1", "J1.2"), "{now:?}");
+    d.undo().unwrap();
+    assert_eq!(d.pages[0].1.doc.write(Default::default()), before);
+    // Without a pin there is nothing to do.
+    assert_eq!(ecad_helper::feed::feed(&mut d, &[]).unwrap(), Default::default());
+}
+
+#[test]
+fn pins_that_are_still_open_get_power_too() {
+    let mut d = design("");
+    let pins = [end_of(&d, "1"), end_of(&d, "8")];
+    let ground = ecad_helper::feed::feed(&mut d, &pins[1..]).unwrap();
+    // Ground alone needs no connector.
+    assert_eq!((ground.part, ground.is_grounded), (None, true));
+    d.undo().unwrap();
+    let added = ecad_helper::feed::feed(&mut d, &pins).unwrap();
+    assert_eq!((added.part.as_deref(), added.is_grounded), (Some("J1"), true));
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(has("J1.1", "U1.1") && has("J1.2", "U1.8") && !has("J1.1", "J1.2"), "{now:?}");
+}
+
+#[test]
+fn a_processor_has_one_supply_with_a_capacitor_at_each_pin() {
+    let pins = [("power_in", "VCC"), ("power_in", "AVCC"), ("input", "XTAL1"), ("output", "XTAL2"), ("power_in", "GND")];
+    let plain = with_chip("ATMEGA9000", "", &pins);
+    let text = plain.pages[0].1.doc.write(Default::default()).replace("\"T:", "\"MCU_T:");
+    let mut d = Design::new(Path::new("t.kicad_sch"), Page::parse(text).unwrap());
+    let all = missing(&d);
+    let small = all.iter().filter(|a| a.kind == Kind::Capacitor && a.name.ends_with("VCC") && a.value < Some(1e-6));
+    assert_eq!(small.map(|a| a.count).sum::<usize>(), 2, "{all:?}");
+    let crystal = all.iter().find(|a| a.kind == Kind::Crystal);
+    assert!(crystal.is_none_or(|a| a.value == Some(16e6)), "{all:?}");
+    add(&mut d, &all).unwrap();
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(has("U1.1", "U1.2") && !has("U1.1", "U1.5"), "{now:?}");
+    assert!(!missing(&d).iter().any(|a| a.kind == Kind::Capacitor && a.name.ends_with("VCC")), "asked once");
+}
+
+#[test]
+fn vss_beside_gnd_is_the_supply_for_the_logic() {
+    let pins = [("power_in", "Vs"), ("power_in", "Vss"), ("input", "IN1"), ("output", "OUT1"), ("power_in", "GND")];
+    let mut d = with_chip("L298N", "", &pins);
+    let all = missing(&d);
+    assert!(!all.iter().any(|a| a.kind == Kind::Resistor && (a.name == "IN1" || a.name == "OUT1")), "{all:?}");
+    add(&mut d, &all).unwrap();
+    let pins = [end_of(&d, "1"), end_of(&d, "2"), end_of(&d, "5")];
+    ecad_helper::feed::feed(&mut d, &pins).unwrap();
+    let now = nets(&d);
+    let has = |a: &str, b: &str| now.iter().any(|n| n.contains(a) && n.contains(b));
+    assert!(!has("U1.2", "U1.5") && !has("U1.1", "U1.2"), "{now:?}");
+    assert!((1..=3).all(|p| now.iter().any(|n| n.contains(format!("J1.{p}").as_str()) && n.len() > 1)), "{now:?}");
+    // Where there is a VDD, it is the ground that it always was.
+    let d = with_chip("CHIP9000", "", &[("power_in", "VDD"), ("power_in", "VSS"), ("power_in", "GND")]);
+    assert!(View::of(&d, &Nets::new(&d)).chips[0].pins[1].is_ground());
+}

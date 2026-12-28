@@ -3,7 +3,7 @@
 
 use super::{Reader, Sign, is_for_people, sign};
 use crate::labels::GAP;
-use crate::loose::{Label, Piece, around, from_pin, is_seen, is_sign, pad_room, pin_rooms, side_of, Taken};
+use crate::loose::{Label, Piece, PinRooms, around, from_pin, is_seen, is_sign, pad_room, pin_rooms, side_of, Taken};
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, NetId, Text};
 use ecad_geom::{Angle, MM, Nm, Rect};
@@ -61,14 +61,15 @@ pub fn strays(board: &Board, roles: &Roles) -> Vec<Stray> {
     for (i, f) in board.footprints.iter().enumerate() {
         let is_for_people = is_for_people(f, roles.parts[i].kind);
         let words = if is_for_people { sign(board, &reader, i) } else { None };
-        for p in &f.pads {
+        let on = [0, 1].map(|side| PinRooms::new(f, side));
+        for (k, p) in f.pads.iter().enumerate() {
             // Several pads of one net are one pin for people.
             let same = |n: &NodeId| f.pads.iter().any(|o| o.node == *n && o.net == p.net);
             let word = words.as_ref().and_then(|s| {
                 let own = s.pins.iter().find(|w| w.0 == p.node || same(&w.0)).map(|w| &w.1);
                 own.or(s.title.as_ref().filter(|_| roles.parts[i].kind == Kind::TestPoint)).map(|w| plain(w))
             });
-            let rooms = [0, 1].map(|side| if is_seen(p, side) { pin_rooms(f, p.node, side) } else { vec![Rect::EMPTY] });
+            let rooms = [0, 1].map(|side| if is_seen(p, side) { on[side].of(k) } else { vec![Rect::EMPTY] });
             pins.push(Pin { part: f.node, pad: p.node, net: p.net, rooms, word, is_for_people });
         }
     }

@@ -33,6 +33,8 @@ pub(crate) enum Click {
     /// Goes to a tip.
     Show(usize),
     Fix(usize),
+    /// Settles all like it at the same part.
+    FixAll(usize),
     /// Goes to a tip and starts a command there.
     Settle(usize, Command),
     Read(&'static str),
@@ -112,7 +114,7 @@ impl Prompt {
 /// What a person does about a tip, as its button says.
 fn own_button(tip: &Tip) -> Option<(&'static str, Command)> {
     match tip.key {
-        "open-pin" => Some(("Draw a wire", Command::Wire)),
+        "open-pin" | "open-power" => Some(("Draw a wire", Command::Wire)),
         "no-footprint" => Some(("Choose a footprint", Command::Footprint)),
         "no-value" => Some(("Set the value", Command::Value)),
         "no-reference" | "same-reference" => Some(("Name it", Command::Edit)),
@@ -139,6 +141,13 @@ fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
         all.insert(0, ("Take the usual ones".to_owned(), Click::Run(Command::Usual)));
     }
     all.extend(tip.fix.as_ref().map(|f| (f.label.clone(), Click::Fix(i))));
+    all.extend(tip.fix_all.as_ref().map(|f| (f.label.clone(), Click::FixAll(i))));
+    if tip.key == "no-supply" {
+        all.push(("Draw a connector".to_owned(), Click::Run(Command::Feed)));
+    }
+    if tip.key == "open-power" {
+        all.insert(0, ("Connect the power".to_owned(), Click::Run(Command::Feed)));
+    }
     if tip.key == "too-small" {
         all.push(("Choose another".to_owned(), Click::Settle(i, Command::Footprint)));
     }
@@ -566,6 +575,7 @@ impl App {
             Some(Click::Look(stage)) => self.look_at_stage(stage),
             Some(Click::Show(i)) => self.show_tip(i),
             Some(Click::Fix(i)) => self.fix_tip(i),
+            Some(Click::FixAll(i)) => self.fix_all_like(i),
             Some(Click::Settle(i, c)) => self.settle_tip(i, c),
             Some(Click::Read(l)) => self.read(l),
             Some(Click::Act) => self.do_task(),

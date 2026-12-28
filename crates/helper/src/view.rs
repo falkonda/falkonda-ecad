@@ -40,6 +40,8 @@ pub struct Pin {
     pub net: Option<usize>,
     /// A cross on the page says that nothing belongs on it.
     pub crossed: bool,
+    /// Called `VSS`, but not a ground.
+    pub(crate) is_logic: bool,
     /// The unit of the chip that it is drawn on, a place in `Chip::units`.
     pub unit: usize,
 }
@@ -51,7 +53,7 @@ fn is_ground(pin: &str) -> bool {
 
 impl Pin {
     pub fn is_ground(&self) -> bool {
-        is_ground(&self.name)
+        is_ground(&self.name) && !self.is_logic
     }
 }
 
@@ -61,6 +63,8 @@ pub struct Chip {
     pub reference: String,
     /// The name of its symbol, in capitals.
     pub name: String,
+    /// The library that its symbol is from.
+    pub library: String,
     /// Its first unit, a place in `Design::parts`, and all of them.
     pub part: usize,
     pub units: Vec<usize>,
@@ -110,6 +114,24 @@ impl Kind {
             Kind::Led => "LED",
             Kind::Crystal => "crystal",
         }
+    }
+}
+
+impl Chip {
+    /// The pin whose supply another supply pin of a processor has to share, as its maker asks: that of the analog
+    /// part the one of the rest, and that for a battery too as long as there is none.
+    pub fn main_supply(&self, pin: &Pin) -> Option<&Pin> {
+        let is_rp2040 = self.name.starts_with("RP2040");
+        let mains: &[&str] = match pin.name.as_str() {
+            "USB_VDD" | "ADC_AVDD" | "VREG_VIN" if is_rp2040 => &["IOVDD"],
+            "DVDD" if is_rp2040 => &["VREG_VOUT"],
+            "AVCC" => &["VCC", "DVCC"],
+            "AVDD" | "VDDA" => &["VDD"],
+            "VBAT" if self.library.starts_with("MCU_ST_") => &["VDD"],
+            _ => return None,
+        };
+        let is_main = |p: &&Pin| mains.contains(&p.name.as_str());
+        self.pins.iter().find(is_main).filter(|_| self.library.starts_with("MCU_"))
     }
 }
 
@@ -165,6 +187,13 @@ impl View {
         for (reference, units) in parts {
             view.add(design, &net_of, reference, &units);
         }
+        // The name of the pin made it a ground, unless somebody called the net so.
+        let logic = view.chips.iter().flat_map(|c| &c.pins).filter(|p| p.is_logic).filter_map(|p| p.net);
+        for n in logic.collect::<Vec<_>>() {
+            if NetKind::of_name(&view.names[n]) != Some(NetKind::Ground) {
+                view.kinds[n] = NetKind::Supply;
+            }
+        }
         view.gather();
         view
     }
@@ -184,20 +213,27 @@ impl View {
                 .filter(|p| matches!(p.kind, PinKind::PowerIn | PinKind::PowerOut))
                 .map(|p| p.name.clone())
                 .collect();
+            let is_loose = |pin: &Pin| {
+                pin.net.is_none_or(|n| {
+                    n < on.len() && on[n].len() <= 1 && others[n] == 0 && self.names[n].is_empty()
+                })
+            };
+            // Before any of them gets its net.
+            let mains: Vec<Option<String>> = (self.chips[c].pins.iter())
+                .map(|p| self.chips[c].main_supply(p).filter(|m| is_loose(m)).map(|m| m.name.clone()))
+                .collect();
+            let loose: Vec<bool> = self.chips[c].pins.iter().map(is_loose).collect();
             let mut own: BTreeMap<String, usize> = BTreeMap::new();
             for p in 0..self.chips[c].pins.len() {
                 let pin = &self.chips[c].pins[p];
-                let is_loose = pin.net.is_none_or(|n| {
-                    n < on.len() && on[n].len() <= 1 && others[n] == 0 && self.names[n].is_empty()
-                });
                 let takes = matches!(pin.kind, PinKind::PowerIn | PinKind::PowerOut)
                     || (pin.kind == PinKind::Passive && stacked.contains(&pin.name));
-                if !is_loose || pin.crossed || !takes {
+                if !loose[p] || pin.crossed || !takes {
                     continue;
                 }
                 let kind = if pin.is_ground() { NetKind::Ground } else { NetKind::Supply };
                 let next = self.kinds.len();
-                let net = *own.entry(crate::around::plain(&pin.name)).or_insert(next);
+                let net = *own.entry(crate::around::plain(mains[p].as_ref().unwrap_or(&pin.name))).or_insert(next);
                 if net == next {
                     self.kinds.push(kind);
                     self.names.push(String::new());
@@ -249,6 +285,7 @@ impl View {
                         kind: p.kind,
                         net,
                         crossed,
+                        is_logic: false,
                         unit,
                     });
                 }
@@ -270,6 +307,11 @@ impl View {
                 return;
             }
         }
+        // Beside a `GND`, and without a `VDD`, that is the supply for the logic of a driver.
+        let has = |n: &str| pins.iter().any(|p| p.name.to_uppercase().contains(n));
+        if has("GND") && !has("VDD") && !has("VCC") {
+            pins.iter_mut().filter(|p| p.name.eq_ignore_ascii_case("VSS")).for_each(|p| p.is_logic = true);
+        }
         let named = pins.iter().filter(|p| is_name(p)).count();
         if pins.len() >= 3
             && named * 2 >= pins.len().min(6)
@@ -280,6 +322,7 @@ impl View {
             self.chips.push(Chip {
                 reference,
                 name,
+                library: symbol.lib_id.split(':').next().unwrap_or("").to_owned(),
                 part: units[0],
                 units: units.to_vec(),
                 pins,

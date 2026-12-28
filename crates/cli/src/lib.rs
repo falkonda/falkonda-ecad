@@ -17,6 +17,7 @@ mod noise;
 mod vna;
 mod fab;
 mod fanout;
+mod feed;
 mod files;
 mod fill;
 mod fix;
@@ -134,6 +135,8 @@ ecad: tools for KiCad boards and schematics
   ecad around SCHEMATIC [CHIP...]
                             what is missing around chips, why, and how sure that is
       --add                     also draw it and connect it
+  ecad feed SCHEMATIC           which supplies nothing feeds
+      --add                     also draw a connector for them
   ecad join SCHEMATIC CHIP CHIP [INTERFACE]
                             which pins of two chips belong together, such as I2C or USB
       --add                     also connect them
@@ -478,6 +481,8 @@ pub fn run() -> ExitCode {
         ["script", board, script, options @ ..] => script::run(board, script, options),
         ["tidy", schematic, options @ ..] => tidy::run(schematic, options),
         ["around", schematic, words @ ..] => around::run(schematic, words),
+        ["feed", schematic] => feed::run(schematic, false),
+        ["feed", schematic, "--add"] => feed::run(schematic, true),
         ["join", schematic, a, b, words @ ..] => join::run(schematic, a, b, words),
         ["block", words @ ..] => block::run(words),
         ["mistakes", schematic] => mistakes::run(schematic),

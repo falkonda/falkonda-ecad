@@ -135,6 +135,8 @@ pub struct Tip {
     /// Where to look, if that is a place of its own and not just the nodes.
     pub at: Option<Pt>,
     pub fix: Option<Fix>,
+    /// Settles this one and all like it at the same part.
+    pub fix_all: Option<Fix>,
 }
 
 impl Tip {
@@ -151,6 +153,7 @@ impl Tip {
             marks: Vec::new(),
             at: None,
             fix: None,
+            fix_all: None,
         }
     }
 

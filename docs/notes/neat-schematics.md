@@ -17,6 +17,13 @@ Base: hierarchical blocks, plus views on top. Order: tidy-up, one signal through
 - Learning and measuring again: example `measure` (folder of projects, then `--` and test files; env `OUT` writes the table). The downloaded designs are not kept.
 - Measured on 35 KiCad demos with supporting parts removed: at 50% sure or more, 27% come back and 64% of offers are right; at 80%, 16% and 79%. Supply capacitors are best, much else is a choice of the designer.
 - KiCad 11: 333 parts added to the demos, no old net changed, none left loose.
+- **A supply without any capacitor always wants one** (`bare_supplies`), whatever was counted, unless the chip is a regulator or a plug: a 555, a 74HC595 and an ESP32 module got none before. On KiCad's demos that adds 6 offers in all. A store above 100 uF found in a counted design is that board's business, so 10 uF is offered instead.
+- ESP32: `EN` gets 10 k and 1 uF, which its maker asks for (rule of its own in `rules.rs`).
+- Ground pins at the side of a chip get their symbol too, if no other pin needs that room (`ground_beside`). A supply whose name is a power symbol of the library (`3V3` is `+3V3`) gets that symbol instead of a made-up label, if its pins stand side by side at the top. The name of the chip moves away if the symbol lies on it.
+- **Supply pins of a processor that its maker wants on one supply go together** while nothing is on them (`Chip::main_supply`): AVCC with VCC, AVDD and VDDA with VDD, VBAT of an STM32 with VDD, and those of the RP2040 (IOVDD from outside, DVDD from its own regulator). Only symbols of libraries `MCU_*`, as converters with an analog and a digital supply may well want two. Such a supply gets one small capacitor for each pin, at most 8.
+- `VSS` beside a `GND` and without a `VDD` or `VCC` is the supply for the logic of a driver, such as the L298 (`Pin::is_logic`), and is named VLOGIC, as every `VSS` on a board is taken for ground.
+- Crystals without a value from the counted designs get the one of the maker's own boards (`usual_clock`).
+- `ecad_helper::feed` draws one connector for all supplies that nothing feeds and for ground, `ecad feed FILE --add` and "Connect the power" in the window. Which pins those are says `ecad_guide::unfed_pins`. An open supply pin counts only if nothing else is fed yet and no regulator is there: behind one, only a person knows which supply is meant.
 
 ## Own blocks (PR 117, crate `ecad-blocks`)
 - `make(design, sheet, &nodes, title)`, `put(design, sheet, page, title, near)`, `Shelf::{usual, list, keep, put}` (folder in the form of KiCad's design blocks). Each one undo step; refused if a connection would change. `ecad block SCHEMATIC make|again|keep|put`.

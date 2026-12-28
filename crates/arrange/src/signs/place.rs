@@ -2,7 +2,7 @@
 
 use super::{Sign, is_for_people};
 use crate::labels::{self, GAP, LINES, body, gap, names_of};
-use crate::loose::{Label, ON_PRINT, Piece, Place, Taken, around, from_pin, half_of, is_seen, overlap, pad_room, pin_rooms, side_of, smaller};
+use crate::loose::{Label, ON_PRINT, Piece, PinRooms, Place, Taken, around, from_pin, half_of, is_seen, overlap, pad_room, side_of, smaller};
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
 use ecad_edit::values::quoted;
@@ -38,6 +38,10 @@ const UPRIGHT: f64 = 1.0;
 const SMALLER: f64 = 0.6;
 /// Where people take it for the pin or the part beside it.
 const WRONG: f64 = 40.0;
+/// So few pins at a plug each need their word.
+const FEW: usize = 6;
+/// Farther from its pin, nobody knows what a plus or minus is for.
+const SIGN_FAR: f64 = 4.0;
 /// A plus or minus that seems to belong to a capacitor.
 const MARK: f64 = 6.0;
 /// A word for the whole part is so many times nearer to its own part than to others that people use.
@@ -66,6 +70,10 @@ struct Word {
 }
 
 impl Word {
+    fn is_sign(&self) -> bool {
+        self.piece.text.as_ref().is_some_and(|t| crate::loose::is_sign(&t.text))
+    }
+
     /// The size that it may shrink to. Plus and minus stay larger, as they matter most.
     fn small(&self, board: &Board) -> Option<(Pt, Nm)> {
         let t = self.piece.text.as_ref()?;
@@ -83,6 +91,8 @@ struct Around {
     small: [Vec<(NetId, Vec<Rect>)>; 2],
     bodies: [Vec<(NodeId, Rect)>; 2],
     others: [Vec<Rect>; 2],
+    /// What lies on the print once it is there, each with its part.
+    covers: [Vec<(NodeId, Rect)>; 2],
 }
 
 impl Around {
@@ -103,9 +113,18 @@ impl Around {
 
     /// Whether a plus or minus seems to be a mark at a capacitor or the like.
     fn is_mark(&self, room: &Rect, side: usize, w: &Word) -> bool {
-        let is_sign = w.piece.text.as_ref().is_some_and(|t| crate::loose::is_sign(&t.text));
-        let Some((own, net)) = w.pad.filter(|_| is_sign).and_then(|p| self.own(room, side, p)) else { return false };
+        let Some((own, net)) = w.pad.filter(|_| w.is_sign()).and_then(|p| self.own(room, side, p)) else { return false };
         self.small[side].iter().any(|p| p.0 != net && from_pin(room, &p.1) < own + 0.1)
+    }
+
+    /// Whether a plus or minus says nothing at its pin: far from it, or on another part, which covers it.
+    fn is_lost(&self, room: &Rect, w: &Word) -> bool {
+        let side = w.piece.side;
+        let Some((own, _)) = w.pad.filter(|_| w.is_sign()).and_then(|p| self.own(room, side, p)) else { return false };
+        let pin = self.pads[side].iter().find(|p| Some(p.0) == w.pad).map_or(Pt::default(), |p| middle(&p.2[0]));
+        // A part that lies under a module has its words there too.
+        let is_under = |b: &(NodeId, Rect)| b.0 != w.part && b.1.contains(middle(room)) && !b.1.contains(pin);
+        own > SIGN_FAR || self.covers[side].iter().any(is_under)
     }
 
     /// Whether people could take it for that of another part. Between two buttons a word has to be far nearer to
@@ -163,7 +182,9 @@ fn find_line(board: &Board, around: &Around, f: &Footprint, words: &[&Word]) -> 
     let small: Vec<Option<(Pt, Nm)>> = words.iter().map(|w| w.small(board)).collect();
     let mut best: Option<Line> = None;
     for (is_small, is_upright) in [(false, false), (false, true), (true, false), (true, true)] {
-        if is_small && small.iter().all(Option::is_none) {
+        // A minus that stands upright reads as a one.
+        let is_odd = is_upright && words.iter().any(|w| w.is_sign());
+        if is_odd || is_small && small.iter().all(Option::is_none) {
             continue;
         }
         let halves: Vec<Pt> = words.iter().zip(&small).map(|(w, s)| {
@@ -193,6 +214,9 @@ fn find_line(board: &Board, around: &Around, f: &Footprint, words: &[&Word]) -> 
                     + if w.pad.is_some_and(|p| around.is_mistaken(&room, side, p)) { WRONG } else { 0.0 }
                     + if body(f)[side].contains(at) { COVERED } else { 0.0 }
                     + if around.is_mark(&room, side, w) { MARK } else { 0.0 };
+                if around.is_lost(&room, w) {
+                    cost = f64::INFINITY;
+                }
                 if best.as_ref().is_some_and(|b| cost >= b.cost) {
                     break;
                 }
@@ -298,15 +322,19 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     }
 
     let free: HashSet<NodeId> = old.footprints.iter().filter(|f| !f.locked).map(|f| f.node).collect();
-    let mut around = Around { taken: Taken::new(&old, &HashSet::new(), &free), names: Default::default(), pads: Default::default(), small: Default::default(), bodies: Default::default(), others: Default::default() };
+    let mut around = Around { taken: Taken::new(&old, &HashSet::new(), &free), names: Default::default(), pads: Default::default(), small: Default::default(), bodies: Default::default(), others: Default::default(), covers: Default::default() };
     for (f, role) in old.footprints.iter().zip(&roles.parts) {
         for t in names_of(f).filter(|_| free.contains(&f.node)) {
             around.names[side_of(t.layer).unwrap_or(0)].push((f.node, self::around(t)));
         }
+        for (covers, body) in around.covers.iter_mut().zip(body(f)) {
+            covers.extend(Some((f.node, body)).filter(|b| !b.1.is_empty()));
+        }
         for (others, body) in around.others.iter_mut().zip(body(f)) {
             others.extend(Some(body).filter(|b| !b.is_empty()));
         }
-        let pads = |side: usize| f.pads.iter().filter(move |p| is_seen(p, side)).map(move |p| (p.node, p.net, pin_rooms(f, p.node, side))).filter(|p| !p.2[0].is_empty());
+        let on = &[0, 1].map(|side| PinRooms::new(f, side));
+        let pads = |side: usize| f.pads.iter().enumerate().filter(move |(_, p)| is_seen(p, side)).map(move |(i, p)| (p.node, p.net, on[side].of(i))).filter(|p| !p.2[0].is_empty());
         if !is_for_people(f, role.kind) && role.kind != Kind::Led {
             for side in 0..2 {
                 around.small[side].extend(pads(side).map(|p| (p.1, p.2)));
@@ -328,7 +356,7 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     let is_free = |around: &Around, w: &Word, p: &Place| {
         let room = room_at(w, p);
         let is_wrong = w.pad.map_or_else(|| around.is_strayed(&room, w.piece.side, w.part), |pad| around.is_mistaken(&room, w.piece.side, pad));
-        !is_wrong && around.taken.is_clear(&room, w.piece.side)
+        !is_wrong && !around.is_lost(&room, w) && around.taken.is_clear(&room, w.piece.side)
     };
 
     let mut order: Vec<usize> = (0..signs.len()).collect();
@@ -400,7 +428,12 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     loop {
         let now = e.refresh();
         let words = now.texts.iter().filter(|t| placed.contains(&t.node));
-        let words: Vec<(NodeId, usize, Rect)> = words.map(|t| (t.node, side_of(t.layer).unwrap_or(0), apart(self::around(t), t.angle.0.rem_euclid(180.0) == 90.0))).collect();
+        // A name right above a minus makes it part of the name.
+        let room_of = |t: &Text| match crate::loose::is_sign(&t.text) {
+            true => self::around(t).grown(WORD),
+            false => apart(self::around(t), t.angle.0.rem_euclid(180.0) == 90.0),
+        };
+        let words: Vec<(NodeId, usize, Rect)> = words.map(|t| (t.node, side_of(t.layer).unwrap_or(0), room_of(t))).collect();
         let mut rooms = lines.clone();
         rooms.extend(words.iter().map(|w| (w.1, w.2)));
         let near = |by: Nm| -> HashSet<NodeId> {
@@ -445,6 +478,8 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     let signs_lost = |i: usize| 2 * new.iter().filter(|(n, text, pad)| *n == i && pad.is_some() && !placed.contains(text)).count();
     out.lost = (0..signs.len()).map(|i| match signs[i].is_polar {
         true => signs_lost(i),
+        // Where a cable has few wires, which one is ground matters as well.
+        false if (3..=FEW).contains(&signs[i].pins.len()) && !is_there(i, true) => 1,
         false => usize::from(!is_there(i, true) && !is_there(i, false)),
     }).sum();
     // What its own part hides is read once, and not when something is plugged in again.

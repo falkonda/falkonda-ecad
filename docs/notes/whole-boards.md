@@ -141,7 +141,9 @@ Published open hardware: satellite radios, instruments, power supplies, an FPGA 
 - A search four times as long gives 5 to 7 % less track, but two of five boards came out larger, so it stays as it was.
 
 ## Print at the edge, and ground inside (2026-12-26)
-- Printed lines of connectors and radio modules that cross the edge are ended 0.05 mm before it (`trim.rs` in `ecad-finish`), as KiCad calls them mistakes. Only straight lines of parts that were just placed and are not locked. KiCad may then say that the footprint differs from its library.
+- Printed lines of connectors and radio modules that cross the edge are ended 0.05 mm before it (`trim.rs` in `ecad-finish`), as KiCad calls them mistakes. Only straight lines of parts that were just placed and are not locked. KiCad may then say that the footprint differs from its library. Filled shapes, such as the mark at the first pin of an ESP32 module, are cut as well.
+- Holes below a chip that carry its heat away are 0.2 mm in many footprints, and the usual rules want 0.3: `holes.rs` widens them where their copper is wide enough. Pins keep their holes. An ESP32-C3 module had 12 mistakes on every new board before.
+- "Footprint differs from the one in the library" stays in the list of mistakes, but the way does not lead there: it is no work for anybody.
 - Inner layers for tracks get ground after routing where they have no area (`add_ground_inside`). Before, In2.Cu of six-layer boards stayed nearly empty.
 - Checked with KiCad 11: 5 boards with 2, 4 or 6 layers and 5 with the mains, all connected and without errors.
 

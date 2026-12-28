@@ -91,6 +91,8 @@ pub(crate) struct Known {
     pub used: usize,
     /// What a search looks at.
     text: Searchable,
+    /// How hard it is to solder: 0 is easy.
+    toil: u8,
 }
 
 /// Something found, with the value that was asked for.
@@ -121,9 +123,23 @@ pub(crate) struct Sample {
     pub pins: Vec<Vec<Pt>>,
 }
 
+/// How hard a package is to solder and to look at, by the library of its footprint: legs, then holes to
+/// drill or nothing known, then pads under the chip, then balls.
+fn toil(footprint: &str) -> u8 {
+    let library = footprint.split(':').next().unwrap_or_default();
+    let is = |all: &[&str]| all.iter().any(|w| library.contains(w));
+    match () {
+        _ if is(&["BGA", "CSP"]) => 3,
+        _ if is(&["DFN", "QFN", "SON", "LGA", "LCC"]) => 2,
+        _ if is(&["Package_SO", "Package_QFP", "Package_TO_SOT_SMD"]) => 0,
+        _ => 1,
+    }
+}
+
 impl Known {
     fn new(origin: Origin, id: String, info: SymbolInfo, used: usize) -> Known {
-        Known { origin, used, text: Searchable::new(&id, &info), id, info }
+        let toil = toil(&info.footprint);
+        Known { origin, used, text: Searchable::new(&id, &info), toil, id, info }
     }
 
     /// How well it fits all words, or `None` if one of them does not.
@@ -432,8 +448,12 @@ impl Shelf {
                 .filter(|(_, _, at)| matches!(at, Place::Shelf(_)))
                 .collect();
             all.extend(found);
-            let name = |at: &Place| &self.known(used, *at).text.name;
-            all.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| name(&a.2).cmp(name(&b.2))));
+            // One chip often comes in several packages. The first one is what most people can solder.
+            let order = |at: &Place| {
+                let k = self.known(used, *at);
+                (k.toil, &k.text.name)
+            };
+            all.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| order(&a.2).cmp(&order(&b.2))));
             all.truncate(MOST);
             all
         };
@@ -690,6 +710,18 @@ mod tests {
         // A part that only has the word somewhere in its name does not.
         let encoder = known("Device:RotaryEncoder_Switch", 1);
         assert!(points(&known("Switch:SW_SPST", 0), "switch") > points(&encoder, "switch"));
+    }
+
+    #[test]
+    fn packages_with_legs_are_the_easiest() {
+        let all = [
+            "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+            "Package_DIP:DIP-8_W7.62mm",
+            "Package_DFN_QFN:QFN-20-1EP_4x4mm_P0.5mm_EP2.6x2.6mm",
+            "Package_BGA:BGA-48",
+        ];
+        assert_eq!(all.map(toil), [0, 1, 2, 3]);
+        assert_eq!(["Package_SON:WSON-8", "Package_QFP:LQFP-48", ""].map(toil), [2, 0, 1]);
     }
 
     #[test]
