@@ -3,6 +3,7 @@
 mod advice;
 mod around;
 mod block;
+mod buy;
 mod arrange;
 mod convert;
 mod coil;

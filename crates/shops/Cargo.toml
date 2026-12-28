@@ -1,0 +1,23 @@
+[package]
+name = "ecad-shops"
+description = "What the parts of a design cost, who has them, and what to buy where"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Asks shops through the accounts of the user, not only the files that a shop gives.
+net = ["dep:ureq"]
+
+[dependencies]
+calamine = "0.41"
+ecad-board.workspace = true
+ecad-library.workspace = true
+ecad-schematic.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
+
+[lints]
+workspace = true

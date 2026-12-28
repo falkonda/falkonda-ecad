@@ -171,6 +171,11 @@ const MAKE: &[Entry] = &[
         "Copper, holes, mask and part places in one folder",
     ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
+    run(
+        Command::Buy,
+        "Parts to buy",
+        "What they cost, who has them, and lists to order by",
+    ),
     run(Command::Print, "Print or export a PDF", "The schematic, or layers of the board"),
     run(Command::Variants, "Choose or make a variant", "The same board with other parts on it"),
 ];
