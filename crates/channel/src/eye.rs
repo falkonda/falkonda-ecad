@@ -15,6 +15,7 @@ use ecad_board::{Board, NetId};
 use ecad_geom::{MM, Nm, Pt, Rect};
 use ecad_intent::{Duty, Lane};
 use ecad_roles::Kind;
+use ecad_schematic::PinKind;
 use ecad_shape::Tree;
 use ecad_signal::Place;
 use ecad_wave::beside::{Between, between, silence};
@@ -392,8 +393,14 @@ impl Signal {
         }
         let is_plug = |part: &u32| advisor.roles.parts[*part as usize].kind == Kind::Connector;
         let has_chip = parts.iter().any(|p| !is_plug(&p.0));
+        // A chip that only listens, such as one at the clock of its bus, sends nothing. If all do, nobody knows.
+        let only_hears = |(part, nodes): &(u32, Vec<(NetId, Node)>)| {
+            let mut pads = advisor.roles.parts[*part as usize].pads.iter();
+            pads.all(|p| nodes.iter().all(|n| n.0 != p.net) || p.pin == Some(PinKind::Input))
+        };
+        let has_sender = parts.iter().any(|p| !only_hears(p));
         let mut ways = Vec::new();
-        for (from, sends) in &parts {
+        for (from, sends) in parts.iter().filter(|p| !has_sender || !only_hears(p)) {
             for (to, hears) in &parts {
                 let (sends_memory, hears_memory) = (memories.contains(from), memories.contains(to));
                 // Memories do not talk to each other, and only listen to commands.
