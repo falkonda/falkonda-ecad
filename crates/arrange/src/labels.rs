@@ -222,11 +222,12 @@ pub(crate) fn astray(before: &Board, board: &Board) -> f64 {
 
 /// Finds places for the names of some parts. The others are left alone.
 pub fn labels(board: &Board, of: &HashSet<NodeId>) -> Vec<Label> {
-    labels_beside(board, of, &[])
+    labels_beside(board, of, &[], true)
 }
 
-/// The same, but no name goes to these places on the front (0) or on the back (1).
-pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize, Rect)]) -> Vec<Label> {
+/// The same, but no name goes to these places on the front (0) or on the back (1). Names that find no place near
+/// their part are hidden, or go farther away with `is_last`.
+pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize, Rect)], is_last: bool) -> Vec<Label> {
     // What is in the way on the front and on the back.
     let mut things: [Vec<(NodeId, Rect, f64)>; 2] = Default::default();
     taken.iter().for_each(|(side, room)| things[*side].push((board.doc.root(), *room, ON_NAME)));
@@ -322,7 +323,9 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
     let on_board = |r: &Rect| !edge.is_good || corners(r).iter().all(|&c| edge.area.contains(c));
     let choices: Vec<Vec<Choice>> = names.par_iter().map(|n| choices(n, &on_board)).collect();
     let mut places = choose(&names, &choices);
-    rescue(&names, &choices, &mut places);
+    if is_last {
+        rescue(&names, &choices, &mut places);
+    }
     let shown = |i: usize| choices[i][places[i]].room.grown(CLOSE / 2);
     let mut bad = vec![false; names.len()];
     for i in 0..names.len() {
