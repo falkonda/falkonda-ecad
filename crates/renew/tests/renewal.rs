@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,8 @@ struct Server {
     address: &'static str,
     pages: Pages,
     asked: Arc<Mutex<Vec<String>>>,
+    /// Only who shows a key sees anything.
+    private: Arc<AtomicBool>,
 }
 
 impl Server {
@@ -25,6 +28,8 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap()).leak();
         let (pages, asked) = (Pages::default(), Arc::new(Mutex::new(Vec::new())));
+        let private = Arc::new(AtomicBool::new(false));
+        let closed = private.clone();
         let (from, note) = (pages.clone(), asked.clone());
         std::thread::spawn(move || {
             for call in listener.incoming() {
@@ -37,7 +42,8 @@ impl Server {
                 let path = lines[0].split(' ').nth(1).unwrap().to_owned();
                 let key = lines.iter().find(|l| l.to_lowercase().starts_with("authorization"));
                 note.lock().unwrap().push(format!("{path} {}", key.cloned().unwrap_or_default()));
-                let found = from.lock().unwrap().get(&path).cloned();
+                let hidden = key.is_none() && closed.load(Ordering::Relaxed);
+                let found = from.lock().unwrap().get(&path).cloned().filter(|_| !hidden);
                 let (code, body) = found.unwrap_or((404, Vec::new()));
                 let head = format!(
                     "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -46,7 +52,7 @@ impl Server {
                 let _ = call.write_all(head.as_bytes()).and_then(|()| call.write_all(&body));
             }
         });
-        Server { address, pages, asked }
+        Server { address, pages, asked, private }
     }
 
     fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
@@ -258,15 +264,23 @@ fn nothing_is_fetched_without_being_asked_for() {
 }
 
 #[test]
-fn a_private_repository_is_asked_with_the_key() {
+fn the_key_is_shown_only_where_it_is_needed() {
     let (server, p) = (Server::new(), installed("key"));
     let source = Source { key: Some(|| Some("secret".to_owned())), ..server.source() };
     let file = new_version(&p, "0.2.0");
     server.publish("0.2.0", &file, &file);
+    let asked = || std::mem::take(&mut *server.asked.lock().unwrap());
+    // everybody may see it: the key stays at home
     assert!(renew(&source, &p, |_| {}).unwrap().is_some());
-    let asked = server.asked.lock().unwrap().clone();
-    assert!(asked.len() == 2 && asked.iter().all(|a| a.contains("Bearer secret")), "{asked:?}");
+    let all = asked();
+    assert!(all.len() == 2 && !all.iter().any(|a| a.contains("secret")), "{all:?}");
+    // private: without the key it is "not found"
+    server.private.store(true, Ordering::Relaxed);
+    assert!(renew(&source, &p, |_| {}).unwrap().is_some());
+    let all = asked();
+    let with: Vec<bool> = all.iter().map(|a| a.contains("Bearer secret")).collect();
+    assert_eq!(with, [false, true, false, true], "{all:?}");
     let source = Source { key: Some(|| None), ..source };
-    assert!(renew(&source, &p, |_| {}).unwrap_err().to_string().contains("Sign in"));
+    assert!(renew(&source, &p, |_| {}).unwrap_err().to_string().contains("sign in"));
     std::fs::remove_dir_all(&p.home).unwrap();
 }
