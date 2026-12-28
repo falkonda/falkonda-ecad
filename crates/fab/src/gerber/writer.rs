@@ -3,6 +3,7 @@
 
 use super::aperture::{Apertures, Kind, OutlineKind};
 use super::attribute::{Current, Function, Meta};
+use super::seen::Watch;
 use ecad_geom::{Arc, Chain, Nm, Pt, pt, round};
 use ecad_poly::{Ring, angle, arc_center, arc_sweep};
 
@@ -61,6 +62,8 @@ pub struct Writer {
     apertures: Apertures,
     owner: Current,
     pen: Nm,
+    /// Gets to know every shape, if somebody asked for them.
+    watch: Option<Box<Watch>>,
 }
 
 /// Appends a whole number. This is most of the work for a large board.
@@ -121,17 +124,42 @@ impl Writer {
         int(self.origin.y as i64 - p.y as i64, &mut self.body);
     }
 
+    /// Also keeps what is drawn as shapes.
+    pub fn watched(self) -> Writer {
+        Writer { watch: Some(Box::default()), ..self }
+    }
+
+    pub fn seen(self) -> Vec<super::seen::Object> {
+        self.watch.map_or(Vec::new(), |w| w.objects)
+    }
+
+    /// What follows is for this and belongs to them. The file only says it with the next object.
+    pub fn about(&mut self, meta: &Meta) {
+        if let Some(w) = &mut self.watch {
+            w.about(meta);
+        }
+    }
+
     fn move_to(&mut self, p: Pt) {
+        if let Some(w) = &mut self.watch {
+            w.begin(p);
+        }
         self.position(p);
         self.body.push_str("D02*\n");
     }
 
     fn line_to(&mut self, p: Pt) {
+        if let Some(w) = &mut self.watch {
+            w.step(p, None);
+        }
         self.position(p);
         self.body.push_str("D01*\n");
     }
 
     fn arc_to(&mut self, start: Pt, end: Pt, center: Pt, clockwise: bool) {
+        if let Some(w) = &mut self.watch {
+            w.step(end, Some((center, clockwise)));
+        }
         self.body.push_str(if clockwise { "G75*\nG02*\n" } else { "G75*\nG03*\n" });
         self.position(end);
         self.body.push('I');
@@ -143,11 +171,13 @@ impl Writer {
 
     /// The next object belongs to nobody until it says otherwise.
     pub fn forget_owner(&mut self) {
+        self.about(&Meta::default());
         self.owner.clear(&mut self.body);
     }
 
     /// Forgets the owner even if there is none, as KiCad does after each part.
     pub fn end_part(&mut self) {
+        self.about(&Meta::default());
         self.owner = Current::default();
         self.body.push_str("%TD*%\n");
     }
@@ -169,9 +199,13 @@ impl Writer {
         let number = self.apertures.select(Kind::Pen, pt(width, width), 0, 0.0, function);
         self.select(number);
         self.pen = width;
+        if let Some(w) = &mut self.watch {
+            w.pen(width);
+        }
     }
 
     fn start(&mut self, width: Nm, meta: &Meta) {
+        self.about(meta);
         self.owner.set(&meta.owner, &mut self.body);
         self.pen(width, meta.function);
     }
@@ -261,6 +295,7 @@ impl Writer {
     pub fn outline<'p>(&mut self, path: impl Into<Path<'p>>, width: Nm, meta: &Meta) {
         let path = path.into();
         let Some((first, last)) = path.ends() else { return };
+        self.about(meta);
         self.owner.set(&meta.owner, &mut self.body);
         if width == 0 {
             return;
@@ -277,8 +312,12 @@ impl Writer {
     pub fn area<'p>(&mut self, path: impl Into<Path<'p>>, meta: &Meta) {
         let path = path.into();
         let Some((first, last)) = path.ends() else { return };
+        self.about(meta);
         self.owner.set(&meta.owner, &mut self.body);
         self.body.push_str("G36*\n");
+        if let Some(w) = &mut self.watch {
+            w.area(true);
+        }
         self.move_to(first);
         self.body.push_str("G01*\n");
         self.follow(path);
@@ -286,6 +325,9 @@ impl Writer {
             self.line_to(first);
         }
         self.body.push_str("G37*\n");
+        if let Some(w) = &mut self.watch {
+            w.area(false);
+        }
     }
 
     /// A filled area.
@@ -312,6 +354,10 @@ impl Writer {
     }
 
     pub fn flash(&mut self, at: Pt, kind: Kind, size: Pt, radius: Nm, turn: f64, meta: &Meta) {
+        self.about(meta);
+        if let Some(w) = &mut self.watch {
+            w.flash(at, kind, size, radius, turn);
+        }
         let number = self.apertures.select(kind, size, radius, turn, meta.function);
         self.flash_here(number, at, meta);
     }
@@ -336,6 +382,10 @@ impl Writer {
         turn: f64,
         meta: &Meta,
     ) {
+        self.about(meta);
+        if let Some(w) = &mut self.watch {
+            w.flash_outline(at, kind, corners.clone(), turn);
+        }
         let number = self.apertures.select_outline(kind, corners, turn, meta.function);
         self.flash_here(number, at, meta);
     }

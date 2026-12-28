@@ -35,7 +35,7 @@ stay on top. *Top only* hides it.
 While it searches, it says which try it is ("Try 3 of at most 12") and how long it takes at most. You can take a layout
 at any time. When the search is over, it says "Finished".
 
-The first layout is the best one. Others are called by what they are best at, such as "Smallest" or "Shortest tracks".
+The first layout is the best one. Others are called by what they are best at, such as "Smallest" or "Short tracks".
 Each has points out of 10. They tell how an experienced engineer would see the places of the
 parts: capacitors right at their chips, fuses behind their plugs, sockets at the edge, equal parts in rows. Below the layouts stands what keeps the
 chosen one from 10. Click a line to see the parts. Your own layout gets points too.
@@ -72,6 +72,11 @@ Widths, gaps, vias and net classes have [a page of their own](routing-rules.md).
 - `X` leads all pads of a chip out.
 - `P` draws a copper area, `B` fills all of them again.
 - `J` goes to the next open connection.
+
+On a board with four layers or more, a via can end at the next layer instead of going through the whole board: *To the
+next layer* in the panel beside the track. Falkonda takes a laser or a drilled hole, whichever fits. Such boards cost
+more. The page with the files for the board house says how often the board has to be pressed for it, and which holes
+nobody could make.
 
 ## Why is it like this?
 

@@ -50,7 +50,7 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | The window | [app-window](docs/notes/app-window.md), [guided-path](docs/notes/guided-path.md) |
 | Schematics | [schematic-parts](docs/notes/schematic-parts.md), [neat-schematics](docs/notes/neat-schematics.md), [electrical-checks](docs/notes/electrical-checks.md), [assembly-variants](docs/notes/assembly-variants.md) |
 | Rules, copper fills, design checks | [design-rules](docs/notes/design-rules.md), [isolation](docs/notes/isolation.md), [supply-areas](docs/notes/supply-areas.md), [design-checks](docs/notes/design-checks.md), [repairs](docs/notes/repairs.md), [printed-names](docs/notes/printed-names.md) |
-| Placing and routing | [part-placement](docs/notes/part-placement.md), [engineers-habits](docs/notes/engineers-habits.md), [board-shapes](docs/notes/board-shapes.md), [whole-boards](docs/notes/whole-boards.md), [layouts](docs/notes/layouts.md), [fixed-places](docs/notes/fixed-places.md), [autorouter](docs/notes/autorouter.md), [autorouter-tests](docs/notes/autorouter-tests.md), [router](docs/notes/router.md), [length-tuning](docs/notes/length-tuning.md) |
+| Placing and routing | [part-placement](docs/notes/part-placement.md), [engineers-habits](docs/notes/engineers-habits.md), [board-shapes](docs/notes/board-shapes.md), [whole-boards](docs/notes/whole-boards.md), [layouts](docs/notes/layouts.md), [fixed-places](docs/notes/fixed-places.md), [autorouter](docs/notes/autorouter.md), [autorouter-tests](docs/notes/autorouter-tests.md), [router](docs/notes/router.md), [length-tuning](docs/notes/length-tuning.md), [short-vias](docs/notes/short-vias.md) |
 | Signals, power, EMC | [signal-guide](docs/notes/signal-guide.md), [fast-signals](docs/notes/fast-signals.md), [signal-eyes](docs/notes/signal-eyes.md), [antennas](docs/notes/antennas.md), [noise](docs/notes/noise.md), [stackups](docs/notes/stackups.md) |
 | Simulation | [simulation](docs/notes/simulation.md), [board-simulation](docs/notes/board-simulation.md), [processors](docs/notes/processors.md), [esp32](docs/notes/esp32.md), [python](docs/notes/python.md), [wifi](docs/notes/wifi.md), [devices](docs/notes/devices.md), [chips-by-pins](docs/notes/chips-by-pins.md), [motors](docs/notes/motors.md), [sound](docs/notes/sound.md) |
 | Libraries | [part-library](docs/notes/part-library.md), [datasheets](docs/notes/datasheets.md) |
@@ -73,10 +73,11 @@ What other programs have and we don't, ranked: [missing-tools](docs/notes/missin
 | Autorouter | Two-layer and small boards judged like an engineer does (in work), no fast tracks over gaps in the ground, memory commands from chip to chip, large boards in steps, fewer rounds on full boards, 12-layer boards, graphics card, blind vias, numbers against other routers |
 | Placement | Vias in pads and buried vias for very small boards, names placed alike in equal circuits, vme-wren again once the router is faster |
 | Router | Whole buses at once when a big chip moves; blind and buried vias where pads are led out |
+| Short vias | The autorouter uses them where they clearly help, with the normal board one click away |
 | Fast signals | Results shown on the running board (next) |
 | Simulation | Bluetooth of the ESP32-C6, then the other ESP32; seven-segment digits, more speed where motors are switched quickly, more analog switches, converters and LED drivers, models from chip makers; STM32F4, RP2040, nRF52 (ATmega328P, STM32F103 and ESP32-C6 run) and ready modules; static discharge, lost voltage in colours, digital parts of SPICE |
-| Importers | The rest of PADS (its own files, schematics, libraries), then others by use; STEP out |
-| Factory files | IPC-2581, ODB++, searchable text on boards |
+| Importers | The rest of PADS (its own files, schematics, libraries), then others by use |
+| Factory files | Searchable text on boards |
 | Window | Where the current of a fast signal flows |
-| Not started | Factory check with panels and cost, compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex |
+| Not started | Panels, compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex |
 | Never tried | Windows on a real PC, macOS |

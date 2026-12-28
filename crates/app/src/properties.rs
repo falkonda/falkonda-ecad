@@ -406,6 +406,10 @@ impl App {
         if fans {
             wanted += theme::BUTTON + 8.0;
         }
+        let swaps = if looks_only { None } else { self.exchangeable() };
+        if swaps.is_some() {
+            wanted += theme::BUTTON + 8.0;
+        }
         let area = Area { h: wanted.min(area.h), ..area };
         let mut rest = area;
         let head = rest.cut_top(head_height + extra).inset(theme::PADDING, 0.0);
@@ -553,6 +557,15 @@ impl App {
             let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
             if self.ui.side_button("board shape", row, "Shape and size") {
                 self.run(Command::Outline);
+            }
+        }
+        if let Some(reference) = &swaps
+            && rest.h > theme::BUTTON
+        {
+            rest.cut_top(4.0);
+            let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
+            if self.ui.side_button("other parts", row, "Other parts that fit") {
+                self.open_stand_ins(reference);
             }
         }
         if !card.links.is_empty() {

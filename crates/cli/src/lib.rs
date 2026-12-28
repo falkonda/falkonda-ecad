@@ -4,10 +4,13 @@ mod advice;
 mod around;
 mod block;
 mod buy;
+mod instead;
 mod arrange;
 mod convert;
 mod coil;
 mod drag;
+mod drawing;
+mod exchange;
 mod draw;
 mod earlier;
 mod drc;
@@ -52,6 +55,8 @@ mod live;
 mod shift;
 mod signals;
 mod simulate;
+mod step;
+mod suits;
 mod tidy;
 mod trace;
 mod track;
@@ -89,6 +94,16 @@ ecad: tools for KiCad boards and schematics
       --layers F.Cu,Edge.Cuts   these layers on one page, the last on top; --back: from behind
       --black  --scale NUMBER   without colours; larger or smaller
       --no-frame                boards without the page frame and title block
+  ecad drawing BOARD OUT.pdf    drawings for the board house and for assembly: sizes, layers, holes, notes, and
+                                where each part goes; OUT.svg makes a file for each sheet
+  ecad factory BOARD [NAME]     which factory can make what is on the board, what is outside its limits, and what
+                                costs extra
+  ecad ipc2581 BOARD OUT.xml    the whole board in one file for a factory (IPC-2581 C): copper, holes, layers,
+                                nets and parts
+  ecad odb BOARD OUT.tgz        the same in the format ODB++
+  ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
+      --no-parts  --vias        the bare board; also the holes of vias
+      --all-parts               also parts that are not fitted
   ecad netlist SCHEMATIC        what connects to what, under KiCad's net names
   ecad simulate SCHEMATIC       simulate what the schematic or its workbook asks for
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
@@ -206,6 +221,10 @@ ecad: tools for KiCad boards and schematics
       --ask                     ask the shops you have a free key for. Only order numbers are sent
       --only SHOP               all from one shop, instead of the cheapest for each part
       --variant NAME
+  ecad parts instead PART       other parts with the same pins, package and function, and what is worse
+      SCHEMATIC REFERENCE       for a part of a design
+      --take NAME               put that one into the schematic
+      --package FOOTPRINT  --all
   ecad parts have [PART COUNT]  what you have at home, which needs not be bought
   ecad parts have used SCHEMATIC --boards NUMBER
                                 take what these boards needed out of it
@@ -349,6 +368,10 @@ ecad: tools for KiCad boards and schematics
       --ground-vias no          none that only join the ground areas of all layers
       --pairs-apart CAN*        pairs whose lines need not lie side by side
       --lengths no              leaves the lengths of fast signals as they come out
+      --short-vias \"no\"         all vias go through the whole board. Without it, blind, buried and
+                                laser vias are used where they clearly help and can be made. Also
+                                \"most 2\", \"at U1 U3\" or \"in 10 20 40 50\" (two corners in mm), or
+                                several of these with ; between them
       --gaps-through MM         gaps from so many millimetres on hold through all layers, 4 if left
                                 out; \"no\" is on the same layer only
       --save                    keep all this in the project, for the next time and the window
@@ -372,6 +395,8 @@ ecad: tools for KiCad boards and schematics
       --one-width               don't get narrower at pads that are smaller than the track
       --layer NAME              where to start if the first pad goes through the board
       --around                  don't push anything
+      --short-vias              vias end at the next layer for tracks, or at the one that is named, as
+                                blind, buried or laser vias; the board costs more
       -o FILE  --try            save it there, or nothing
   ecad drag BOARD FROM TO       drag the track or via at a point, as in 120.5,80 120.5,82, and
                                 push others aside; or 120.5,80 by 0,2. Its ends stay connected
@@ -465,6 +490,12 @@ pub fn run() -> ExitCode {
         ["parts", what, words @ ..] => parts::run(what, words),
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
+        ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
+        ["factory", file] => suits::run(file, None),
+        ["factory", file, name] => suits::run(file, Some(name)),
+        ["odb", file, out, options @ ..] => exchange::odb(file, out, options),
+        ["drawing", file, out, options @ ..] => drawing::run(file, out, options),
+        ["step", file, out, options @ ..] => step::run(file, out, options),
         ["make", schematic, options @ ..] => make::run(schematic, options),
         ["fix", file, options @ ..] => fix::run(file, options),
         ["heights", file, options @ ..] => fix::heights(file, options),

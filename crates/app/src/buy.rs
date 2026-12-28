@@ -5,10 +5,12 @@ use crate::app::{App, Request};
 use crate::document::Document;
 use crate::input::Key;
 use crate::line::Line;
+use crate::stand_in::{Go, Stands, Wanted};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, TextStyle, Ui, id, text};
 use crate::unread::unwritten;
 use ecad_edit::values::set_value;
+use ecad_instead::StandIn;
 use ecad_schematic::{EditError, Edit};
 use ecad_shops::need::{self, Place};
 use ecad_shops::accounts::{self, Farnell, Tme};
@@ -91,6 +93,7 @@ pub(crate) struct Buying {
     trouble: Vec<String>,
     /// How high the page of the shops was.
     tall: f32,
+    stands: Stands,
 }
 
 enum Pressed {
@@ -101,6 +104,10 @@ enum Pressed {
     Shops(bool),
     Page(String),
     Pick(Shop, String),
+    /// Look for parts that can stand in, or look at the shops again.
+    Instead(bool),
+    /// Take one of them.
+    Exchange(StandIn),
     /// Take the number that Falkonda knows, for the chosen part or for all.
     Take,
     Fill,
@@ -422,8 +429,29 @@ impl Buying {
         }
 
         let line = &self.plan.lines[self.chosen];
-        let head = if line.offers.is_empty() { "No shop has told a price yet" } else { "Who has it" };
-        ui.text(rest.cut_top(22.0), Side::Left, head, body.semibold());
+        let mut tabs = rest.cut_top(24.0);
+        for (is_instead, name, label) in [(false, "who has it", "Who has it"), (true, "what else fits", "What else fits")] {
+            let w = ui.width(label, body.medium()) + 20.0;
+            let is_on = self.stands.is_open == is_instead;
+            if ui.button(name, tabs.cut_left(w), label, is_on) && !is_on {
+                *pressed = Some(Pressed::Instead(is_instead));
+            }
+            tabs.cut_left(4.0);
+        }
+        rest.cut_top(4.0);
+        if self.stands.is_open {
+            let go = self.stands.show(ui, rest.inset(4.0, 0.0), &wanted(&need), can_change);
+            *pressed = match go {
+                Some(Go::Take(new)) => Some(Pressed::Exchange(new)),
+                Some(Go::Sheet(page)) => Some(Pressed::Page(page)),
+                None => return,
+            };
+            return;
+        }
+        if line.offers.is_empty() {
+            ui.text(rest.inset(4.0, 0.0).cut_top(LINE), Side::Left, "No shop has told a price yet.", quiet());
+            return;
+        }
         ui.scrolled("offers", rest, |ui, at| {
             let mut rest = Area { h: 1e6, w: at.w - 8.0, ..at };
             for (i, (offer, _)) in line.offers.iter().enumerate() {
@@ -608,6 +636,12 @@ impl Buying {
     }
 }
 
+/// What to look for so that something can stand in for this.
+fn wanted(need: &Need) -> Wanted {
+    let (value, package) = (need.value.clone(), need.package.clone());
+    Wanted { reference: need.references[0].clone(), value, package }
+}
+
 fn needs_of(doc: &Document) -> Vec<Need> {
     match &doc.pages {
         Some(p) => ecad_shops::needs_of_design(&p.design),
@@ -657,6 +691,7 @@ impl App {
             asked: (0, 0),
             trouble,
             tall: 420.0,
+            stands: Stands::default(),
         };
         buying.reckon();
         self.buying = Some(buying);
@@ -671,6 +706,42 @@ impl App {
             (need.title().to_owned(), line.missing(), best)
         };
         Some(b.needs.iter().zip(&b.plan.lines).map(one).collect())
+    }
+
+    /// Opens the page with what can stand in for a part of the schematic.
+    pub(crate) fn open_stand_ins(&mut self, reference: &str) {
+        self.open_buying();
+        let Some(b) = &mut self.buying else { return };
+        match b.needs.iter().position(|n| n.references.iter().any(|r| r == reference)) {
+            Some(at) => {
+                b.chosen = at;
+                b.stands.is_open = true;
+            }
+            None => {
+                self.buying = None;
+                self.tell(format!("{reference} is not a part to buy"), false);
+            }
+        }
+    }
+
+    /// What can stand in for the chosen part, and whether nothing is worse. For tests.
+    pub fn shown_stand_ins(&self) -> Option<Vec<(String, bool)>> {
+        let b = self.buying.as_ref().filter(|b| b.stands.is_open && !b.stands.is_looking())?;
+        Some(b.stands.names())
+    }
+
+    /// Looks for what can stand in for the chosen part, while that is open.
+    fn look_for_stand_ins(&mut self) {
+        let Some(mut b) = self.buying.take() else { return };
+        b.stands.hear();
+        if let Some(need) = b.needs.get(b.chosen).filter(|_| b.stands.is_open) {
+            let design = self.says_what_to_buy().and_then(|d| d.pages.as_ref()).map(|p| &p.design);
+            let folder = self.says_what_to_buy().and_then(|d| d.path.parent()).unwrap_or(Path::new("")).to_owned();
+            let (own, wake) = (self.own_parts.clone(), self.wake.clone());
+            let libraries = move || crate::shelf::libraries(&folder, own.as_deref());
+            b.stands.want(wanted(need), design, libraries, |work| self.compute.pool.spawn(work), move || wake());
+        }
+        self.buying = Some(b);
     }
 
     /// Whether a shop is being asked.
@@ -838,6 +909,7 @@ impl App {
 
     pub(crate) fn show_buying(&mut self, window: Area) {
         self.hear_shops();
+        self.look_for_stand_ins();
         let Some(mut b) = self.buying.take() else { return };
         let can_change = self.halves().any(Document::is_schematic) && !self.looks_only();
         let ui = &mut self.ui;
@@ -1010,6 +1082,26 @@ impl App {
                 if self.write_numbers(&all) && is_all {
                     let kinds = if all.len() == 1 { "1 kind of part has".to_owned() } else { format!("{} kinds of parts have", all.len()) };
                     self.tell(format!("{kinds} an order number now. Undo takes them back"), false);
+                }
+            }
+            Pressed::Instead(on) => {
+                b.stands.is_open = on;
+                self.ui.moving = true;
+            }
+            Pressed::Exchange(new) => {
+                let Some(need) = b.needs.get(b.chosen) else { return };
+                let references = need.references.clone();
+                let source = match b.stands.symbol(&new) {
+                    Ok(symbol) => symbol,
+                    Err(why) => return self.tell(format!("{} could not be read: {why}", new.name), true),
+                };
+                let is = if references.len() == 1 { "is" } else { "are" };
+                let words = format!("{} {is} {} now. Undo brings the old part back", some(&references), new.name);
+                let all = [(references, String::new(), String::new())];
+                if self.change_parts("Take another part", &all, |page, place, _, _| {
+                    ecad_instead::put(page, place.symbol, &new, &source.doc, &place.of_buying)
+                }) {
+                    self.tell(words, false);
                 }
             }
             Pressed::LeaveOut => {

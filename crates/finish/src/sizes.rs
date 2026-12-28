@@ -415,6 +415,26 @@ impl Sizes {
         self.json["board"]["design_settings"]["rules"][of.key()] = short(value).into();
     }
 
+    /// Lets a copy of a board that nobody keeps go by them.
+    pub(crate) fn set_aside(&self, board: &mut Board) {
+        board.beside.settings = Some(self.json.to_string().into());
+    }
+
+    /// Only the limits of a factory: no sizes of net classes, and nothing but these kinds of findings.
+    pub(crate) fn only(mut self, limits: &[(Limit, f64)], kinds: &[ecad_drc::Kind]) -> Sizes {
+        if let Some(all) = self.json["net_settings"]["classes"].as_array_mut() {
+            all.iter_mut().for_each(|c| c["clearance"] = 0.0.into());
+        }
+        for of in Limit::ALL {
+            let value = limits.iter().find(|l| l.0 == of).map_or(0.0, |l| l.1);
+            self.put_limit(of, value);
+        }
+        let severity = |k: &ecad_drc::Kind| if kinds.contains(k) { "error" } else { "ignore" };
+        let all = ecad_drc::Kind::ALL.iter().map(|k| (k.key().to_owned(), severity(k).into()));
+        self.json["board"]["design_settings"]["rule_severities"] = Value::Object(all.collect());
+        self
+    }
+
     pub fn set_limit(&mut self, of: Limit, value: f64) -> Result<(), String> {
         in_range(of.name(), value, 0.0)?;
         self.put_limit(of, value);
