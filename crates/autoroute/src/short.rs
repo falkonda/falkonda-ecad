@@ -33,7 +33,7 @@ impl Allowed {
             let least = if is_laser { (setup.microvia_diameter, setup.microvia_drill) } else { (setup.via_diameter, setup.hole_size) };
             // The copper around the hole stays as wide if the hole has to be wider.
             let drill = v.drill.max(least.1);
-            let width = (v.diameter - v.drill + drill).max(least.0);
+            let width = (v.diameter - v.drill + drill).max(least.0).max(drill + 2 * setup.annular_width);
             Some(Short { layers, size: ViaSize { width: width as f64, drill: drill as f64 }, kind: v.kind })
         });
         (Allowed { kinds: kinds.collect(), places, most: wish.most }, notes)

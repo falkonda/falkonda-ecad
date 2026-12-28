@@ -109,3 +109,13 @@ fn no_more_than_wished_when_several_need_one() {
     };
     assert_eq!((found("no"), found("most 1"), found("most 2"), found("")), ((2, 0), (1, 1), (0, 2), (0, 2)));
 }
+
+#[test]
+fn the_copper_around_the_hole_is_as_wide_as_the_rules_ask() {
+    let b = board("prepreg", 0.1, "");
+    let mut rules = Rules::load(&b, &Places::new(&b));
+    rules.settings.setup.annular_width = 150_000;
+    let (allowed, _) = Allowed::of(&b, &rules, &ShortVias::default());
+    assert!(!allowed.kinds.is_empty());
+    assert!(allowed.kinds.iter().all(|k| k.size.width - k.size.drill >= 300_000.0));
+}
