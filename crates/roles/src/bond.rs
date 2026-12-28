@@ -442,6 +442,12 @@ impl<'a> Finder<'a> {
                 Kind::Transistor => true,
                 _ => continue,
             };
+            // An input that is tied to the supply takes next to no current from it.
+            let takes = |r: PadRef| self.roles.pad(r).pin == Some(PinKind::PowerIn);
+            let signals = !matches!(self.roles.pad(r).pin, None | Some(PinKind::PowerIn | PinKind::PowerOut | PinKind::Passive | PinKind::Unspecified));
+            if signals && self.on(net).iter().any(|&o| o.part == r.part && takes(o)) {
+                continue;
+            }
             // Some chips are simply switched on by their supply.
             let is_switch = |r: PadRef| is_enable(&self.roles.pad(r).function);
             if is_switch(r) && self.on(net).iter().any(|&o| o.part == r.part && !is_switch(o)) {

@@ -974,9 +974,11 @@ dependencies = [
  "ecad-channel",
  "ecad-classes",
  "ecad-cli",
+ "ecad-collection",
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-draft",
  "ecad-drc",
  "ecad-earlier",
  "ecad-edit",
@@ -1000,8 +1002,10 @@ dependencies = [
  "ecad-noise",
  "ecad-outline",
  "ecad-package",
+ "ecad-panel",
  "ecad-paper",
  "ecad-parts",
+ "ecad-pins",
  "ecad-player",
  "ecad-poly",
  "ecad-project",
@@ -1226,9 +1230,11 @@ dependencies = [
  "ecad-casing",
  "ecad-channel",
  "ecad-classes",
+ "ecad-collection",
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-draft",
  "ecad-drawing",
  "ecad-drc",
  "ecad-earlier",
@@ -1252,8 +1258,10 @@ dependencies = [
  "ecad-noise",
  "ecad-outline",
  "ecad-package",
+ "ecad-panel",
  "ecad-paper",
  "ecad-parts",
+ "ecad-pins",
  "ecad-project",
  "ecad-render",
  "ecad-renew",
@@ -1280,6 +1288,17 @@ dependencies = [
  "png",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-collection"
+version = "0.1.1"
+dependencies = [
+ "ecad-library",
+ "ecad-parts",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -1360,6 +1379,16 @@ dependencies = [
  "hayro-interpret",
  "hayro-syntax",
  "kurbo",
+]
+
+[[package]]
+name = "ecad-draft"
+version = "0.1.1"
+dependencies = [
+ "ecad-geom",
+ "ecad-library",
+ "ecad-package",
+ "ecad-sexpr",
 ]
 
 [[package]]
@@ -1546,6 +1575,7 @@ dependencies = [
  "ecad-intent",
  "ecad-isolation",
  "ecad-library",
+ "ecad-panel",
  "ecad-paper",
  "ecad-poly",
  "ecad-project",
@@ -1835,6 +1865,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-panel"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-edit",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-sexpr",
+ "ecad-shape",
+ "serde_json",
+]
+
+[[package]]
 name = "ecad-paper"
 version = "0.1.1"
 dependencies = [
@@ -1857,6 +1900,20 @@ dependencies = [
  "ecad-sexpr",
  "flate2",
  "zip",
+]
+
+[[package]]
+name = "ecad-pins"
+version = "0.1.1"
+dependencies = [
+ "ecad-board",
+ "ecad-edit",
+ "ecad-geom",
+ "ecad-helper",
+ "ecad-intent",
+ "ecad-roles",
+ "ecad-schematic",
+ "ecad-sexpr",
 ]
 
 [[package]]

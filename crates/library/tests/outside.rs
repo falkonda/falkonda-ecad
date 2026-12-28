@@ -109,6 +109,61 @@ fn damage_is_seen() {
     std::fs::remove_dir_all(own).unwrap();
 }
 
+/// A collection with these parts of a library of the program.
+fn grown(names: impl Fn(&str) -> bool) -> Vec<u8> {
+    let all = built_in();
+    let library = all.footprints.iter().find(|l| l.name == "Package_SO").unwrap();
+    let texts = library.parts.iter().zip(all.texts(library).unwrap());
+    let texts = texts.filter(|(p, _)| names(&p.name)).map(|(p, t)| Ok((p.name.clone(), t)));
+    let mut packer = Packer::growing(About::default());
+    packer.add_footprint_texts("Far", "", texts).unwrap();
+    packer.write(compress)
+}
+
+/// New parts come along, and what was taken before is still there without the source.
+#[test]
+fn a_collection_grows() {
+    let own = folder("grows");
+    let far = own.join("far");
+    std::fs::create_dir_all(&far).unwrap();
+    let newest = far.join("newest.txt");
+    let address = newest.to_str().unwrap();
+    let put = |name: &str, bytes: &[u8]| {
+        std::fs::write(far.join(name), bytes).unwrap();
+        std::fs::write(&newest, format!("{name}\n")).unwrap();
+    };
+    let (packs, now, day) = (Outside::in_own(&own), Default::default(), std::time::Duration::from_secs(86400));
+    assert!(packs.follow(address, now).is_err() && packs.collection(address).is_none());
+    let late = "SOIC-8_3.9x4.9mm_P1.27mm";
+    put("a.pack", &grown(|n| n != late));
+    assert!(packs.follow(address, now).unwrap());
+    assert!(!packs.follow(address, now).unwrap());
+    let find = |name: &str| libraries(&own).footprint(&format!("Far:{name}"));
+    let taken = ["SOIC-14_3.9x8.7mm_P1.27mm", "SOIC-16_3.9x9.9mm_P1.27mm", "TSSOP-8_4.4x3mm_P0.65mm"];
+    taken.iter().for_each(|n| drop(find(n).unwrap()));
+    assert!(find(late).is_err());
+
+    let more = grown(|_| true);
+    put("b.pack", &more);
+    assert!(!packs.follow(address, day).unwrap(), "it was asked today");
+    assert!(packs.follow(address, now).unwrap());
+    assert_eq!(packs.all().0.len(), 1, "the old one is gone");
+    let (size, here) = packs.collection(address).unwrap().size();
+    assert!(here * 2 < size, "{here} of {size}");
+    std::fs::remove_dir_all(&far).unwrap();
+    taken.iter().for_each(|n| drop(find(n).unwrap()));
+    // Neither a wrong answer nor none harms what is there.
+    std::fs::create_dir_all(&far).unwrap();
+    for wrong in ["", "../x.pack", "<html>", "c.pack"] {
+        std::fs::write(&newest, wrong).unwrap();
+        assert!(packs.follow(address, now).is_err(), "{wrong}");
+    }
+    taken.iter().for_each(|n| drop(find(n).unwrap()));
+    packs.unfollow(address).unwrap();
+    assert!(packs.all().0.is_empty() && find(taken[0]).is_err());
+    std::fs::remove_dir_all(own).unwrap();
+}
+
 #[cfg(feature = "net")]
 mod web {
     use super::*;
