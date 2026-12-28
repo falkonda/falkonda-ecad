@@ -481,6 +481,8 @@ pub struct App {
     /// that was not installed, or inside another program.
     pub(crate) newer: Option<crate::newer::Newer>,
     pub renewal: Option<ecad_renew::Renewal>,
+    /// The sign in the bar that one is ready.
+    pub(crate) ready: crate::ready::Ready,
     /// Where the versions from before each save are kept. `None` keeps none.
     pub store: Option<Store>,
     pub(crate) earlier: Option<Earlier>,
@@ -643,6 +645,7 @@ impl App {
             about_open: false,
             newer: None,
             renewal: None,
+            ready: Default::default(),
             store: None,
             earlier: None,
             notices: None,
@@ -1627,6 +1630,7 @@ impl App {
             || self.prefs_open
             || self.about_open
             || self.newer.is_some()
+            || self.ready.is_open
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
@@ -1707,6 +1711,7 @@ impl App {
             || self.arrival.is_some()
             || self.followed.is_some()
             || self.newer.is_some()
+            || self.ready.is_open
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()
@@ -1757,6 +1762,7 @@ impl App {
             || self.prefs_open
             || self.about_open
             || self.newer.is_some()
+            || self.ready.is_open
             || self.earlier.is_some()
             || self.colors.is_some()
             || self.packs.is_some()

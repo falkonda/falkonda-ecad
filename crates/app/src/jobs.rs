@@ -435,6 +435,12 @@ impl App {
         self.lay_jobs(room).1
     }
 
+    /// Whether all their names fit into so much room.
+    pub(crate) fn jobs_keep_names(&mut self, room: f32) -> bool {
+        let (tabs, w) = self.lay_jobs(room);
+        w <= room && tabs.iter().all(|t| t.named)
+    }
+
     /// The jobs with what is said about each, and how wide they are together.
     fn lay_jobs(&mut self, room: f32) -> (Vec<Tab>, f32) {
         let all: Vec<Shown> = Job::ALL.into_iter().filter_map(|j| self.how_it_stands(j)).collect();

@@ -260,7 +260,7 @@ impl App {
         let mut set = None;
         if self.renewal.is_some() {
             let small = text(theme::SMALL, theme::QUIET);
-            let why = "Once a day it asks GitHub for the newest version, and tells nothing about you or \
+            let why = "Every few hours it asks GitHub for the newest version, and tells nothing about you or \
                 your designs. You decide when to restart.";
             let mut place = rest.cut_bottom(36.0);
             place.cut_left(24.0);

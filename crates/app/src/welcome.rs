@@ -75,6 +75,7 @@ impl App {
             return;
         }
         self.make_minis();
+        self.follow_ready(Area::default());
         self.ui.light = theme::TEXT;
         self.ui.covered = true;
         self.ui.fill(window, 0.0, theme::GROUND);
@@ -135,6 +136,9 @@ impl App {
             click = Some(Click::Run(Command::Bring));
         }
         rest.cut_top(4.0);
+        if is_low && self.ready_button(Area { h: 36.0, y: rest.y + 4.0, ..rest }) {
+            return click;
+        }
         let hint = "Or drop files or folders here, from KiCad, Altium, Eagle, EasyEDA or OrCAD";
         self.ui.paragraph(rest.cut_top(38.0), hint, 17.0, text(theme::SMALL, theme::QUIET));
         if let Some(name) = self.doc.as_ref().map(|d| d.name()) {
@@ -147,6 +151,8 @@ impl App {
         if is_low {
             return click;
         }
+        rest.cut_top(8.0);
+        self.ready_button(rest.cut_top(36.0));
         // Here, so that the Tab key comes to it after what one starts with.
         if self.ui.button("about", about, "About", false) {
             click = Some(Click::Run(Command::About));
@@ -165,9 +171,6 @@ impl App {
         }
         if self.line(colors, "Colours", self.shade().name()) {
             click = Some(Click::Run(Command::Colors));
-        }
-        if self.waiting().is_some() {
-            self.ui.fill(newer, 0.0, theme::PRESSED);
         }
         if self.line(newer, "New versions", &self.newer_note()) {
             click = Some(Click::Run(Command::Newer));
