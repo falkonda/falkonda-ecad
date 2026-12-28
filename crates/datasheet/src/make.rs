@@ -407,6 +407,8 @@ fn ready(
                 {
                     let same = part.metal.as_ref().and_then(|m| pins.iter().find(|p| p.name == *m));
                     let kind = same.map_or(Kind::Passive, |p| p.kind);
+                    let is_ground = part.metal.as_deref().is_some_and(|m| m.ends_with("GND") || m == "VSS");
+                    let kind = if same.is_none() && is_ground { Kind::PowerIn } else { kind };
                     let name = part.metal.as_deref().unwrap_or("EP");
                     pins.push(Pin::with_kind("EP", name, Some(kind)));
                     if part.metal.is_none() {
@@ -676,10 +678,16 @@ pub fn parts_sold(pages: &[Page], density: Density, list: &[Sold]) -> Vec<Ready>
     // The pages of the drawings.
     let drawn: Vec<usize> =
         read.iter().filter(is_drawn).filter_map(|p| p.pages.first().copied()).collect();
+    let is_single = read.len() == 1;
     for mut part in read {
         let on = part.pages.first().and_then(|p| pages.get(p.wrapping_sub(1)));
         let is_said = part.sides.is_some() && on.is_some_and(|p| family::shows_all(p, &names));
-        let is_for_all = has_one && part.sides.is_some() || is_said;
+        // `LAN8720A` and `LAN8720AI`, which only differ in how warm they may get.
+        let is_grade = is_single
+            && names.iter().all(|n| {
+                names.iter().all(|m| m.starts_with(n.as_str()) || n.starts_with(m.as_str()))
+            });
+        let is_for_all = has_one && part.sides.is_some() || is_said || is_grade;
         let mut mine: Vec<String> = names_in(&part.title);
         // `ISL6622ACBZ` in a title is one of the parts in the heading, `VDD33` is none.
         mine.retain(|m| names.iter().any(|n| m.starts_with(&n[..n.len().min(4)])));

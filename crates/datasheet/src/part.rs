@@ -778,6 +778,13 @@ fn connect_metal(part: &mut Part, text: &[String]) {
             names.iter().find(is_it).or_else(|| names.iter().find(has_it)).cloned()
         })
     };
+    // `Exposed pad (VSS) must be connected to ground`, where no other pin has this name.
+    let own = |t: &String| {
+        let low = t.to_lowercase();
+        let (_, rest) = low.split_once("pad (")?;
+        let name = rest.split_once(')')?.0.to_uppercase();
+        (["VSS", "GND", "AGND"].contains(&name.as_str()) && low.contains("ground")).then_some(name)
+    };
     let is_loose = |t: &String| {
         let low = t.to_lowercase();
         let from = ["pad", "slug", "paddle"].iter().filter_map(|w| low.find(w)).min();
@@ -793,9 +800,10 @@ fn connect_metal(part: &mut Part, text: &[String]) {
         part.metal = Some("EP".to_owned());
         return;
     }
-    let Some(name) = text.iter().find_map(find) else { return };
+    let found = text.iter().find_map(find).or_else(|| text.iter().find_map(own));
+    let Some(name) = found else { return };
     let same = part.pins.iter().find(|p| p.0.name == name && p.0.number != "EP");
-    let kind = same.map(|p| p.0.kind);
+    let kind = same.map(|p| p.0.kind).or(Some(Kind::PowerIn));
     part.metal = Some(name.clone());
     if let Some((pin, _)) = part.pins.iter_mut().find(|p| p.0.number == "EP") {
         let about = std::mem::take(&mut pin.description);

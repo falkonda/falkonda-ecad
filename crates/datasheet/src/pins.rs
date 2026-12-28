@@ -372,6 +372,84 @@ fn single_uses(text: &str) -> Vec<String> {
     all.map(|u| unmarked(u).to_owned()).collect()
 }
 
+/// `Pin, Name, Pin, Name`: a table that goes on beside itself, as one that goes on below.
+fn unfolded(t: Table) -> Table {
+    let wide = t.columns.len() - 1;
+    let text = |r: usize, c: usize| text_of(&t.rows[r][c]).to_uppercase();
+    let is_again = |r: usize, k: usize| {
+        let has_words = (0..k).filter(|c| text(r, *c).chars().any(char::is_alphabetic)).count();
+        has_words == k && (k..wide).all(|c| text(r, c) == text(r, c % k)) && text(r, 0) != text(r, 1)
+    };
+    let found = (0..t.rows.len().min(4)).find_map(|r| {
+        let k = (2..=wide / 2).find(|k| wide.is_multiple_of(*k) && is_again(r, *k))?;
+        Some((r, k))
+    });
+    let Some((head, k)) = found else { return t };
+    let mut rows: Vec<Vec<Cell>> = t.rows[..=head].iter().map(|r| r[..k].to_vec()).collect();
+    for part in 0..wide / k {
+        let more = t.rows[head + 1..].iter().map(|r| r[part * k..(part + 1) * k].to_vec());
+        rows.extend(more.filter(|r| r.iter().any(|c| !text_of(c).is_empty())));
+    }
+    Table { rows, columns: t.columns[..=k].to_vec(), ..t }
+}
+
+/// What stands in headings such as `1.1.7 AVCC` below `Pin Descriptions`, with the first line below.
+fn headed(pages: &[crate::Page]) -> Vec<Told> {
+    let mut out = Vec::new();
+    // The number of the chapter, once it began.
+    let mut chapter: Option<String> = None;
+    for (i, page) in pages.iter().enumerate() {
+        // The number of a heading stands far before it.
+        let mut lines: Vec<(f64, String)> = Vec::new();
+        for (y, t) in crate::outline::lines(page) {
+            match lines.last_mut() {
+                Some((before, text)) if (*before - y).abs() < 2.0 => *text = format!("{text} {t}"),
+                _ => lines.push((y, t)),
+            }
+        }
+        for (k, (_, line)) in lines.iter().enumerate() {
+            let Some((number, rest)) = line.split_once(' ') else { continue };
+            let is_number = number.contains('.')
+                && number.starts_with(|c: char| c.is_ascii_digit())
+                && number.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+            // The table of contents has dots to the number of the page.
+            if !is_number || rest.contains("...") {
+                continue;
+            }
+            if rest.trim().to_lowercase().starts_with("pin description") {
+                chapter = Some(format!("{}.", number.trim_end_matches('.')));
+                continue;
+            }
+            if !chapter.as_ref().is_some_and(|c| number.starts_with(c.as_str())) {
+                chapter = None;
+                continue;
+            }
+            let name = rest.split('(').next().unwrap_or(rest).trim();
+            let is_name = |n: &str| {
+                let is_letter = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
+                n.len() > 1 && n.bytes().all(is_letter)
+            };
+            let mut names: Vec<String> = name.split('/').map(str::to_owned).collect();
+            // `ADC7:6`
+            if let Some((a, b)) = name.split_once(':')
+                && let Ok(b) = b.parse::<u32>()
+            {
+                let stem = a.trim_end_matches(|c: char| c.is_ascii_digit());
+                if let Ok(a) = a[stem.len()..].parse::<u32>()
+                    && a.abs_diff(b) < 40
+                {
+                    names = steps(a, b).map(|n| format!("{stem}{n}")).collect();
+                }
+            }
+            if names.iter().all(|n| is_name(n)) {
+                let about = lines.get(k + 1).map_or(String::new(), |l| l.1.clone());
+                out.push(Told { names, kind: String::new(), about, page: i + 1 });
+            }
+        }
+    }
+    out
+}
+
 /// The lists of pins in these tables, which have to be in the order of the pages.
 pub fn lists(tables: &[Table]) -> Vec<PinList> {
     let mut out: Vec<PinList> = Vec::new();
@@ -460,11 +538,12 @@ pub fn read(pages: &[crate::Page]) -> (Vec<PinList>, Vec<Told>) {
     for (i, page) in pages.iter().enumerate() {
         let mut ruled = crate::table::ruled(page, i + 1);
         ruled.extend(crate::table::barred(page, i + 1));
+        let ruled: Vec<Table> = ruled.into_iter().map(unfolded).collect();
         let (good, ruled_others): (Vec<Table>, Vec<Table>) =
             ruled.into_iter().partition(|t| columns(t).is_some());
-        let loose = crate::table::loose(page, i + 1);
+        let loose = crate::table::loose(page, i + 1).into_iter().map(unfolded);
         let mut all: Vec<Table> =
-            loose.into_iter().filter(|l| !good.iter().any(|g| overlaps(g, l))).collect();
+            loose.filter(|l| !good.iter().any(|g| overlaps(g, l))).collect();
         all.extend(good);
         all.sort_by(|a, b| a.area.y0.total_cmp(&b.area.y0));
         tables.extend(all);
@@ -476,7 +555,9 @@ pub fn read(pages: &[crate::Page]) -> (Vec<PinList>, Vec<Told>) {
     others.sort_by(|a, b| {
         (a.page, a.area.y0).partial_cmp(&(b.page, b.area.y0)).unwrap_or(std::cmp::Ordering::Equal)
     });
-    (lists(&tables), told(&others))
+    let mut told = told(&others);
+    told.extend(headed(pages));
+    (lists(&tables), told)
 }
 
 /// What is said about a pin by its name alone, without a number.
