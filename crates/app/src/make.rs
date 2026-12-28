@@ -89,7 +89,7 @@ fn order(board: &Board, name: &str, old: bool) -> Order {
         layers,
         holes: drilled.count() + board.vias.len(),
         parts,
-        pressing: ecad_stackup::Pressing::of(board).says(),
+        pressing: ecad_stackup::Pressing::of(board).says_with_price(),
         doubts,
         files,
         suits,

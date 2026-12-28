@@ -44,7 +44,7 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
     let file = format!("{name}-drawing.pdf");
     std::fs::write(Path::new(folder).join(&file), ecad_drawing::as_pdf(&drawings))?;
     println!("{file}");
-    if let Some(says) = ecad_stackup::Pressing::of(&board).says() {
+    if let Some(says) = ecad_stackup::Pressing::of(&board).says_with_price() {
         println!("{says}");
     }
     let doubts = ecad_finish::doubts(&board, false);

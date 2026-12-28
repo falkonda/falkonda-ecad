@@ -63,6 +63,21 @@ As a command: `ecad replace my-board.kicad_sch SDA I2C_SDA` shows it, and `--wri
 Select a part and click **Select all that are alike** (`Ctrl Shift A`), for example all with the same value. What you change at the right then
 changes for all of them. On the board this works for tracks, vias and texts too.
 
+## All parts in a table
+
+**Table of all parts, to change many at once** in the list of all commands shows every part of every sheet, with its value, footprint and all its fields.
+
+1. Parts that are alike share a line. Take the tick away at **One line for all that are alike** to see each part.
+2. Click a cell and type. `Enter` goes down, `Tab` to the right. Drag over several cells first, and all of them change.
+3. **New column…** adds a field of your own, such as an order number. The tick under *Fitted* says whether a part is put on the board.
+4. `Ctrl Z` takes a change back.
+
+A click on the name of a column sorts by it, and the field at the top left shows only parts with these words. Cells can be copied
+to a spreadsheet and back. For more work there, click **Save as CSV…**, change the file, and take it back with **Open a CSV…**.
+
+As commands: `ecad table my-board.kicad_sch parts.csv` writes the table. After you changed it,
+`ecad table my-board.kicad_sch --from parts.csv` shows what is new, and `--write` puts it into the schematic.
+
 ## Mistakes
 
 ```sh

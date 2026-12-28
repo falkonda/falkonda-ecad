@@ -9,7 +9,10 @@ room on the other layers and make a board dearer.
 - A person can say: never, at most so many, only at some parts, only in some areas. Kept in the project as `ROUTE_SHORT_VIAS`
   (`no`, or `most 2; at U1 U3; in 10 20 40 50`), read by `ecad_autoroute::wishes::ShortVias`.
 - By hand, vias go through the board until a person says "To the next layer".
-- No prices: makers give them only in their quote. We say how often the board is pressed and which holes it has.
+- Prices are rough (`Pressing::price`), and only for laser holes. They come from one maker's page
+  ([Atlas PCB](https://atlaspcb.com/blog/hdi-pcb-cost-1n1-vs-2n2-buildup-pricing), read on 28 December 2026; for 10 boards of 8 or 10 layers): one more
+  round of pressing 30 to 45 % more, two more 90 to 115 % more. Without another round it is less than the first, so "up to about a third" is
+  our own reading. Other makers' pages only say that it costs more. Drilled short vias get no figure.
 
 ## What a factory can make (`ecad_stackup::Pressing`)
 - A drill goes through all that lies under it. So a blind or buried hole is drilled while only its layers are pressed together. What

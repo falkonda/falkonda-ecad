@@ -1,4 +1,4 @@
-# Line up, spread evenly, select alike, find and replace
+# Line up, spread evenly, select alike, find and replace, table of parts
 
 State: 28 December 2026.
 
@@ -25,4 +25,14 @@ State: 28 December 2026.
 **Select all alike** (`crates/app/src/alike.rs`) compares settings of the panel at the right. Only what is on the open
 sheet can be selected.
 
-Checked by the tests of both crates and `crates/app/tests/app/{even,replace}.rs`.
+**Table of all parts** (`crates/table`, `crates/app/src/table.rs`, `ecad table`)
+- A line is a group of names. The groups stay as they are while one types, or lines would jump away under the hand.
+- Each change is written at once to all sheets as one step. `Ctrl Z` in the table only takes back what was done there.
+- Where parts of a line differ, the cell is `None` ("different", in a file `<different>`) and is not read back.
+- A field that gets empty goes away; value and footprint stay.
+- Parts without a number are left out: they cannot be told apart. Parts of a sheet that is used several times are one
+  symbol, so asking for two texts there is refused (`clash`).
+- Not done: values that differ only in a variant.
+
+Checked by the tests of the three crates and `crates/app/tests/app/{even,replace,table}.rs`. The table of vme-wren (22 sheets
+changed at once) reads back as it was written.

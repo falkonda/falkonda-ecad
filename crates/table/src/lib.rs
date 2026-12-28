@@ -113,9 +113,16 @@ pub fn groups(design: &Design, together: bool) -> Vec<Vec<String>> {
 pub fn table(design: &Design, groups: &[Vec<String>]) -> Table {
     let parts = parts(design);
     let symbol = |p: &usize| design.symbol(&design.parts[*p]);
-    let fields = parts.values().flatten().flat_map(|p| &symbol(p).fields).map(|f| f.name.as_str());
-    let is_more = |f: &&str| !FIRST.contains(f) && *f != "Reference" && !f.starts_with("ki_");
-    let more: BTreeSet<&str> = fields.filter(is_more).collect();
+    // Whether anything stands there, as those that are empty everywhere come last.
+    let mut more: BTreeMap<&str, bool> = BTreeMap::new();
+    for f in parts.values().flatten().flat_map(|p| &symbol(p).fields) {
+        if !FIRST.contains(&&*f.name) && f.name != "Reference" && !f.name.starts_with("ki_") {
+            *more.entry(&f.name).or_default() |= !f.value.trim().is_empty();
+        }
+    }
+    let mut more: Vec<(&str, bool)> = more.into_iter().collect();
+    more.sort_by_key(|m| !m.1);
+    let more = more.into_iter().map(|m| m.0);
     let columns: Vec<String> = FIRST.into_iter().chain(more).map(str::to_owned).collect();
     let row = |names: &Vec<String>| {
         let all: Vec<&Symbol> = names.iter().filter_map(|n| parts.get(n)).flatten().map(symbol).collect();
