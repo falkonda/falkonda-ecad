@@ -19,8 +19,8 @@ const STRIPS: usize = 90;
 
 /// What a stroke is part of. Its colour is looked up when it is drawn, as drawings are made on
 /// other threads and stay when somebody chooses other colours.
-#[derive(Clone, Copy)]
-enum What {
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum What {
     Body,
     /// Copper of the other side, seen through the board.
     Behind,
@@ -47,12 +47,12 @@ impl What {
     }
 }
 
-struct Stroke {
-    center: [f32; 2],
+pub(crate) struct Stroke {
+    pub center: [f32; 2],
     /// From the middle to the end.
-    along: [f32; 2],
-    across: f32,
-    what: What,
+    pub along: [f32; 2],
+    pub across: f32,
+    pub what: What,
 }
 
 /// The longer side is 1, the middle is at 0, 0.
@@ -61,7 +61,7 @@ pub(crate) struct Mini {
     pub(crate) middle: [f64; 2],
     pub(crate) long: f64,
     pub size: [f32; 2],
-    strokes: Vec<Stroke>,
+    pub strokes: Vec<Stroke>,
 }
 
 /// The finished boards of the courses, by what the course is called in its file.
@@ -96,8 +96,8 @@ pub(crate) struct Minis {
 }
 
 impl Mini {
-    /// Reads a file and draws it.
-    fn of(path: &Path) -> Seen {
+    /// Reads a file and draws it. `mini_file::of` is faster the second time.
+    pub(crate) fn of(path: &Path) -> Seen {
         // The board says more than its schematic, once something is on it.
         let board = Board::open(&path.with_extension("kicad_pcb"));
         if let Some(mini) = board.as_ref().ok().and_then(Mini::of_board) {
@@ -246,7 +246,7 @@ pub fn picture(
     shade: theme::Shade,
     ground: [u8; 3],
 ) -> Option<Vec<u8>> {
-    let Seen::Drawn(mini) = Mini::of(path) else { return None };
+    let Seen::Drawn(mini) = crate::mini_file::of(path) else { return None };
     theme::wear(shade, Arc::new(shade.look()));
     let [wide, high] = size;
     let mut to = vec![ground.map(|c| f32::from(c) / 255.0); wide * high];
@@ -263,12 +263,14 @@ pub fn picture(
         let half = [long.max(0.5), (s.across * k).max(0.5)];
         let round = half[0].min(half[1]);
         let [r, g, b, a] = s.what.color().rgba();
-        let reach = half[0].hypot(half[1]) + 1.0;
-        let span = |c: f32, most: usize| {
+        // Only the pixels around it, as a board has thousands of strokes.
+        let reach = |i: usize| (turn[i] * half[0]).abs() + (turn[1 - i] * half[1]).abs() + 1.0;
+        let span = |i: usize, most: usize| {
+            let (c, reach) = (at[i], reach(i));
             ((c - reach).max(0.0) as usize)..((c + reach).ceil().max(0.0) as usize).min(most)
         };
-        for y in span(at[1], high) {
-            for x in span(at[0], wide) {
+        for y in span(1, high) {
+            for x in span(0, wide) {
                 let d = [x as f32 + 0.5 - at[0], y as f32 + 0.5 - at[1]];
                 let own = [d[0] * turn[0] + d[1] * turn[1], d[1] * turn[0] - d[0] * turn[1]];
                 let q = [0, 1].map(|i| own[i].abs() - half[i] + round);
@@ -348,7 +350,7 @@ impl App {
         let (send, asked) = channel();
         let wake = self.wake.clone();
         std::thread::spawn(move || {
-            let mini = Mini::of(&path);
+            let mini = crate::mini_file::of(&path);
             if send.send((path, mini)).is_ok() {
                 wake();
             }
