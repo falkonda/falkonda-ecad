@@ -13,7 +13,7 @@ use crate::nodes::{fill, node_name};
 use crate::several::{shared_pins, wrap};
 use crate::sources::Sources;
 use ecad_schematic::{
-    Design, DrawingKind, Item as OnNet, Nets, Simulated, natural_order, stacked_numbers, unescape,
+    Design, DrawingKind, Item as OnNet, Nets, PinKind, Simulated, natural_order, stacked_numbers, unescape,
 };
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -36,6 +36,15 @@ pub struct Item {
     pub nodes: Vec<(String, String)>,
     /// Its `.model` line or subcircuit, if no library has it.
     pub definition: String,
+}
+
+/// A sine that is put in at a net to try the circuit out.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Drive {
+    pub net: String,
+    /// From the middle to the top.
+    pub volts: f64,
+    pub hertz: f64,
 }
 
 /// Something that is wrong with the simulation of a schematic.
@@ -80,6 +89,34 @@ impl Circuit {
     /// The item of a part.
     pub fn find(&self, reference: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.reference.eq_ignore_ascii_case(reference))
+    }
+
+    /// Gives supplies that no source feeds their voltage, as far as `volts` knows one from the name: a page
+    /// with a symbol `+5V` needs no battery to be tried out. Tells which.
+    pub fn feed(&mut self, nets: &Nets, volts: impl Fn(&str) -> Option<f64>) -> Vec<(String, f64)> {
+        let is_source = |i: &&Item| i.model.kind.family == Family::Source;
+        let mut fed: HashSet<String> =
+            self.items.iter().filter(is_source).flat_map(|i| &i.nodes).map(|(_, n)| n.clone()).collect();
+        // A regulator that is simulated makes its own, and so does a source that is written as a text.
+        let has = |reference: &str| self.items.iter().any(|i| i.reference == reference);
+        let makes = |n: &&ecad_schematic::Net| n.nodes.iter().any(|p| p.kind == PinKind::PowerOut && has(&p.reference));
+        fed.extend(nets.all.iter().filter(makes).map(|n| node_name(&n.name)));
+        let lines = self.directives.iter().flat_map(|t| t.lines()).filter(|l| l.trim().starts_with(['V', 'v', 'B', 'b', 'E', 'e', 'X', 'x']));
+        fed.extend(lines.flat_map(str::split_whitespace).map(str::to_owned));
+        let nets: BTreeSet<&str> = self.items.iter().flat_map(|i| &i.nodes).map(|(_, n)| &**n).collect();
+        let of = |n: &str| volts(n.rsplit('/').next().unwrap_or(n)).filter(|v| *v != 0.0).map(|v| (n.to_owned(), v));
+        let all: Vec<(String, f64)> = nets.into_iter().filter(|n| !fed.contains(*n)).filter_map(of).collect();
+        for (i, (net, volts)) in all.iter().enumerate() {
+            self.directives.push(format!("Vfalkonda_supply{} {net} 0 {volts}", i + 1));
+        }
+        all
+    }
+
+    /// Puts a signal in at a net, as a generator on the table would.
+    pub fn drive(&mut self, drive: &Drive) {
+        let Drive { net, volts, hertz } = drive;
+        let node = node_name(net);
+        self.directives.push(format!("Vfalkonda_signal {node} 0 dc 0 ac 1 sin(0 {volts} {hertz})"));
     }
 
     /// Writes the netlist.

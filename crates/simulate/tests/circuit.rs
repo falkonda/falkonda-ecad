@@ -2,7 +2,9 @@
 
 use ecad_schematic::{Design, Nets};
 use ecad_sim::Samples;
-use ecad_simulate::{Circuit, Curve, Sources, Study, Unit, Workbook};
+use ecad_simulate::{
+    Also, Ask, Circuit, Curve, Drive, Found, Sources, Study, Unit, View, Workbook,
+};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -272,4 +274,66 @@ fn finds_the_workbook() {
     assert_eq!(load("a.kicad_sch").as_deref(), Some(".op"));
     assert_eq!(load("b.kicad_sch").as_deref(), Some(".tran 1u 1m"));
     assert_eq!(load("c.kicad_sch"), None);
+}
+
+fn asked(page: &str, ask: &Ask) -> Result<Found, String> {
+    let folder = Folder::new(&format!("ask-{:x}", page.len() * 31 + format!("{ask:?}").len()));
+    let path = folder.0.join("t.kicad_sch");
+    std::fs::write(&path, page).unwrap();
+    let design = Design::load(&path).unwrap();
+    let volts = |name: &str| (name == "+5V").then_some(5.0);
+    Found::of(&design, &Nets::new(&design), ask, &[], volts, &|_| true)
+}
+
+/// Two resistors and a capacitor on a supply that has only a name.
+fn divider() -> String {
+    let parts: [Part; 3] = [
+        ("R1", &[("Value", "10k")], &["+5V", "MID"]),
+        ("R2", &[("Value", "10k 5%")], &["MID", "GND"]),
+        ("C1", &[("Value", "100n")], &["MID", "GND"]),
+    ];
+    page(&parts, "")
+}
+
+#[test]
+fn a_supply_is_known_by_its_name() {
+    let found = asked(&divider(), &Ask::default()).unwrap();
+    assert_eq!((found.view, found.fed.as_slice()), (View::Rest, &[("+5V".to_owned(), 5.0)][..]));
+    let (volts, unit) = found.at_rest("V(MID)").unwrap();
+    assert!((volts - 2.5).abs() < 1e-6 && unit == Unit::VOLT, "{volts}");
+    // The supply is known, so it is not what one looks at first.
+    assert_eq!(found.signals, ["V(MID)"]);
+}
+
+#[test]
+fn a_signal_is_put_in_and_the_time_fits_it() {
+    let drive = Drive { net: "MID".to_owned(), volts: 1.0, hertz: 1000.0 };
+    let ask = Ask { drive: Some(drive), ..Ask::default() };
+    let found = asked(&divider(), &ask).unwrap();
+    assert_eq!(found.view, View::Time);
+    assert!((found.long - 5e-3).abs() < 1e-9, "{}", found.long);
+    let Samples::Real(v) = &found.curve("V(MID)").unwrap().samples else { panic!() };
+    let most = v.iter().copied().fold(0.0, f64::max);
+    assert!((most - 1.0).abs() < 0.01, "{most}");
+}
+
+#[test]
+fn each_view_chooses_what_fits() {
+    let sweep = |also| Ask { view: Some(View::Sweep), also, ..Ask::default() };
+    let found = asked(&divider(), &sweep(Also::Values("R2".to_owned(), "10k 30k".to_owned()))).unwrap();
+    assert_eq!((found.sweep.as_deref(), found.ends), (Some("R1"), [1e3, 20e3]));
+    let last = |r: &ecad_simulate::Record| r.curve("V(MID)").unwrap().at(&r.axis, 10e3).unwrap();
+    let all: Vec<f64> = found.runs.cases.iter().map(|c| last(&c.1)).collect();
+    assert!((all[0] - 2.5).abs() < 1e-4 && (all[1] - 3.75).abs() < 1e-4, "{all:?}");
+
+    let rest = Ask { also: Also::Spread, ..Ask::default() };
+    let found = asked(&divider(), &rest).unwrap();
+    let range = &found.ranges[0][0];
+    assert!(range.least < 2.45 && range.most > 2.55 && range.matters[0].name == "R2", "{range:?}");
+
+    // No source is there for a small signal, and that is said.
+    let ask = Ask { view: Some(View::Frequencies), ..Ask::default() };
+    assert!(asked(&divider(), &ask).unwrap_err().contains("Put a signal in"));
+    let ask = Ask { sweep: Some("C1".to_owned()), view: Some(View::Sweep), ..Ask::default() };
+    assert!(asked(&divider(), &ask).unwrap_err().contains("can't be swept"));
 }

@@ -1,6 +1,8 @@
+use crate::cases::Changes;
 use ecad_schematic::Nets;
 use ecad_sim::Samples;
 use ecad_simulate::{Circuit, Curve, Measure, Record, Sources, Study, Tab, Unit, Workbook};
+use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -15,12 +17,18 @@ struct Options<'a> {
     table: Option<&'a str>,
     only_netlist: bool,
     only_signals: bool,
+    changes: Changes<'a>,
+    /// The tolerances that the schematic tells.
+    told: HashMap<String, f64>,
 }
 
 impl<'a> Options<'a> {
     fn read(mut options: &[&'a str]) -> Result<Options<'a>, String> {
         let mut out = Options::default();
         loop {
+            if out.changes.read(&mut options)? {
+                continue;
+            }
             options = match options {
                 ["--run", command, rest @ ..] => {
                     out.runs.push(command);
@@ -55,7 +63,7 @@ impl<'a> Options<'a> {
 
 pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     let (variant, options) = crate::variants::taken(options)?;
-    let options = Options::read(&options)?;
+    let mut options = Options::read(&options)?;
     let design = crate::variants::design(schematic, variant)?;
     let nets = Nets::new(&design);
     let sources = Sources::of(&design);
@@ -72,6 +80,7 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
         print!("{}", circuit.to_spice());
         return Ok(ExitCode::SUCCESS);
     }
+    options.told = ecad_simulate::told(&design);
     let own = Workbook::of(&design).unwrap_or_default().tabs;
     work(&options, own, &circuit, &sources)
 }
@@ -106,7 +115,7 @@ fn work(options: &Options, own: Vec<Tab>, circuit: &Circuit, sources: &Sources) 
             break;
         }
         let table = options.table.map(|file| numbered(Path::new(file), i));
-        is_whole &= analyse(&study, command, tab, table)?;
+        is_whole &= analyse(&study, command, tab, table, options)?;
     }
     Ok(if is_whole { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
@@ -154,6 +163,7 @@ fn analyse(
     command: &str,
     tab: &Tab,
     table: Option<PathBuf>,
+    options: &Options,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let mut signals = tab.signals.clone();
     if signals.is_empty() {
@@ -167,7 +177,7 @@ fn analyse(
             }
         }
     }
-    let shown = signals.len();
+    let shown_count = signals.len();
     let mut measures = Vec::new();
     for text in &tab.measures {
         measures.push(Measure::parse(text).map_err(|error| format!("`{text}`: {error}"))?);
@@ -181,7 +191,8 @@ fn analyse(
     let start = Instant::now();
     let is_watched = std::io::stderr().is_terminal();
     let mut told = start;
-    let record = study.run(command, &signals, &mut |part| {
+    let input = options.changes.input(study, command)?;
+    let record = study.run_with(input.as_ref(), command, &signals, &mut |part| {
         if is_watched && told.elapsed().as_millis() >= 200 {
             told = Instant::now();
             eprint!("\r{:3.0} %", 100.0 * part);
@@ -199,9 +210,13 @@ fn analyse(
         _ => println!("{command}  {points} points in {time:.2} s"),
     }
     let shown: Vec<&Curve> =
-        signals[..shown].iter().filter_map(|signal| record.curve(signal)).collect();
+        signals[..shown_count].iter().filter_map(|signal| record.curve(signal)).collect();
     print(&record, &shown);
     let mut is_whole = record.stopped.is_none();
+    if !options.changes.is_empty() {
+        println!();
+        is_whole &= options.changes.work(study, command, &signals[..shown_count], input.as_ref(), &options.told)?;
+    }
     if !measures.is_empty() {
         println!();
         let width = measures.iter().map(|m| m.name.chars().count()).max().unwrap_or(0);

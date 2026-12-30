@@ -14,7 +14,7 @@ mod state;
 
 pub use live::Live;
 pub use matrix::Complex;
-pub use run::{Probe, Progress, Results, Samples, Simulation};
+pub use run::{Change, Probe, Progress, Results, Samples, Simulation};
 pub use state::{Method, Options};
 
 /// Why there are no results.

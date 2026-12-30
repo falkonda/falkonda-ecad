@@ -38,6 +38,8 @@ pub(crate) struct Rooms {
     /// The list of mistakes, or what the board does under power, or while it runs.
     pub checks: Area,
     pub side: Area,
+    /// What the circuit does, below its pages.
+    pub plots: Area,
     /// What to do next, above the foot.
     pub prompt: Area,
     pub foot: Area,
@@ -92,7 +94,12 @@ impl App {
             tabs = rest.cut_bottom(TABS);
             rest.cut_bottom(SEAM);
         }
-        Rooms { bar, jobs, tools, left, tabs, checks, side, prompt, foot, design: rest }
+        let mut plots = Area::default();
+        if self.shows_plots() {
+            plots = rest.cut_bottom(self.height_of_plots(rest.h));
+            rest.cut_bottom(SEAM);
+        }
+        Rooms { bar, jobs, tools, left, tabs, checks, side, plots, prompt, foot, design: rest }
     }
 
     pub(crate) fn has_jobs_in_bar(&self, window: Area) -> bool {

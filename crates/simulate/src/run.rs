@@ -5,6 +5,7 @@ use crate::measure::Measure;
 use crate::signal::{Axis, Finder};
 use crate::sources::Sources;
 use crate::unit::Unit;
+use crate::vary::Case;
 use ecad_sim::{Probe, Progress, Results, Samples, Simulation};
 use ecad_spice::{Analysis, Dialect, Netlist, statements};
 use std::path::Path;
@@ -101,8 +102,36 @@ impl<'a> Study<'a> {
         signals: &[String],
         progress: Progress,
     ) -> Result<Record, String> {
+        self.run_as(&self.simulation()?, command, signals, progress)
+    }
+
+    /// The same with some values changed.
+    pub fn run_with(
+        &self,
+        case: Option<&Case>,
+        command: &str,
+        signals: &[String],
+        progress: Progress,
+    ) -> Result<Record, String> {
+        let plain = self.simulation()?;
+        match case {
+            Some(case) => {
+                let changed = plain.changed(case.changes()).map_err(|e| e.to_string())?;
+                self.run_as(&changed, command, signals, progress)
+            }
+            None => self.run_as(&plain, command, signals, progress),
+        }
+    }
+
+    /// The same for a circuit with other values.
+    pub(crate) fn run_as(
+        &self,
+        simulation: &Simulation,
+        command: &str,
+        signals: &[String],
+        progress: Progress,
+    ) -> Result<Record, String> {
         let analysis = self.analysis(command)?;
-        let simulation = self.simulation()?;
         let mut record = Record { unit: self.unit(&analysis), ..Record::default() };
         let mut finder = Finder::new(self.circuit, simulation.circuit(), &analysis);
         let mut found = Vec::new();
@@ -139,14 +168,19 @@ impl<'a> Study<'a> {
         Ok(record)
     }
 
-    fn simulation(&self) -> Result<Simulation<'_>, String> {
+    pub(crate) fn circuit(&self) -> &'a Circuit {
+        self.circuit
+    }
+
+    pub(crate) fn simulation(&self) -> Result<Simulation<'_>, String> {
         Simulation::new(&self.netlist).map_err(|error| match &error {
             ecad_sim::Error::Netlist(error) => explain(error),
             error => error.to_string(),
         })
     }
 
-    fn analysis(&self, command: &str) -> Result<Analysis, String> {
+    /// Reads the line of an analysis.
+    pub fn analysis(&self, command: &str) -> Result<Analysis, String> {
         let analysis = self.netlist.analysis(command)?;
         analysis.ok_or_else(|| format!("`{command}` is not an analysis that is known"))
     }

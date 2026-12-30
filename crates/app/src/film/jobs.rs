@@ -51,6 +51,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Live => (4.6, "Press its buttons and see what happens.", live),
         Command::Simulate => (3.6, "The brighter, the hotter.", heat),
         Command::FirstOn => (4.4, "Measure where it says. If it is wrong, it names the part.", first_on),
+        Command::Plots => (3.8, "Click a wire to see its voltage.", plots),
         Command::Analyzer => (3.8, "How well an antenna takes its frequency.", analyzer),
         Command::Make => (3.8, "One file for each layer, all in one folder.", make),
         Command::Pins => (3.6, "Each net starts where its part is, so fewer of them cross.", compare),
@@ -648,6 +649,25 @@ fn first_on(s: &mut Stage) {
     }
     let found = s.since(2.4, 0.5);
     s.dot(PLACES[0].0, 11.0, theme::ERROR.fade(0.55 * found));
+}
+
+fn plots(s: &mut Stage) {
+    // A wire with a resistor in it, and below what goes in and what comes out.
+    s.line(&[[12.0, 24.0], [46.0, 24.0]], 1.6, good());
+    s.line(&[[74.0, 24.0], [126.0, 24.0]], 1.6, good());
+    s.line(&[[46.0, 18.0], [74.0, 18.0], [74.0, 30.0], [46.0, 30.0], [46.0, 18.0]], 1.4, theme::TEXT);
+    s.line(&[[12.0, 44.0], [12.0, 90.0], [126.0, 90.0]], 0.8, theme::CONTROL);
+    let wave = |high: f32, late: f32, part: f32| -> Vec<At> {
+        let n = ((112.0 * part) as usize).max(1);
+        (0..=n).map(|i| [13.0 + i as f32, 67.0 - high * (0.11 * i as f32 - late).sin()]).collect()
+    };
+    for (from, high, late, color) in [(0.9, 19.0, 0.0, theme::TRACES[0]), (2.2, 9.0, 0.9, theme::TRACES[1])] {
+        let part = s.since(from, 0.9);
+        if part > 0.0 {
+            s.line(&wave(high, late, part), 1.8, color.on(theme::GROUND));
+        }
+    }
+    s.hand(&[(0.1, [64.0, 58.0]), (0.6, [28.0, 25.0]), (1.4, [28.0, 25.0]), (2.0, [104.0, 25.0])], &[0.8, 2.1]);
 }
 
 fn analyzer(s: &mut Stage) {

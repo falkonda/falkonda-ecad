@@ -135,6 +135,15 @@ pub const WARNING: Color = tone(Tone::Warning);
 /// What is new and what was there before, when two states of a design are compared. Always with words.
 pub const FRESH: Color = Color::hex(0x34c98a);
 pub const GONE: Color = Color::hex(0xf0605d);
+/// Signals in one plot, in their order. Told apart with any kind of eyes, and written with `on(GROUND)`.
+pub const TRACES: [Color; 6] = [
+    Color::hex(0x4F9DF5),
+    Color::hex(0xF09A3A),
+    Color::hex(0x2FBF8F),
+    Color::hex(0xE870B8),
+    Color::hex(0xD6C23C),
+    Color::hex(0x9C86F5),
+];
 /// The cut through a board: what it is made of, the lines across it, and solder mask.
 pub const CORE: Color = tone(Tone::Core);
 pub const HATCH: Color = tone(Tone::Hatch);
