@@ -261,11 +261,13 @@ impl App {
             (self.checks.open, Command::Check),
             (self.wanted.open, Command::Wanted),
             (self.ruled.open, Command::Rules),
+            (self.differs.open, Command::Differs),
             (self.power.open, Command::Simulate),
             (self.live.open, Command::Live),
             (self.switch_on.open, Command::FirstOn),
             (self.analyzer.open, Command::Analyzer),
             (self.signals.open, Command::Signals),
+            (self.aide.open, Command::Aide),
         ];
         all.into_iter().filter(|a| a.0).map(|a| a.1).collect()
     }
@@ -274,8 +276,13 @@ impl App {
     pub(crate) fn close_beside(&mut self, keep: Command) {
         self.checks.open &= keep == Command::Check;
         self.wanted.open &= keep == Command::Wanted;
+        self.aide.open &= keep == Command::Aide;
         self.ruled.open &= keep == Command::Rules;
         self.switch_on.open &= keep == Command::FirstOn;
+        if self.differs.open && keep != Command::Differs {
+            self.differs = Default::default();
+            self.changed.all();
+        }
         if self.power.open && keep != Command::Simulate {
             self.power_up_or_not();
         }

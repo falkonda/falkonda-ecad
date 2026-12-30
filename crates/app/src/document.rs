@@ -520,6 +520,10 @@ impl Document {
         self.bodies[part as usize]
     }
 
+    pub(crate) fn part_total(&self) -> usize {
+        self.parts.len()
+    }
+
     pub fn item(&self, i: u32) -> &Item {
         &self.scene.items[i as usize]
     }
@@ -919,10 +923,12 @@ impl Document {
 
     /// Whether the selection has a zone that would hide what is above it.
     pub fn has_zone(&self) -> bool {
-        self.selection.iter().any(|t| match *t {
-            Target::Item(i) => is_zone(self.item(i).source),
-            _ => false,
-        })
+        self.selection.iter().any(|t| self.is_fill(*t))
+    }
+
+    /// Whether it covers what is below it.
+    pub(crate) fn is_fill(&self, t: Target) -> bool {
+        matches!(t, Target::Item(i) if is_zone(self.item(i).source))
     }
 
     /// Length of all tracks of a net, in nanometres.

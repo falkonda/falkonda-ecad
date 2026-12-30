@@ -32,6 +32,9 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
         std::fs::write(Path::new(folder).join(&f.name), &f.text)?;
         println!("{}", f.name);
     }
+    let zip = ecad_finish::archive(&job, origin);
+    std::fs::write(Path::new(folder).join(&zip.name), zip.bytes)?;
+    println!("{}  <- all that a board house wants, to upload", zip.name);
     let (odb, bytes) = ecad_exchange::odb(&job);
     std::fs::write(Path::new(folder).join(&odb), bytes)?;
     println!("{odb}");
@@ -44,7 +47,7 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
     let file = format!("{name}-drawing.pdf");
     std::fs::write(Path::new(folder).join(&file), ecad_drawing::as_pdf(&drawings))?;
     println!("{file}");
-    if let Some(says) = ecad_stackup::Pressing::of(&board).says() {
+    if let Some(says) = ecad_stackup::Pressing::of(&board).says_with_price() {
         println!("{says}");
     }
     let doubts = ecad_finish::doubts(&board, false);

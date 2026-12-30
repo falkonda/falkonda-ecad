@@ -181,6 +181,27 @@ impl Pressing {
         Some(out.join(". "))
     }
 
+    /// How much more such a board costs than one with normal vias, very roughly. Only for what a maker has published:
+    /// laser holes with one or two more rounds of pressing. The figures are in `docs/notes/short-vias.md`.
+    pub fn price(&self) -> Option<String> {
+        if !self.conflicts.is_empty() || !self.holes.iter().any(|h| h.is_laser) {
+            return None;
+        }
+        let more = match self.presses {
+            1 => "costs up to about a third more",
+            2 => "costs roughly a third to a half more",
+            3 => "costs roughly twice as much",
+            _ => return None,
+        };
+        Some(format!("In small numbers such a board {more} than one with normal vias. Only a quote tells exactly"))
+    }
+
+    /// What the holes ask of the factory, and roughly what that costs.
+    pub fn says_with_price(&self) -> Option<String> {
+        let says = self.says()?;
+        Some(self.price().map_or(says.clone(), |p| format!("{says}. {p}")))
+    }
+
     /// Why the board can't be made as it is, with the vias to change.
     pub fn faults(&self) -> Vec<(String, Vec<NodeId>)> {
         let nodes = |h: &Holes| h.vias.iter().map(|v| v.0).collect();
@@ -297,6 +318,18 @@ mod tests {
         let cores: Vec<bool> = (1..layers).map(|i| cores.contains(&i)).collect();
         let found = Pressing::plan(names, holes.collect(), &cores);
         (found.presses, found.conflicts)
+    }
+
+    #[test]
+    fn a_price_only_where_one_is_known() {
+        let hole = |is_laser| Holes { span: (0, 1), is_laser, vias: Vec::new(), depth: 0, width: 0 };
+        let with = |presses, holes: Vec<Holes>| Pressing { holes, presses, ..Pressing::default() }.price();
+        assert_eq!(with(1, vec![]), None);
+        assert_eq!(with(2, vec![hole(false)]), None);
+        assert!(with(1, vec![hole(true)]).unwrap().contains("up to about a third"));
+        assert!(with(2, vec![hole(true)]).unwrap().contains("a third to a half"));
+        assert!(with(3, vec![hole(true)]).unwrap().contains("twice"));
+        assert_eq!(with(4, vec![hole(true)]), None);
     }
 
     #[test]

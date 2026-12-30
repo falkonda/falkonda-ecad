@@ -1,5 +1,6 @@
 //! Uses the app as a person would, without a window.
 
+mod aide;
 mod add_parts;
 mod analyzer;
 mod around;
@@ -16,7 +17,11 @@ mod clip;
 mod colors;
 mod draw_part;
 mod drawing;
+mod elsewhere;
+mod house;
+mod differs;
 mod earlier;
+mod even;
 mod fanout;
 mod stroke;
 mod filling;
@@ -51,6 +56,8 @@ mod print;
 mod project;
 mod quick;
 mod repair;
+mod replace;
+mod table;
 mod rescue;
 mod schematic;
 mod ruled;

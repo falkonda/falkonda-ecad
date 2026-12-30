@@ -11,10 +11,14 @@ Falkonda: opens a KiCad project, board or schematic in a window
 
   ecad-app [--look] [FILE.kicad_pro | FILE.kicad_pcb | FILE.kicad_sch]
   ecad-app --install | --remove
+  ecad-app serve
 
 With --look nothing can be changed.
 
 A design of another program, such as FILE.PcbDoc or FILE.brd, becomes a KiCad project in a new folder first.
+
+serve connects an AI program to the design that is open in the window. Such programs start it by themselves,
+see 'Work with an AI' in the window.
 
 --install puts the program into the app menu (Linux) and makes the command `ecad`, --remove takes both away
 again. A double click on the program installs it too, while its name begins with \"Install\". Under the name
@@ -26,6 +30,10 @@ fn main() -> ExitCode {
         return ecad_cli::run();
     }
     let mut args = std::env::args_os().skip(1).peekable();
+    // An AI program that is to work in the window starts it like this.
+    if args.peek().is_some_and(|a| a == "serve") {
+        return ecad_cli::run();
+    }
     let result = if args.peek().is_some_and(|a| a == "--install") {
         put_in_menu(false)
     } else if args.peek().is_some_and(|a| a == "--remove") {

@@ -28,6 +28,7 @@ pub enum Call {
     SaveScript(PathBuf),
     SavePack(PathBuf),
     SaveOrder(PathBuf),
+    SaveTable(PathBuf),
     Cards(Vec<Card>),
 }
 
@@ -150,7 +151,10 @@ impl Desk {
         if let Some(file) = recent::own_file("scripts.json", "XDG_STATE_HOME", ".local/state") {
             app.scripts.load(file);
         }
-        app.home = crate::welcome::home();
+        app.home = ecad_finish::home();
+        app.aide.folder = ecad_link::folder();
+        app.aide.server = crate::aide::server();
+        app.aide.home = std::env::home_dir();
         app.store = ecad_earlier::Store::here();
         app.rescue = recent::own_file("unsaved", "XDG_STATE_HOME", ".local/state")
             .and_then(|folder| Rescue::new(&folder).ok());
@@ -183,6 +187,13 @@ impl Desk {
         if let Some(words) = self.app.renewal.as_ref().and_then(|r| r.greeting()) {
             self.app.tell(words, false);
         }
+    }
+
+    /// Lets commands show files in this window from now on. Not for an app inside another program,
+    /// which has a door of its own for that.
+    pub fn open_house(&mut self) {
+        let post = self.mail.clone();
+        self.app.open_house(Arc::new(move || post(Call::Redraw)));
     }
 
     /// Something for the next [`Desk::turn`].
@@ -220,6 +231,10 @@ impl Desk {
                 self.choosing = false;
                 self.events.push(Event::SaveOrder(path));
             }
+            Call::SaveTable(path) => {
+                self.choosing = false;
+                self.events.push(Event::SaveTable(path));
+            }
             Call::Cards(cards) => self.events.push(Event::Cards(cards)),
         }
     }
@@ -227,6 +242,9 @@ impl Desk {
     /// Lets the app work on all events up to `now`, in seconds, and does what it asks for. Gives
     /// what is left for the window.
     pub fn turn(&mut self, now: f64) -> Vec<Wish> {
+        if let Some(file) = self.app.look_at_house() {
+            self.events.push(Event::File(file));
+        }
         self.app.update(self.events.drain(..), now);
         let mut wishes = Vec::new();
         for r in std::mem::take(&mut self.app.requests) {
@@ -320,6 +338,19 @@ impl Desk {
                     let dialog = rfd::AsyncFileDialog::new().set_title("Save the list to order by");
                     let dialog = dialog.set_file_name(format!("{name}-order.csv"));
                     self.ask(dialog.add_filter("Tables", &["csv"]), Some(Call::SaveOrder));
+                }
+                Request::ChooseTable => {
+                    let dialog = rfd::AsyncFileDialog::new().set_title("A table of parts");
+                    self.ask(dialog.add_filter("Tables", &["csv", "tsv", "CSV", "TSV"]), None);
+                }
+                Request::ChooseOther => {
+                    let dialog = rfd::AsyncFileDialog::new().set_title("The design to compare with");
+                    self.ask(dialog.add_filter("Boards and schematics", &["kicad_pcb", "kicad_sch"]), None);
+                }
+                Request::NameTable(name) => {
+                    let dialog = rfd::AsyncFileDialog::new().set_title("Save the table of parts");
+                    let dialog = dialog.set_file_name(format!("{name}-parts.csv"));
+                    self.ask(dialog.add_filter("Tables", &["csv"]), Some(Call::SaveTable));
                 }
                 Request::KeepScripts => self.app.scripts.keep(),
                 Request::NameProject => self.name_project(),

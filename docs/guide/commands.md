@@ -24,6 +24,11 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad factory BOARD` | who can make the board, where it is too fine, and what makes it dearer |
 | `ecad panel BOARD FOLDER` | several boards on one sheet, with all files for the factory |
 | `ecad pins BOARD` | better pins for the processor, so that tracks get short, and a file with them for the program |
+| `ecad line-up BOARD left R1 R2` | brings parts to one line, or spreads them evenly, with their tracks. Works for schematics too |
+| `ecad replace SCHEMATIC SDA SCL` | find and replace on all sheets, or in the texts of a board |
+| `ecad table SCHEMATIC parts.csv` | all parts with their fields for a spreadsheet; `--from parts.csv --write` takes the changes back |
+| `ecad diff BOARD` | what has changed since the last commit or save, or between two files, in words |
+| `ecad merge BEFORE MINE THEIRS` | puts the work of two people into one file; `ecad merge --git` teaches git to do it |
 | `ecad fab BOARD FOLDER` | files for the factory |
 | `ecad parts buy SCHEMATIC` | what the parts cost and who has them, and a list to order by |
 | `ecad parts instead SCHEMATIC U1` | other parts that fit in its place, and what is worse about them |
@@ -47,9 +52,14 @@ In the window, `F9` opens the page for scripts. The full guides:
 
 ## With a language model
 
-Falkonda needs none. If you want one to help, there are two ways:
+Falkonda needs none. If you want one to help, there are three ways:
 
-- `ecad serve FILE` is a server (MCP) through which it works on a board or a schematic.
-- [This skill](https://github.com/falkonda/falkonda-ecad/blob/main/.claude/skills/ecad/SKILL.md) tells it how to use the commands.
+- It works on the design that is open in the window, and you watch: [Work with an AI](work-with-an-ai.md). AI programs start
+  `ecad serve` for that.
+- `ecad serve FILE` is a server (MCP) through which it works on a saved board or schematic without a window. If the file is
+  open in a window that lets an AI in, it works there instead, so that nothing is written over.
+- With a skill it uses the commands on this page by itself. `ecad skill --install` once, and Claude Code, Codex, Gemini CLI and Cursor on
+  this computer know how. Start them again, then write what you want, such as "Make me a night light with a coin cell". For any other AI,
+  give it what `ecad skill` prints. `ecad skill --remove` takes it away again.
 
 Look through what it makes, as you would with your own work.

@@ -3,6 +3,7 @@ use ecad_earlier::Store;
 use ecad_schematic::Design;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Every file under `paths` with one of these extensions, in a fixed order.
 pub fn collect(paths: &[&str], extensions: &[&str]) -> io::Result<Vec<PathBuf>> {
@@ -32,8 +33,18 @@ pub fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| extensions.contains(&e))
 }
 
+/// What this run does, in words for a person who watches in a window.
+static WORDS: OnceLock<String> = OnceLock::new();
+
+pub fn call_it(words: String) {
+    let _ = WORDS.set(words);
+}
+
 /// Keeps what is on the disk before it is written over. That it cannot is no reason to stop.
 pub fn keep(design: &Path, files: &[PathBuf]) {
+    // A window that has it open shows the change under this name.
+    let words = WORDS.get().cloned().or_else(|| std::env::args().nth(1).map(|c| format!("ecad {c}")));
+    ecad_link::said::leave(files, &words.unwrap_or_default());
     let then: Vec<String> = std::env::args().nth(1).map(|c| format!("ecad {c}")).into_iter().collect();
     if let Some(Err(e)) = Store::here().map(|s| s.keep(design, files, &then)) {
         eprintln!("warning: the version from before could not be kept: {e}");

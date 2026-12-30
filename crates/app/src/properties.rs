@@ -55,7 +55,8 @@ pub(crate) struct Typing {
 /// A list to choose a setting from.
 pub(crate) struct Menu {
     under: Area,
-    what: Setting,
+    /// `None` if one of [`Document::alike`] is chosen, to select more.
+    what: Option<Setting>,
     options: Vec<String>,
     chosen: usize,
     /// Leaves only the options with this in them. For long lists.
@@ -63,6 +64,11 @@ pub(crate) struct Menu {
 }
 
 impl Menu {
+    /// Ways to select more.
+    pub fn of_alike(under: Area, options: Vec<String>) -> Menu {
+        Menu { under, what: None, options, chosen: 0, query: Line::default() }
+    }
+
     /// More would have to be scrolled through.
     const FEW: usize = 12;
 
@@ -184,7 +190,7 @@ impl App {
                     _ => &before,
                 };
                 let chosen = options.iter().position(|o| o == now).unwrap_or(0);
-                self.menu = Some(Menu { under, what, options, chosen, query: Line::default() });
+                self.menu = Some(Menu { under, what: Some(what), options, chosen, query: Line::default() });
             }
             control => {
                 let mut line = Line::new(before.clone());
@@ -388,12 +394,20 @@ impl App {
             Some(t) if t.line.tall => t.line.text().split('\n').count().min(8) as f32,
             _ => 0.0,
         };
+        let lines_up = !looks_only && doc.can_line_up();
         let head_height = if card.kind.is_empty() { 48.0 } else { 58.0 };
         // The words get more room while they are typed, and a line that says how.
         let extra = if lines > 0.0 { (lines - 1.0) * LINE + 27.0 } else { 0.0 };
         let mut wanted = head_height + extra + actions + card.rows.len() as f32 * FACT + 12.0;
         if card.open {
             wanted += FACT;
+        }
+        if lines_up {
+            wanted += ACTIONS;
+        }
+        let has_alike = doc.has_alike();
+        if has_alike {
+            wanted += theme::BUTTON + 8.0;
         }
         let is_edge = !looks_only && self.has_edge();
         if is_edge {
@@ -459,6 +473,10 @@ impl App {
         let row = rest.cut_top(actions);
         if !looks_only {
             self.actions(row);
+        }
+        if lines_up {
+            let row = rest.cut_top(ACTIONS);
+            self.line_tools(row);
         }
         if fans {
             let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
@@ -555,6 +573,13 @@ impl App {
             self.set(&what, &usual);
         } else if let Some((what, spot)) = begin {
             self.begin(what, spot);
+        }
+        if has_alike && rest.h > theme::BUTTON {
+            rest.cut_top(4.0);
+            let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
+            if self.ui.side_button("alike", row, "Select all that are alike") {
+                self.offer_alike(Some(row));
+            }
         }
         if is_edge && rest.h > theme::BUTTON {
             rest.cut_top(4.0);
@@ -675,7 +700,8 @@ impl App {
         }
         let rows = (menu.options.len() as f32).min(ROWS) * ROW + 10.0;
         let field = if long { 34.0 } else { 0.0 };
-        let (w, h) = (if long { 240.0 } else { 190.0 }, rows + field);
+        let wide = long || menu.what.is_none();
+        let (w, h) = (if wide { 260.0 } else { 190.0 }, rows + field);
         let x = (menu.under.right() - w).max(6.0);
         let below = menu.under.bottom() + 4.0;
         let y = if below + h > window.h - 8.0 { menu.under.y - 4.0 - h } else { below };
@@ -726,9 +752,10 @@ impl App {
             count as f32 * ROW
         });
         if take && let Some(option) = shown.get(menu.chosen) {
-            match option == keep::TYPED {
-                true => self.type_setting(menu.what, menu.under),
-                false => drop(self.set(&menu.what, option)),
+            match menu.what {
+                None => self.select_alike(option),
+                Some(what) if option == keep::TYPED => self.type_setting(what, menu.under),
+                Some(what) => drop(self.set(&what, option)),
             }
         } else if !done && (self.ui.input.pressed.is_none() || self.ui.hovers(area)) {
             self.menu = Some(menu);
