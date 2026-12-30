@@ -179,7 +179,7 @@ impl Floor {
         for layer in board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()) {
             let (mut hard, mut soft) = (Bits::new(bounds), Bits::new(bounds));
             holes.iter().for_each(|h| hard.add(h));
-            for item in outlines.on(layer).into_iter().filter(|i| i.node().is_none_or(|n| !old.contains(&n))) {
+            for item in outlines.on(layer).filter(|i| i.node().is_none_or(|n| !old.contains(&n))) {
                 let to = match item {
                     Item::Pad(f, _) if stays.contains(&f.node) => &mut hard,
                     Item::Track(t) => if t.locked || finished.contains(&t.node) { &mut hard } else { &mut soft },
@@ -457,6 +457,7 @@ pub(crate) fn lies_like(from: &Board, parts: &[usize], to: &Board, copy: &Circui
 }
 
 /// Finds a place for each of these copies, or says in words why a copy has none.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn spots(from: &Wiring, layout: &Layout, own: &Own, to: &Wiring, copies: &[&Circuit], nets: &[Nets], wish: Wish, old: &Old) -> Vec<Result<Spot, String>> {
     let shapes = Shapes::new(from, layout);
     let mut out: Vec<Option<Result<Spot, String>>> = vec![None; copies.len()];
@@ -595,7 +596,7 @@ fn some_spots(
     for (&c, wires) in left.iter().zip(&wires) {
         // Mostly the best place is clear as well, and to ask for each takes long.
         let is_clear = |m: &Motion| fixed.is_clear(&at(c, m));
-        let found = Some(()).filter(|_| wish != Wish::Beside).and_then(|_| free(&stamps, &floor, wires, &placed, &|_| true)
+        let found = (wish != Wish::Beside).then_some(()).and_then(|_| free(&stamps, &floor, wires, &placed, &|_| true)
             .filter(|&(q, dx, dy)| is_clear(&stamps[q].at(dx, dy)))
             .or_else(|| free(&stamps, &floor, wires, &placed, &is_clear)));
         let (stamp, dx, dy, place) = match found {

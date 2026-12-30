@@ -156,7 +156,7 @@ pub(crate) fn own_drawings(from: &Board, layout: &Layout, to: &Board, copy: &Cir
     let all = all.chain(to.texts.iter().filter(|t| t.layer.is_copper()).map(|t| t.node));
     let words = to.text_boxes.iter().map(|t| &t.text).chain(to.barcodes.iter().map(|b| &b.text));
     let all: Vec<NodeId> = all.chain(words.filter(|t| t.layer.is_copper()).map(|t| t.node)).collect();
-    let Some(now) = Some(()).filter(|_| !all.is_empty()).and_then(|_| now(from, layout, to, copy)) else { return Vec::new() };
+    let Some(now) = (!all.is_empty()).then_some(()).and_then(|_| now(from, layout, to, copy)) else { return Vec::new() };
     let places: Vec<Pt> = layout.prints.iter().filter_map(|&n| middle(from, n)).map(|p| now.point(p)).collect();
     all.into_iter().filter(|&n| middle(to, n).is_some_and(|p| places.iter().any(|q| p.distance(*q) < ALIKE))).collect()
 }

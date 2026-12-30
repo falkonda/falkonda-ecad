@@ -76,7 +76,7 @@ circuits are equal.
 - **One more channel:** use its sheet again in the schematic (`Ctrl D`) and press `F8`. The new one goes on in the
   row of the others, with its tracks.
 - **In the next project:** keep the block with `Shift B`. Its layout goes along, and comes back with the block.
-- **On a new board** each finished circuit gets its place as one piece, and everything else is laid around it.
+- **On a new board:** each finished circuit gets its place as one piece, and everything else is laid around it.
 
 If something is in the way, or a copy has other parts, the rest is laid out and a line says what is open. A locked main part
 keeps its place, and the others go to it.

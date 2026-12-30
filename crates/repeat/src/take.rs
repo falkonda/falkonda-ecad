@@ -39,6 +39,9 @@ pub struct Run {
     pub pads: Vec<(usize, usize)>,
 }
 
+/// An area, its net, and the pads on that net that lie in it.
+pub type Area = (NodeId, NetId, Vec<(usize, usize)>);
+
 /// The finished layout of a circuit.
 #[derive(Clone, Debug)]
 pub struct Layout {
@@ -46,7 +49,7 @@ pub struct Layout {
     pub parts: Vec<usize>,
     pub runs: Vec<Run>,
     /// Areas of copper and where copper is forbidden, with the pads on their net that lie in them.
-    pub areas: Vec<(NodeId, NetId, Vec<(usize, usize)>)>,
+    pub areas: Vec<Area>,
     /// Drawings and words between its parts, and holes that are cut into the board there.
     pub prints: Vec<NodeId>,
     /// Around its parts.
@@ -392,7 +395,7 @@ impl Finder<'_, '_> {
 }
 
 /// Areas that lie inside the circuit, or belong to nets that do.
-fn areas(board: &Board, parts: &[usize], rim: &PolySet, nets: &HashSet<NetId>, inner: &HashSet<NetId>) -> Vec<(NodeId, NetId, Vec<(usize, usize)>)> {
+fn areas(board: &Board, parts: &[usize], rim: &PolySet, nets: &HashSet<NetId>, inner: &HashSet<NetId>) -> Vec<Area> {
     let mut out = Vec::new();
     for z in board.zones.iter().filter(|z| z.teardrop.is_none()) {
         let Some(ring) = z.outline.first().map(ring_of) else { continue };
