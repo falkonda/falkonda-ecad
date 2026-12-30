@@ -312,6 +312,19 @@ impl App {
         }
     }
 
+    /// Gives a board so many copper layers at once, for a tool that needs them.
+    pub(crate) fn give_layers(&mut self, n: usize) {
+        if self.refuses() {
+            return;
+        }
+        let Some(board) = self.doc.as_ref().map(|d| d.board.clone()) else { return };
+        let choice = match &self.layers.offer {
+            Some(all) => all.with(n),
+            None => offer(&board, &Roles::of(&board)).with(n),
+        };
+        self.lay_layers(&choice);
+    }
+
     fn lay_layers(&mut self, choice: &Choice) {
         self.cancel_move();
         self.drop_tool();
@@ -349,7 +362,10 @@ impl App {
             return;
         };
         let offer = offer.clone();
-        let best = offer.best().layers();
+        // What is best was worked out for a rigid board.
+        let zones = self.doc.as_ref().map_or(&[][..], |d| &d.board.zones);
+        let has_film = zones.iter().any(|z| z.keepout.is_some() && ecad_flex::is_area(&z.name));
+        let best = if has_film { 0 } else { offer.best().layers() };
         let last = offer.choices.last().map_or(2, Choice::layers);
         let most = last.max(self.layers.most).max(now);
         self.ui.head(Area { h: theme::HEAD_ROW, ..area }, "Copper layers", "");
@@ -363,7 +379,12 @@ impl App {
         };
         let words = |n: usize| {
             let again = (n != now && !again.is_empty()).then(|| again.to_owned());
-            again.into_iter().chain(says(&offer, &offer.with(n))).collect::<Vec<_>>()
+            let says = match has_film {
+                true if n < 3 => vec!["Too few for a flexible part in a rigid board.".to_owned()],
+                true => vec![format!("{n} layers. The flexible part has those of them that you choose on its page.")],
+                false => says(&offer, &offer.with(n)),
+            };
+            again.into_iter().chain(says).collect::<Vec<_>>()
         };
         if self.layers.lines == 0 {
             let all = (2..=most).step_by(2);

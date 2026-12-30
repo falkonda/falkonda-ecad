@@ -67,13 +67,30 @@ pub struct Body {
 pub struct Outline {
     area: PolySet,
     is_good: bool,
+    drill: Drill,
+}
+
+/// Which holes a body has.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Drill {
+    /// All near it.
+    All,
+    /// Those that are in it or cut into its edge, for a part of a board.
+    Inside,
+    /// Of those only the ones for parts, and without copper, for a plate that is glued on.
+    Clear,
 }
 
 impl Outline {
+    /// Of a part of a board.
+    pub(crate) fn part(area: PolySet, is_good: bool, drill: Drill) -> Outline {
+        Outline { area, is_good, drill }
+    }
+
     pub fn new(board: &Board) -> Outline {
         let closed = ecad_shape::closed::board_area(board, ERROR);
         if closed.is_good && !closed.area.is_empty() {
-            return Outline { area: closed.area, is_good: true };
+            return Outline { area: closed.area, is_good: true, drill: Drill::All };
         }
         let mut edge = Rect::EMPTY;
         let mut all = Rect::EMPTY;
@@ -98,7 +115,7 @@ impl Outline {
         let r = if r.is_empty() { Rect::of([pt(0, 0)]).grown(10_000_000) } else { r };
         let mut area = PolySet::new();
         area.push(vec![r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)]);
-        Outline { area, is_good: false }
+        Outline { area, is_good: false, drill: Drill::All }
     }
 
     pub fn middle(&self) -> Pt {
@@ -202,7 +219,11 @@ fn holes(board: &Board, stack: &Stack) -> Vec<Drilled> {
 
 impl Body {
     pub fn new(board: &Board, outline: &Outline, origin: Pt, stack: &Stack) -> Body {
-        let drilled = holes(board, stack);
+        let mut drilled = holes(board, stack);
+        if outline.drill == Drill::Clear {
+            drilled.retain(|h| !h.is_via);
+            drilled.iter_mut().for_each(|h| h.plated = false);
+        }
         let crossing = crossing(&outline.area, &drilled);
         let mut area = outline.area.clone();
         if !crossing.is_empty() {
@@ -254,6 +275,10 @@ impl Body {
                 continue;
             }
             let in_outline = crossing.binary_search(&i).is_ok();
+            // The bounds of a part of a board also reach over other parts.
+            if !in_outline && outline.drill != Drill::All && !outline.area.contains(h.at.round()) {
+                continue;
+            }
             if !in_outline {
                 // Seen from the front these run to the right, with the board to their left.
                 let points: Vec<_> = h.ring().iter().map(|p| flat(*p, origin)).collect();

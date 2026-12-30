@@ -6,6 +6,7 @@ mod attribute;
 mod cross;
 mod dash;
 mod ending;
+mod flex;
 mod hatch;
 mod holes;
 mod job;
@@ -83,7 +84,9 @@ pub fn gerbers(job: &Job, options: &GerberOptions) -> Vec<File> {
     };
     let mut files: Vec<File> = layers.par_iter().map(plot).collect();
     let listed: Vec<_> = layers.iter().zip(&files).map(|(&l, f)| (l, f.name.as_str())).collect();
-    let list = job::job_file(job, &listed);
+    let extra = if options.only.is_none_or(|only| only.contains(Layer::EDGE)) { flex::files(job, options) } else { Vec::new() };
+    let list = job::job_file(job, &listed, &extra);
+    files.extend(extra.into_iter().map(|e| e.file));
     files.push(list);
     files
 }

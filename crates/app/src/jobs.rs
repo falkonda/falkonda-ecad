@@ -109,6 +109,11 @@ const PLACE: &[Entry] = &[
         "Shape and size of the board",
         "Round, square or any other, also from a drawing of the case",
     ),
+    run(
+        Command::Flex,
+        "Flexible parts and bends",
+        "Rigid boards joined by film that bends, or a board that is film all over",
+    ),
     run(Command::Keep, "Keep the selected part here", "All others go around it"),
     run(
         Command::Repeat,

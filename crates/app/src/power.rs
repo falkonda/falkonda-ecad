@@ -303,6 +303,7 @@ impl App {
             (self.checks.open, Command::Check),
             (self.wanted.open, Command::Wanted),
             (self.ruled.open, Command::Rules),
+            (self.bends.open, Command::Flex),
             (self.differs.open, Command::Differs),
             (self.power.open, Command::Simulate),
             (self.live.open, Command::Live),
@@ -320,6 +321,9 @@ impl App {
         self.wanted.open &= keep == Command::Wanted;
         self.aide.open &= keep == Command::Aide;
         self.ruled.open &= keep == Command::Rules;
+        if self.bends.open && keep != Command::Flex {
+            self.bends_or_not();
+        }
         self.switch_on.open &= keep == Command::FirstOn;
         if self.differs.open && keep != Command::Differs {
             self.differs = Default::default();

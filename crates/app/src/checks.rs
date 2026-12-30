@@ -18,6 +18,7 @@ use ecad_arrange::wish::misplaced;
 use ecad_board::Board;
 use ecad_drc::Kind as OnBoard;
 use ecad_erc::{Kind as OnPage, Settings, Severity};
+use ecad_flex::Kind as OnBend;
 use ecad_finding::Involved;
 use ecad_geom::{Pt, Rect};
 use ecad_guide::{Level, Tip};
@@ -40,6 +41,8 @@ pub enum Kind {
     Board(OnBoard),
     /// What a person decided about parts, which KiCad does not know.
     Wish(Unmet),
+    /// What would break when the board is bent.
+    Bend(OnBend),
 }
 
 /// What is not as a person wants it.
@@ -66,6 +69,7 @@ impl Kind {
             Kind::Wish(Unmet::Rows) => "Module does not fit into its pin rows",
             Kind::Wish(Unmet::Guess) => "Size of a module is a guess",
             Kind::Wish(Unmet::Under) => "Part is hidden under a module",
+            Kind::Bend(k) => k.title(),
         }
     }
 
@@ -85,6 +89,7 @@ impl Kind {
             Kind::Join(k) => (0, Slip::ALL.iter().position(|a| *a == k)),
             Kind::Board(k) => (0, OnBoard::ALL.iter().position(|a| *a == k)),
             Kind::Wish(k) => (2, Some(k as usize)),
+            Kind::Bend(k) => (1, Some(k as usize)),
         }
     }
 }
@@ -211,6 +216,8 @@ pub enum Decision {
     Anew,
     /// Takes the repair that is shown.
     Repair,
+    /// Puts right what is wrong with a bend.
+    Unbend(usize),
     /// Another command settles it.
     Run(Command),
 }
@@ -282,6 +289,9 @@ fn name_of(f: &Finding) -> String {
     let pin = f.message.strip_prefix("No pad found for pin ").and_then(|m| m.strip_suffix(" in schematic"));
     if has_no_edge(f) {
         return "No edge is drawn yet".to_owned();
+    }
+    if let Kind::Bend(_) = f.kind {
+        return f.message.clone();
     }
     if let Some(words) = off_words(f) {
         return words;
@@ -378,6 +388,7 @@ impl Looked {
         });
         let (fine, mut found): (Vec<_>, Vec<_>) = found.partition(|f| f.excluded.is_some());
         found.extend(unmet(board));
+        found.extend(on_bends(board));
         let trouble =
             checked.rule_error.map(|e| format!("The file with the rules is not used: {e}"));
         let more = checked.left_out;
@@ -441,6 +452,18 @@ fn unmet(board: &Board) -> impl Iterator<Item = Finding> {
     })
 }
 
+/// What would break when the board is bent. What the rule check finds, too, is left to it.
+fn on_bends(board: &Board) -> impl Iterator<Item = Finding> {
+    ecad_flex::check(board).into_iter().filter(|f| !f.is_forbidden).map(|f| {
+        let mut finding = Finding::new(Kind::Bend(f.kind), f.severity, f.text, f.at);
+        let item = |node| Involved { node, uuid: String::new(), sheet: None, at: f.at, name: String::new() };
+        finding.items = f.nodes.into_iter().map(item).collect();
+        // Here it is what puts it right, as a button says it.
+        finding.rule = f.repair.map(|r| r.title().to_owned());
+        finding
+    })
+}
+
 /// What to do about a finding, for kinds that come up often.
 fn remedy_of(f: &Finding) -> Option<&'static str> {
     if f.kind == Kind::Board(OnBoard::Clearance) && is_within_part(f) {
@@ -473,7 +496,8 @@ fn remedy(kind: Kind) -> Option<&'static str> {
         Kind::Page(k) => k,
         Kind::Join(k) => return Some(k.remedy()),
         Kind::Board(k) => return remedy_on_board(k),
-        Kind::Wish(Unmet::Place | Unmet::Rows | Unmet::Guess | Unmet::Under) => return None,
+        // These say themselves what helps.
+        Kind::Bend(_) | Kind::Wish(Unmet::Place | Unmet::Rows | Unmet::Guess | Unmet::Under) => return None,
         Kind::Wish(Unmet::Height) => {
             return Some(
                 "Take a lower part, put it on the other side, or allow more height at the board's edge (O).",
@@ -878,6 +902,12 @@ impl App {
     fn settle_wish(&mut self, what: Decision) {
         match what {
             Decision::Anew => self.new_layout(),
+            Decision::Unbend(i) => {
+                let found = self.checks.list().found.as_ref().and_then(|f| f.get(i));
+                if let Some(says) = found.map(|f| f.message.clone()) {
+                    self.put_bend_right(&says);
+                }
+            }
             Decision::Put(i) | Decision::Keep(i) | Decision::Right(i) | Decision::Apart(i) | Decision::Alone(i) => {
                 self.show_finding(i);
                 if self.picked().is_empty() {
@@ -1230,6 +1260,10 @@ impl App {
                             ("New layout", Decision::Anew),
                             ("Keep it here", Decision::Keep(i)),
                         ],
+                        Kind::Bend(_) => match f.rule.as_deref().and_then(ecad_flex::Repair::named) {
+                            Some(title) => &[(title, Decision::Unbend(i)), ("Bends", Decision::Run(Command::Flex))],
+                            None => &[("Bends", Decision::Run(Command::Flex))],
+                        },
                         _ => match settles(kind) {
                             Some(way) => &[way, ("This is fine", Decision::Leave(i))],
                             None => &[
@@ -1330,7 +1364,7 @@ impl App {
             self.checks.open = false;
         }
         use Decision::*;
-        if let Some(d @ (Put(_) | Keep(_) | Heights | Right(_) | Apart(_) | Alone(_) | Anew)) = decision {
+        if let Some(d @ (Put(_) | Keep(_) | Heights | Right(_) | Apart(_) | Alone(_) | Anew | Unbend(_))) = decision {
             self.settle_wish(d);
         } else if decision == Some(Decision::Repair) {
             self.repair();

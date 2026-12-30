@@ -61,6 +61,7 @@ use crate::theme::{self, Over};
 use crate::ui::{Area, Ui};
 use crate::update::Review;
 use crate::variants::Variants;
+use crate::bends::Bends;
 use crate::ruled::Ruled;
 use crate::switch_on::SwitchOn;
 use crate::wanted::Wanted;
@@ -251,6 +252,7 @@ commands! {
     Fanout "Lead all pads of a chip out" "X",
     Rows "Rows of vias, as a wall or all over an area" "",
     Outline "Draw the board's outline" "O",
+    Flex "Flexible parts, bends and stiffeners" "",
     Zone "Fill an area with copper" "P",
     Line "Draw a line" "D",
     Arc "Draw an arc" "Shift D",
@@ -351,7 +353,7 @@ impl Command {
         matches!(self, Lock | Keep | Repeat | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Rows | Route | NextLoose | Loose | Make | Fill)
-            || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Signals)
+            || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Flex | Signals)
     }
 
     pub(crate) fn is_for_schematic(self) -> bool {
@@ -616,6 +618,7 @@ pub struct App {
     pub(crate) signals: Signals,
     pub(crate) wanted: Wanted,
     pub(crate) ruled: Ruled,
+    pub(crate) bends: Bends,
     pub(crate) differs: crate::differs::Differs,
     pub(crate) jobs: Jobs,
     pub live: Live,
@@ -792,6 +795,7 @@ impl App {
             signals: Signals::default(),
             wanted: Wanted::default(),
             ruled: Ruled::default(),
+            bends: Bends::default(),
             differs: Default::default(),
             jobs: Jobs::default(),
             live: Live::default(),
@@ -1404,6 +1408,7 @@ impl App {
             Command::Signals => self.signals_or_not(),
             Command::Wanted => self.wanted_or_not(),
             Command::Rules => self.ruled_or_not(),
+            Command::Flex => self.bends_or_not(),
             Command::Fill => self.fill_copper(),
             Command::Route => self.route_all(),
             Command::Arrange => self.place_from_anywhere(),
@@ -1862,6 +1867,7 @@ impl App {
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
             || self.ruled.is_typing()
+            || self.bends.is_typing()
             || self.signals.is_typing()
             || self.packs.as_ref().is_some_and(|p| p.is_typing())
             || self.buying.as_ref().is_some_and(|b| b.is_typing())
@@ -2003,6 +2009,7 @@ impl App {
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
             || self.ruled.is_typing()
+            || self.bends.is_typing()
             || self.signals.is_typing();
         let is_for_words = clipboard || !matches!(key, Key::Letter(l) if l != 'a');
         if types && self.palette.is_none() && (!mods.command || is_for_words) {
@@ -2263,6 +2270,7 @@ impl App {
         self.loose_lines();
         self.measured_way();
         self.old_ways();
+        self.bend_marks();
         self.mark_warmest();
         self.mark_volts();
         self.mark_tips();

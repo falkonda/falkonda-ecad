@@ -355,6 +355,7 @@ fn about(command: Command) -> Option<&'static str> {
         Lengths => "pairs",
         Zone | Fill => "ground-plane",
         Outline => "edge",
+        Flex => "flexible",
         Arrange | Keep | Repeat => "placement",
         Check => "checks",
         Simulate => "heat",

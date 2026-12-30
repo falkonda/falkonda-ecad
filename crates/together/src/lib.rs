@@ -10,7 +10,6 @@ mod cable;
 mod clash;
 mod plug;
 mod stand;
-mod vector;
 
 pub use body::{Body, Known, bodies, open};
 pub use cable::cables;

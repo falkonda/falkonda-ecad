@@ -44,6 +44,18 @@ fn stackup(doc: &Doc) -> Option<NodeId> {
     doc.find(doc.find(doc.root(), "setup")?, "stackup")
 }
 
+/// What the list says about something, such as the `color` of a layer, or about the whole board. `None` also for words
+/// that would have to be written with care.
+pub fn stack_word(doc: &Doc, layer: Option<Layer>, name: &str) -> Option<String> {
+    let mut at = stackup(doc)?;
+    if let Some(l) = layer {
+        let is_it = |n: &NodeId| doc.arg(*n, 0).is_some_and(|a| doc.text(a) == l.name());
+        at = doc.find_all(at, "layer").find(is_it)?;
+    }
+    let word = doc.text(doc.arg(doc.find(at, name)?, 0)?).into_owned();
+    (!word.contains(['"', '\\'])).then_some(word)
+}
+
 /// Whether somebody chose what a board is made of. A list that was only made to hold a colour does
 /// not name any material.
 pub fn has_chosen_stack(doc: &Doc) -> bool {

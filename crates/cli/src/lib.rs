@@ -30,6 +30,7 @@ mod feed;
 mod files;
 mod fill;
 mod first;
+mod flex;
 mod fix;
 mod import;
 mod info;
@@ -122,6 +123,7 @@ ecad: tools for KiCad boards and schematics
   ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
       --no-parts  --vias        the bare board; also the holes of vias
       --all-parts               also parts that are not fitted
+      --flat  --fold 50         a board with bends flat, or half folded, instead of folded as its bends say
   ecad netlist SCHEMATIC        what connects to what, under KiCad's net names
   ecad simulate SCHEMATIC       simulate what the schematic or its workbook asks for
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
@@ -559,6 +561,20 @@ ecad: tools for KiCad boards and schematics
       --no tracks,vias,copper   what is forbidden there: these three if left out; also pads, parts
       --layer F.Cu,B.Cu         only on these layers, all copper layers if left out
       --name NAME  -o FILE  --try
+  ecad flex BOARD               what of the board bends and how, what would break or can't be made, and what is in
+                                the way when it is folded. Or:
+      whole                     the whole board becomes flexible; --thickness 0.11|0.12|0.2
+      area X,Y X,Y [X,Y...]     a flexible area in a rigid board: two corners across, or all of them
+           [--layers In1.Cu,In2.Cu]   the copper layers that go on through it, the two in the middle if left out
+      bend X,Y [X,Y]            a bend there, straight across the flexible part or along the line of two points
+           --angle 90  --up|--down  --radius MM  --moves   the radius that is good if left out; --moves if it bends
+                                again and again, and not only once when it is put together
+      stiffener J1              a plate under a part, or X,Y X,Y [X,Y...] with --side front|back
+           --of fr4|polyimide|steel|aluminium  --thickness MM
+      change 'Bend 1' ...       with the options above
+      remove 'Bend 1' ...       take out areas, bends and stiffeners
+      fix [NUMBER...]           put right what the list says can be put right
+      -o FILE  --json
   ecad vias BOARD beside NET... rows of vias on both sides of tracks, or: edge  inside the edge of the board;
                                 along X,Y X,Y...  on a line; in X,Y X,Y...  all over an area
       --net GND                 which net they are on, ground if left out
@@ -708,6 +724,7 @@ pub fn run() -> ExitCode {
         ["track", board, words @ ..] => track::run(board, words),
         ["measure", board, words @ ..] => measure::run(board, words),
         ["keep-out", board, words @ ..] => keep_out::run(board, words),
+        ["flex", board, words @ ..] => flex::run(board, words),
         ["along", board, words @ ..] => along::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),
         ["move", board, words @ ..] => shift::run(board, words),

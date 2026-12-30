@@ -30,6 +30,7 @@ ecad-fab = { path = "crates/fab" }
 ecad-paper = { path = "crates/paper" }
 ecad-poly = { path = "crates/poly" }
 ecad-fill = { path = "crates/fill" }
+ecad-flex = { path = "crates/flex" }
 ecad-finish = { path = "crates/finish" }
 ecad-shape = { path = "crates/shape" }
 ecad-shops = { path = "crates/shops" }

@@ -228,7 +228,7 @@ impl App {
     }
 
     /// The chip at a place on the screen.
-    fn chip_at(&self, p: Point) -> Option<u32> {
+    pub(crate) fn chip_at(&self, p: Point) -> Option<u32> {
         let doc = self.doc.as_ref()?;
         self.pick(p).into_iter().find_map(|t| match t {
             Target::Part(p) => Some(p),

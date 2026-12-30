@@ -4,15 +4,22 @@ use ecad_step::Options;
 use std::path::Path;
 use std::process::ExitCode;
 
-/// `ecad step BOARD OUT.step [--no-parts] [--vias] [--all-parts]`
+/// `ecad step BOARD OUT.step [--no-parts] [--vias] [--all-parts] [--flat] [--fold PERCENT]`
 pub fn run(file: &str, out: &str, words: &[&str]) -> crate::Outcome {
     let (variant, words) = crate::variants::taken(words)?;
     let mut o = Options::default();
-    for word in words {
+    let mut words = words.into_iter();
+    while let Some(word) = words.next() {
         match word {
             "--no-parts" => o.parts = false,
             "--vias" => o.vias = true,
             "--all-parts" => o.left_out = true,
+            "--flat" => o.fold = 0.0,
+            "--fold" => {
+                let far = words.next().and_then(|w| w.trim_end_matches('%').parse::<f64>().ok());
+                let far = far.filter(|f| (0.0..=100.0).contains(f));
+                o.fold = far.ok_or("--fold needs how far, from 0 for flat to 100 for folded")? / 100.0;
+            }
             _ => return Err(format!("unknown option {word}").into()),
         }
     }

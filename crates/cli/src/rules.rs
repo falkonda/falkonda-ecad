@@ -1,5 +1,5 @@
 use ecad_board::Board;
-use ecad_finish::{ALL_NETS, FACTORIES, Limit, Size, Sizes, Verdict, keep, too_large};
+use ecad_finish::{ALL_NETS, FACTORIES, Limit, Size, Sizes, Sort, Verdict, keep, too_large};
 use ecad_roles::Roles;
 use std::path::Path;
 use std::process::ExitCode;
@@ -8,7 +8,7 @@ use std::process::ExitCode;
 /// the project beside it, where KiCad has them, too.
 pub fn run(path: &str, words: &[&str]) -> crate::Outcome {
     let mut board = Board::open(Path::new(path))?;
-    let layers = board.layers.iter().filter(|l| l.layer.is_copper()).count();
+    let sort = Sort::of(&board);
     let mut sizes = Sizes::of(&board)?;
     let before = sizes.clone();
     let mut words = words.iter();
@@ -23,7 +23,7 @@ pub fn run(path: &str, words: &[&str]) -> crate::Outcome {
         }
         let (name, value) =
             word.split_once('=').ok_or(format!("expected something like track=0.2, not {word}"))?;
-        if let Some(note) = change(&mut sizes, name, value, layers)? {
+        if let Some(note) = change(&mut sizes, name, value, sort)? {
             eprintln!("{note}");
         }
     }
@@ -33,7 +33,7 @@ pub fn run(path: &str, words: &[&str]) -> crate::Outcome {
         keep(&mut board, &file)?;
         eprintln!("wrote {}", file.with_extension("kicad_pro").display());
     }
-    tell(&board, &sizes, layers);
+    tell(&board, &sizes, sort);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -50,15 +50,15 @@ fn change(
     sizes: &mut Sizes,
     name: &str,
     value: &str,
-    layers: usize,
+    sort: Sort,
 ) -> Result<Option<String>, String> {
     if name == "factory" {
         let all = || FACTORIES.map(|f| f.name).join(", ");
         let found = FACTORIES.iter().find(|f| f.name.eq_ignore_ascii_case(value));
         let f =
             found.ok_or_else(|| format!("known are the limits of {}, not of {value}", all()))?;
-        f.apply(sizes, layers)
-            .ok_or(format!("the page of {} says nothing about {layers} layers", f.name))?;
+        f.apply(sizes, sort)
+            .ok_or(format!("the page of {} says nothing about such a board", f.name))?;
         return Ok(None);
     }
     if let Some(of) = Limit::ALL.into_iter().find(|l| l.word() == name) {
@@ -86,8 +86,8 @@ fn change(
     }
 }
 
-fn tell(board: &Board, sizes: &Sizes, layers: usize) {
-    let shows = |is_laser: bool| layers > 2 || !is_laser;
+fn tell(board: &Board, sizes: &Sizes, sort: Sort) {
+    let shows = |is_laser: bool| sort.layers > 2 || !is_laser;
     println!("All nets, in mm:");
     for s in Size::ALL.into_iter().filter(|s| shows(s.is_laser())) {
         println!("  {:<16} {:<7} {}", s.word(), sizes.get(ALL_NETS, s), s.name());
@@ -111,12 +111,12 @@ fn tell(board: &Board, sizes: &Sizes, layers: usize) {
     }
     println!("\nWho can make it:");
     for f in FACTORIES {
-        let verdict = match f.judge(sizes, layers) {
+        let verdict = match f.judge(sizes, sort) {
             Verdict::Fine => "yes".to_owned(),
             Verdict::Limits(w) => format!("yes. {w}"),
             Verdict::Dearer(w) => format!("costs more. {w}"),
             Verdict::No(w) => format!("no. {w}"),
-            Verdict::Unknown => format!("its page says nothing about {layers} layers"),
+            Verdict::Unknown => "its page says nothing about such a board".to_owned(),
         };
         println!("  {:<10} {verdict} ({}, read {})", f.name, f.page, f.read);
     }

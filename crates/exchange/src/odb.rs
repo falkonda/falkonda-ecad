@@ -820,6 +820,12 @@ pub fn odb_files(job: &Job) -> Files {
     files
 }
 
+/// Whether a sheet can be bent.
+fn form(material: &str) -> &'static str {
+    let sheet = ecad_flex::Sheet { layer: None, material: material.to_owned(), thickness: 0 };
+    if sheet.is_film() { "FLEX" } else { "RIGID" }
+}
+
 /// The table of layers from the front to the back, and the attributes of those that have some.
 fn rows(d: &Design, layers: &[String], runs: &[String], taken: &mut HashSet<String>) -> (Vec<Row>, Files) {
     use Layer as L;
@@ -854,7 +860,7 @@ fn rows(d: &Design, layers: &[String], runs: &[String], taken: &mut HashSet<Stri
                     let sheet = &level.sheets[*sheet];
                     let name = legal(name, taken);
                     let kind = if level.kind.eq_ignore_ascii_case("prepreg") { "PREPREG" } else { "CORE" };
-                    let more = format!("DIELECTRIC_TYPE={kind}\nDIELECTRIC_NAME={}\nFORM=RIGID\n", quoted(&sheet.material));
+                    let more = format!("DIELECTRIC_TYPE={kind}\nDIELECTRIC_NAME={}\nFORM={}\n", quoted(&sheet.material), form(&sheet.material));
                     out.push(Row { more, ..row(&name, "DIELECTRIC") });
                     inner.push((name, material(sheet)));
                 }
