@@ -119,7 +119,7 @@ impl Link {
 
 /// Takes a text out of what is left of an object.
 fn take_text(rest: &mut Rest, key: &str) -> Option<String> {
-    match rest.shift_remove(key)? {
+    match rest.remove(key)? {
         Value::String(s) => Some(s),
         other => {
             // Not what we know: it stays.
@@ -130,7 +130,7 @@ fn take_text(rest: &mut Rest, key: &str) -> Option<String> {
 }
 
 fn take_objects(rest: &mut Rest, key: &str) -> Vec<Rest> {
-    match rest.shift_remove(key) {
+    match rest.remove(key) {
         Some(Value::Array(all)) => all.into_iter().filter_map(|v| if let Value::Object(o) = v { Some(o) } else { None }).collect(),
         _ => Vec::new(),
     }
@@ -144,7 +144,7 @@ impl Product {
     pub fn parse(text: &str) -> Result<Product, String> {
         let value: Value = serde_json::from_str(text).map_err(|e| format!("it can't be read: {e}"))?;
         let Value::Object(mut rest) = value else { return Err("it is not a product of several boards".to_owned()) };
-        match rest.shift_remove(MARK).and_then(|v| v.as_u64()) {
+        match rest.remove(MARK).and_then(|v| v.as_u64()) {
             None => return Err("it is not a product of several boards".to_owned()),
             Some(v) if v > VERSION => return Err("it was made by a newer version of this program".to_owned()),
             Some(_) => {}
@@ -164,7 +164,7 @@ impl Product {
                 End::parse(&text).ok_or(format!("{text} in it is not a plug, such as Main.J3"))
             };
             let ends = [end("from")?, end("to")?];
-            let by = match l.shift_remove("cable") {
+            let by = match l.remove("cable") {
                 Some(Value::Object(c)) => {
                     let number = |key: &str| c.get(key).and_then(Value::as_f64).filter(|v| *v > 0.0 && v.is_finite());
                     By::Cable(Cable { length_mm: number("length_mm").unwrap_or(USUAL_LENGTH), wire_mm2: number("wire_mm2") })
@@ -175,10 +175,10 @@ impl Product {
                 let text = |i: usize| v.get(i).and_then(Value::as_str).map(str::to_owned);
                 Some([text(0)?, text(1)?])
             };
-            let pins = l.shift_remove("pins").and_then(|p| p.as_array().map(|a| a.iter().filter_map(pair).collect()));
+            let pins = l.remove("pins").and_then(|p| p.as_array().map(|a| a.iter().filter_map(pair).collect()));
             out.links.push(Link { ends, by, pins, rest: l });
         }
-        if let Some(Value::Array(all)) = rest.shift_remove("accepted") {
+        if let Some(Value::Array(all)) = rest.remove("accepted") {
             out.accepted = all.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
         }
         out.rest = rest;
