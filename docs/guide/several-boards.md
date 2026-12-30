@@ -26,8 +26,8 @@ back. Your boards are never changed from here.
 | Plugs | pins that don't lie alike, two headers that would swap their rows, a header that also goes in the wrong way round |
 | Cables | wires or contacts that are too thin for what flows |
 
-Each finding says what to do. Where the cable can put it right, **Cross the wires** does it. **Show in …** opens the board
-at that place, and **This is fine** puts away what you want to be so.
+Each finding says what to do. Where the cable can put it right, **Cross the wires** does it. **Show in** and the name of
+a board opens that board at the place, and **This is fine** puts away what you want to be so.
 
 Falkonda goes by the names of the nets and the kinds of the pins. What nobody has named it can't judge: name the nets at
 your plugs, and it finds more. How much a contact carries is a usual value for its kind. Look in the data sheet of the
