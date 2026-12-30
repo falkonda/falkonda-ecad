@@ -40,6 +40,7 @@ Falkonda's own.
 | `F10` | power and heat |
 | `Shift F10` | first switch-on of the real board |
 | `F11` | switch the board on |
+| `Shift F11` | what the circuit does, in plots |
 | `F12` | network analyzer |
 | `Ctrl M` | files for the factory |
 | `Ctrl P` | print, or make a PDF |

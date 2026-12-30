@@ -37,6 +37,25 @@ Lights
 
 It also lists all that you can press, plug in or set, such as `set U3.Temperature=30`.
 
+## A circuit, before there is a board
+
+![A filter, its circuit above and how it damps below](../pictures/circuit-plots.webp)
+
+**The circuit, in plots** (`Shift F11`, on the schematic) shows its voltages at rest, over time, at each frequency, or while
+one value changes. The voltages stand on the wires, too, and follow each change that you make.
+
+- A supply called `+5V` has 5 V. Does the power come through a plug? Click a wire and choose **Feed it with a voltage**.
+- Click a wire and choose **Put a signal in** to try out a filter or an amplifier.
+- **Values** tries several values of a part at once, **Tolerances** shows how far real parts move the result, and which one matters.
+- Diodes, LEDs, transistors, operational amplifiers, comparators and simple regulators without a model get a usual one. The
+  list at the left says which, and what is not simulated.
+
+```text
+$ ecad simulate amplifier.kicad_sch --signal /in=10m,1k
+$ ecad simulate filter.kicad_sch --run ".ac dec 20 10 100k" --step C1=10n,22n,47n
+$ ecad simulate supply.kicad_sch --supply /VIN=12
+```
+
 ## Power and heat
 
 ![The board in the colours of its warmth](../pictures/power-and-heat.webp)

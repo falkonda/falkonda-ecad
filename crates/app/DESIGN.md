@@ -74,6 +74,10 @@ A second case of the same thing, such as "with these parts", is a trace in the g
 measured is a row of dots in `TEXT`. A band that counts is lit from top to bottom. A Smith chart (`smith.rs`) is
 round, has the same colours, and shares its pointer with the plot beside it.
 
+Several signals of a circuit share one plot if they have the same unit (`chart.rs`). Then each has a colour of `TRACES`, which
+are for nothing else, and its name beside it. With one signal alone it is `TEXT`. Other cases of the same signal are
+fainter lines of its colour, and tolerances a band.
+
 ## A running board
 The board is dimmed, and what it does is lit. Lights glow in the colour of the part, which is the only
 new colour. What can be pressed, switched, turned or pulled out has a round or oval sign of its own
