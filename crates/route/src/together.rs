@@ -5,9 +5,10 @@
 //! it does not matter which one comes first. Routers for chips call this negotiation.
 
 use crate::chain::Chain;
+use crate::guide::Guide;
 use crate::item::Kinds;
 use crate::line::Line;
-use crate::maze::{Fineness, Links, Maze, Port};
+use crate::maze::{Fineness, Maze, Port};
 use crate::world::{Filter, NodeId, Search, World};
 use ecad_geom::{Nm, Pt};
 use std::time::Instant;
@@ -23,6 +24,8 @@ pub struct Together<'a> {
     pub pitch: Nm,
     /// When to give up.
     pub until: Instant,
+    /// What a person has drawn, to go along it.
+    pub guide: Option<&'a Guide>,
 }
 
 /// A way of one line: which of its starts and ends it connects.
@@ -45,10 +48,11 @@ impl Together<'_> {
         /// How many steps a side of the grid may have.
         const MOST: Nm = 400;
         let width = self.lines[0].width;
-        let all: Vec<Pt> = ports.iter().flatten().flatten().map(|p| p.at).collect();
+        let drawn = self.guide.map_or(&[][..], |g| g.points()).iter().copied();
+        let all: Vec<Pt> = ports.iter().flatten().flatten().map(|p| p.at).chain(drawn).collect();
         let fineness = Fineness {
             finest: self.pitch / Together::FINE,
-            most: MOST,
+            most: if self.guide.is_some() { 2 * MOST } else { MOST },
             margin: 6 * self.pitch,
             run: width / 2,
         };
@@ -56,9 +60,14 @@ impl Together<'_> {
         let maze =
             |line| Maze::new(self.world, self.node, search, line, all.iter().copied(), fineness);
         let mut mazes: Vec<Maze> = self.lines.iter().map(maze).collect();
-        let links: Option<Vec<Links>> =
-            mazes.iter().zip(ports).map(|(m, [from, into])| m.prepare(from, into)).collect();
-        let links = links?;
+        let wide = self.pitch * self.lines.len() as Nm;
+        let drawn = match self.guide {
+            Some(g) => g.for_width(wide).extra(mazes[0].squares()).to_vec(),
+            None => vec![Vec::new()],
+        };
+        let (links, guide) = drawn.into_iter().find_map(|drawn| {
+            Some((Maze::prepare(&mazes, ports, &drawn)?, drawn))
+        })?;
         let size = mazes[0].size();
         let step = i64::from(mazes[0].step());
         let reach = self.pitch - 20;
@@ -92,6 +101,7 @@ impl Together<'_> {
                             _ => t.saturating_mul(price).saturating_add(h).min(MOST_EXTRA),
                         };
                     }
+                    extra.iter_mut().zip(&guide).for_each(|(e, &g)| *e = e.saturating_add(g));
                     mazes[i].set_extra(&extra);
                     let to = ports[i][1].first()?.at;
                     let path = mazes[i].find_between(&links[i], to)?;

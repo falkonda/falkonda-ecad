@@ -106,7 +106,7 @@ fn via(word: &str) -> Result<(Nm, Nm), String> {
 }
 
 /// All pads of a part, or those with a number.
-fn pads_of(board: &Board, word: &str) -> Result<Vec<Place>, String> {
+pub fn pads_of(board: &Board, word: &str) -> Result<Vec<Place>, String> {
     let find = |name: &str| board.footprints.iter().position(|f| f.reference().eq_ignore_ascii_case(name));
     let (part, number) = match (find(word), word.rsplit_once('.')) {
         (Some(f), _) => (f, None),

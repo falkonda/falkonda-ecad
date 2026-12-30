@@ -23,6 +23,8 @@ const FINE: Nm = 4;
 /// for it once, not with each move. If there is no way on the first grid, a finer and larger one
 /// may show it.
 const GRIDS: [(Nm, Nm); 2] = [(600, 0), (1800, 10_000_000)];
+/// Along a drawn line there is one, as each search takes longer and there are other ways to go on.
+const DRAWN_GRIDS: [(Nm, Nm); 1] = [(1200, 2_000_000)];
 
 impl Router<'_> {
     /// Leads the track to a place and keeps it there, as [`Router::fix`] does. If it is to end with
@@ -53,9 +55,11 @@ impl Placer {
     pub fn find_way(&mut self, world: &mut World, to: Pt, target: Option<ItemId>) -> bool {
         self.rest(world);
         let (rest, since) = (self.clone(), world.next_node());
-        self.go_to(world, to, target);
-        if self.ends().1 == to {
-            return true;
+        if self.settings.guide.is_none() {
+            self.go_to(world, to, target);
+            if self.ends().1 == to {
+                return true;
+            }
         }
         let port = |at| [Port { at, dir: Dir::NONE, cost: 0 }];
         let (from, into) = (port(rest.ends().0), port(to));
@@ -80,9 +84,13 @@ impl Placer {
         }
     }
 
+    fn grids(&self) -> &'static [(Nm, Nm)] {
+        if self.settings.guide.is_some() { &DRAWN_GRIDS } else { &GRIDS }
+    }
+
     /// So many times [`Placer::way_between`] may find a way.
     pub fn attempts(&self) -> usize {
-        GRIDS.len() * self.goes_around().len()
+        self.grids().len() * self.goes_around().len()
     }
 
     /// Lays a track with the corners of this one, and fixes it up to the last one. False if it
@@ -121,17 +129,26 @@ impl Placer {
         attempt: usize,
     ) -> Option<(usize, usize, Chain)> {
         let all = self.goes_around();
-        let (kinds, (most, margin)) = (all[attempt % all.len()], GRIDS[attempt / all.len()]);
+        let (kinds, (most, margin)) = (all[attempt % all.len()], self.grids()[attempt / all.len()]);
         let node = self.current();
         let line = Line { via: None, ..self.trace() };
         let search = Search { limit: None, ..Search::any(kinds) };
-        let places = from.iter().chain(into).map(|p| p.at);
+        let guide = self.settings.guide.as_deref();
+        let drawn = guide.map_or(&[][..], |g| g.points()).iter().copied();
+        let places = from.iter().chain(into).map(|p| p.at).chain(drawn);
         let margin = margin.max(8 * line.width);
         let fineness = Fineness { finest: line.width / FINE, most, margin, run: line.width / 2 };
-        let maze = Maze::new(world, node, search, &line, places, fineness);
+        let mut maze = Maze::new(world, node, search, &line, places, fineness);
+        if let Some(guide) = guide {
+            maze.follow(guide);
+        }
         let path = maze.find(from, into, to)?;
         let end = path.end?;
         let mut way = line.along(path.chain);
+        if guide.is_some() {
+            // Shorter is not what was asked for.
+            return Some((path.start, end, way.chain));
+        }
         let effort = Effort { merge: true, ..Effort::default() };
         let counts = |_: ItemId, t: &Thing| t.kind().any_of(kinds);
         let mut optimizer = Optimizer::new(world, node, effort);

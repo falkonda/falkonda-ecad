@@ -13,7 +13,7 @@ const MANY: usize = 20_000;
 /// Whether a file can be a program, by its name.
 pub fn is_program(path: &Path) -> bool {
     let end = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
-    matches!(end.as_deref(), Some("hex" | "ihex" | "elf" | "bin" | "py"))
+    matches!(end.as_deref(), Some("hex" | "ihex" | "elf" | "bin" | "uf2" | "py"))
 }
 
 /// Whether a file goes into the flash beside a program, by its name.

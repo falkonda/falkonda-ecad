@@ -265,6 +265,20 @@ pub fn fixed_volts(name: &str) -> Option<f64> {
     ecad_roles::supply::volts_of_name(&name)
 }
 
+/// What a field transistor of Infineon resists that has it in its name, in ohms: `IPT017N10NM5` has 1.7 mΩ
+/// for 100 V. In `IPB120N04S4-02`, a family for cars, the first number is a current.
+pub fn field_ohms(names: &str) -> Option<f64> {
+    names.split(|c: char| !c.is_ascii_alphanumeric()).find_map(|word| {
+        let rest = ["BSC", "BSZ", "IPT", "IPB", "IPP", "IPA", "IPI", "IPD", "IPF"].iter().find_map(|s| word.strip_prefix(s))?;
+        let (tenths, after) = rest.split_at_checked(3)?;
+        let after = after.strip_prefix(['N', 'P'])?;
+        let is_volts = after.len() >= 2 && after.bytes().take(2).all(|b| b.is_ascii_digit());
+        let is_car = after.as_bytes().get(2) == Some(&b'S') && after.as_bytes().get(3).is_some_and(u8::is_ascii_digit);
+        let ohms = tenths.parse::<u32>().ok()? as f64 * 1e-4;
+        (is_volts && !is_car && ohms > 0.0).then_some(ohms)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,6 +360,17 @@ mod tests {
             "TPS62902RPJR",
         ] {
             assert_eq!(fixed_volts(name), None, "{name}");
+        }
+    }
+
+    /// The numbers in the names are those of the data sheets, at 10 V.
+    #[test]
+    fn reads_what_transistors_resist() {
+        for (name, ohms) in [("IPT017N10NM5LF2", 1.7e-3), ("BSC010N04LS", 1.0e-3), ("BSC160N10NS3", 16e-3), ("BSZ180P03NS3", 18e-3)] {
+            assert!((field_ohms(name).unwrap() / ohms - 1.0).abs() < 1e-9, "{name}");
+        }
+        for name in ["IPB120N04S4-02", "IPD50N04S4-10", "IRF540N", "BSC", "BSS138"] {
+            assert_eq!(field_ohms(name), None, "{name}");
         }
     }
 }

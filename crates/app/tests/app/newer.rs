@@ -3,7 +3,7 @@
 use crate::person::Person;
 use ecad_app::app::{Command, Request};
 use ecad_app::document::Document;
-use ecad_app::input::Key;
+use ecad_app::input::{Event, Key};
 use ecad_app::question::{Next, Question};
 use ecad_app::update::BLANK;
 use ecad_board::Board;
@@ -31,7 +31,8 @@ fn with_new_version(name: &str) -> (Person, PathBuf) {
     )
     .unwrap();
     let about = r#"{"version":"9.9.9","notes":"* A faster router by @x in https://github.com/a/b/pull/1",
-        "bytes":47000000,"name":"ecad-linux.tar.xz","address":"","sha256":""}"#;
+        "bytes":47000000,"name":"ecad-linux.tar.xz","sha256":"",
+        "address":"https://api.github.com/repos/falkonda/falkonda-ecad/releases/assets/1"}"#;
     std::fs::write(home.join("next/about.json"), about).unwrap();
     let place = Place {
         home: home.clone(),
@@ -44,6 +45,14 @@ fn with_new_version(name: &str) -> (Person, PathBuf) {
     p.app.renewal = Some(Renewal::new(FALKONDA, place, false, Arc::new(|| {})));
     p.wait(0.05);
     (p, home)
+}
+
+fn draws_a_line(p: &mut Person) {
+    p.app.doc.as_mut().unwrap().change("Test", |e| {
+        let text = "(gr_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\"))";
+        e.add(text).map(|_| None)
+    })
+    .unwrap();
 }
 
 #[test]
@@ -177,15 +186,29 @@ fn the_sign_moves_nothing_but_the_search() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+/// The next step beside it comes, goes and gets other words when the checks have looked at a change.
+#[test]
+fn the_sign_stays_under_the_pointer_when_the_next_step_changes() {
+    let (mut p, home) = with_new_version("stays");
+    let at = p.app.place_of_button("ready").unwrap();
+    let bar = p.app.place_of_button("Show the whole board").unwrap();
+    p.does(Event::Pointer(at));
+    draws_a_line(&mut p);
+    // Until the checks are through, which work beside the window.
+    for _ in 0..100 {
+        p.wait(0.01);
+        assert_eq!(p.app.place_of_button("ready"), Some(at));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(p.app.place_of_button("Show the whole board"), Some(bar));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
 #[test]
 #[cfg(unix)]
 fn the_sign_restarts_only_when_nothing_is_lost() {
     let (mut p, home) = with_new_version("sign unsaved");
-    p.app.doc.as_mut().unwrap().change("Test", |e| {
-        let text = "(gr_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\"))";
-        e.add(text).map(|_| None)
-    })
-    .unwrap();
+    draws_a_line(&mut p);
     p.clicks_button("ready");
     p.clicks_button("Restart and update");
     p.wait(0.05);
@@ -201,4 +224,43 @@ fn the_sign_restarts_only_when_nothing_is_lost() {
     p.wait(0.05);
     assert!(p.app.requests.iter().any(|r| matches!(r, Request::Restart { back: false, .. })));
     std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A check in the background brings the button for the next step into the bar, whenever it is done.
+#[test]
+fn the_sign_stays_while_other_things_come_into_the_bar() {
+    for width in [1200, 1280, 1440, 1600, 1920] {
+        let (mut p, home) = with_new_version(&format!("stays {width}"));
+        p.does(ecad_app::input::Event::Resize([width, 900]));
+        draws_a_line(&mut p);
+        let next = [
+            "Place a part", "Place the parts", "Place all parts", "Route all", "Check the board",
+            "Show the mistakes", "Show what to fix", "Make the files", "Update the board",
+        ];
+        p.app.guide.shown = false;
+        let start = std::time::Instant::now();
+        while next.iter().all(|n| p.app.place_of_button(n).is_none()) {
+            assert!(start.elapsed().as_secs() < 60, "no next button at {width}");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            p.wait(0.01);
+        }
+        let mut seen = Vec::new();
+        for shown in [true, false] {
+            // An open way has the button for the next step itself, so there is none in the bar.
+            p.app.guide.shown = shown;
+            p.wait(0.1);
+            p.clicks_button("ready");
+            p.wait(0.1);
+            let panel = p.app.place_of_button("Restart and update");
+            assert!(panel.is_some());
+            p.app.guide.shown = !shown;
+            p.wait(0.1);
+            assert_eq!(p.app.place_of_button("Restart and update"), panel, "{width} wide");
+            seen.push(panel);
+            p.presses(Key::Escape);
+            p.wait(0.1);
+        }
+        assert_eq!(seen[0], seen[1], "{width} wide");
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }

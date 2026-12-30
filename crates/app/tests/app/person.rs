@@ -30,6 +30,8 @@ impl Person {
             self.now += 0.01;
             self.app.update([], self.now);
         }
+        // It would only be a line of text otherwise.
+        assert_eq!(self.app.faults, 0, "work in the background ended with a fault");
         self.waits_until_it_is_down();
     }
 

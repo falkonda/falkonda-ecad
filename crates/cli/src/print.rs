@@ -102,5 +102,5 @@ fn layers<'a>(
         layer.ok_or(format!("there is no layer {name}"))
     };
     let set: Vec<Layer> = names.split(',').map(|n| find(n.trim())).collect::<Result<_, _>>()?;
-    Ok(vec![pages::layers(scene, &set, o.back, o.style)])
+    Ok(vec![pages::layers(board, scene, &set, o.back, o.style)])
 }

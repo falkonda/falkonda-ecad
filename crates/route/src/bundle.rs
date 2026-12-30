@@ -945,7 +945,7 @@ impl Bundle {
                 let left = self.until.map(|until| until.saturating_duration_since(Instant::now()));
                 let time =
                     left.map_or(self.settings.shove_time, |t| t.min(self.settings.shove_time));
-                let settings = Settings { shove_time: time, ..self.settings };
+                let settings = Settings { shove_time: time, ..self.settings.clone() };
                 if self.shove.run(world, &settings) != Outcome::Done
                     || (0..lines.len()).any(|i| self.shove.is_head_changed(i))
                 {

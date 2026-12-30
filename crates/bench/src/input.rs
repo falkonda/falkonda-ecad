@@ -400,11 +400,15 @@ impl Builder<'_> {
     pub fn inputs(&mut self, rails: &mut Rails, inputs: &mut Vec<Input>, is_last: bool) {
         let v = self.view;
         let mut fed: BTreeSet<u32> = BTreeSet::new();
+        let is_source =
+            |end: End| self.elements.iter().any(|e| matches!(e.does, Does::Source { .. }) && e.ends[0] == end);
         // Whatever a regulator makes has power, once it is found out how.
         for e in &self.elements {
             let out = match e.does {
                 Does::Linear { .. } | Does::Switching { .. } | Does::Switch { .. } => e.ends[1],
                 Does::Source { .. } => e.ends[0],
+                // Behind the USB socket of a ready board.
+                Does::Diode(_) if matches!(e.ends[0], End::Inside(..)) && is_source(e.ends[0]) => e.ends[1],
                 _ => continue,
             };
             fed.extend(out.net(&v).map(|n| rails.of(n)));

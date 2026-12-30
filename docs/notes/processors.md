@@ -5,7 +5,7 @@ Goal: the running board (F11, `ecad live`) runs the real, compiled program of it
 ## State
 - Crate `ecad-mcu`: `Avr`, an ATmega328P, 168, 88 or 48. All instructions with their cycles, pins with weak resistors, timers 0 to 2 with their waves, serial port, SPI and I²C as the one that gives the clock, converter, EEPROM, watchdog, sleep, interrupts of pins. `load.rs` reads Intel HEX, ELF and plain bytes. Nothing in it knows of circuits.
 - `Arm` in the same crate: an STM32F103, F101 or F102 up to 128 KB. Cortex-M3 with all instructions, interrupts by priority and faults (`arm/`), and around it (`arm/stm32/`) the clocks with quartz and PLL, ports with their remapping, timers 1 to 4 (waves, capture, encoders), serial ports, SPI, I²C as the one that gives the clock, converters, DMA, edges at pins, watchdog, checksum.
-- `Esp`: an ESP32-C6, see [esp32](esp32.md).
+- `Esp`: an ESP32-C6, see [esp32](esp32.md). `Pico`: an RP2040, see [rp2040](rp2040.md).
 - `chip.rs`: `Chip::of(name)` finds either, with its pins, `Facts` (resistances, thresholds) and `start(&firmware, quartz)`, which gives a `Core`. All times of a `Core` are in seconds, as an STM32 changes its clock while it runs. A new family is added there, and the board needs nothing new.
 - `crates/bench/src/live/brain.rs` joins it to the circuit. `Live::processors()`, `.load(part, &firmware)`, `.said(part)`, `.say(part, bytes)`.
 - Command: `ecad live BOARD [--program [U1=]FILE] say "text\n" ...`. Examples `avr` and `arm` of `ecad-mcu` run a program without a board.
@@ -36,10 +36,16 @@ Goal: the running board (F11, `ecad live`) runs the real, compiled program of it
 - `crates/app/tests/app/live.rs`: found in the folder, dropped, built anew, typed to.
 - Speed: alone about 14 times as fast as a real one that never sleeps, some more if it does. A board with six dimmed lights at 1 kHz runs twice as fast as real time without probes.
 
+## Ready modules
+`crates/bench/src/ready.rs`: Pi Pico, XIAO RP2040, Arduino Nano, Uno and Pro Mini, Blue Pill. A table says by which names they are known, the chip and its quartz, how power goes from the USB socket to the pins, their lamps, and which pad leads to which pin of the chip, by name or else by number.
+- The parts inside hang on nodes of their own (`End::Inside`). Regulators, diodes and lamps are real elements, so the +5V of a Nano has the 0.3 V less that its Schottky diode takes.
+- Without another supply, the module's own USB cable feeds the board. If something else feeds it, the cable is left out.
+- The surge at plugging in is not told for them: what is inside is only roughly known, and their makers took care of it.
+- `tests/live.rs`: a Nano by USB and by 9 V, and a Blue Pill with the names printed on it, run a program and light their lamps.
+
 ## Known gaps
 - Of the ATmega: comparator, SPI and I²C where another one gives the clock, asynchronous timer 2, programs that write to their own flash, fuses (from the file or otherwise), the bits that switch parts of it off, less current while it sleeps. The clock divider works.
 - Of the STM32F1: USB (so `Serial` over USB says nothing), CAN, the clock with a battery, the window watchdog, dead time and brake of timer 1, timers that drive each other, SPI and I²C where another one gives the clock, both converters together, a program that writes to its own flash, deep sleep (is taken as light sleep), bigger chips than 128 KB.
-- Boards that carry a ready module (Arduino Nano, Pro Mini) don't run it yet.
 
 ## Next
-More chips around them, see [devices](devices.md). Then other families: STM32F4 and G0 (the core is there, F4 needs floating point), RP2040 (two cores, its own small machines at the pins), nRF52, ATtiny, ATmega2560 and 32U4. Ready modules (Arduino Nano, Blue Pill).
+More chips around them, see [devices](devices.md). Then other families: STM32F4 and G0 (the core is there, F4 needs floating point), nRF52, ATtiny, ATmega2560 and 32U4. More ready modules: those with an ESP32-C6, Mega, Pico W.

@@ -44,6 +44,7 @@ impl Tool {
             Track
                 | Lengths
                 | Fanout
+                | Stroke
                 | Line
                 | Arc
                 | Rectangle
@@ -330,6 +331,9 @@ impl App {
     pub(crate) fn keep_sketch_layer(&mut self, take: bool) {
         if self.laying().is_some() {
             return self.keep_track_layer(take);
+        }
+        if self.drawn().is_some() {
+            return self.keep_stroke_layer();
         }
         let Some(d) = &mut self.drawing else { return };
         let (Some(s), Some(doc)) = (&mut d.sketch, &mut self.doc) else { return };

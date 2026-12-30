@@ -375,8 +375,8 @@ impl App {
     /// Has the symbol pictured in the background.
     fn picture_new_part(&mut self) {
         let new = &mut self.new_part;
-        if let Some(Ok(sample)) = new.coming.as_ref().map(Receiver::try_recv) {
-            (new.coming, new.sample, new.fresh) = (None, sample, true);
+        if let Some(sample) = new.coming.as_ref().and_then(crate::parts::answered) {
+            (new.coming, new.sample, new.fresh) = (None, sample.flatten(), true);
         }
         if new.coming.is_some() || new.pictured == new.result.symbol {
             return;

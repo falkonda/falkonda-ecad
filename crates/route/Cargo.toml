@@ -17,6 +17,7 @@ ecad-scene.workspace = true
 ecad-sexpr.workspace = true
 ecad-shape.workspace = true
 earcut = "0.4"
+rayon.workspace = true
 
 [dev-dependencies]
 ecad-drc.workspace = true

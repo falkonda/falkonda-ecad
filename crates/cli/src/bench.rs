@@ -24,7 +24,7 @@ struct Options<'a> {
 }
 
 /// Takes `+3V3=1.2` or `U1=80m` apart.
-fn pair(text: &str) -> Result<(&str, f64), String> {
+pub fn pair(text: &str) -> Result<(&str, f64), String> {
     let wrong = || format!("`{text}` should look like NAME=NUMBER");
     let (name, value) = text.rsplit_once('=').ok_or_else(wrong)?;
     let value = value.trim_end_matches(['V', 'A', 'v', 'a']);
@@ -190,7 +190,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
         };
         let at = |s: &State| amps(-s.amps[i.element][0]);
         vec![
-            net(i.net).to_owned(),
+            if i.net == NetId::NONE { "USB".to_owned() } else { net(i.net).to_owned() },
             format!("{} V{guess}", three(i.volts)),
             at(normal),
             format!("at most {}", at(most)),
@@ -235,7 +235,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
                 ]
             });
             table(&rows.collect::<Vec<_>>());
-            for p in story.plugged.iter().filter(|p| options.all || p.peak > 0.01) {
+            for p in story.plugged.iter().filter(|p| !net(bench.inputs[p.input].net).is_empty() && (options.all || p.peak > 0.01)) {
                 println!("  {} takes up to {} at first", net(bench.inputs[p.input].net), amps(p.peak));
             }
             if let Some(file) = options.table {
@@ -340,7 +340,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
             part(h.part),
             watts(h.normal),
             format!("at most {}", watts(h.most)),
-            format!("up to about {:.0} °C", h.celsius),
+            ecad_bench::degrees(h.celsius),
         ]
     }).collect();
     table(&rows);
@@ -348,7 +348,7 @@ pub fn run(file: &str, options: &[&str]) -> crate::Outcome {
     if let Some(((at, celsius), layer)) = warmest.into_iter().flatten().max_by(|a, b| a.0.1.total_cmp(&b.0.1)) {
         let mm = |v: i32| three(f64::from(v) * 1e-6);
         println!(
-            "  The board itself gets up to {celsius:.0} °C, at {}, {} on {}, from {} in all.",
+            "  The board itself gets {} warm, at {}, {} on {}, from {} in all.", ecad_bench::degrees(celsius),
             mm(at.x), mm(at.y), layer.name(), watts(warmth.watts)
         );
     }

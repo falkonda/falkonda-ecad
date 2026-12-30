@@ -179,7 +179,7 @@ fn frame_value_at(board: &Board, text: &str, page: PageNames, depth: u32, titles
     let project = |name: &str| board.project.variable(name).map(Cow::into_owned);
     expand(text, depth, &|name, depth| {
         let known = match name {
-            "KICAD_VERSION" => project(name).unwrap_or(concat!("ecad ", env!("CARGO_PKG_VERSION")).to_owned()),
+            "KICAD_VERSION" => project(name).unwrap_or(concat!("Falkonda ", env!("CARGO_PKG_VERSION")).to_owned()),
             "#" => page.number.to_string(),
             "##" => page.count.to_string(),
             "SHEETNAME" | "LAYER" => page.layer.to_owned(),

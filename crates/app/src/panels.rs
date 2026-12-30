@@ -85,6 +85,8 @@ impl App {
             || self.buying.is_some()
             || self.desk.is_some()
             || self.making.is_some()
+            || self.many.is_some()
+            || self.pins.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
             || self.bringing.is_some()
@@ -128,6 +130,7 @@ impl App {
             let rooms = self.rooms(window);
             self.show_checks(rooms.checks);
             self.show_power(rooms.checks);
+            self.show_switch_on(rooms.checks);
             self.show_live(rooms.checks);
             self.show_analyzer(rooms.checks);
             self.show_signals(rooms.checks);
@@ -165,6 +168,8 @@ impl App {
         self.show_buying(window);
         self.show_desk(window);
         self.show_making(window);
+        self.show_many(window);
+        self.show_pins(window);
         self.show_printing(window);
         self.show_arrival(window);
         self.show_bringing(window);
@@ -261,10 +266,13 @@ impl App {
         }
 
         if has_jobs {
-            // Left of the tools, which stay under the pointer when it comes, goes or has other words.
-            self.next_button(&mut row, 320.0 - place.w);
-            // Beside the search, which gives the room for it. The jobs may stand closer for it, but keep their names.
-            self.ready_sign(&mut row, |app, left| app.jobs_keep_names(left - 40.0));
+            // Beside the tools, so that both keep their place when the next step comes, goes or has other words.
+            // The search gives the room for it. The jobs may stand closer for it, but keep their names.
+            let next = self.next_room();
+            let whole = row.w;
+            self.ready_sign(&mut row, |app, left| app.jobs_keep_names(left - next - 40.0));
+            let sign = whole - row.w;
+            self.next_button(&mut row, 320.0 - place.w - sign);
             // The jobs first: what is left is for the search.
             if !self.inside {
                 let wide = (row.w - self.jobs_width(row.w - 40.0) - 20.0).clamp(30.0, 230.0);
@@ -455,7 +463,8 @@ impl App {
         let matches = self.matching().is_some();
         let shapes = self.shaping().is_some();
         let fans = self.fanout().is_some();
-        let lays = matches || fans || shapes || self.laying().is_some() && !self.is_dragging_copper();
+        let draws = self.drawn().is_some();
+        let lays = matches || fans || draws || shapes || self.laying().is_some() && !self.is_dragging_copper();
         let auto = !doc.is_schematic()
             && !lays
             && self.shows_auto()
@@ -484,6 +493,8 @@ impl App {
                 self.lengths_panel(rest);
             } else if fans {
                 self.fanout_panel(rest);
+            } else if draws {
+                self.stroke_panel(rest);
             } else if lays {
                 self.track_panel(rest);
             } else if layouts {

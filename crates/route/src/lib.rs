@@ -17,6 +17,7 @@ mod edit;
 mod escape;
 mod fan;
 mod gates;
+mod guide;
 mod hash;
 mod hull;
 mod index;
@@ -47,6 +48,7 @@ mod rules;
 mod seg;
 mod settings;
 mod shove;
+mod sketch;
 mod slide;
 #[cfg(test)]
 mod tests;
@@ -64,11 +66,13 @@ pub use carry::Pose;
 pub use changes::{Added, Changes, Copper};
 pub use dir::CornerMode;
 pub use escape::{Escape, Escaped, Fate, Idea, Trouble, What, Why, ideas};
+pub use guide::Guide;
 pub use pick::{Grid, Pointer, Spot};
 pub use places::Place;
 pub use rejoin::{Rejoined, rejoin, torn};
 pub use router::{JoinEnd, Refusal, Router, Starts, Wish};
 pub use settings::{Mode, Settings, Sizes, Tidying};
+pub use sketch::{End, Meaning, NoTie, Sketch, Sketched, Stroke, Tie};
 pub use tune::{
     Corners, Near, Pattern, Purpose, Reason, SavedShape, Shaped, Side, Task, Tuner, Tuning,
 };

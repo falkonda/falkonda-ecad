@@ -1,6 +1,7 @@
 //! Writes the files that a board house needs. Shows first what they will hold, and what does not
 //! look finished yet.
 
+use crate::parts::{FAULT, answered};
 use crate::app::{App, Command, Request};
 use crate::facts::Unit;
 use crate::input::Key;
@@ -269,8 +270,9 @@ impl App {
             }
             _ => {}
         }
-        if let Some(Ok(done)) = making.writing.as_ref().map(Receiver::try_recv) {
+        if let Some(done) = making.writing.as_ref().and_then(answered) {
             making.writing = None;
+            let done = done.unwrap_or_else(|| Err(FAULT.to_owned()));
             if let Err(e) = done {
                 return self.tell(format!("The files could not be written: {e}"), true);
             }
@@ -437,6 +439,9 @@ impl App {
 
         rest.cut_top(20.0);
         let mut row = rest.cut_top(34.0);
+        if self.ui.side_button("many", row.cut_left(190.0), "Several on one sheet…") {
+            return self.run(Command::Many);
+        }
         if making.written {
             close |= self.ui.main_button("Done", row.cut_right(90.0)) || go;
             row.cut_right(8.0);

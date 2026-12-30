@@ -29,6 +29,9 @@ room on the other layers and make a board dearer.
 - `V` goes to `next_for_tracks`, which leaves planes out; choosing a layer goes to that one.
 - As a command: `ecad track BOARD U1.3 "120,80" via In2.Cu ... --short-vias`.
 
+## Checked
+The drill files of a board with a via from layer 1 to 2 are the same as those of KiCad 11.0.0-rc1, line by line (2026-12-28).
+
 ## Next
 - `LAYS_SHORT_VIAS` in `wishes.rs` turns the questions in the window on, once the router lays them. Then add them to the guide.
 - The autorouter uses them (its thread). The result beside the same board with normal vias, one click apart.

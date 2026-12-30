@@ -1,5 +1,6 @@
 //! Finds a model for every part except regulators: from its value, or one that stands in for it.
 
+use crate::drive::{Gated, SHUNT};
 use crate::element::{Curve, Does, Element, End};
 use crate::known::{self, ChipKind};
 use crate::relay;
@@ -230,6 +231,9 @@ pub(crate) fn is_pushed(v: &View, part: u32) -> bool {
     has(&about, &PUSHED) || nets.len() == 2 && nets.iter().any(|n| is_read(n[0]))
 }
 
+/// What a pin of a shunt with four pins resists that only feels the voltage, in ohms.
+pub(crate) const PIN: f64 = 1e-4;
+
 /// Builds the elements of the parts.
 pub(crate) struct Builder<'a> {
     pub view: View<'a>,
@@ -237,8 +241,14 @@ pub(crate) struct Builder<'a> {
     pub parts: Vec<Stand>,
     /// Regulators that are turned off, and what they would make.
     pub off: Vec<(u32, NetId)>,
+    /// Supplies that chips switch by transistors outside of them.
+    pub gated: Vec<Gated>,
+    /// The chips that do so, also those that are off.
+    pub leads: Vec<u32>,
     /// What sets the regulators.
     pub sets: Vec<Set>,
+    /// While it is worked out what a broken resistor does: then any voltage counts.
+    pub is_loose: bool,
     /// Heat that is told, in watts normally and at most.
     pub heat: Vec<(u32, f64, f64)>,
 }
@@ -347,7 +357,8 @@ impl Builder<'_> {
         let Some(ohms) = ohms(value).or(turns.then_some(1e4)) else {
             return self.say(part, Grade::Out, "its value can't be read");
         };
-        let ohms = ohms.max(0.01);
+        // Exactly none can't be solved.
+        let ohms = if ohms > 0.0 { ohms.max(PIN) } else { 0.01 };
         let common: Vec<PadRef> =
             pads.iter().copied().filter(|&r| is_called(&v.pin(r), &["COM", "COMMON"])).collect();
         match (pads, &common[..]) {
@@ -360,6 +371,14 @@ impl Builder<'_> {
                 self.join(part, a, wiper, ohms / 2.0);
                 self.join(part, wiper, b, ohms / 2.0);
                 self.say(part, Grade::Guess, "taken as turned to the middle");
+            }
+            // The current comes in at 1 and goes out at 4, and 2 and 3 feel the voltage beside them.
+            (&[i, feels, feels_too, o], _) if ohms <= SHUNT => {
+                let (near, far) = if v.net(i) == v.net(o) { (o, [feels, feels_too]) } else { (feels, [feels_too, o]) };
+                self.join(part, i, far[1], ohms);
+                self.join(part, i, near, PIN);
+                self.join(part, far[1], far[0], PIN);
+                self.say(part, Grade::Value, "a shunt whose pins 2 and 3 only feel the voltage");
             }
             _ => {
                 self.through(part, pads, ohms);
@@ -569,7 +588,7 @@ impl Builder<'_> {
                     _ if has(about, &["SOIC-8", "SO-8", "SOP-8"]) => (1.8, 0.015),
                     _ => (1.2, 0.04),
                 };
-                let ohms = made.ohms.unwrap_or(ohms);
+                let ohms = made.ohms.or_else(|| known::field_ohms(&v.names(part))).unwrap_or(ohms);
                 let does = Does::Field { is_n: !is_p, starts, ohms };
                 self.add(part, does, [d, g, s].map(End::Pad));
                 says = if is_p {

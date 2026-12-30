@@ -2,7 +2,10 @@
 
 use crate::arm::{name_of, pin_of};
 use crate::esp::{Pad, numbered, pad_of};
-use crate::{Arm, Avr, Esp, EspKind, EspKept, Firmware, Frame, Message, Model, Pin, Place, Stm32, Stop, Tones};
+use crate::pico::{self, is_pico};
+use crate::{
+    Arm, Avr, Esp, EspKept, EspKind, Firmware, Frame, Message, Model, Pico, PicoKept, Pin, Place, Stm32, Stop, Tones,
+};
 use std::sync::Arc;
 
 /// A processor that can run its program here.
@@ -11,6 +14,7 @@ pub enum Chip {
     Avr(Model),
     Stm32(Stm32),
     Esp(EspKind),
+    Pico,
 }
 
 /// What a pad of a chip is.
@@ -103,6 +107,24 @@ const ESP32C6: Facts = Facts {
     grows: None,
 };
 
+/// From section 5.5.3 of the data sheet of the RP2040. The thresholds lie in the middle between those that are
+/// promised at 3.3 V, 200 mV apart. A pin is as strong as it is after a reset, read from figure 172. The sheet
+/// promises that it works from 1.62 V on. The sensor for the temperature gives 0.706 V at 27 °C.
+const RP2040: Facts = Facts {
+    sees: (0.455, 0.394),
+    least: (1.62, 1.55),
+    pin: 45.0,
+    pull: 65e3,
+    reset: 50e3,
+    band: 1.1,
+    warmth: 0.7094,
+    inner: 1.2e7,
+    usual: 1.2e7,
+    quartz: (1e6, 5e7),
+    held: 1e-3,
+    grows: None,
+};
+
 /// How an ELF file names each kind.
 const IS_AVR: u16 = 83;
 const IS_ARM: u16 = 40;
@@ -117,7 +139,7 @@ impl Chip {
     pub fn of(names: &str) -> Option<Chip> {
         let arm = || names.split_whitespace().find_map(Stm32::of).map(Chip::Stm32);
         let esp = || EspKind::of(names).map(Chip::Esp);
-        Model::of(names).map(Chip::Avr).or_else(arm).or_else(esp)
+        Model::of(names).map(Chip::Avr).or_else(arm).or_else(esp).or_else(|| is_pico(names).then_some(Chip::Pico))
     }
 
     pub fn name(&self) -> &'static str {
@@ -125,6 +147,15 @@ impl Chip {
             Chip::Avr(m) => m.name,
             Chip::Stm32(c) => c.name,
             Chip::Esp(c) => c.name,
+            Chip::Pico => "RP2040",
+        }
+    }
+
+    /// The pin that keeps it from its program while it is low at the start.
+    pub fn button(&self) -> &'static str {
+        match self {
+            Chip::Pico => "QSPI_SS",
+            _ => "GPIO9",
         }
     }
 
@@ -133,6 +164,7 @@ impl Chip {
             Chip::Avr(_) => &AVR,
             Chip::Stm32(_) => &STM32F1,
             Chip::Esp(_) => &ESP32C6,
+            Chip::Pico => &RP2040,
         }
     }
 
@@ -150,6 +182,7 @@ impl Chip {
             Chip::Stm32(_) if name.contains("VREF+") => Some(Leg::Reference),
             Chip::Stm32(_) => pin_of(name).map(Leg::Pin),
             Chip::Esp(_) => pad_of(name).map(Leg::from),
+            Chip::Pico => pico::pin_of(name),
         }
     }
 
@@ -164,6 +197,7 @@ impl Chip {
             },
             Chip::Stm32(_) => self.leg(name_of(number as usize, count)?),
             Chip::Esp(_) => numbered(number, count).map(Leg::from),
+            Chip::Pico => pico::numbered(number, count),
         }
     }
 
@@ -172,7 +206,7 @@ impl Chip {
         match self {
             Chip::Avr(_) => matches!(leg, Leg::Pin(6 | 7)),
             Chip::Stm32(_) => matches!(leg, Leg::Pin(48 | 49)),
-            Chip::Esp(_) => leg == Leg::Quartz,
+            Chip::Esp(_) | Chip::Pico => leg == Leg::Quartz,
         }
     }
 
@@ -185,6 +219,7 @@ impl Chip {
             (Chip::Stm32(_), Leg::Pin(k @ 16..=17)) => Some(k - 8),
             (Chip::Stm32(_), Leg::Pin(k @ 32..=37)) => Some(k - 22),
             (Chip::Esp(_), Leg::Pin(k @ 0..=6)) => Some(k),
+            (Chip::Pico, Leg::Pin(k @ 26..=29)) => Some(k - 26),
             _ => None,
         }
     }
@@ -203,6 +238,8 @@ impl Chip {
             }
             // The least time that the sheet asks for, before what is burnt in begins.
             Chip::Esp(_) => 50e-6,
+            // Its own circuits for that. What is burnt in takes its time by itself.
+            Chip::Pico => 100e-6,
         }
     }
 
@@ -215,6 +252,12 @@ impl Chip {
             Chip::Esp(kind) => {
                 let esp = Esp::start(firmware, *kind, quartz.unwrap_or(ESP32C6.usual))?;
                 return Ok(Core::Esp(Box::new(esp)));
+            }
+            Chip::Pico => {
+                if firmware.machine.is_some_and(|m| m != IS_ARM) {
+                    return Err(format!("This program is for another kind of processor than {name}."));
+                }
+                return Ok(Core::Pico(Box::new(Pico::start(firmware, quartz)?)));
             }
         };
         let other = || Err(format!("This program is for another kind of processor than {name}."));
@@ -246,7 +289,7 @@ impl Chip {
                 avr.keep(&firmware.image(KEPT, 1024));
                 Ok(Core::Avr(avr))
             }
-            Chip::Esp(_) => other(),
+            Chip::Esp(_) | Chip::Pico => other(),
             Chip::Stm32(c) => {
                 // Every program begins with the end of its memory and where it starts.
                 let word =
@@ -275,6 +318,7 @@ pub enum Core {
     Avr(Avr),
     Arm(Box<Arm>),
     Esp(Box<Esp>),
+    Pico(Box<Pico>),
 }
 
 /// How a processor was at a moment, to go back to it.
@@ -284,6 +328,7 @@ pub enum Kept {
     Arm(Box<Arm>),
     /// Its memory goes back by itself. The levels are those that its pins got since.
     Esp(Box<EspKept>, Vec<(usize, bool)>),
+    Pico(Box<PicoKept>, Vec<(usize, bool)>),
 }
 
 impl Kept {
@@ -292,7 +337,7 @@ impl Kept {
         match self {
             Kept::Avr(a) => a.set_level(pin, level),
             Kept::Arm(a) => a.set_level(pin, level),
-            Kept::Esp(_, levels) => levels.push((pin, level)),
+            Kept::Esp(_, levels) | Kept::Pico(_, levels) => levels.push((pin, level)),
         }
     }
 }
@@ -314,6 +359,7 @@ macro_rules! each {
             Core::Avr($it) => $does,
             Core::Arm($it) => $does,
             Core::Esp($it) => $does,
+            Core::Pico($it) => $does,
         }
     };
 }
@@ -325,6 +371,7 @@ impl Core {
             Core::Avr(a) => Kept::Avr(a.clone()),
             Core::Arm(a) => Kept::Arm(a.clone()),
             Core::Esp(a) => Kept::Esp(Box::new(a.keep()), Vec::new()),
+            Core::Pico(a) => Kept::Pico(Box::new(a.keep()), Vec::new()),
         }
     }
 
@@ -339,14 +386,22 @@ impl Core {
                     a.set_level(*pin, *level);
                 }
             }
+            (Core::Pico(a), Kept::Pico(k, levels)) => {
+                a.go_back(k);
+                for (pin, level) in levels {
+                    a.set_level(*pin, *level);
+                }
+            }
             _ => {}
         }
     }
 
     /// Nobody goes back to before this moment any more.
     pub fn forget(&mut self, before: &Kept) {
-        if let (Core::Esp(a), Kept::Esp(k, _)) = (self, before) {
-            a.forget(k);
+        match (self, before) {
+            (Core::Esp(a), Kept::Esp(k, _)) => a.forget(k),
+            (Core::Pico(a), Kept::Pico(k, _)) => a.forget(k),
+            _ => {}
         }
     }
 
@@ -356,6 +411,7 @@ impl Core {
             Core::Avr(a) => a.now() as f64 / a.hz(),
             Core::Arm(a) => a.now(),
             Core::Esp(a) => a.now(),
+            Core::Pico(a) => a.now(),
         }
     }
 
@@ -365,6 +421,7 @@ impl Core {
             Core::Avr(a) => a.changed() as f64 / a.hz(),
             Core::Arm(a) => a.changed(),
             Core::Esp(a) => a.changed(),
+            Core::Pico(a) => a.changed(),
         }
     }
 
@@ -374,6 +431,7 @@ impl Core {
             Core::Avr(a) => a.run((until * a.hz() + 1e-3).max(0.0) as u64),
             Core::Arm(a) => a.run(until),
             Core::Esp(a) => a.run(until),
+            Core::Pico(a) => a.run(until),
         }
     }
 
@@ -394,6 +452,7 @@ impl Core {
             Core::Arm(a) => a.reset(if is_power { 0x0C00_0000 } else { 0x0400_0000 }),
             // Its reset pin takes the power off as well.
             Core::Esp(a) => a.restart(),
+            Core::Pico(a) => a.restart(is_power),
         }
     }
 
@@ -402,6 +461,7 @@ impl Core {
             Core::Avr(a) => a.watch(pins as u32),
             Core::Arm(a) => a.watch(pins),
             Core::Esp(a) => a.watch(pins),
+            Core::Pico(a) => a.watch(pins),
         }
     }
 
@@ -479,8 +539,10 @@ impl Core {
 
     /// Which one of several on a board it is.
     pub fn be_one_of(&mut self, number: u32) {
-        if let Core::Esp(a) = self {
-            a.be_one_of(number);
+        match self {
+            Core::Esp(a) => a.be_one_of(number),
+            Core::Pico(a) => a.be_one_of(number),
+            _ => {}
         }
     }
 
@@ -507,12 +569,17 @@ impl Core {
             Core::Arm(a) => a.sleeps(),
             // That its system waits for the next tick again and again is no sleep.
             Core::Esp(e) => e.is_asleep(),
+            Core::Pico(a) => a.is_asleep(),
         }
     }
 
-    /// Its pin GPIO9 was low when it started, so that it waits for a new program.
+    /// The pin for that was low when it started, so that it waits for a new program.
     pub fn waits(&self) -> bool {
-        matches!(self, Core::Esp(a) if a.waits())
+        match self {
+            Core::Esp(a) => a.waits(),
+            Core::Pico(a) => a.waits(),
+            _ => false,
+        }
     }
 
     /// What the program has turned on that isn't simulated.
@@ -521,6 +588,7 @@ impl Core {
             Core::Avr(_) => Vec::new(),
             Core::Arm(a) => a.misses(),
             Core::Esp(a) => a.misses(),
+            Core::Pico(a) => a.misses(),
         }
     }
 
@@ -531,6 +599,7 @@ impl Core {
             Core::Arm(a) => a.trouble.map(|(at, fault)| format!("{fault} at {at:#x}")),
             // It tells its troubles itself, over its serial port.
             Core::Esp(_) => None,
+            Core::Pico(a) => a.trouble(),
         }
     }
 }
