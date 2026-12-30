@@ -81,13 +81,15 @@ impl Tidy<'_> {
                 }
             }
         }
-        power.feeds.windows(2).for_each(|w| groups.join(place[&w[0]], place[&w[1]]));
+        // A repair of one spot knows only the pads near it, so some that feed the net can be missing.
+        let feeds: Vec<usize> = power.feeds.iter().filter_map(|p| place.get(p).copied()).collect();
+        feeds.windows(2).for_each(|w| groups.join(w[0], w[1]));
         let strands: BTreeSet<usize> = joints.iter().flat_map(|j| j.ends.iter().map(|e| e.0)).collect();
         let ends = |i: usize| {
             let p = &self.strands[i].points;
             [at[&key(net, p[0])], at[&key(net, p[p.len() - 1])]]
         };
-        let (Some(amps), Some(from)) = (power.amps, power.feeds.first().map(|p| groups.of(place[p]))) else {
+        let (Some(amps), Some(from)) = (power.amps, feeds.first().map(|&p| groups.of(p))) else {
             return Loads { strands: strands.into_iter().map(|i| (i, power.amps)).collect(), vias: Vec::new() };
         };
         let mut next: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();

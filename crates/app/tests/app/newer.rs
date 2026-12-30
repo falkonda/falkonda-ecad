@@ -3,7 +3,7 @@
 use crate::person::Person;
 use ecad_app::app::{Command, Request};
 use ecad_app::document::Document;
-use ecad_app::input::Key;
+use ecad_app::input::{Event, Key};
 use ecad_app::question::{Next, Question};
 use ecad_app::update::BLANK;
 use ecad_board::Board;
@@ -31,7 +31,8 @@ fn with_new_version(name: &str) -> (Person, PathBuf) {
     )
     .unwrap();
     let about = r#"{"version":"9.9.9","notes":"* A faster router by @x in https://github.com/a/b/pull/1",
-        "bytes":47000000,"name":"ecad-linux.tar.xz","address":"","sha256":""}"#;
+        "bytes":47000000,"name":"ecad-linux.tar.xz","sha256":"",
+        "address":"https://api.github.com/repos/falkonda/falkonda-ecad/releases/assets/1"}"#;
     std::fs::write(home.join("next/about.json"), about).unwrap();
     let place = Place {
         home: home.clone(),
@@ -182,6 +183,24 @@ fn the_sign_moves_nothing_but_the_search() {
     assert_eq!(places(&q), before);
     p.wait(0.1);
     assert_eq!(p.app.place_of_button("ready"), None);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The next step beside it comes, goes and gets other words when the checks have looked at a change.
+#[test]
+fn the_sign_stays_under_the_pointer_when_the_next_step_changes() {
+    let (mut p, home) = with_new_version("stays");
+    let at = p.app.place_of_button("ready").unwrap();
+    let bar = p.app.place_of_button("Show the whole board").unwrap();
+    p.does(Event::Pointer(at));
+    draws_a_line(&mut p);
+    // Until the checks are through, which work beside the window.
+    for _ in 0..100 {
+        p.wait(0.01);
+        assert_eq!(p.app.place_of_button("ready"), Some(at));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(p.app.place_of_button("Show the whole board"), Some(bar));
     std::fs::remove_dir_all(home).unwrap();
 }
 

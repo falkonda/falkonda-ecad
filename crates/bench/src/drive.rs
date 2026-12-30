@@ -5,7 +5,7 @@ use crate::element::{Curve, Does, Element, End};
 use crate::Grade;
 use crate::input::NOBODY;
 use crate::known::{self, ChipKind};
-use crate::stand::{Builder, is_supply};
+use crate::stand::{Builder, PIN, is_supply};
 use crate::view::{Rails, View, is_called};
 use ecad_board::NetId;
 use ecad_roles::{Kind, NetKind, PadRef};
@@ -41,7 +41,138 @@ fn can_drive(v: &View, r: PadRef) -> bool {
     }
 }
 
+/// The voltage over their shunt at which chips that switch by a transistor outside hold the current, in
+/// volts: 50 mV for the TPS2490 and most of the LTC family, 55 mV for the LM5069.
+const HOLDS: f64 = 0.05;
+/// More than this is no shunt, in ohms.
+pub(crate) const SHUNT: f64 = 0.2;
+
+/// A supply that a chip switches by transistors outside of it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Gated {
+    /// The place of the transistor in the elements.
+    pub element: usize,
+    pub from: NetId,
+    pub to: NetId,
+    /// The most that it lets through, as far as a shunt tells it.
+    pub most: Option<f64>,
+}
+
 impl Builder<'_> {
+    /// Hot swap controllers, surge stoppers and the like: they feel the current in a shunt and hold the
+    /// gates of N-channel transistors above their sources. Known by how they are wired: from their input
+    /// through these transistors one gets to the pin that looks at the output.
+    pub fn lead_as_switches(&mut self) {
+        let v = self.view;
+        for part in 0..self.parts.len() as u32 {
+            if v.is_absent(part) || !matches!(v.part_kind(part), Kind::Chip | Kind::Regulator) {
+                continue;
+            }
+            let nets = |words: &[&str]| -> Vec<NetId> {
+                let own = v.pads(part).filter(|&r| is_called(&v.pin(r), words));
+                let own = own.map(|r| v.net(r)).filter(|&n| n != NetId::NONE);
+                own.filter(|&n| v.roles.kind(n) != NetKind::Ground).collect()
+            };
+            let gates = nets(&["GATE", "HGATE"]);
+            let ends = nets(&["OUT", "VOUT", "SOURCE", "SRC"]);
+            // Chips that switch a coil have a pin for it.
+            if gates.is_empty() || ends.is_empty() || !nets(&["SW", "LX", "PHASE", "COMP", "VC", "ITH", "BST", "BOOT"]).is_empty() {
+                continue;
+            }
+            let near: Vec<NetId> = gates.iter().flat_map(|&n| self.reached(n)).collect();
+            let mut seen = nets(&["VIN", "IN", "VCC", "VDD", "SENSE", "SENSE+", "SENSE-", "SNS", "UVLO/EN"]);
+            seen.retain(|n| !ends.contains(n));
+            let mut found: Vec<Gated> = Vec::new();
+            let mut shunt: Option<f64> = None;
+            loop {
+                let before = seen.len();
+                for (element, e) in self.elements.iter().enumerate() {
+                    let at = |k: usize| e.ends.get(k).and_then(|e| e.net(&v));
+                    let (a, b) = match e.does {
+                        Does::Resistor { ohms } if ohms <= SHUNT => (at(0), at(1)),
+                        Does::Field { is_n: true, .. } if at(1).is_some_and(|n| near.contains(&n)) => (at(0), at(2)),
+                        _ => continue,
+                    };
+                    let (Some(a), Some(b)) = (a, b) else { continue };
+                    if [a, b].iter().any(|&n| v.roles.kind(n) == NetKind::Ground) {
+                        continue;
+                    }
+                    let is_field = matches!(e.does, Does::Field { .. });
+                    if let Does::Resistor { ohms } = e.does
+                        && ohms > PIN
+                        && v.part_kind(e.part) == Kind::Resistor
+                        && [a, b].iter().any(|n| seen.contains(n))
+                    {
+                        shunt = Some(shunt.unwrap_or(0.0).max(ohms));
+                    }
+                    let (from, to) = match (seen.contains(&a), seen.contains(&b)) {
+                        (true, false) => (a, b),
+                        (false, true) => (b, a),
+                        _ => continue,
+                    };
+                    // What is behind the output is none of its business.
+                    if ends.contains(&from) {
+                        continue;
+                    }
+                    seen.push(to);
+                    if is_field {
+                        found.push(Gated { element, from, to, most: None });
+                    }
+                }
+                if seen.len() == before {
+                    break;
+                }
+            }
+            if found.is_empty() || !ends.iter().any(|n| seen.contains(n)) {
+                continue;
+            }
+            self.leads.push(part);
+            let mut supply = v.pads(part).filter(|&r| is_called(&v.pin(r), &["VIN", "IN", "VCC", "VDD"]));
+            let has_load = self.elements.iter().any(|e| e.part == part);
+            if let (Some(supply), false) = (supply.next(), has_load) {
+                let (normal, most) = v.known(part).map_or((2e-3, 5e-3), |k| k.amps);
+                self.add(part, Does::Load { normal, most, volts: 1.0 }, [End::Pad(supply), v.ground(part)]);
+            }
+            let low = v.pads(part).find(|&r| {
+                is_called(&v.pin(r), &["EN", "ON", "UVLO", "UV", "SHDN"]) && v.kind(r) == NetKind::Ground
+            });
+            if let Some(pin) = low {
+                self.say(part, Grade::Value, format!("off, as its pin {} is at ground", v.pin(pin)));
+                continue;
+            }
+            // Several beside each other share one shunt.
+            let most = shunt.map(|ohms| HOLDS / ohms);
+            let mut names = Vec::new();
+            for own in &found {
+                let e = &mut self.elements[own.element];
+                let Does::Field { ohms, .. } = e.does else { continue };
+                let from_drain = e.ends[0].net(&v) == Some(own.from);
+                let (a, b) = if from_drain { (e.ends[0], e.ends[2]) } else { (e.ends[2], e.ends[0]) };
+                *e = Element { part: e.part, does: Does::Switch { ohms }, ends: vec![a, b] };
+                let switch = e.part;
+                names.push(v.part(switch).reference.clone());
+                self.say(switch, Grade::Known, format!("held on by {}", v.name(part)));
+            }
+            let limit = match most {
+                Some(amps) => format!(", and lets about {} through, by its shunt", crate::amps(amps)),
+                None => String::new(),
+            };
+            self.say(part, Grade::Known, format!("holds {} on{limit}", names.join(" and ")));
+            self.gated.extend(found.into_iter().map(|own| Gated { most, ..own }));
+        }
+    }
+
+    /// Tells both sides of such a transistor the voltage of the other.
+    pub fn learn_gated(&self, rails: &mut Rails) {
+        for own in &self.gated {
+            match (rails.volts(own.from), rails.volts(own.to)) {
+                (Some(volts), None) => rails.learn(own.to, volts),
+                (None, Some(volts)) => rails.learn(own.from, volts),
+                _ => {}
+            }
+        }
+    }
+
     /// The signals that are joined to one by resistors, itself first.
     fn reached(&self, net: NetId) -> Vec<NetId> {
         let v = &self.view;

@@ -172,44 +172,16 @@ fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
 }
 
 impl App {
-    /// The room that [`App::next_button`] takes, with the gaps at its sides.
+    /// The room that [`App::next_button`] takes, with the gaps at its sides, also while there is none.
     pub(crate) fn next_room(&mut self) -> f32 {
-        let style = text(theme::BODY, theme::TEXT).semibold();
-        self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style)) + 28.0 + 14.0
+        self.next_wide("") + 14.0
     }
 
     /// What comes next at the right of the jobs, one click away while the line above the foot is closed.
     /// Only if `others` stays for what is beside it.
     pub(crate) fn next_button(&mut self, rest: &mut Area, others: f32) {
-        if self.guide.shown || self.is_making_whole() || self.looks_only() {
-            return;
-        }
-        // What is at work, or asks for a choice, has its own buttons at the side.
-        if self.layouts.has_the_word() || self.auto.is_busy() {
-            return;
-        }
-        // What has no command of its own is shown in the line above the foot.
-        let (label, does) = match self.next_step() {
-            _ if self.offers_whole() => ("Place the parts", Ok(Command::Arrange)),
-            None => return,
-            Some(n) => match App::command_for(n.act) {
-                Some((label, command)) => (label, Ok(command)),
-                None if n.stage == Stage::Check => ("Show the mistakes", Ok(Command::Check)),
-                None => ("Show what to fix", Err(n.stage)),
-            },
-        };
-        // The same button stands in the panel that is open.
-        let is_there = match does {
-            Ok(Command::Check) => self.checks.open,
-            Ok(Command::Route) => self.shows_wanted() || self.shows_ruled(),
-            _ => false,
-        };
-        if is_there {
-            return;
-        }
-        let style = text(theme::BODY, theme::TEXT).semibold();
-        // As wide for all words as for the longest, so that what is beside it keeps its place.
-        let w = (self.next_room() - 14.0).max(self.ui.width(label, style) + 28.0);
+        let Some((label, does)) = self.next_words() else { return };
+        let w = self.next_wide(label);
         if rest.w < w + others {
             return;
         }
@@ -222,6 +194,40 @@ impl App {
                 Err(stage) => self.look_at_stage(stage),
             }
         }
+    }
+
+    /// As wide for all words as for the longest, so that what is beside it keeps its place.
+    fn next_wide(&mut self, label: &str) -> f32 {
+        let style = text(theme::BODY, theme::TEXT).semibold();
+        self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style)).max(self.ui.width(label, style)) + 28.0
+    }
+
+    /// What that button says and does.
+    fn next_words(&self) -> Option<(&'static str, Result<Command, Stage>)> {
+        if self.guide.shown || self.is_making_whole() || self.looks_only() {
+            return None;
+        }
+        // What is at work, or asks for a choice, has its own buttons at the side.
+        if self.layouts.has_the_word() || self.auto.is_busy() {
+            return None;
+        }
+        // What has no command of its own is shown in the line above the foot.
+        let (label, does) = match self.next_step() {
+            _ if self.offers_whole() => ("Place the parts", Ok(Command::Arrange)),
+            None => return None,
+            Some(n) => match App::command_for(n.act) {
+                Some((label, command)) => (label, Ok(command)),
+                None if n.stage == Stage::Check => ("Show the mistakes", Ok(Command::Check)),
+                None => ("Show what to fix", Err(n.stage)),
+            },
+        };
+        // The same button stands in the panel that is open.
+        let is_there = match does {
+            Ok(Command::Check) => self.checks.open,
+            Ok(Command::Route) => self.shows_wanted() || self.shows_ruled(),
+            _ => false,
+        };
+        (!is_there).then_some((label, does))
     }
 
     /// Runs what the way asks for, on the half of the project that it is for.

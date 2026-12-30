@@ -5,7 +5,7 @@ use super::{Arm, Fault, LR, SP};
 /// Lower than everything.
 pub(super) const NOTHING: i16 = 256;
 
-pub(super) mod number {
+pub(crate) mod number {
     pub const NMI: u8 = 2;
     pub const HARD: u8 = 3;
     pub const BUS: u8 = 5;
@@ -19,7 +19,7 @@ use number::*;
 
 /// Numbers are those of the table at the start of the program: 16 is the first from outside of the core.
 #[derive(Clone, Debug)]
-pub(super) struct Interrupts {
+pub(crate) struct Interrupts {
     pub pending: u128,
     pub active: u128,
     pub enabled: u128,
@@ -123,6 +123,10 @@ impl Interrupts {
             }
         }
         best
+    }
+
+    pub fn most_urgent(&self) -> Option<u8> {
+        self.first().map(|f| f.0)
     }
 
     pub fn see(&mut self) {

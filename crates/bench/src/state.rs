@@ -60,17 +60,32 @@ impl State {
     }
 }
 
+/// What is not as on the drawing.
+pub(crate) struct Other<'a> {
+    /// What elements do instead, by their place.
+    pub does: &'a dyn Fn(usize) -> Option<Does>,
+    /// A part with two pins that is the wrong way round.
+    pub turned: Option<u32>,
+    /// A net that is joined to ground.
+    pub grounded: Option<NetId>,
+}
+
+impl<'a> Other<'a> {
+    pub fn of(does: &'a dyn Fn(usize) -> Option<Does>) -> Other<'a> {
+        Other { does, turned: None, grounded: None }
+    }
+}
+
 impl Bench<'_> {
     /// The circuit as text that any SPICE simulator reads, and which terminals make up the current
     /// into each end of each element.
     ///
-    /// `change`: what elements do instead, by their place. `drops`: how the voltages at
-    /// pads differ from those of their nets.
+    /// `drops`: how the voltages at pads differ from those of their nets.
     fn circuit(
         &self,
         work: Work,
         is_charging: bool,
-        change: &dyn Fn(usize) -> Option<Does>,
+        other: &Other,
         drops: &HashMap<PadRef, f64>,
     ) -> (String, Vec<Vec<Terminals>>) {
         let view = self.view();
@@ -86,10 +101,16 @@ impl Bench<'_> {
         }
         let mut ends = Vec::new();
         for (i, e) in self.elements.iter().enumerate() {
-            let changed = change(i).map(|does| Element { does, ..e.clone() });
+            let mut changed = (other.does)(i).map(|does| Element { does, ..e.clone() });
+            if other.turned == Some(e.part) {
+                changed.get_or_insert_with(|| e.clone()).ends.swap(0, 1);
+            }
             let e = changed.as_ref().unwrap_or(e);
             let nodes: Vec<String> = e.ends.iter().map(|end| end.node(&view, drops)).collect();
             ends.push(e.write(i, work == Work::Most, is_charging, &nodes, &mut text));
+        }
+        if let Some(net) = other.grounded {
+            let _ = writeln!(text, "Rgrounded n{} 0 1e-5", net.0);
         }
         // Nets that only hang on capacitors and the like are held at zero.
         text.push_str(".options rshunt=1e10\n.op\n.end\n");
@@ -97,17 +118,17 @@ impl Bench<'_> {
     }
 
     pub fn to_spice(&self, work: Work) -> String {
-        self.circuit(work, false, &|_| None, &HashMap::new()).0
+        self.circuit(work, false, &Other::of(&|_| None), &HashMap::new()).0
     }
 
     /// Powers the board up and waits until nothing changes any more.
     pub fn run(&self, work: Work) -> Result<State, String> {
-        self.run_with(work, false, &|_| None, &HashMap::new())
+        self.run_with(work, false, &Other::of(&|_| None), &HashMap::new())
     }
 
     /// The same with elements that do something else.
     pub(crate) fn run_changed(&self, work: Work, change: &dyn Fn(usize) -> Option<Does>) -> Result<State, String> {
-        self.run_with(work, false, change, &HashMap::new())
+        self.run_with(work, false, &Other::of(change), &HashMap::new())
     }
 
     /// What elements do if inputs have these voltages, by the places of the inputs.
@@ -123,10 +144,10 @@ impl Bench<'_> {
         &self,
         work: Work,
         is_charging: bool,
-        change: &dyn Fn(usize) -> Option<Does>,
+        other: &Other,
         drops: &HashMap<PadRef, f64>,
     ) -> Result<State, String> {
-        let (text, ends) = self.circuit(work, is_charging, change, drops);
+        let (text, ends) = self.circuit(work, is_charging, other, drops);
         let netlist = Netlist::parse(&text, Dialect::LTSPICE_PSPICE).map_err(|e| e.to_string())?;
         let simulation = Simulation::new(&netlist).map_err(|e| e.to_string())?;
         let circuit = simulation.circuit();

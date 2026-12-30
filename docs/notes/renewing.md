@@ -6,8 +6,8 @@
   draft. A newer one is fetched, compared with GitHub's size and SHA-256, and unpacked into `next/` beside the program. The bar shows *New version 0.4.0*, and nothing else changes until a person clicks *Restart and update*. `versions by hand` in the preferences switches all of it off.
 - **How far it is:** `Step::Coming` with a share of 1 means that all of it is here and is being checked and unpacked. That has words
   of its own and a line that moves, as a full line means finished.
-- **The sign in the bar** (`ready.rs`): stands right beside the tools at the end of the bar, so that nothing that comes by itself (the button for the next step, once a check is done) can push it and its open panel away from a click. The search alone gives room for it, and comes only while nobody points at the bar, types or has a
-  list open. A click opens a small panel with a few points of what is new (`ecad_renew::points`: those under a heading that begins with "New" or "What", so the
+- **The sign in the bar** (`ready.rs`): stands beside the tools, takes its room from the search, and comes only while nobody points at the bar, types or has a
+  list open. It keeps its place and size while somebody points at the bar, whatever the next step beside it does. A click opens a small panel with a few points of what is new (`ecad_renew::points`: those under a heading that begins with "New" or "What", so the
   notes of a release need one). It never opens by itself. *Later* leaves only the icon until the next start. While something is at work that a restart
   would end (`App::at_work`), the panel says so. It is not called an update on the sign, as that word means the board from the schematic here. The CAD app has the same
   (`view/bar.rs`, `sheets.rs` there), and shows it for a board in a tab.
@@ -28,6 +28,10 @@
 - **Trying it without a release:** `cargo run -p ecad-renew --example pretend -- 9.9.9 FILE` plays GitHub and prints an address; start
   the installed program with `ECAD_RENEW_FROM=<address>`. Give it a home of its own (`HOME`, `XDG_DATA_HOME`). For pictures: `ECAD_RENEW_HOME` of the example `shot`.
 - `windows.yml` renews the installed program on a real Windows, by the command and with the window open.
+- **Two programs:** the combined Falkonda (`falkonda/falkonda`) renews itself from its own repository, with a `Source` of its own. On Windows both
+  have the same `AppId` and folder. So `Renewal::new` offers nothing that was fetched from another repository, and the setup of this one asks before it takes the
+  place of the combined one, which it knows by `cad-exchange.exe`. Silently it refuses, unless `/ALONE=1` says so. On Linux they have folders of their own.
+  Until a combined version after 0.3.0 is out, this one stays below 0.3.0: the 0.3.0 on Windows would still offer a higher one that lay there.
 - **Traps:** the names of the files in a release (`ecad-linux.tar.xz`, `Falkonda-Setup.exe`) and what `--install` and the switches of the setup mean
   must stay, as old versions rely on them. Linux adds " (deleted)" to the path of a program that was replaced while it runs. A process
   that is just being started holds the lock for a moment, too.

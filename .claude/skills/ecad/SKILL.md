@@ -163,13 +163,16 @@ ecad live X.kicad_pcb press SW1 wait 0.5           # runs the board: buttons, kn
 ecad live X.kicad_pcb --watch OUT --table out.csv wait 3
 ```
 
+When the real board is there, `ecad first X.kicad_pcb` says step by step where to measure and what it should be, and
+`ecad first X.kicad_pcb +5V=5.02 +3V3=1.1` what is probably broken. It is a simulation, no proof: never call a board safe because of it.
+
 What a part takes is guessed by its size where nobody knows it. Its field `Load` tells it: `2A`, `5W`, `1A 3A`
 (normally and at most), or `+1V0=3A +1V8=1A` for each supply. On a transistor `2.6W` is its
 heat, on a connector `+5V=2A` is what hangs on it.
 
 `live` shows the lights at the **last** moment only, so for something that blinks look at the table. An
-ATmega328P, STM32F103 or ESP32-C6 runs its real program: `--program FILE.hex` (or
-`.elf`, `.bin`; on an ESP32-C6 also `.py`, for which MicroPython is loaded once from its site).
+ATmega328P, STM32F103, RP2040 or ESP32-C6 runs its real program: `--program FILE.hex` (or
+`.elf`, `.bin`, `.uf2`; on an RP2040 or ESP32-C6 also `.py`, for which MicroPython is loaded once from its site).
 
 Wi-Fi of an ESP32-C6 works without setup: a simulated router takes the name and password that the program has.
 `ecad live X.kicad_pcb serve 60` lets the board run for a minute and prints where its web page is. `join serve 60`

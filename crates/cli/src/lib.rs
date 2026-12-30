@@ -26,6 +26,7 @@ mod fanout;
 mod feed;
 mod files;
 mod fill;
+mod first;
 mod fix;
 mod import;
 mod info;
@@ -127,6 +128,10 @@ ecad: tools for KiCad boards and schematics
       --table FILE.csv          save how all supplies come up when the board is plugged in, and what
                                 happens to them when all chips take their most at once
       --all  --netlist          list every part and its model; write the netlist for SPICE
+  ecad first BOARD              the first switch-on of the real board: what to look at, where to measure, what
+                                it should be, and what is probably broken if it is not
+      +5V=5.02 +3V3=1.1         what your meter showed: names the likely causes, and where to measure next
+      --supply VIN=12           a voltage that you know better
       --netlist --over-time     that of the board when it is plugged in
   ecad live BOARD STEP...       run the board as if it lay on the table: which lights shine, what swings
       press SW1  release SW1    a button; on SW2 and off SW2 for a switch
@@ -141,9 +146,9 @@ ecad: tools for KiCad boards and schematics
       join                      join the Wi-Fi network that the board opens itself
       --wifi NAME  --password TEXT  another router than the one that the program looks for
       --internet                let the program reach the internet
-      --program [U1=]FILE.hex   the program of a processor (ATmega328P, STM32F103, ESP32-C6), also
-                                .elf, .bin or, for an ESP32-C6, main.py. Without it, the newest one
-                                near the board is taken
+      --program [U1=]FILE.hex   the program of a processor (ATmega328P, STM32F103, RP2040,
+                                ESP32-C6), also .elf, .bin, .uf2 or, for the last two, main.py.
+                                Without it, the newest one near the board is taken
       --watch A,B               only these nets; --table FILE.csv: save what they do
       --netlist                 write the netlist for SPICE
   ecad erc SCHEMATIC            find electrical mistakes
@@ -510,6 +515,7 @@ pub fn run() -> ExitCode {
         ["convert", files @ ..] if !files.is_empty() => convert::run(files),
         ["new", path] => new::run(path),
         ["netlist", schematic] => netlist::run(schematic),
+        ["first", board, options @ ..] => first::run(board, options),
         ["simulate", board, options @ ..] if board.ends_with(".kicad_pcb") => bench::run(board, options),
         ["simulate", file, options @ ..] if simulate::is_netlist(file) => {
             simulate::run_netlist(file, options)

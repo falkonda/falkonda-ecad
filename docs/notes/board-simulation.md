@@ -32,6 +32,8 @@ Goal: any normal board gives a useful result without setup, and later with every
 - What a part takes: `--load`, else its field `Load` (`told.rs`: `2A`, `5W`, `1A 3A`, `+1V0=3A +1V8=1A`), else `chips.txt`, else a guess by its size. A chip of unknown use that turns out to feed others is a converter and takes only 10 mA for itself (`Builder::spare_makers`); before that, a module with four outputs lost 24 W.
 - `Load` of a part that takes nothing by itself: `2.6W` on a transistor is its heat (also `--load Q1=2.6W`), `+5V=2A` on a connector is what hangs on it. Anything else there is said, never dropped.
 - `VBUS` means 5 V only on a board with something of USB on it. The middle of a divider (`VBUS_M`) is a signal, whatever its name (`Roles::is_divided`). A connector may tell a range, `24-52V`: the highest counts, and `Input::span` keeps both.
+- Hot swap controllers and the like (`lead_as_switches` in `drive.rs`) are known by their wiring: from their input through a shunt and transistors at their GATE to the pin that looks at the output. The current goes through these parts, not through the chip. At the start 50 mV over the shunt are the limit (LM5069: 55, most others 50); the limit of power that many have too is not simulated, so real ones start slower. Shunts with four pins carry the current from 1 to 4.
+- Above 300 °C no number is told (`note::degrees`): something burns, or is taken for the wrong thing, and the note says what it is taken for.
 - Regulators that one resistor sets (`set` in `regulators.txt`, LT3045 and its family): the net at SET is no supply. Transistors led by an ideal diode controller (LM74700 and others, `DIODES` in `drive.rs`) are diodes without the 0.7 V. Chips that make VTT give half of what comes in at VLDOIN or VDDQ. A connector may tell its voltage in its value, `12V 7A`.
 - What the resistors at a feedback pin set counts, not the name of the net. If they disagree by more than 8 %, it is a note.
 - Copper: the current of a part is shared equally by its pads on a net (for supplies those with the same name). A net's voltage is that at the part where its current comes from; for ground that is the connector it goes back to. A net where this isn't known is left out, not guessed.
@@ -57,6 +59,8 @@ Goal: any normal board gives a useful result without setup, and later with every
 - The current goes up and down some times in a row, not for ever (`FADES`). Without that, a filter of a coil and a capacitor without losses looks ten times too bad.
 - Ripple is told without the spikes of each switching (two poles at 10 MHz).
 - Beads are often drawn as coils. Their names tell (`known::bead`), or else they become a guessed 10 µH. Radio modules have capacitors inside (`known::is_module`).
+
+- First switch-on (`first.rs`, `fault.rs`; window `crates/app/src/switch_on.rs`, command `ecad first`): `Bench::first` gives the steps, `Cases` the voltages of every supply and signal with each part broken once (open, shorted, ten times too much or too little, swapped, turned round, a chip that makes nothing, a net joined to ground). `Cases::judge` takes what was read, keeps the faults that explain all of it, and picks the net that tells them apart best. At most 600 faults (300 on boards with more than 700 elements), the rest is counted (`left_out`). Where nothing fits, `First::otherwise` says what to do. Boards with mains stop before the power, always. Inputs with less than a tenth of the largest power are simulated as unplugged and named in the cautions. Checked by `tests/firsts.rs` with boards that are really built wrong, and by eye on the 20 demo boards; never yet with a real board and a real meter. A net that floats when its chip is dead shows a voltage that a real one may not have.
 
 ## Where things are
 - `ecad-copper`: `mesh.rs` makes squares over all copper of a net on a layer (tracks, pads, areas as one shape, so overlaps count once), small at edges and large inside. Sides that an edge cuts count in part, which keeps slanted tracks right. `net.rs` joins the layers by vias and pads, which have one voltage each. `solve.rs` is a multigrid solver: 1 million squares in about 2 s.
@@ -92,7 +96,7 @@ Goal: any normal board gives a useful result without setup, and later with every
 
 ## Next
 1. More chips from their data sheets, see [devices](devices.md), and more processors.
-2. Tolerances, temperature, crosstalk, static discharge, radio noise, each checked against known results.
+2. Temperature, crosstalk, static discharge, radio noise, each checked against known results.
 3. More speed: the window simulates again after each change. Only what a change touches could be made anew, and the first of the rounds needn't be so exact.
 
 `ecad-advice` still has its own web of resistors (`copper.rs`, `flow.rs`), without areas, and could use `ecad-copper`.

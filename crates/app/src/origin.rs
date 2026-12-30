@@ -271,6 +271,11 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Simulate, &[Altium], &["Power Analyzer", "PDN"]),
     (Command::Simulate, &[OrCad], &["PSpice", "IR Drop"]),
     (
+        Command::FirstOn,
+        &[],
+        &["Bring-up", "Bringup", "Test the board", "Debug the board", "Fault finding", "Troubleshoot", "Multimeter", "Test points", "Board is dead", "Repair a board"],
+    ),
+    (
         Command::Live,
         &[],
         &["Run", "Oscilloscope", "Scope", "Probe", "Simulation", "Press a button", "Light an LED"],

@@ -179,3 +179,13 @@ fn a_board_without_fast_signals_has_none() {
     let board = board(&[chip("U1", 10.0, &pads), chip("U2", 60.0, &pads)]);
     assert!(sights(&board).is_empty());
 }
+
+#[test]
+fn a_chip_that_only_listens_sends_nothing() {
+    let hears = |name, x| chip(name, x, &USB).replace("bidirectional", "input");
+    let far = |a: String, b: String| sights(&board(&[a, b, pair(10.0, 60.0)]));
+    let one = far(chip("U1", 10.0, &USB), hears("U2", 60.0));
+    assert_eq!(one.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>(), [(0, 1)]);
+    // Where all pins are said to listen, the symbols are wrong, and both ways are shown.
+    assert_eq!(far(hears("U1", 10.0), hears("U2", 60.0)).len(), 2);
+}
