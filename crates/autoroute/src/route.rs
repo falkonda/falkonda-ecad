@@ -226,6 +226,8 @@ struct Job {
     window: Window,
 }
 
+/// What crossing another net costs, in steps, when only a few still have to find their way between all others.
+const LAST_CONFLICT: f32 = 20.0;
 const MM: f64 = 1e6;
 /// What a thin track costs a supply that gave way. For it, it is always the better one.
 const THIN: f32 = 0.99;
@@ -472,7 +474,7 @@ impl<'a> Router<'a> {
             // What was learned about places still holds, and what is left has to find its way between all others.
             self.maps.set_history(&old.learned);
             self.margin = old.margin;
-            self.costs.conflict = 20.0;
+            self.costs.conflict = LAST_CONFLICT;
         } else {
             self.costs.conflict = 2.0;
         }
@@ -613,11 +615,19 @@ impl<'a> Router<'a> {
 
     /// The same with ways that were found later, on the grid of the other router.
     pub fn start_with(&mut self, old: &Router<'_>, ways: &Ways) {
+        /// So many rounds are enough for the few that are in the way of the pairs.
+        const ROUNDS: usize = 16;
         self.no_help.clone_from(&ways.no_help);
         let kept = self.kept_of(old, ways);
         self.price_planes();
+        if self.maps.grid.is_same(&old.maps.grid) {
+            self.maps.set_history(&old.learned);
+            self.costs.conflict = LAST_CONFLICT;
+        }
         self.route(&kept);
         self.say(|| format!("{} missing after the pairs, {} shut in, {:.0} mm", self.missing(), self.hopeless(), self.length()));
+        // Where the exact lines of a pair are not quite where the plan had them, a few others have to move, and those may push on.
+        self.negotiate(&self.nets(), ROUNDS);
     }
 
     /// Starts with ways that a router for the same task had found.
@@ -1212,9 +1222,6 @@ impl<'a> Router<'a> {
             if bad < best.0 {
                 best = (bad, round);
             } else if fights > 0 && round > best.1 + patience {
-                if self.log && again.len() < 60 {
-                    again.iter().filter(|a| self.fights(a.0).iter().any(|&b| b > 0)).for_each(|a| self.say(|| format!("  {}", self.where_it_fights(a.0))));
-                }
                 break;
             }
             self.is_stuck = round > best.1 + 2;
@@ -1249,6 +1256,12 @@ impl<'a> Router<'a> {
             }
             self.margin += 5;
             self.route_all(&again, true);
+        }
+        if self.log {
+            let fighting: Vec<u32> = nets.iter().copied().filter(|&n| self.fights(n).iter().any(|&b| b > 0)).collect();
+            fighting.iter().take(60).for_each(|&n| self.say(|| format!("  {}", self.where_it_fights(n))));
+            let open: Vec<Open> = nets.iter().flat_map(|&n| self.open(n)).take(60).collect();
+            open.iter().for_each(|o| self.say(|| format!("  open: {o:?}")));
         }
     }
 
@@ -1826,6 +1839,28 @@ impl<'a> Router<'a> {
             let Some(way) = way else {
                 if saw_all && self.costs.conflict.is_finite() {
                     // Other nets were no obstacle, so it will never work.
+                    self.say(|| format!("  round {}: never a way for net {net} from ({:.2}, {:.2}) to ({:.2}, {:.2}), conflict {}, {} starts, {} ends, {} wires", self.round, from.1.x / MM, from.1.y / MM, to.1.x / MM, to.1.y / MM, self.costs.conflict, starts.len(), ends.len(), wires.len()));
+                    if self.log && std::env::var_os("SHOWMAP").is_some() {
+                        let mut out = String::new();
+                        let (wide, neck) = self.maps.of_net[net as usize];
+                        for (map, what) in [(wide, "wide"), (neck, "neck")] {
+                            let node = starts[0].node as usize;
+                            let (l, i) = (node / sheet, node % sheet);
+                            let (x0, y0) = (i % grid.columns - 16, i / grid.columns - 14);
+                            let p = grid.point(y0 * grid.columns + x0);
+                            out += &format!("{what} from ({:.3}, {:.3}) step {:.4} width {}\n", p.x / MM, p.y / MM, grid.step / MM, self.task.classes[class].width[l]);
+                            for y in y0..y0 + 28 {
+                                for x in x0..x0 + 32 {
+                                    let at = y * grid.columns + x;
+                                    let owner = self.maps.on(map as usize, l)[at] & crate::grid::BLOCKED;
+                                    let is_port = starts.iter().any(|p| p.node as usize == l * sheet + at);
+                                    out.push_str(&if owner == crate::grid::BLOCKED { " ###".to_string() } else if owner == crate::grid::FREE { if is_port { " (.)".to_string() } else { "   .".to_string() } } else if is_port { format!("({owner:2})") } else { format!(" {owner:3}") });
+                                }
+                                out.push('\n');
+                            }
+                        }
+                        self.say(|| out.clone());
+                    }
                     let own = |part: usize| part_of[..pins.len()].iter().filter(|&&p| p == part).count();
                     let (a, b) = (part_of[from.0], part_of[to.0]);
                     let apart = if own(a) <= own(b) { a } else { b };
@@ -1928,14 +1963,6 @@ impl<'a> Router<'a> {
         let looked = scratch.visited - before;
         if looked > LONG {
             self.say(|| format!("net {} looked at {} million points for a way from ({:.2}, {:.2}) to ({:.2}, {:.2}): {}", query.net, looked / 1_000_000, at[0].x / MM, at[0].y / MM, at[1].x / MM, at[1].y / MM, way.is_some()));
-            if way.is_none() && self.log {
-                let all = Window { x0: 0, y0: 0, x1: grid.columns, y1: grid.rows };
-                for (from, to, ports) in [(query.starts, query.ends, "start"), (query.ends, query.starts, "end")] {
-                    let q = Query { starts: from, ends: to, window: all, ..query };
-                    let seen = q.reach(scratch);
-                    self.say(|| format!("  {} ports at the {ports}, from there {seen}", from.len()));
-                }
-            }
         }
         (way, saw_all)
     }

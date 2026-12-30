@@ -889,8 +889,8 @@ fn walls_of(task: &Task) -> impl Iterator<Item = &Thing> {
     task.things.iter().chain(&task.kept)
 }
 
-/// Places for some points that are better than their own if there is room for a net.
-type Wishes = HashMap<usize, (u32, Vec2)>;
+/// Places for some points that are better than their own if there is room for a net, and whether it is known that there is.
+type Wishes = HashMap<usize, (u32, Vec2, bool)>;
 
 /// Where points should be so that tracks can leave pads side by side that are hardly further apart
 /// than tracks have to be: on the lines through these pads, for a bit in front of them.
@@ -911,7 +911,25 @@ fn lanes(task: &Task, grid: &Grid, layer: usize) -> Wishes {
             }
         }
     }
-    out.into_iter().map(|(i, (_, net, q))| (i, (net, q))).collect()
+    // The points are the same for all nets, but in front of a pad only its own net matters, with its own width and gaps.
+    let things: Vec<&Thing> = walls_of(task).filter(|t| t.stops_tracks && t.layers >> layer & 1 == 1).collect();
+    let tree = Tree::new(&things.iter().map(|t| t.solid.bounds).collect::<Vec<Rect>>());
+    let widest: Vec<f64> = (0..task.classes.len()).map(|c| things.iter().map(|t| task.gap(t, c).track).fold(0.0, f64::max)).collect();
+    let has_room = |net: u32, q: Vec2| {
+        let of = &task.nets[net as usize];
+        let half = of.neck[layer] / 2.0;
+        let mut has_room = true;
+        tree.visit(&Rect::of([q.round()]).grown((half + widest[of.class]) as Nm + 1), |k| {
+            let t = things[k];
+            if t.net != net && t.stops(half) {
+                let need = half + task.gap(t, of.class).track - SLACK / 4.0;
+                has_room = t.solid.distance(q, need) >= need;
+            }
+            has_room
+        });
+        has_room
+    };
+    out.into_par_iter().map(|(i, (_, net, q))| (i, (net, q, has_room(net, q)))).collect()
 }
 
 /// Vias have to be in the middle of pads that are hardly wider than their holes.
@@ -933,7 +951,7 @@ fn middles_of_pads(task: &Task, grid: &Grid, via: &ViaMap) -> Wishes {
             }
         }
     }
-    out.into_iter().map(|(i, (_, net, q))| (i, (net, q))).collect()
+    out.into_iter().map(|(i, (_, net, q))| (i, (net, q, false))).collect()
 }
 
 fn find_shifts(shadows: &Shadows<'_>, walls: Vec<(&crate::task::Thing, f64, f64)>, limit: f64, old: Option<&[[i16; 2]]>, wishes: &Wishes) -> Vec<[i16; 2]> {
@@ -969,9 +987,9 @@ fn find_shifts(shadows: &Shadows<'_>, walls: Vec<(&crate::task::Thing, f64, f64)
             let by = (q - p).scaled(1.0 / SHIFT_UNIT);
             [by.x.round() as i16, by.y.round() as i16]
         };
-        if let Some(&(net, q)) = wishes.get(&i) {
+        if let Some(&(net, q, is_sure)) = wishes.get(&i) {
             let mut others = close.iter().filter(|c| c.0.net != net);
-            if others.all(|c| c.0.solid.distance(q, c.1) >= c.1 - SLACK / 4.0) {
+            if is_sure || others.all(|c| c.0.solid.distance(q, c.1) >= c.1 - SLACK / 4.0) {
                 return shift(q);
             }
         }

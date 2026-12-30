@@ -461,35 +461,6 @@ impl Query<'_> {
         })
     }
 
-    /// For the log: how much can be reached from the starts.
-    pub fn reach(&self, s: &mut Scratch) -> String {
-        let before = s.visited;
-        self.search(s, None, u64::MAX);
-        let (grid, w) = (&self.maps.grid, self.window.x1 - self.window.x0);
-        let h = self.window.y1 - self.window.y0;
-        let mut out = format!("{} points", s.visited - before);
-        for e in self.ends.iter().step_by(self.ends.len().div_ceil(6).max(1)) {
-            let (l, i) = (e.node as usize / grid.sheet, e.node as usize % grid.sheet);
-            let views = &self.views()[l];
-            let at = |i: usize| (s.nodes.get(l * w * h + i).mark >> ROUND == s.round, views.0.cells[i] & BLOCKED, views.0.factor(i), views.1.factor(i), views.0.cells[i] >> STEP_BITS & 15);
-            out += &format!("\n    end on layer {l} at {:?}: {:?}, right {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", grid.point(i), at(i), at(i + 1), at(i + 2), at(i + 3), at(i + 4), at(i + 6), at(i + 8), at(i + 10), at(i + 12));
-        }
-        for layer in 0..grid.layers {
-            let mut b = ecad_geom::Rect::EMPTY;
-            let mut count = 0;
-            for i in 0..w * h {
-                if s.nodes.get(layer * w * h + i).mark >> ROUND == s.round {
-                    b = b.union(ecad_geom::Rect::of([grid.point((i / w + self.window.y0) * grid.columns + i % w + self.window.x0).round()]));
-                    count += 1;
-                }
-            }
-            if count > 0 {
-                out += &format!("; layer {layer}: {count} from ({:.1}, {:.1}) to ({:.1}, {:.1})", b.min.x as f64 / 1e6, b.min.y as f64 / 1e6, b.max.x as f64 / 1e6, b.max.y as f64 / 1e6);
-            }
-        }
-        out
-    }
-
     /// Gives up after so many points.
     fn search(&self, s: &mut Scratch, mut guide: Option<&mut Guide>, most: u64) -> Option<Way> {
         let last = s.visited.saturating_add(most);
