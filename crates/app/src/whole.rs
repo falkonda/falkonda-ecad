@@ -9,6 +9,7 @@ use crate::mini::Mini;
 use crate::theme;
 use crate::ui::Area;
 use ecad_board::{Board, EditError, Layer};
+use ecad_blocks::Layouts;
 use ecad_finish::{Built, Doubt, How, Wish, build_with, is_open};
 use ecad_geom::Rect;
 use ecad_guide::{Stage, State};
@@ -69,6 +70,7 @@ pub(crate) struct Again {
     board: Arc<Board>,
     options: Options,
     libraries: Arc<Libraries>,
+    layouts: Arc<Layouts>,
 }
 
 /// What came of it.
@@ -283,12 +285,13 @@ impl App {
     }
 
     /// Begins with the work itself, in the background.
-    pub(crate) fn begin_whole(&mut self, options: Options, libraries: Libraries) {
+    pub(crate) fn begin_whole(&mut self, options: Options, libraries: Libraries, layouts: Layouts) {
         let Some(board) = self.halves().find(|d| !d.is_schematic()).map(|d| d.board.clone()) else {
             return;
         };
         let wish = chosen(&board);
-        self.make(Again { board, options, libraries: Arc::new(libraries) }, wish);
+        let (libraries, layouts) = (Arc::new(libraries), Arc::new(layouts));
+        self.make(Again { board, options, libraries, layouts }, wish);
     }
 
     /// Makes the board again with another number of layers. One undo brings the last one back.
@@ -354,8 +357,8 @@ impl App {
                     wake();
                 }
             };
-            let wish =
-                Wish { update: &again.options, anew, layers, how: How::default(), show: &picture };
+            let (update, layouts) = (&again.options, &*again.layouts);
+            let wish = Wish { update, anew, layers, how: How::default(), layouts, show: &picture };
             let built = build_with(&design, own, &again.libraries, wish, &compute, &watch);
             if send.send(built.map_err(|e| e.to_string())).is_ok() {
                 wake();

@@ -4,15 +4,17 @@ use crate::doubts::{About, Doubt, count, doubts};
 use crate::ground::add_ground_inside;
 use crate::holes::widen_holes;
 use crate::trim::trim_print;
-use crate::ready::{marked, ready};
+use crate::ready::{marked, ready as prepared};
 use crate::smaller::{Heat, Swap, shrink};
 use ecad_arrange::{Form, Options, Trial, fit, signs, place_and_route_with, place_art, smallest};
 use ecad_autoroute::wishes::Wishes;
 use ecad_autoroute::{ground_vias, route_as_wished};
+use ecad_blocks::Layouts;
 use ecad_board::{Board, EditError};
 use ecad_classes::Plan;
 use ecad_compute::{Compute, Watch};
 use ecad_library::Libraries;
+use ecad_repeat::Fresh;
 use ecad_roles::{Drawn, Roles};
 use ecad_rules::Rules;
 use ecad_schematic::{Audience, Design, Nets};
@@ -48,6 +50,8 @@ pub struct Wish<'a> {
     /// How many copper layers a new board gets. `None` takes the best, see [`crate::stacks`].
     pub layers: Option<usize>,
     pub how: How<'a>,
+    /// Finished layouts that are kept with pages of the schematic. Their footprints are among the libraries.
+    pub layouts: &'a Layouts,
     /// Gets to see the board now and then on its way. May be called by several threads at once.
     pub show: &'a (dyn Fn(&Board) + Sync),
 }
@@ -96,7 +100,7 @@ pub fn build(
     compute: &Compute,
     watch: &Watch,
 ) -> Result<Built, EditError> {
-    let wish = Wish { update: &ecad_update::Options::default(), anew: false, layers: None, how: How::default(), show: &|_| {} };
+    let wish = Wish { update: &ecad_update::Options::default(), anew: false, layers: None, how: How::default(), layouts: &Layouts::default(), show: &|_| {} };
     build_with(design, board, libraries, wish, compute, watch)
 }
 
@@ -127,24 +131,56 @@ pub fn build_with(
     let mut gets_ground = false;
     if !new.is_empty() {
         (wish.show)(&board);
-        let only = (!there.is_empty()).then_some(new);
-        let ready = ready(board, &Drawn::of(design), there.is_empty(), wish.layers)?;
-        if there.is_empty() {
+        let is_new = there.is_empty();
+        let drawn = Drawn::of(design);
+        // Tracks of a finished layout may lie on inner layers.
+        let most = if is_new && wish.layers.is_none() && !wish.how.small { wish.layouts.layers() } else { 0 };
+        let first = (most > 2).then(|| board.clone());
+        let mut ready = prepared(board, &drawn, is_new, wish.layers)?;
+        if let Some(board) = first.filter(|_| copper_layers(&ready.board) < most) {
+            ready = prepared(board, &drawn, is_new, Some(most))?;
+        }
+        let bare = ready.board.clone();
+        if is_new {
             // With other layers it is a new file.
             printed = ready.board.footprints.iter().map(|f| f.node).collect();
         }
+        // What is finished elsewhere comes with its tracks. On a new board it gets its place like a part does.
+        let mut fresh = Vec::new();
+        if !wish.how.small {
+            let how = if is_new { ecad_repeat::Wish::Beside } else { ecad_repeat::Wish::Best };
+            fresh = wish.layouts.lay_out(&mut ready.board, &printed, how)?;
+        }
+        let has_place = |f: &&Fresh| f.place != ecad_repeat::Place::Beside;
+        let settled: HashSet<NodeId> = fresh.iter().filter(has_place).flat_map(|f| f.parts.iter().copied()).collect();
+        let only = (!is_new).then(|| new.difference(&settled).copied().collect::<HashSet<_>>());
         let with_ground = |b: &mut Board| {
             ready.add_ground(b)?;
             (wish.show)(b);
             Ok(())
         };
-        let options = Options { only, ..wish.how.options() };
-        let found: Vec<Trial> = if wish.how.small && there.is_empty() {
+        let mut options = Options { only, splits: wish.how.small, ..wish.how.options() };
+        let mut found: Vec<Trial> = if wish.how.small && is_new {
             let below = wish.how.below;
             smallest(&ready.board, &ready.roles, &options, below, compute, watch, &with_ground)?.into_iter().collect()
+        } else if options.only.as_ref().is_some_and(HashSet::is_empty) {
+            Vec::new()
         } else {
             place_and_route_with(&ready.board, &ready.roles, &options, compute, watch, &with_ground)?
         };
+        // Large pieces are harder to find room for than many small parts.
+        let is_open = |f: &[Trial]| f.first().is_none_or(|t| t.left() > 0);
+        if fresh.iter().any(|f| !has_place(&f)) && is_open(&found) && !watch.is_stopped() {
+            let apart = Options { only: (!is_new).then(|| new.clone()), splits: true, ..options.clone() };
+            let other = place_and_route_with(&bare, &ready.roles, &apart, compute, watch, &with_ground)?;
+            let left = |f: &[Trial]| f.first().map_or(usize::MAX, Trial::left);
+            if left(&other) < left(&found) {
+                let names: Vec<String> = fresh.iter().map(|f| f.name.clone()).collect();
+                notes.push(format!("{} could not keep the finished layout, as connections would stay open", ecad_repeat::listed(&names)));
+                (found, options, ready.board) = (other, apart, bare);
+                fresh.clear();
+            }
+        }
         if found.is_empty() && wish.how.small {
             let text = "No smaller board got a place for everything and all connections".to_owned();
             let doubts = vec![Doubt { about: About::Outline, text, nodes: Vec::new() }];
@@ -157,7 +193,10 @@ pub fn build_with(
         layers = ready.layers.clone();
         signals = ready.signals.clone();
         gets_ground = ready.gets_ground;
-        notes = ready.rooms.clone();
+        // All of them are on the board now.
+        fresh.iter_mut().filter(|f| f.place == ecad_repeat::Place::Beside).for_each(|f| f.place = ecad_repeat::Place::Free);
+        notes.extend(Some(ecad_repeat::told(&fresh)).filter(|t| !t.is_empty()));
+        notes.extend(ready.rooms.iter().cloned());
         if found.first().is_some_and(|f| !f.proposal.no_room.is_empty()) {
             watch.begin("finding out what would fit");
             let look = || fit(&ready.board, &ready.roles, &options, &|_| !watch.is_stopped());
@@ -181,6 +220,10 @@ pub fn build_with(
     notes.extend(ecad_isolation::hints(&board, &Roles::of(&board)));
     notes.extend(ecad_autoroute::short::told_of(&board));
     Ok(Built { board, update, doubts: all, layers, signals, notes, swaps })
+}
+
+fn copper_layers(board: &Board) -> usize {
+    board.layers.iter().filter(|l| l.layer.is_copper()).count()
 }
 
 /// Does what a board needs once its parts have their places and most of its tracks: lays what is open, gives

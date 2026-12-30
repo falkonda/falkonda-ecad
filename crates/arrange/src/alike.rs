@@ -4,6 +4,7 @@
 use crate::moves::{on_grid, turned};
 use crate::problem::{Part, Place};
 use crate::random::Random;
+use crate::whole::Piece;
 use ecad_board::Board;
 use ecad_geom::{Angle, Nm, Pt, Rect, pt};
 use ecad_repeat::{Look, repeated};
@@ -125,7 +126,7 @@ fn teams(board: &Board, parts: &[Part]) -> Vec<Team> {
 }
 
 impl Alike {
-    pub fn new(board: &Board, roles: &Roles, parts: &[Part]) -> Alike {
+    pub fn new(board: &Board, roles: &Roles, parts: &[Part], wholes: &[Piece]) -> Alike {
         let mut teams = teams(board, parts);
         let mut is_taken = vec![false; parts.len()];
         teams.iter().flat_map(|t| t.channels.iter().flatten()).for_each(|&p| is_taken[p as usize] = true);
@@ -154,6 +155,15 @@ impl Alike {
             is_way: false,
             weight: (1.0 + 0.15 * t.channels[0].len() as f64) * if t.is_panel { PANEL } else { 1.0 },
         }).collect();
+        // Finished circuits that are alike do the same, each one by the part that leads it.
+        for kind in wholes.iter().map(|w| w.kind).collect::<BTreeSet<_>>() {
+            let all: Vec<&Piece> = wholes.iter().filter(|w| w.kind == kind).collect();
+            if all.len() > 1 {
+                let is_panel = all[0].parts.iter().any(|&i| is_for_hands(&parts[i]));
+                let weight = (1.0 + 0.15 * all[0].parts.len() as f64) * if is_panel { PANEL } else { 1.0 };
+                rows.push(Row { parts: all.iter().map(|w| w.lead as u32).collect(), is_way: false, weight });
+            }
+        }
         let mut hands: BTreeMap<(&str, Option<u32>), Vec<u32>> = BTreeMap::new();
         // Rows that hold a module stand where that wants them.
         let is_alone = |p: &Part| p.wish.is_none() && p.ride.is_none() && p.shapes[0].over.is_none();

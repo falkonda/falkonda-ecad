@@ -2,7 +2,7 @@
 //! kept with the block that the page came from. A page that is taken into another project finds its layout by that.
 
 use crate::shelf::Shelf;
-use ecad_board::{Board, EditError};
+use ecad_board::{Board, EditError, Layer};
 use ecad_library::Libraries;
 use ecad_repeat::{Fresh, Kept, Wish, lay_new};
 use ecad_schematic::{Design, Page};
@@ -49,6 +49,16 @@ impl Layouts {
 
     pub fn is_empty(&self) -> bool {
         self.kept.is_empty()
+    }
+
+    /// How many copper layers a board needs at least so that none of their tracks is left out.
+    pub fn layers(&self) -> usize {
+        let needs = |k: &Kept| {
+            let is_inner = |l: Layer| l.is_copper() && l != Layer::F_CU && l != Layer::B_CU;
+            let all = k.board.layers.iter().filter(|l| l.layer.is_copper()).count();
+            if k.board.tracks.iter().any(|t| is_inner(t.layer)) { all } else { 0 }
+        };
+        self.kept.iter().map(needs).max().unwrap_or(0)
     }
 
     /// Lets their footprints stand in for those that no library has.

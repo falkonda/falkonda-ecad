@@ -355,7 +355,8 @@ impl App {
         let Some(review) = self.review.take() else { return };
         let places = self.whole.wanted && self.whole.only_places;
         if self.whole.wanted && !places {
-            return self.begin_whole(review.options, review.libraries);
+            let layouts = if review.lays_out { review.layouts } else { Layouts::default() };
+            return self.begin_whole(review.options, review.libraries, layouts);
         }
         self.whole.wanted = false;
         let Some((board, _)) = self.board_and_schematic() else { return };
@@ -402,9 +403,9 @@ impl App {
                 all => format!("{} changes came over. {undo} takes them back", all.len()),
             },
             n => match n - fresh.iter().map(|f| f.parts.len()).sum::<usize>() {
-                0 => format!("{}. {undo} takes it back", crate::repeats::told(&fresh)),
+                0 => format!("{}. {undo} takes it back", ecad_repeat::told(&fresh)),
                 left => {
-                    let laid = crate::repeats::told(&fresh);
+                    let laid = ecad_repeat::told(&fresh);
                     let first = if laid.is_empty() { laid } else { laid + ". " };
                     let new = if fresh.is_empty() { "new" } else { "other new" };
                     match left {

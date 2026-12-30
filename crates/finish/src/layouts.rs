@@ -103,6 +103,8 @@ struct Plan<'a> {
 
 struct Maker<'a> {
     design: &'a Design,
+    /// Finished layouts that came with blocks.
+    kept: ecad_blocks::Layouts,
     libraries: &'a Libraries,
     project: &'a Path,
     folder: &'a Path,
@@ -129,7 +131,7 @@ impl Maker<'_> {
             std::fs::copy(rules, file.with_extension("kicad_dru"))?;
         }
         let update = ecad_update::Options::default();
-        let wish = Wish { update: &update, anew: false, layers: plan.layers, how: plan.how, show: &|_| {} };
+        let wish = Wish { update: &update, anew: false, layers: plan.layers, how: plan.how, layouts: &self.kept, show: &|_| {} };
         let board = Board::open_as(&file, self.blank)?;
         let mut built = build_with(self.design, board, self.libraries, wish, self.compute, self.watch)?;
         let is_open = built.doubts.iter().any(|d| matches!(d.about, About::Connections | About::Outline));
@@ -190,8 +192,10 @@ pub fn layouts(
     if let Some(board) = begin {
         ecad_update::lend(&mut libraries, board);
     }
+    let kept = ecad_blocks::Layouts::of(design, &project.with_extension("kicad_pcb"), ecad_blocks::Shelf::usual().as_ref());
+    kept.lend(&mut libraries);
     let libraries = &libraries;
-    let maker = Maker { design, libraries, project, folder, blank: &blank, compute, watch };
+    let maker = Maker { design, kept, libraries, project, folder, blank: &blank, compute, watch };
     let how = How { form, ..How::default() };
     let mut usual = Plan { name: "usual".into(), how, layers: None, fine: false };
     let first = match begin {

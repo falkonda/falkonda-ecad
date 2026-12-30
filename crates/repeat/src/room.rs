@@ -42,6 +42,8 @@ pub(crate) struct Old {
     pub is_done: Vec<bool>,
     /// The copper of the finished circuit, if that is on the same board.
     pub finished: HashSet<NodeId>,
+    /// How far from the finished circuit others stand that lie like it and are not among the copies.
+    pub row: Vec<Pt>,
 }
 
 /// Why a copy went where it is.
@@ -412,10 +414,36 @@ fn main_slot(to: &Board, copy: &Circuit) -> Option<usize> {
     slots.max_by_key(|(s, f)| (f.locked, f.pads.len(), std::cmp::Reverse(*s))).map(|(s, _)| s)
 }
 
+/// The part whose place says where a copy stands, and whether that is on the board. It is the one that most others
+/// agree with, so that a few which lie elsewhere come to the rest. Locked parts say it before all others.
+fn standing(from: &Board, layout: &Layout, to: &Board, copy: &Circuit, area: &PolySet) -> Option<(usize, bool)> {
+    let main = main_slot(to, copy)?;
+    let pair = |s: usize| Some((&from.footprints[layout.parts[s]], &to.footprints[copy.parts[s]?]));
+    let is_there = |s: usize| area.is_empty() || pair(s).is_some_and(|(_, t)| area.contains(t.transform.translate));
+    if pair(main).is_some_and(|(_, t)| t.locked) {
+        return Some((main, is_there(main)));
+    }
+    let all: Vec<usize> = (0..copy.parts.len()).filter(|&s| copy.parts[s].is_some() && is_there(s)).collect();
+    // Large parts count for more.
+    let votes = |s: usize| -> usize {
+        let Some((f, t)) = pair(s) else { return 0 };
+        let m = Motion::between(f, t);
+        all.iter().filter_map(|&o| pair(o)).filter(|(f, t)| m.fits(f, t)).map(|(_, t)| t.pads.len()).sum()
+    };
+    match all.iter().map(|&s| (votes(s), s == main, std::cmp::Reverse(s))).max() {
+        Some((.., std::cmp::Reverse(s))) => Some((s, true)),
+        None => Some((main, false)),
+    }
+}
+
 /// Whether the parts of a copy lie to each other as those of the finished circuit do.
 pub fn is_alike(from: &Board, layout: &Layout, to: &Board, copy: &Circuit) -> bool {
+    lies_like(from, &layout.parts, to, copy)
+}
+
+pub(crate) fn lies_like(from: &Board, parts: &[usize], to: &Board, copy: &Circuit) -> bool {
     let Some(main) = main_slot(to, copy) else { return false };
-    let pair = |s: usize| Some((&from.footprints[layout.parts[s]], &to.footprints[copy.parts[s]?]));
+    let pair = |s: usize| Some((&from.footprints[parts[s]], &to.footprints[copy.parts[s]?]));
     let Some((f, t)) = pair(main) else { return false };
     let m = Motion::between(f, t);
     (0..copy.parts.len()).filter_map(pair).all(|(f, t)| m.fits(f, t))
@@ -432,7 +460,7 @@ pub(crate) fn spots(from: &Wiring, layout: &Layout, own: &Own, to: &Wiring, copi
         let copper = left.iter().flat_map(|&c| &old.copper[c]).copied().collect();
         let is_done: Vec<bool> = left.iter().map(|&c| old.is_done[c]).collect();
         let at = |c: usize, m: &Motion| own.at(m, Laying { from, layout, to, copy: copies[left[c]], nets: &nets[left[c]] });
-        let found = some_spots(from, layout, &shapes, &at, to, &some, wish, &copper, &old.finished, &is_done);
+        let found = some_spots(from, layout, &shapes, &at, to, &some, wish, &copper, old, &is_done);
         let is_last = found.iter().all(Result::is_ok);
         for (&c, new) in left.iter().zip(found) {
             if is_last || new.is_err() {
@@ -451,8 +479,9 @@ type At<'a> = &'a (dyn Fn(usize, &Motion) -> Vec<Piece> + Sync);
 #[allow(clippy::too_many_arguments)]
 fn some_spots(
     from: &Wiring, layout: &Layout, shapes: &Shapes, at: At, to: &Wiring, copies: &[&Circuit], wish: Wish,
-    old: &HashSet<NodeId>, finished: &HashSet<NodeId>, is_done: &[bool],
+    copper: &HashSet<NodeId>, old: &Old, is_done: &[bool],
 ) -> Vec<Result<Spot, String>> {
+    let finished = &old.finished;
     let is_same = std::ptr::eq(from.board, to.board);
     let goes: HashSet<usize> = copies.iter().flat_map(|c| c.all()).collect();
     let stays: HashSet<usize> = (0..to.board.footprints.len()).filter(|i| !goes.contains(i)).collect();
@@ -464,10 +493,10 @@ fn some_spots(
         let all = first.parts.iter().filter(|b| b.width > 0).fold((0, 0), |s, b| (b.width.max(s.0), b.height.max(s.1)));
         all.0.max(all.1) as Nm * CELL
     };
-    let mut floor = Floor::new(to.board, &stays, old, finished, size.saturating_mul(copies.len() as Nm + 1).min(400 * MM));
+    let mut floor = Floor::new(to.board, &stays, copper, finished, size.saturating_mul(copies.len() as Nm + 1).min(400 * MM));
     let mut out: Vec<Option<Result<Spot, String>>> = vec![None; copies.len()];
 
-    let mut fixed = Fixed::new(to.board, &stays, |n, is_locked| old.contains(&n) || !is_locked && !finished.contains(&n));
+    let mut fixed = Fixed::new(to.board, &stays, |n, is_locked| copper.contains(&n) || !is_locked && !finished.contains(&n));
     let mut is_placed = vec![false; copies.len()];
 
     // First those that stay, as the others keep off them.
@@ -476,7 +505,7 @@ fn some_spots(
     order.sort_by_key(|&c| !alike[c]);
     for c in order {
         let copy = copies[c];
-        let Some(main) = main_slot(to.board, copy) else {
+        let Some((main, is_on_board)) = standing(from.board, layout, to.board, copy, &floor.area) else {
             out[c] = Some(Err("it has no parts here".into()));
             continue;
         };
@@ -490,7 +519,7 @@ fn some_spots(
         }
         let is_held = locked.next().is_some();
         let has_place = wish != Wish::Beside && match floor.area.is_empty() {
-            false => floor.area.contains(t.transform.translate),
+            false => is_on_board,
             true => alike[c],
         };
         is_placed[c] = has_place;
@@ -529,6 +558,20 @@ fn some_spots(
         let all: Vec<Vec<Piece>> = left.iter().zip(places).map(|(&c, p)| at(c, &first.at(p.0, p.1))).collect();
         all.iter().all(|a| fixed.is_clear(a)) && (0..all.len()).all(|i| (0..i).all(|j| fixed.are_apart(&all[i], &all[j])))
     };
+    // Rows that are begun go on as they are.
+    let is_plain = |m: &Motion| !m.is_flipped && m.turn.0 == 0.0;
+    let there = out.iter().flatten().flatten().filter(|s| is_plain(&s.motion)).map(|s| s.motion.point(anchor) - anchor);
+    let there: Vec<Pt> = old.row.iter().copied().chain(there).chain([pt(0, 0)]).collect();
+    let is_free = |places: &[Pt]| {
+        let all: Vec<Vec<Piece>> = left.iter().zip(places).map(|(&c, p)| at(c, &Motion { to: anchor + *p, ..base })).collect();
+        all.iter().all(|a| fixed.is_clear(a)) && (0..all.len()).all(|i| (0..i).all(|j| fixed.are_apart(&all[i], &all[j])))
+    };
+    if is_same && wish != Wish::Beside && let Some(found) = go_on(&first, &floor, &wires, &there, wish, &is_free) {
+        for (&c, by) in left.iter().zip(found) {
+            out[c] = Some(Ok(Spot { motion: Motion { to: anchor + by, ..base }, place: Place::InLine }));
+        }
+        return out.into_iter().flatten().collect();
+    }
     if is_same && wish != Wish::Beside && let Some(found) = in_line(&first, &floor, &wires, wish, &is_clear) {
         for (&c, (dx, dy)) in left.iter().zip(found) {
             out[c] = Some(Ok(Spot { motion: first.at(dx, dy), place: Place::InLine }));
@@ -562,6 +605,59 @@ fn some_spots(
         out[c] = Some(Ok(Spot { motion, place }));
     }
     out.into_iter().flatten().collect()
+}
+
+/// More copies in a row or a column that is there already, as far apart as those are: how far they go from the finished
+/// one, in the order of the copies. Gaps are filled first.
+fn go_on(stamp: &Stamp, floor: &Floor, wires: &[Wires], there: &[Pt], wish: Wish, is_clear: &dyn Fn(&[Pt]) -> bool) -> Option<Vec<Pt>> {
+    /// What a step beyond the ends costs, in millimetres, and how much less that is to the right and down.
+    const BEYOND: (f64, f64) = (2.0, 0.5);
+    let count = wires.len();
+    let is_near = |a: Nm, b: Nm| (a - b).abs() < CELL / 2;
+    let mut all: Vec<(f64, Pt)> = Vec::new();
+    for along_x in [true, false] {
+        if wish == Wish::Row && !along_x || wish == Wish::Column && along_x {
+            continue;
+        }
+        let own = |p: Pt| if along_x { p.x } else { p.y };
+        let other = |p: Pt| if along_x { p.y } else { p.x };
+        for (i, first) in there.iter().enumerate() {
+            let is_in = |p: &&Pt| is_near(other(**p), other(*first));
+            // Each row once.
+            if there[..i].iter().any(|p| is_in(&p)) {
+                continue;
+            }
+            let mut row: Vec<Nm> = there.iter().filter(is_in).map(|p| own(*p)).collect();
+            row.sort_unstable();
+            let Some(pitch) = row.windows(2).map(|w| w[1] - w[0]).min().filter(|&d| d > CELL) else { continue };
+            let steps = |v: Nm| ((f64::from(v - row[0])) / f64::from(pitch)).round() as Nm;
+            if !row.iter().all(|&v| is_near(row[0] + steps(v) * pitch, v)) {
+                continue;
+            }
+            let last = steps(*row.last()?);
+            for k in -(count as Nm)..=last + count as Nm {
+                let v = row[0] + k * pitch;
+                if row.iter().any(|&r| is_near(r, v)) {
+                    continue;
+                }
+                let by = if along_x { pt(v, first.y) } else { pt(first.x, v) };
+                let square = |v: Nm| (f64::from(v) / f64::from(CELL)).round() as i32;
+                let Some(gone) = stamp.fits(floor, square(by.x), square(by.y)) else { continue };
+                let beyond = f64::from((-k).max(k - last).max(0)) * BEYOND.0 + if k < 0 { BEYOND.1 } else { 0.0 };
+                if !all.iter().any(|a| is_near(a.1.x, by.x) && is_near(a.1.y, by.y)) {
+                    all.push((gone + beyond, by));
+                }
+            }
+        }
+    }
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut places: Vec<Pt> = all.iter().take(count).map(|a| a.1).collect();
+    if places.len() < count {
+        return None;
+    }
+    places.sort_unstable_by_key(|p| (p.y, p.x));
+    assign(&|c, p: Pt| wires[c].cost(&Motion { to: stamp.motion.to + p, ..stamp.motion }), &mut places);
+    is_clear(&places).then_some(places)
 }
 
 /// Copies in rows and columns with the finished one, all as far apart: the places in the order of the copies.
@@ -617,7 +713,7 @@ fn in_line(stamp: &Stamp, floor: &Floor, wires: &[Wires], wish: Wish, is_clear: 
                     continue;
                 }
                 places.truncate(count);
-                let mut cost = assign(stamp, wires, &mut places) + gone;
+                let mut cost = assign(&|c, p: (i32, i32)| wires[c].cost(&stamp.at(p.0, p.1)), &mut places) + gone;
                 // Wide gaps and long rows are for a reason only.
                 cost += 0.02 * f64::from((px * (columns - 1)).max(py * (rows - 1))) * f64::from(CELL) / f64::from(MM);
                 cost += 2.0 * (f64::from(left) + f64::from(above));
@@ -634,10 +730,9 @@ fn in_line(stamp: &Stamp, floor: &Floor, wires: &[Wires], wish: Wish, is_clear: 
 }
 
 /// Gives each copy one of the places. They stay in their order unless another one saves much.
-fn assign(stamp: &Stamp, wires: &[Wires], places: &mut [(i32, i32)]) -> f64 {
+fn assign<P: Copy>(cost: &dyn Fn(usize, P) -> f64, places: &mut [P]) -> f64 {
     /// So many millimetres have to be won for it.
     const WORTH: f64 = 10.0;
-    let cost = |c: usize, p: (i32, i32)| wires[c].cost(&stamp.at(p.0, p.1));
     let mut own: Vec<f64> = places.iter().enumerate().map(|(c, &p)| cost(c, p)).collect();
     for _ in 0..4 {
         let mut is_done = true;

@@ -14,21 +14,27 @@ mod lay;
 mod new;
 mod room;
 mod take;
+mod whole;
 mod wiring;
+mod words;
 
 pub use circuits::{Look, repeated};
 pub use clear::hanging;
 pub use equal::copies;
+use equal::copies as copies_of;
 pub use lay::{Laid, Motion, Source};
 pub use new::{Fresh, Kept, cut_out, lay_new};
 pub use room::{Place, Spot, Wish, is_alike};
 pub use take::{Copper, Layout, Run};
+pub use whole::{Whole, wholes};
 pub use wiring::{Circuit, Wiring};
+pub use words::{is_or_are, listed, told};
 
 use clear::Known;
 use exact::{Fixed, Laying, Own, Piece};
 use ecad_board::{Board, Edit, EditError, NetId};
 use ecad_connect::Network;
+use ecad_geom::Pt;
 use ecad_roles::Kind;
 use ecad_sexpr::NodeId;
 use ecad_shape::item::Outlines;
@@ -115,7 +121,9 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
     let copper: Vec<HashSet<NodeId>> = copies.iter().map(|c| clear::own_copper(&theirs, c)).collect();
     let finished = if std::ptr::eq(from.board, to.board) { layout.nodes().collect() } else { HashSet::new() };
     let is_done = |(c, copper): (&Circuit, &HashSet<NodeId>)| !copper.is_empty() && open_in(&theirs, &c.all().collect::<Vec<_>>()) == 0;
-    let old = room::Old { is_done: copies.iter().zip(&copper).map(is_done).collect(), copper, finished };
+    let is_done = copies.iter().zip(&copper).map(is_done).collect();
+    let row = if std::ptr::eq(from.board, to.board) { row(from, &layout, source, &copies) } else { Vec::new() };
+    let old = room::Old { is_done, copper, finished, row };
     let source = Source::new(from, &layout, &source.name)?;
     let mut nets: Vec<lay::Nets> = copies.iter().map(|c| source.nets(to, c)).collect();
     let own = Own::new(from, &layout);
@@ -163,6 +171,43 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
     }
     let removed = in_the_way.iter().filter(|n| !doubtful.contains(n)).count();
     Ok(Done { board, copies: laid, removed })
+}
+
+/// Whether all these are laid out like the finished circuit already, so that [`lay_out`] would change nothing.
+pub fn are_done(w: &Wiring, source: &Circuit, copies: &[&Circuit]) -> bool {
+    let set: Vec<usize> = source.all().collect();
+    if !copies.iter().all(|c| c.parts.len() == set.len() && room::lies_like(w.board, &set, w.board, c)) {
+        return false;
+    }
+    let outlines = Outlines::without_rules(w.board, take::MAX_ERROR);
+    let network = Network::new(&outlines);
+    let layout = Layout::of(&network, &set);
+    let Ok(source) = Source::new(w, &layout, &source.name) else { return false };
+    let known = Known::new(w.board);
+    copies.iter().all(|c| {
+        let Some((f, t)) = set.iter().zip(&c.parts).find_map(|(&f, t)| Some((f, (*t)?))) else { return true };
+        let motion = Motion::between(&w.board.footprints[f], &w.board.footprints[t]);
+        let nets = source.nets(w, c);
+        let old = clear::look(w, &layout, &nets, &network, &known, c, &motion);
+        let copper = |n: &NodeId| nets.of.contains_key(n);
+        layout.nodes().filter(copper).all(|n| old.there.contains(&n))
+    })
+}
+
+/// How far from the finished circuit others are on its board that lie like it and are not among these copies.
+fn row(w: &Wiring, layout: &Layout, source: &Circuit, copies: &[Circuit]) -> Vec<Pt> {
+    let copied: HashSet<usize> = copies.iter().flat_map(Circuit::all).collect();
+    let set: Vec<usize> = source.all().collect();
+    if copies.iter().all(|c| is_alike(w.board, layout, w.board, c)) {
+        return Vec::new();
+    }
+    let far = |c: &Circuit| {
+        let (own, there) = set.iter().zip(&c.parts).find_map(|(&own, p)| Some((own, (*p)?)))?;
+        let m = Motion::between(&w.board.footprints[own], &w.board.footprints[there]);
+        (!m.is_flipped && m.turn.0 == 0.0).then(|| m.to - m.from)
+    };
+    let others = copies_of(w, &set, w).into_iter().filter(|c| !c.all().any(|p| copied.contains(&p)));
+    others.filter(|c| room::lies_like(w.board, &set, w.board, c)).filter_map(|c| far(&c)).collect()
 }
 
 /// Leaves tracks out that would run into something that has to stay. That happens where a copy stands already, but
