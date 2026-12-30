@@ -1,7 +1,7 @@
 //! Finds places for the words: those at pins in one line beside the part, each at its own pin.
 
 use super::{Sign, is_for_people};
-use crate::labels::{self, GAP, LINES, body, gap, names_of};
+use crate::labels::{self, GAP, LINES, ON_VIA, body, gap, names_of};
 use crate::loose::{Label, ON_PRINT, Piece, PinRooms, Place, Taken, around, from_pin, half_of, is_seen, overlap, pad_room, side_of, smaller};
 use crate::state::middle;
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
@@ -50,6 +50,8 @@ const CLEARLY: f64 = 2.0;
 const CARELESS: f64 = 2.0;
 /// From here on it is read for the part that is nearer, whatever that is.
 const ASTRAY: f64 = 1.2;
+/// What a square millimetre of vias costs: first they are kept off, then a word with a hole in it is better than none.
+const ON_VIAS: [f64; 3] = [ON_VIA, 1.0, 0.0];
 
 /// What came of it.
 #[derive(Clone, Debug, Default)]
@@ -145,6 +147,16 @@ impl Around {
         let far = gap(room, own);
         self.others[side].iter().any(|b| b != own && !labels::lies_in(own, b) && gap(room, b) < far)
     }
+}
+
+/// Looks for a place off the vias first, and then for any.
+fn off_vias<T>(around: &mut Around, find: impl Fn(&Around) -> Option<T>) -> Option<T> {
+    let found = ON_VIAS.into_iter().find_map(|cost| {
+        around.taken.on_via = cost;
+        find(around)
+    });
+    around.taken.on_via = ON_VIA;
+    found
 }
 
 fn side_at(f: &Footprint) -> usize {
@@ -386,7 +398,8 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
         let side = side_at(f);
         for row in rows(f, &words[i]) {
             let row: Vec<&Word> = row.into_iter().map(|w| &words[i][w]).collect();
-            if let Some(line) = find_line(&old, &around, f, &row).filter(|l| row.iter().zip(&l.places).all(|(w, p)| is_free(&around, w, p))) {
+            let line = off_vias(&mut around, |around| find_line(&old, around, f, &row).filter(|l| row.iter().zip(&l.places).all(|(w, p)| is_free(around, w, p))));
+            if let Some(line) = line {
                 // Nothing goes between the words of a line.
                 let whole = row.iter().zip(&line.places).map(|(w, p)| apart(room_at(w, p), p.turn.0 != 0.0)).fold(Rect::EMPTY, Rect::union);
                 lines.push((side, whole));
@@ -400,7 +413,8 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
             let mut found = Vec::new();
             for w in &row {
                 let is_beside = |p: &Place| !row.iter().any(|o| o.pad != w.pad && spans(f, w, o, &room_at(w, p), side));
-                let Some(place) = alone(&old, &around, f, w, side).filter(|p| is_free(&around, w, p) && is_beside(p)) else { continue };
+                let place = off_vias(&mut around, |around| alone(&old, around, f, w, side).filter(|p| is_free(around, w, p) && is_beside(p)));
+                let Some(place) = place else { continue };
                 // Two words with nothing between them read as one.
                 let room = room_at(w, &place).grown(WORD);
                 around.taken.things[side].push((room, ON_PRINT));
@@ -437,8 +451,8 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
             pins.signs.extend(crate::loose::is_sign(&t.text).then_some((t.text == "+", room)));
         }
         let word = w.piece.text.as_ref().map_or("", |t| t.text.as_str());
-        let is_good = |p: &Place| is_free(&around, w, p) && !pins.is_misleading(&around, &room_at(w, p), w.piece.side, &body(f)[w.piece.side], word);
-        let Some(place) = find_title(&old, &around, f, w, &pins).filter(is_good) else { continue };
+        let is_good = |around: &Around, p: &Place| is_free(around, w, p) && !pins.is_misleading(around, &room_at(w, p), w.piece.side, &body(f)[w.piece.side], word);
+        let Some(place) = off_vias(&mut around, |around| find_title(&old, around, f, w, &pins).filter(|p| is_good(around, p))) else { continue };
         if is_extra && around.on_names(&apart(room_at(w, &place), place.turn.0 != 0.0), w.piece.side) > 0.0 {
             extras.push(w.piece.nodes[0]);
         }
