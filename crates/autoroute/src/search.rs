@@ -190,6 +190,8 @@ pub struct Scratch {
     round: u32,
     /// How many points were looked at so far.
     pub visited: u64,
+    /// Whether the last search ended because it took too long.
+    pub gave_up: bool,
     /// How many of them there were when the room for nodes was last given back.
     given_back: u64,
 }
@@ -434,17 +436,18 @@ impl Query<'_> {
     pub fn run(&self, s: &mut Scratch) -> Option<Way> {
         // Where nets must not cross, a way that is still not found after a long time is not worth it.
         const LONG: u64 = 400_000;
-        // Where they may, there nearly always is one. Only pairs would have to cross others where they can't, and one that is not found
-        // after this has none.
-        const LONGEST: u64 = 4_000_000;
+        // Where they may, there nearly always is one. Only pairs would have to cross others where they can't.
+        const LONGEST: u64 = 20_000_000;
         let most = match self.costs.conflict.is_finite() {
             false => LONG,
             true if self.is_pair => LONGEST,
             true => u64::MAX,
         };
+        let before = s.visited;
         let mut guide = std::mem::take(&mut s.guide);
         let way = if guide.find(self) { self.search(s, Some(&mut guide), most) } else { None };
         s.guide = guide;
+        s.gave_up = way.is_none() && s.visited - before >= most;
         way
     }
 

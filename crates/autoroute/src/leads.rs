@@ -118,7 +118,6 @@ struct Look<'a> {
     net: u32,
     /// Which line it is.
     line: usize,
-    class: usize,
     /// The maps of the thinnest track and the smallest via.
     track: usize,
     via: usize,
@@ -139,7 +138,7 @@ impl<'a> Look<'a> {
         let pin = task.pins.iter().find(|p| p.net == net && p.center == gate.pads[line])?;
         let class = task.nets[net as usize].class;
         let (track, via) = (maps.of_net[net as usize].1 as usize, maps.via_of[class][1] as usize);
-        let mut out = Look { task, maps, gate, pin, net, line, class, track, via, most, ends: Vec::new() };
+        let mut out = Look { task, maps, gate, pin, net, line, track, via, most, ends: Vec::new() };
         let (grid, to) = (&maps.grid, out.end().a);
         let [x0, y0, x1, y1] = grid.around(&Rect::of([to.round()]), grid.step);
         let near = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (gate.layer * grid.sheet + y * grid.columns + x) as u32));
@@ -195,12 +194,12 @@ impl<'a> Look<'a> {
         if a.layers & b.layers == 0 && !both_drilled {
             return true;
         }
-        let gap = &self.task.between[self.class][self.class];
+        let gap = self.task.gap_of(a, b);
         let far = side_to_side(a.a, a.b, b.a, b.b);
         if both_drilled && far < (a.drill + b.drill) / 2.0 + self.task.hole_gap - SLACK {
             return false;
         }
-        let gap = if a.drill > 0.0 || b.drill > 0.0 { gap.via } else { gap.track };
+        let gap = if both_drilled { gap.vias } else if a.drill > 0.0 || b.drill > 0.0 { gap.via } else { gap.track };
         a.layers & b.layers == 0 || far >= a.half + b.half + gap - SLACK
     }
 

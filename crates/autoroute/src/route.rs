@@ -615,8 +615,7 @@ impl<'a> Router<'a> {
 
     /// The same with ways that were found later, on the grid of the other router.
     pub fn start_with(&mut self, old: &Router<'_>, ways: &Ways) {
-        /// So many rounds are enough for the few that are in the way of the pairs.
-        const ROUNDS: usize = 16;
+        const ROUNDS: usize = 40;
         self.no_help.clone_from(&ways.no_help);
         let kept = self.kept_of(old, ways);
         self.price_planes();
@@ -645,9 +644,40 @@ impl<'a> Router<'a> {
         self.costs.conflict = f32::INFINITY;
         self.settle_fights(&nets);
         self.give_way();
+        self.fight_again(&nets);
         let next = self.make_room(&nets, &self.to_pairs(), 0, GivesUp::ForPairs);
         debug_assert!(nets.iter().all(|&n| self.fights(n).iter().all(|&f| f == 0)));
         next
+    }
+
+    /// Lets what is left without a way cross others again and all look for other places, where it is known by now which of them many nets
+    /// want. On a large board that takes less time than to make room for one net after the other, and more nets take part in it.
+    fn fight_again(&mut self, nets: &[u32]) {
+        const TRIES: usize = 4;
+        const ROUNDS: usize = 30;
+        if self.wanted <= crate::laid::LARGE {
+            return;
+        }
+        for _ in 0..TRIES {
+            let before = self.missing();
+            if before == 0 || self.is_stopped() {
+                break;
+            }
+            let old = self.routes.clone();
+            let learned = self.learned.clone();
+            self.maps.set_history(&learned);
+            self.costs.conflict = LAST_CONFLICT;
+            let open: Vec<(u32, Vec<Wire>)> = nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())).collect();
+            self.route(&open);
+            self.negotiate(nets, ROUNDS);
+            self.settle_fights(nets);
+            self.give_way();
+            let now = self.missing();
+            self.say(|| format!("fought again: {before} missing to {now}"));
+            if now > before {
+                self.restore(old);
+            }
+        }
     }
 
     /// The same, but what has no way right away may take vias that do not go through the board.
@@ -1941,12 +1971,13 @@ impl<'a> Router<'a> {
                 let vias: Vec<OwnVia> = query.vias.iter().copied().filter(|v| is_in(v.at, reach)).collect();
                 Query { window, starts: &starts, ends: &ends, vias: &vias, ..query }.run(scratch)
             };
-            saw_all = (x0, y0, x1, y1) == (0, 0, grid.columns, grid.rows);
+            let is_all = (x0, y0, x1, y1) == (0, 0, grid.columns, grid.rows);
+            saw_all = is_all && !scratch.gave_up;
             // Anything dearer than going out of there may be cheaper from outside, above all if it crosses others.
             if wider == 0.0 && way.as_ref().is_none_or(|w| w.cost as f64 * grid.step > RIGHT_THERE) {
                 continue;
             }
-            if way.is_some() || saw_all {
+            if way.is_some() || is_all {
                 break;
             }
             let all = Window { x0: 0, y0: 0, x1: grid.columns, y1: grid.rows };

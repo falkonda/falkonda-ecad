@@ -32,6 +32,8 @@ const NEAR: f64 = 1_000_000.0;
 const APART: f64 = 7e6;
 /// Pairs that are shorter gain nothing.
 pub const SHORTEST: f64 = 2_000_000.0;
+/// The same for the part of it where both lines are side by side.
+const LEAST_COUPLED: f64 = 300_000.0;
 
 /// What it costs more in length if the lines do not come to a gate together.
 const OPEN: f64 = 3_000_000.0;
@@ -297,7 +299,10 @@ impl Task {
                 let (long, a) = nearest(left[k]);
                 let b = left.swap_remove(k);
                 let is_joined = (0..2).any(|k| self.pins[stations[a].pins[k] as usize].group == self.pins[stations[b].pins[k] as usize].group);
-                if long >= SHORTEST && !is_joined {
+                // Where the lines come together right where they part again, there is nothing to couple.
+                let nearest = |g: &Gate| stations[b].gates.iter().map(|h| (g.at - h.at).length()).fold(f64::INFINITY, f64::min);
+                let coupled = stations[a].gates.iter().map(nearest).fold(f64::INFINITY, f64::min);
+                if long >= SHORTEST && coupled >= LEAST_COUPLED && !is_joined {
                     tree.push((long, a, b));
                 }
                 done.push(b);
@@ -334,7 +339,7 @@ impl Task {
 
     fn add_class(&mut self, base: usize, fat: &[f64], pitch: f64) -> usize {
         let mut class = self.classes[base].clone();
-        let gap = self.between[base][base].via;
+        let gap = self.between[base][base].vias;
         // Both vias in a circle, whichever way they lie.
         let both = |v: ViaSize| {
             let apart = via_pitch(v, gap, self.hole_gap, pitch);
@@ -344,8 +349,10 @@ impl Task {
         (class.width, class.thinnest) = (fat.to_vec(), fat.to_vec());
         class.name += " pair";
         self.classes.push(class);
-        self.between.iter_mut().for_each(|row| row.push(row[base]));
-        self.between.push(self.between[base].clone());
+        for rows in std::iter::once(&mut self.between).chain(self.areas.iter_mut().flat_map(|a| [&mut a.both, &mut a.one])) {
+            rows.iter_mut().for_each(|row| row.push(row[base]));
+            rows.push(rows[base].clone());
+        }
         self.gaps.iter_mut().for_each(|row| row.push(row[base]));
         self.classes.len() - 1
     }
@@ -437,7 +444,7 @@ pub fn rivals(task: &Task) -> HashMap<GateId, Vec<(u32, GateId)>> {
             if a.0 == b.0 || a.2.layer != b.2.layer {
                 continue;
             }
-            let gap = task.between[task.nets[a.0 as usize].class][task.nets[b.0 as usize].class].track;
+            let gap = task.gap_at([a, b].map(|x| task.nets[x.0 as usize].class), 1 << a.2.layer, a.2.at).track;
             let is_same_pair = task.nets[a.0 as usize].of_pair == task.nets[b.0 as usize].of_pair;
             if a.3.grown(gap as Nm).touches(&b.3) && a.2.is_rival(b.2, is_same_pair, gap) {
                 out.entry(a.1).or_default().push((b.0, b.1));

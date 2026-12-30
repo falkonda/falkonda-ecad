@@ -44,6 +44,8 @@ pub struct World<'a> {
     pads: Tree,
     pad_pins: Vec<u32>,
     pieces: Vec<Option<Piece>>,
+    /// The areas with other distances that each of them reaches into.
+    in_areas: Vec<u64>,
     unused: Vec<Handle>,
     /// The pieces near each square of the board.
     squares: Vec<Vec<Handle>>,
@@ -67,7 +69,7 @@ impl<'a> World<'a> {
         let size = task.bounds.size();
         let count = |s: i64| (s as f64 / SQUARE) as usize + 3;
         let (columns, rows) = (count(size.0), count(size.1));
-        let widest = |f: fn(&Gap) -> f64| task.between.iter().flatten().map(f).fold(0.0, f64::max);
+        let widest = |f: fn(&Gap) -> f64| task.all_between().map(f).fold(0.0, f64::max);
         let wall = task.gaps.iter().flatten().map(|g| g.track.max(g.via)).fold(0.0, f64::max);
         World {
             things: Tree::new(&boxes),
@@ -75,6 +77,7 @@ impl<'a> World<'a> {
             pads: Tree::new(&pads),
             pad_pins,
             pieces: Vec::new(),
+            in_areas: Vec::new(),
             unused: Vec::new(),
             squares: vec![Vec::new(); columns * rows],
             columns,
@@ -97,8 +100,10 @@ impl<'a> World<'a> {
         let handle = self.unused.pop().unwrap_or(self.pieces.len() as Handle);
         if handle as usize == self.pieces.len() {
             self.pieces.push(None);
+            self.in_areas.push(0);
         }
         self.pieces[handle as usize] = Some(p);
+        self.in_areas[handle as usize] = self.task.areas_of(&p);
         let (xs, ys) = self.squares_of(&p.bounds(), p.half);
         for y in ys {
             for x in xs.clone() {
@@ -144,11 +149,12 @@ impl<'a> World<'a> {
             }
             true
         });
+        let own_areas = task.areas_of(p);
         let (xs, ys) = self.squares_of(&near, p.half + self.reach);
         for h in ys.flat_map(|y| xs.clone().flat_map(move |x| &self.squares[y * self.columns + x])) {
             let Some(o) = self.pieces[*h as usize].as_ref().filter(|o| o.net != p.net && self.meet(p, o)) else { continue };
-            let gap = task.between[class][task.nets[o.net as usize].class];
-            let mut need = p.half + o.half + if o.drill > 0.0 { gap.via } else { self.between(p.net, o.net) };
+            let gap = self.gap_to(class, p, own_areas, o, *h);
+            let mut need = p.half + o.half + if o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track) };
             if o.drill > 0.0 {
                 need = need.max(o.drill / 2.0 + task.hole_to_copper + p.half);
             }
@@ -182,11 +188,24 @@ impl<'a> World<'a> {
         is_far && self.task.cuts.as_ref().is_some_and(|c| !c.are_near([p.a, p.b], [o.a, o.b], need - SLACK))
     }
 
-    /// How far a track must be from that of another net.
-    fn between(&self, net: u32, other: u32) -> f64 {
-        let nets = &self.task.nets;
-        let usual = self.task.between[nets[net as usize].class][nets[other as usize].class].track;
-        nets[net as usize].partner.filter(|p| p.net == other).map_or(usual, |p| p.track.min(usual))
+    /// How far a piece that is in some areas has to stay away from another one with this number.
+    #[inline]
+    fn gap_to(&self, class: usize, p: &Piece, own_areas: u64, o: &Piece, handle: Handle) -> Gap {
+        let (other, of_other) = (self.task.nets[o.net as usize].class, self.in_areas[handle as usize]);
+        // The first one is the via, if only one is.
+        let is_turned = p.drill == 0.0 && o.drill > 0.0;
+        let turned = |a, b| if is_turned { [b, a] } else { [a, b] };
+        let classes = turned(class, other);
+        if own_areas | of_other == 0 {
+            return self.task.between[classes[0]][classes[1]];
+        }
+        let of = if is_turned { [of_other, own_areas] } else { [own_areas, of_other] };
+        self.task.gap_in(classes, p.layers & o.layers, of)
+    }
+
+    /// How far a track must be from that of another net, which may be its partner.
+    fn partly_to(&self, net: u32, other: u32, usual: f64) -> f64 {
+        self.task.nets[net as usize].partner.filter(|p| p.net == other).map_or(usual, |p| p.track.min(usual))
     }
 
     /// How many nanometres are missing to the clearance of what is closest. 0 or less if all is
@@ -241,12 +260,13 @@ impl<'a> World<'a> {
                 all || worst <= SLACK
             });
         }
+        let own_areas = task.areas_of(p);
         let (xs, ys) = self.squares_of(&near, p.half + self.reach);
         for y in ys {
             for x in xs.clone() {
                 for &h in self.squares[y * self.columns + x].iter().filter(|&&h| Some(h) != own) {
                     let Some(o) = &self.pieces[h as usize] else { continue };
-                    let gap = task.between[class][task.nets[o.net as usize].class];
+                    let gap = self.gap_to(class, p, own_areas, o, h);
                     let need = if o.net == p.net {
                         if !is_via || o.drill == 0.0 {
                             continue;
@@ -258,7 +278,7 @@ impl<'a> World<'a> {
                     } else if !self.meet(p, o) {
                         continue;
                     } else {
-                        let mut need = p.half + o.half + if is_via || o.drill > 0.0 { gap.via } else { self.between(p.net, o.net) };
+                        let mut need = p.half + o.half + if is_via && o.drill > 0.0 { gap.vias } else if is_via || o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track) };
                         if is_via {
                             need = need.max(p.drill / 2.0 + task.hole_to_copper + o.half);
                         }
