@@ -58,6 +58,7 @@ mod live;
 mod shift;
 mod signals;
 mod simulate;
+pub mod skill;
 mod step;
 mod panel;
 mod suits;
@@ -481,6 +482,9 @@ ecad: tools for KiCad boards and schematics
   ecad serve [FILE]             a server through which a language model works on a board or a
                             schematic (MCP). Without a file, or with one that is open in a window
                             that lets an AI in, it works there and you see each step
+  ecad skill                for an AI: how to make boards with these commands, on one page
+      --install             tells the AI programs on this computer of it: Claude Code, Codex,
+                            Gemini CLI, Cursor; --remove takes that back
   ecad notices              whose work is in this program, and under which licences
 ";
 
@@ -594,6 +598,7 @@ pub fn run() -> ExitCode {
         ["show", file] => serve::show(file),
         ["serve"] => serve::run_in_window(),
         ["serve", file] => serve::run(file),
+        ["skill", words @ ..] => skill::run(words),
         ["draw", board, picture, options @ ..] => draw::run(board, picture, options),
         ["notices"] => {
             print!("{}", include_str!("../../../NOTICES.txt"));

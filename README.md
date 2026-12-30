@@ -154,6 +154,18 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 
 `ecad help` lists all commands.
 
+### Let an AI do it
+
+Falkonda needs no AI, but any AI can use it: Claude Code, Codex, Gemini CLI, Cursor and others.
+
+```sh
+ecad skill --install
+```
+
+Start your AI again and write what you want: "Make me a night light with a coin cell and a switch." The skill teaches it the
+commands, to look at its own board, and to say what it guessed. An AI that opens this repository finds
+[the same skill](.agents/skills/ecad/SKILL.md) by itself.
+
 ## What is missing
 
 - **Windows** was only tried on test machines so far, not on a real PC. **macOS** has never been tried.

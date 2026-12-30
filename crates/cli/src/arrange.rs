@@ -101,6 +101,7 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         with_ground(&mut placed)?;
         crate::files::save(&placed, &name)?;
         ecad_finish::keep(&mut placed, &name)?;
+        tell_misplaced(&placed, f);
         println!("wrote {}{without}", name.display());
         board.undo();
     }
@@ -113,6 +114,16 @@ fn without(board: &Board, old: &[NodeId]) -> String {
     match (old.len() - vias, vias) {
         (0, 0) => String::new(),
         (tracks, vias) => format!(", without {tracks} old tracks and {vias} old vias of these parts"),
+    }
+}
+
+/// Says so if a part did not come to the place that a person wants. Its reason stands in `--why` only.
+fn tell_misplaced(placed: &Board, f: &Proposal) {
+    let moved = |b: &ecad_arrange::wish::Broken| f.moves.iter().any(|m| m.node == b.node);
+    let all: Vec<_> = ecad_arrange::wish::misplaced(placed).into_iter().filter(moved).collect();
+    all.iter().for_each(|b| println!("  {}", b.text));
+    if !all.is_empty() {
+        println!("  If there was no room: make the board larger, name another place or take a smaller part. Then place again.");
     }
 }
 
@@ -173,6 +184,7 @@ fn routed(board: &Board, all: &[Trial], is_stopped: bool, out: &str, tells: bool
     doubts.extend(ecad_finish::doubts(&finished, false));
     crate::files::save(&finished, out)?;
     ecad_finish::keep(&mut finished, Path::new(out))?;
+    tell_misplaced(&finished, &best.proposal);
     println!("wrote layout 1 with its tracks to {out}");
     crate::fab::tell(&doubts);
     Ok(if best.routed.open.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })

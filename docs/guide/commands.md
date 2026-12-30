@@ -53,6 +53,8 @@ Falkonda needs none. If you want one to help, there are three ways:
   `ecad serve` for that.
 - `ecad serve FILE` is a server (MCP) through which it works on a saved board or schematic without a window. If the file is
   open in a window that lets an AI in, it works there instead, so that nothing is written over.
-- [This skill](https://github.com/falkonda/falkonda-ecad/blob/main/.claude/skills/ecad/SKILL.md) tells it how to use the commands.
+- With a skill it uses the commands on this page by itself. `ecad skill --install` once, and Claude Code, Codex, Gemini CLI and Cursor on
+  this computer know how. Start them again, then write what you want, such as "Make me a night light with a coin cell". For any other AI,
+  give it what `ecad skill` prints. `ecad skill --remove` takes it away again.
 
 Look through what it makes, as you would with your own work.

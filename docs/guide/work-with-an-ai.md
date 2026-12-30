@@ -6,17 +6,17 @@ yourself meanwhile.
 
 ![An AI has moved two parts: they shine on the board, and the step is in the list](../pictures/work-with-an-ai.webp)
 
-There are two kinds of AI programs, and the first needs nothing from you:
+There are two kinds of AI programs, and the first needs next to nothing from you:
 
 | Your AI | What to do |
 | --- | --- |
-| It can run commands: Claude Code, Codex, Gemini CLI, Cursor | Nothing. Tell it what to make, [see below](#an-ai-that-runs-commands) |
+| It can run commands: Claude Code, Codex, Gemini CLI, Cursor | Nothing, or once `ecad skill --install`, and it knows all commands of Falkonda. Tell it what to make, [see below](#an-ai-that-runs-commands) |
 | It only chats: Claude Desktop, ChatGPT | Connect it once, [see below](#an-ai-that-only-chats) |
 
 ## An AI that runs commands
 
-Write to it, for example: "Make a small lamp with an LED and a battery plug. Use the command `ecad`, and show it to me with
-`ecad show`."
+Run `ecad skill --install` once: it teaches the AI programs on this computer how Falkonda is used. Start them again, and write,
+for example: "Make a small lamp with an LED and a battery plug, and show it to me in Falkonda."
 
 - `ecad show FILE` puts the design into the window of Falkonda, and starts Falkonda if it is closed.
 - From then on you see each change as soon as the AI writes it. The same goes for a design that you opened yourself.
