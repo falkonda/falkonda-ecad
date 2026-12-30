@@ -1,7 +1,7 @@
 //! Parts that are one thing once they are mounted: the cage of an optical module and the connector in
 //! it, or the two connectors that a plug-in module sits on. Libraries draw both around the same origin.
 
-use crate::problem::{Part, Place, Shape};
+use crate::problem::{Part, PinShape, Place, Shape, shifted};
 use ecad_board::{Board, Footprint, Layer, LayerSet, PadKind};
 use ecad_geom::{Angle, MM, Pt, Rect, pt};
 use ecad_roles::Kind;
@@ -15,10 +15,18 @@ pub struct Ride {
     pub on: u32,
     /// How it is turned against that one, in quarter turns counterclockwise.
     pub turn: u8,
+    /// Where its origin is, from that of the other one in its first pose.
+    pub by: Pt,
+    /// Its pads are counted on from here among those of the other one.
+    pub first_pad: u32,
 }
 
 impl Ride {
     /// Where the part is while the other one is at a place.
+    pub fn new(on: usize, turn: u8, by: Pt) -> Ride {
+        Ride { on: on as u32, turn, by, first_pad: 0 }
+    }
+
     pub fn place(self, on: Place) -> Place {
         let turns = on.pose & 3;
         // On the other side everything turns the other way round.
@@ -26,7 +34,14 @@ impl Ride {
             0 => (turns + self.turn) & 3,
             _ => 4 + ((turns + 4 - self.turn) & 3),
         };
-        Place { at: on.at, pose }
+        let by = if on.pose & 4 == 0 { self.by } else { pt(self.by.x, -self.by.y) };
+        Place { at: on.at + by.rotated(Angle(90.0 * f64::from(turns))), pose }
+    }
+
+    /// The same the other way round, for the part `own` that rides.
+    pub fn back(self, own: usize) -> Ride {
+        let turn = (4 - self.turn) & 3;
+        Ride::new(own, turn, -self.by.rotated(Angle(90.0 * f64::from(turn))))
     }
 }
 
@@ -126,7 +141,7 @@ pub fn units(board: &Board, parts: &[Part], opening: impl Fn(usize) -> Option<u8
             Some((far, j, turn))
         });
         if let Some((_, j, turn)) = found.min() {
-            out[j] = Some(Ride { on: i as u32, turn });
+            out[j] = Some(Ride::new(i, turn, pt(0, 0)));
             leads[i] = true;
         }
     }
@@ -134,16 +149,17 @@ pub fn units(board: &Board, parts: &[Part], opening: impl Fn(usize) -> Option<u8
 }
 
 impl Shape {
-    /// With another part around the same origin.
-    pub fn join(&mut self, other: &Shape) {
+    /// With another part so far from the same origin.
+    pub fn join(&mut self, other: &Shape, by: Pt) {
+        let moved = |r: &Rect| if r.is_empty() { *r } else { shifted(r, by) };
         for on in [0, 1] {
-            self.boxes[on].extend(&other.boxes[on]);
-            self.bounds[on] = self.bounds[on].union(other.bounds[on]);
+            self.boxes[on].extend(other.boxes[on].iter().map(moved));
+            self.bounds[on] = self.bounds[on].union(moved(&other.bounds[on]));
         }
-        self.inside.extend(&other.inside);
-        self.pins.extend(&other.pins);
-        self.extent = self.extent.union(other.extent);
-        self.copper = self.copper.union(other.copper);
+        self.inside.extend(other.inside.iter().map(|(on, r)| (*on, moved(r))));
+        self.pins.extend(other.pins.iter().map(|p| PinShape { at: p.at + by, ..*p }));
+        self.extent = self.extent.union(moved(&other.extent));
+        self.copper = self.copper.union(moved(&other.copper));
     }
 }
 

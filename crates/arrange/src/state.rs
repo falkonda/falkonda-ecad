@@ -257,7 +257,17 @@ impl<'a> State<'a> {
                 sum += near.map(|y| common(&x, y)).sum::<f64>();
             }
         }
+        if sa.over.is_some() || sb.over.is_some() {
+            sum += self.under(i, a, j, b, side) + self.under(j, b, i, a, side);
+        }
         sum
+    }
+
+    /// How much of a part is under the module that another one holds, if it may not be there.
+    fn under(&self, i: usize, at: Place, j: usize, other: Place, side: usize) -> f64 {
+        let Some((_, over)) = self.problem.shape(i, at).over.filter(|o| usize::from(o.0) == side && !self.problem.parts[j].goes_under) else { return 0.0 };
+        let over = shifted(&over, at.at - other.at);
+        self.problem.shape(j, other).boxes[side].iter().map(|r| common(&over, r)).sum()
     }
 
     /// The other parts that are in the way of one.
@@ -295,7 +305,8 @@ impl<'a> State<'a> {
                 let (other, at) = (self.problem.shape(j as usize, self.places[j as usize]), self.places[j as usize].at);
                 let by = place.at - at;
                 let hit = |x: &Rect| other.boxes[side].iter().any(|y| touch(&shifted(x, by), y));
-                if shape.boxes[side].iter().any(hit) {
+                let is_covered = || self.under(i, place, j as usize, self.places[j as usize], side) + self.under(j as usize, self.places[j as usize], i, place, side) > 0.0;
+                if shape.boxes[side].iter().any(hit) || (shape.over.is_some() || other.over.is_some()) && is_covered() {
                     return false;
                 }
             }

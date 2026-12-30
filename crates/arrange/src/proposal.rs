@@ -43,6 +43,8 @@ pub struct Proposal {
     pub no_room: Vec<NodeId>,
     /// Parts that went to a place that a person named, though others are there.
     pub on_others: Vec<NodeId>,
+    /// What parts say from now on about distances that nobody settled.
+    guesses: Vec<(NodeId, String)>,
 }
 
 impl Part {
@@ -111,7 +113,7 @@ impl Proposal {
             let angle = Angle(90.0 * f64::from(place.pose & 3));
             p.notch.map(|n| n.map(|p| over(p).rotated(angle) + place.at))
         });
-        Proposal { moves, outline, notches: notches.filter(is_on_edge).collect(), report, no_room, on_others }
+        Proposal { moves, outline, notches: notches.filter(is_on_edge).collect(), report, no_room, on_others, guesses: problem.guesses.clone() }
     }
 
     /// Moves the parts of the board that this was made from, puts their names where they can be read,
@@ -153,6 +155,9 @@ impl Proposal {
         changed.extend(labels::covered(e.refresh(), &changed));
         let labels = labels::labels(e.board(), &changed);
         labels::apply(&labels, e)?;
+        for (node, text) in &self.guesses {
+            e.set_field(*node, crate::plugged::FIELD, text)?;
+        }
         loose.make_room(e)
     }
 }
@@ -213,7 +218,11 @@ fn reason(problem: &Problem, state: &State, i: usize) -> String {
 fn usual_reason(problem: &Problem, state: &State, i: usize) -> String {
     let own = &problem.parts[i];
     if let Some(ride) = own.ride {
-        return format!("together with {}, as both hold the same thing", problem.parts[ride.on as usize].reference);
+        let lead = &problem.parts[ride.on as usize];
+        if ride.by == pt(0, 0) {
+            return format!("together with {}, as both hold the same thing", lead.reference);
+        }
+        return format!("where the pins of the module are that it holds together with {}", lead.reference);
     }
     if own.is_held {
         return "where it was, as locked tracks lead from it to other parts".into();
