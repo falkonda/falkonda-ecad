@@ -1,6 +1,6 @@
 //! `ecad simulate --step`, `--spread` and `--worst`: the same analysis with other values.
 
-use ecad_simulate::{Case, Matter, Record, Runs, Study, Vary, numbers};
+use ecad_simulate::{Case, Drive, Matter, Record, Runs, Study, Vary, numbers};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -17,6 +17,8 @@ pub struct Changes<'a> {
     /// `R1=0.1%`, or `R=5%` for all of a kind.
     pub tolerances: Vec<&'a str>,
     pub input: Option<&'a str>,
+    /// `/in=0.1,1k`
+    pub signal: Option<&'a str>,
 }
 
 impl<'a> Changes<'a> {
@@ -44,6 +46,10 @@ impl<'a> Changes<'a> {
                 self.input = Some(what);
                 rest
             }
+            ["--signal", what, rest @ ..] => {
+                self.signal = Some(what);
+                rest
+            }
             _ => return Ok(false),
         };
         Ok(true)
@@ -53,9 +59,21 @@ impl<'a> Changes<'a> {
         self.step.is_none() && self.spread.is_none() && !self.worst
     }
 
+    /// The sine that is put in at a net.
+    pub fn drive(&self) -> Result<Option<Drive>, String> {
+        let Some(signal) = self.signal else { return Ok(None) };
+        let wrong = || format!("expected a net, volts and hertz: --signal /in=0.1,1k, not {signal}");
+        let (net, rest) = signal.split_once('=').ok_or_else(wrong)?;
+        let [volts, hertz] = Case::values(rest)?[..] else { return Err(wrong()) };
+        Ok(Some(Drive { net: net.to_owned(), volts, hertz }))
+    }
+
     /// The source that a small signal comes in by. If the schematic doesn't say, it is the most likely one.
     pub fn input(&self, study: &Study, command: &str) -> Result<Option<Case>, String> {
         if !command.to_lowercase().starts_with(".ac") {
+            return Ok(None);
+        }
+        if self.signal.is_some() && self.input.is_none() {
             return Ok(None);
         }
         let (all, is_set) = study.inputs()?;

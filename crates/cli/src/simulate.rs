@@ -67,18 +67,26 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     let design = crate::variants::design(schematic, variant)?;
     let nets = Nets::new(&design);
     let sources = Sources::of(&design);
-    let circuit = Circuit::new(&design, &nets, &sources);
+    let mut circuit = Circuit::new(&design, &nets, &sources);
     for warning in &design.warnings {
         eprintln!("warning: {warning}");
     }
     for problem in &circuit.problems {
-        let part = problem.part.map(|part| format!("{}: ", design.parts[part].reference));
         let end = if problem.is_left_out { ", so it is left out" } else { "" };
-        eprintln!("warning: {}{}{end}", part.unwrap_or_default(), problem.text);
+        eprintln!("warning: {}{end}", problem.text);
     }
     if options.only_netlist {
         print!("{}", circuit.to_spice());
         return Ok(ExitCode::SUCCESS);
+    }
+    for (net, volts) in circuit.feed(&nets, ecad_intent::volts) {
+        eprintln!("no source feeds {net}, so it is taken as {} by its name", Unit::VOLT.write(volts));
+    }
+    if let Some(drive) = options.changes.drive()? {
+        circuit.drive(&drive);
+    }
+    if circuit.ground_loose(&sources) {
+        eprintln!("some nets have no path to ground, so each gets one of 1 TΩ");
     }
     options.told = ecad_simulate::told(&design);
     let own = Workbook::of(&design).unwrap_or_default().tabs;

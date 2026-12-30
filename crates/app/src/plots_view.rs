@@ -229,6 +229,9 @@ impl Plots {
             let all: Vec<String> = f.fed.iter().map(one).collect();
             says(ui, at, y, &all.join(", "), theme::QUIET);
         }
+        if f.is_loose {
+            says(ui, at, y, "Some nets have no path to ground, so each gets one of 1 TΩ.", theme::QUIET);
+        }
         if !f.left_out.is_empty() {
             head(ui, at, y, "Not simulated");
             f.left_out.iter().take(12).for_each(|words| {

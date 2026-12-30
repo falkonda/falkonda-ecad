@@ -130,6 +130,7 @@ ecad: tools for KiCad boards and schematics
       --tolerance R1=0.1%      or R=5% C=20%. Else the field Tolerance counts, or 1 % for resistors,
                                10 % for capacitors and 20 % for coils
       --input V1               for .ac: where a signal of 1 V comes in, if no source says it
+      --signal /in=0.1,1k      put a sine in at a net: volts from the middle to the top, and hertz
       --table FILE.csv          save all values
       --signals                 list the signals that there are
       --netlist                 write the netlist for SPICE instead

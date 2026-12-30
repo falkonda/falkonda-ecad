@@ -92,6 +92,8 @@ pub struct Found {
     pub left_out: Vec<String>,
     /// Supplies that got their voltage by their name.
     pub fed: Vec<(String, f64)>,
+    /// Some nets had no path to ground, so that each got one of 1 TΩ.
+    pub is_loose: bool,
     pub runs: Runs,
     /// Everything once it has settled.
     pub rest: Record,
@@ -147,11 +149,7 @@ impl Found {
     ) -> Result<Found, String> {
         let sources = Sources::of(design);
         let mut circuit = Circuit::new(design, nets, &sources);
-        let left_out = circuit.problems.iter().filter(|p| p.is_left_out).map(|p| match p.part {
-            Some(part) => format!("{}: {}", design.parts[part].reference, p.text),
-            None => p.text.clone(),
-        });
-        let left_out = left_out.collect();
+        let left_out = circuit.problems.iter().filter(|p| p.is_left_out).map(|p| p.text.clone()).collect();
         if circuit.items.is_empty() {
             return Err("no part on these pages can be simulated".to_owned());
         }
@@ -159,6 +157,7 @@ impl Found {
         if let Some(drive) = &ask.drive {
             circuit.drive(drive);
         }
+        let is_loose = circuit.ground_loose(&sources);
         let mut tabs: Vec<Tab> = Workbook::of(design).unwrap_or_default().tabs;
         let own = Study::new(&circuit, &sources, None)?;
         tabs.extend(own.commands.iter().map(|c| Tab { command: c.clone(), ..Tab::default() }));
@@ -189,6 +188,7 @@ impl Found {
             parts,
             left_out,
             fed,
+            is_loose,
             runs: Runs::default(),
             rest: Record::default(),
             bands: Vec::new(),

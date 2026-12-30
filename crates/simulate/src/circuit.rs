@@ -10,6 +10,7 @@ use crate::legacy;
 use crate::library::Library;
 use crate::model::Model;
 use crate::nodes::{fill, node_name};
+use crate::run::Study;
 use crate::several::{shared_pins, wrap};
 use crate::sources::Sources;
 use ecad_schematic::{
@@ -110,6 +111,24 @@ impl Circuit {
             self.directives.push(format!("Vfalkonda_supply{} {net} 0 {volts}", i + 1));
         }
         all
+    }
+
+    /// Nets whose parts are not simulated hang in the air, and nothing could be said about the whole circuit
+    /// then. If there are such, each net gets a way to ground that no real circuit feels. Tells whether it did.
+    pub fn ground_loose(&mut self, sources: &Sources) -> bool {
+        let fails = |c: &Circuit| {
+            let study = Study::new(c, sources, Some(".op")).ok()?;
+            study.run(".op", &[], &mut |_| true).err()
+        };
+        if !fails(self).is_some_and(|why| why.contains("no path to ground")) {
+            return false;
+        }
+        self.directives.push(".option rshunt=1e12".to_owned());
+        let is_better = fails(self).is_none();
+        if !is_better {
+            self.directives.pop();
+        }
+        is_better
     }
 
     /// Puts a signal in at a net, as a generator on the table would.
