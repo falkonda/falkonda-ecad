@@ -42,6 +42,7 @@ use crate::origin::{Heard, Stroke};
 use crate::pages::is_fill;
 use crate::panels::Palette;
 use crate::parts::{Chooser, Shelves};
+use crate::plots::Plots;
 use crate::power::Power;
 use crate::prefs::{Card, Prefs};
 use crate::print::{Printing, Wishes};
@@ -205,6 +206,7 @@ commands! {
     Replace "Find and replace" "Ctrl H",
     Table "Table of all parts, to change many at once" "",
     Alike "Select all that are alike" "Ctrl Shift A",
+    Repeat "Lay equal circuits out like this one" "",
     LineLeft "Line up on the left" "",
     LineMiddle "Line up in a column" "",
     LineRight "Line up on the right" "",
@@ -286,6 +288,7 @@ commands! {
     Check "Look for mistakes" "F7",
     Simulate "Power the board up, and see how warm it gets" "F10",
     Live "Switch the board on and try it out" "F11",
+    Plots "See what the circuit does, in plots" "Shift F11",
     FirstOn "First switch-on: where to measure on the real board, and what is broken" "Shift F10",
     Analyzer "Measure antennas and lines, as a network analyzer does" "F12",
     Signals "Check fast signals and radio noise" "Shift F7",
@@ -342,7 +345,7 @@ impl Command {
 
     pub(crate) fn is_for_board(self) -> bool {
         use Command::*;
-        matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
+        matches!(self, Lock | Keep | Repeat | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Rows | Route | NextLoose | Loose | Make | Fill)
             || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Signals)
@@ -351,7 +354,7 @@ impl Command {
     pub(crate) fn is_for_schematic(self) -> bool {
         use Command::*;
         matches!(self, Fields | Part | Power | Wire | Bus | Label | Unused | Text)
-            || matches!(self, Number | Tidy | Usual | Around | Feed | Signal | Blocks)
+            || matches!(self, Number | Tidy | Usual | Around | Feed | Signal | Blocks | Plots)
     }
 
     /// The name that fits what is open.
@@ -381,7 +384,7 @@ impl Command {
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Aide | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
-                || matches!(self, Live | FirstOn | Analyzer | Signals);
+                || matches!(self, Live | FirstOn | Analyzer | Signals | Plots);
         !looks
     }
 
@@ -401,7 +404,7 @@ impl Command {
             || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack | Panels)
             || matches!(self, OpenSheet | SheetAbove | NextSheet | PreviousSheet | SelectNet | SelectAll)
             || matches!(self, Loose | NextLoose | Check | Guide | Units | Pointer | Simulate)
-            || matches!(self, Live | FirstOn | Analyzer | Signals);
+            || matches!(self, Live | FirstOn | Analyzer | Signals | Plots);
         views
             || matches!(self, New | Open | Window | Start | Search | Save | Copy | Reload | Aide)
             || matches!(
@@ -565,6 +568,9 @@ pub struct App {
     pub(crate) case_file: Option<crate::case_file::Saving>,
     /// Parts on their way to one line.
     pub(crate) lining: Option<crate::even::Lining>,
+    /// Circuits that are being laid out like the selected one, and what is offered for it.
+    pub(crate) repeating: Option<crate::repeats::Repeating>,
+    pub(crate) offer: Option<crate::repeats::Offer>,
     pub(crate) wishes: Wishes,
     pub(crate) tidying: Option<Tidying>,
     pub(crate) around: Around,
@@ -597,6 +603,7 @@ pub struct App {
     pub checks: Checks,
     pub(crate) repairs: Repairs,
     pub power: Power,
+    pub plots: Plots,
     pub switch_on: SwitchOn,
     pub(crate) analyzer: Analyzer,
     pub(crate) signals: Signals,
@@ -743,6 +750,8 @@ impl App {
             printing: None,
             case_file: None,
             lining: None,
+            repeating: None,
+            offer: None,
             wishes: Wishes::default(),
             tidying: None,
             around: Around::default(),
@@ -768,6 +777,7 @@ impl App {
             checks: Checks::default(),
             repairs: Repairs::default(),
             power: Power::default(),
+            plots: Plots::default(),
             switch_on: SwitchOn::default(),
             analyzer: Analyzer::default(),
             signals: Signals::default(),
@@ -984,6 +994,7 @@ impl App {
         self.pad_desk = None;
         self.forget_checks();
         self.forget_power();
+        self.forget_plots();
         self.forget_switch_on();
         self.forget_analyzer();
         self.forget_signals();
@@ -1274,6 +1285,7 @@ impl App {
             Command::Replace => self.open_replace(),
             Command::Table => self.open_table(),
             Command::Alike => self.offer_alike(None),
+            Command::Repeat => self.repeat_layout(),
             Command::LineLeft => self.line_up(Way::Left),
             Command::LineMiddle => self.line_up(Way::Middle),
             Command::LineRight => self.line_up(Way::Right),
@@ -1373,6 +1385,7 @@ impl App {
             Command::Simulate => self.power_up_or_not(),
             Command::FirstOn => self.switch_on_or_not(),
             Command::Live => self.plug_in_or_not(),
+            Command::Plots => self.plots_or_not(),
             Command::Analyzer => self.analyzer_or_not(),
             Command::Signals => self.signals_or_not(),
             Command::Wanted => self.wanted_or_not(),
@@ -1393,7 +1406,13 @@ impl App {
             Command::DrawFootprint => self.draw_footprint(),
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),
-            Command::Script => self.script_or_not(),
+            Command::Script => {
+                if self.shows_plots() {
+                    // There is room for one of them below the pages.
+                    self.plots_or_not();
+                }
+                self.script_or_not();
+            }
             Command::Aide => self.aide_or_not(),
             Command::Reload => {
                 self.shelves.forget();
@@ -1543,6 +1562,7 @@ impl App {
         self.finish_script();
         self.finish_case_file();
         self.finish_line();
+        self.finish_repeat();
         self.camera.advance(dt);
         self.keep_hand();
         let pose = self.camera.pose();
@@ -1611,6 +1631,7 @@ impl App {
         self.look_at_repairs();
         self.look_at_differs();
         self.look_at_power();
+        self.look_at_plots();
         self.look_at_switch_on();
         self.look_at_analyzer();
         self.look_at_signals();
@@ -1814,6 +1835,7 @@ impl App {
             || self.asks_for_words()
             || self.scripts.has_focus()
             || self.power.is_typing()
+            || self.plots.is_typing()
             || self.switch_on.is_typing()
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
@@ -1952,6 +1974,7 @@ impl App {
         let types = types
             || self.types_length()
             || self.types_size()
+            || self.plots.is_typing()
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
             || self.ruled.is_typing()
@@ -2120,6 +2143,7 @@ impl App {
             (_, Key::F9) => Command::Script,
             (_, Key::F(10)) if mods.shift => Command::FirstOn,
             (_, Key::F(10)) => Command::Simulate,
+            (_, Key::F(11)) if mods.shift => Command::Plots,
             (_, Key::F(11)) => Command::Live,
             (_, Key::F(12)) => Command::Analyzer,
             (_, Key::Tab) => Command::Switch,
@@ -2167,6 +2191,12 @@ impl App {
                 None => self.do_next(command),
             };
         }
+        if command == Command::Plots && !self.on_schematic() {
+            return match self.what_lacks(crate::jobs::Does::Run(command)) {
+                Some(why) => self.tell(why.to_owned(), false),
+                None => self.do_next(command),
+            };
+        }
         if self.settles_tip(command) {
             return;
         }
@@ -2209,6 +2239,7 @@ impl App {
         self.measured_way();
         self.old_ways();
         self.mark_warmest();
+        self.mark_volts();
         self.mark_tips();
         self.draw_live(window);
         self.clash_marks();
@@ -2670,7 +2701,7 @@ impl App {
         let own = own.chain(self.time_to_keep_scripts()).chain(self.time_to_count());
         let own = own.chain(self.time_to_keep_work()).chain(self.time_to_lay());
         let own = own.chain(self.time_to_make()).chain(self.time_to_compare());
-        let own = own.chain(self.time_to_film()).chain(self.time_to_analyze());
+        let own = own.chain(self.time_to_film()).chain(self.time_to_analyze()).chain(self.time_to_plot());
         let own = own.chain(self.time_to_read_packs()).chain(self.time_to_aide());
         notice.into_iter().chain(own).chain(self.time_to_follow()).reduce(f64::min)
     }

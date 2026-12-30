@@ -25,7 +25,6 @@ pub mod alike;
 pub mod anneal;
 mod apart;
 pub mod art;
-mod circuits;
 pub mod cover;
 pub mod edge;
 pub mod fit;
@@ -52,6 +51,7 @@ pub mod tidy;
 pub mod through;
 pub mod trial;
 pub mod unit;
+mod whole;
 pub mod wish;
 
 pub use art::{is_art, place_art};
@@ -118,6 +118,9 @@ pub struct Options {
     /// Leaves parts at the angle they have, to measure a finished board. Otherwise parts that lie
     /// aslant are put straight when they move.
     pub keep_angles: bool,
+    /// Takes circuits apart that have their tracks already and wait for a place. Otherwise each of them moves as
+    /// one piece.
+    pub splits: bool,
 }
 
 impl Default for Options {
@@ -140,6 +143,7 @@ impl Default for Options {
             count: 3,
             seed: 1,
             keep_angles: false,
+            splits: false,
         }
     }
 }

@@ -48,6 +48,7 @@ ecad-helper.workspace = true
 ecad-blocks.workspace = true
 ecad-scene.workspace = true
 ecad-guide.workspace = true
+ecad-repeat.workspace = true
 ecad-roles.workspace = true
 ecad-replace.workspace = true
 ecad-table.workspace = true

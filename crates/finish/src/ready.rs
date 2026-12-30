@@ -6,6 +6,7 @@ use crate::layers::{told, with_planes};
 use ecad_board::{Board, EditError, Footprint, Layer};
 use ecad_classes::{Plan, Scope, plan};
 use ecad_geom::{MM, Pt, Rect};
+use ecad_repeat::wholes;
 use ecad_roles::{Drawn, Roles};
 use ecad_rules::Rules;
 use ecad_sexpr::NodeId;
@@ -52,7 +53,7 @@ pub fn ready(
             roles = Roles::with_hints(&board, drawn);
         }
     }
-    let is_bare = board.tracks.is_empty() && board.vias.is_empty();
+    let is_bare = is_bare(&board);
     let signals = if is_bare { plan(&board, Scope::Open) } else { Plan::default() };
     if !signals.is_empty() {
         signals.try_on(&mut board);
@@ -93,15 +94,23 @@ impl Ready {
 /// The board with its planes marked, if nobody began with the copper yet.
 pub fn marked(board: Board) -> Board {
     let is_area = |z: &ecad_board::Zone| z.keepout.is_none();
-    let has_copper = !board.tracks.is_empty() || !board.vias.is_empty() || board.zones.iter().any(is_area);
+    let has_copper = !is_bare(&board) || board.zones.iter().any(is_area);
     if has_copper { board } else { with_planes(&board).unwrap_or(board) }
 }
 
 /// Whether nobody has begun with a board: there are no tracks, and either no outline or no part that
-/// was put into it.
+/// was put into it. Circuits that came with their tracks and wait for a place count as parts.
 pub fn is_open(board: &Board) -> bool {
-    let is_bare = board.tracks.is_empty() && board.vias.is_empty();
-    is_bare && (!has_outline(board) || placed(board).is_empty())
+    is_bare(board) && (!has_outline(board) || placed(board).is_empty())
+}
+
+/// Whether there are no tracks, but for those of finished circuits that wait for a place.
+fn is_bare(board: &Board) -> bool {
+    let copper = || board.tracks.iter().map(|t| t.node).chain(board.vias.iter().map(|v| v.node));
+    copper().next().is_none() || {
+        let waiting: HashSet<NodeId> = wholes(board, &Roles::of(board)).into_iter().flat_map(|w| w.others).collect();
+        copper().all(|n| waiting.contains(&n))
+    }
 }
 
 /// The board without its edge and without copper, to see how small it could be, and whether the edge was
@@ -137,13 +146,16 @@ pub(crate) fn placed(board: &Board) -> HashSet<NodeId> {
     if is_bare && ecad_update::wait(board) {
         return all.filter(|f| f.locked).map(|f| f.node).collect();
     }
+    // Finished circuits beside the board have tracks, but no place.
+    let waiting = if is_bare { Vec::new() } else { wholes(board, &Roles::of(board)) };
+    let waiting: HashSet<NodeId> = waiting.iter().flat_map(|w| &w.parts).map(|&p| board.footprints[p].node).collect();
     let ends = board.tracks.iter().flat_map(|t| [t.start, t.end]).chain(board.vias.iter().map(|v| v.position));
     let ends: Vec<Pt> = ends.collect();
     let is_placed = |f: &&Footprint| {
         let pads = Rect::of(f.pads.iter().map(|p| p.position)).grown(MM / 10);
         f.pads.is_empty() || f.locked || f.pads.iter().any(|p| closed.area.contains(p.position)) || ends.iter().any(|p| pads.contains(*p))
     };
-    all.filter(is_placed).map(|f| f.node).collect()
+    all.filter(is_placed).map(|f| f.node).filter(|n| !waiting.contains(n)).collect()
 }
 
 fn has_outline(board: &Board) -> bool {

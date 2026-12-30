@@ -152,16 +152,19 @@ fn old(board: &Board, proposal: &Proposal, keeps_joints: bool) -> Vec<NodeId> {
     let moved: HashSet<NodeId> = proposal.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
     let parts = board.footprints.iter().filter(|f| moved.contains(&f.node));
     let nets: HashSet<NetId> = parts.flat_map(|f| f.pads.iter().map(|p| p.net)).collect();
+    // Those of finished circuits go along with their parts.
+    let carried: HashSet<NodeId> = proposal.wholes.values().flatten().copied().collect();
+    let is_free = |n: &NodeId| !carried.contains(n);
     let tracks = board.tracks.iter().filter(|t| !t.locked && nets.contains(&t.net)).map(|t| t.node);
     let joints = if keeps_joints { joints(board, &nets, &moved) } else { HashSet::new() };
     let vias = board.vias.iter().filter(|v| !v.locked && nets.contains(&v.net) && !joints.contains(&v.node)).map(|v| v.node);
-    let mut out: Vec<NodeId> = tracks.chain(vias).collect();
+    let mut out: Vec<NodeId> = tracks.chain(vias).filter(is_free).collect();
     if moved.is_empty() || board.tracks.is_empty() && board.vias.is_empty() {
         return out;
     }
     let pieces = pieces(board);
-    out.extend(pieces.into_iter().filter(|p| p.parts.iter().any(|f| moved.contains(f))).flat_map(|p| p.copper));
-    let gone: HashSet<NodeId> = out.iter().copied().collect();
+    out.extend(pieces.into_iter().filter(|p| p.parts.iter().any(|f| moved.contains(f))).flat_map(|p| p.copper).filter(is_free));
+    let gone: HashSet<NodeId> = out.iter().copied().chain(carried).collect();
     out.extend(under_pads(board, proposal, &moved, &gone, &joints).unwrap_or_default());
     out
 }

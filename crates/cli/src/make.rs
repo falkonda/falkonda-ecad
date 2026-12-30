@@ -1,4 +1,5 @@
 use crate::route::follow;
+use ecad_blocks::{Layouts, Shelf};
 use ecad_board::{BLANK, Board};
 use ecad_compute::{Choice, Compute};
 use ecad_erc::{Settings, Severity};
@@ -12,11 +13,11 @@ use std::time::Duration;
 /// The folder for the files, next to the board.
 const FOLDER: &str = "fabrication";
 
-/// `ecad make SCHEMATIC [-o BOARD] [--to FOLDER] [--layers N] [--shape SHAPE|DRAWING] [--seconds N] [--anyway]`
+/// `ecad make SCHEMATIC [-o BOARD] [--to FOLDER] [--layers N] [--shape SHAPE|DRAWING] [--seconds N] [--no-layouts] [--anyway]`
 pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     let schematic = Path::new(schematic);
     let (mut path, mut folder, mut seconds) = (schematic.with_extension("kicad_pcb"), None, None);
-    let (mut anyway, mut layers, mut shape) = (false, None, None);
+    let (mut anyway, mut is_plain, mut layers, mut shape) = (false, false, None, None);
     let mut taken = crate::shape::Taken::default();
     let mut options = options.iter();
     while let Some(o) = options.next() {
@@ -28,6 +29,7 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
             "--layers" => layers = Some(crate::layers::number(next()?)?),
             "--shape" => shape = Some(next()?),
             "--anyway" => anyway = true,
+            "--no-layouts" => is_plain = true,
             name @ ("--line" | "--gap" | "--unit") => drop(taken.option(name, next()?)?),
             _ => return Err(format!("unknown option {o}").into()),
         }
@@ -40,6 +42,8 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     let mut libraries = Libraries::for_project(schematic.parent().unwrap_or(Path::new("")));
     libraries.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
     crate::parts::lend_beside(&mut libraries, schematic)?;
+    let layouts = if is_plain { Layouts::default() } else { Layouts::of(&design, &path, Shelf::usual().as_ref()) };
+    layouts.lend(&mut libraries);
     let found = ecad_erc::check(&design, &Settings::of(&design), Some(&libraries));
     let is_error =
         |f: &&ecad_erc::Finding<_>| f.severity == Severity::Error && f.excluded.is_none();
@@ -54,7 +58,7 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     }
     let compute = Compute::new(Choice::default());
     let update = ecad_update::Options::default();
-    let wish = Wish { update: &update, anew: false, layers, how: How::default(), show: &|_| {} };
+    let wish = Wish { update: &update, anew: false, layers, how: How::default(), layouts: &layouts, show: &|_| {} };
     let (built, is_stopped) = follow(seconds, |watch| {
         ecad_finish::build_with(&design, board, &libraries, wish, &compute, watch)
     });

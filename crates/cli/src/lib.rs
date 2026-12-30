@@ -5,6 +5,7 @@ mod along;
 mod around;
 mod block;
 mod buy;
+mod cases;
 mod draw_pads;
 mod draw_part;
 mod instead;
@@ -36,6 +37,7 @@ mod intent;
 mod make;
 mod mask;
 mod repair;
+mod repeat;
 mod names;
 mod print;
 mod join;
@@ -123,6 +125,14 @@ ecad: tools for KiCad boards and schematics
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
       --show \"V(/out)\"         signals to show, such as I(R1), P(U1) or db(V(/out)/V(/in))
       --measure \"RMS V(/out)\"  also MIN, MAX, AVG, PP, INTEG, FIND, WHEN and TRIG
+      --step R1=1k,2k,5k       again with other values of a part, or temp=-40,25,85; 1k..10k*5 for five
+      --spread 200  --worst    so many times with each part somewhere within its tolerance: how far the
+                               numbers go, and which part it comes from; and the worst that can be
+      --tolerance R1=0.1%      or R=5% C=20%. Else the field Tolerance counts, or 1 % for resistors,
+                               10 % for capacitors and 20 % for coils
+      --input V1               for .ac: where a signal of 1 V comes in, if no source says it
+      --supply /VIN=12         feed a net with a steady voltage, as through a plug; repeat it for more
+      --signal /in=0.1,1k      put a sine in at a net: volts from the middle to the top, and hertz
       --table FILE.csv          save all values
       --signals                 list the signals that there are
       --netlist                 write the netlist for SPICE instead
@@ -183,7 +193,8 @@ ecad: tools for KiCad boards and schematics
   ecad block SCHEMATIC again NAME
                             use a block once more
   ecad block SCHEMATIC keep NAME [--replace]
-                            keep a block for other projects
+                            keep a block for other projects, with its finished layout if the board
+                            beside the schematic has one
   ecad block SCHEMATIC put NAME
                             add a block that was kept; `ecad block list` shows them
   ecad block SCHEMATIC ready usb-c [--power-only]
@@ -332,6 +343,8 @@ ecad: tools for KiCad boards and schematics
   ecad update SCHEMATIC BOARD   what the board needs to match its schematic
       --write                   also change the board, or make it if there is none
       --delete-extra  --by-reference  --keep-footprints  --locked-too  --as-kicad
+      --no-layouts              new sheets are not laid out like equal ones that are finished, or like
+                                the layout that is kept with their block
   ecad variants SCHEMATIC       the versions of a design, and what is different in each
   ecad variants SCHEMATIC NAME  make a version of this name, or change it
       --without PART...  --with PART...         parts that are not fitted, or are
@@ -363,6 +376,13 @@ ecad: tools for KiCad boards and schematics
                                 other), across or down (the same gaps). Locked parts stay, and the others go by them
       --leave-tracks  --try     leave tracks and wires where they are, only tell what would move
       --anyway                  also if a track finds no way, or a part would lie on another
+  ecad repeat BOARD             circuits that are there several times, such as equal channels
+  ecad repeat BOARD PART...     lays all others out like the finished one that this part is in: parts,
+                                tracks, vias and areas. Several parts are a circuit of your own
+      --to PART...              only the copies that these parts are in
+      --row  --column  --here   where they go, if not where it is best: beside it, below it, or right
+                                where they stand
+      --try                     only tell what would happen
   ecad replace SCHEMATIC|BOARD WHAT WITH
                                 find and replace on all sheets, or in the texts of a board. Shows what would change
       --write                   replace it
@@ -673,6 +693,7 @@ pub fn run() -> ExitCode {
         ["feed", schematic, "--add"] => feed::run(schematic, true),
         ["join", schematic, a, b, words @ ..] => join::run(schematic, a, b, words),
         ["block", words @ ..] => block::run(words),
+        ["repeat", file, options @ ..] => repeat::run(file, options),
         ["mistakes", schematic] => mistakes::run(schematic),
         ["trace", schematic, net, page] => trace::run(schematic, net, page),
         ["show", file] => serve::show(file),

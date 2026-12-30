@@ -21,6 +21,7 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad earlier FILE` | what a board or schematic was before each save; `--back 1` goes back to the newest of them |
 | `ecad why BOARD [PLACE]` | why things are as they are |
 | `ecad simulate BOARD` | volts, amps and heat |
+| `ecad simulate SCHEMATIC` | what a circuit does: at rest, over time, at each frequency, with other values or tolerances |
 | `ecad first BOARD` | where to measure on the real board, and what is broken |
 | `ecad live BOARD STEP...` | run the board |
 | `ecad draw FILE PICTURE.png` | a picture of a board or a page |
@@ -28,6 +29,7 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad panel BOARD FOLDER` | several boards on one sheet, with all files for the factory |
 | `ecad pins BOARD` | better pins for the processor, so that tracks get short, and a file with them for the program |
 | `ecad line-up BOARD left R1 R2` | brings parts to one line, or spreads them evenly, with their tracks. Works for schematics too |
+| `ecad repeat BOARD U1` | lays all equal circuits out like the finished one that `U1` is in, with their tracks |
 | `ecad replace SCHEMATIC SDA SCL` | find and replace on all sheets, or in the texts of a board |
 | `ecad table SCHEMATIC parts.csv` | all parts with their fields for a spreadsheet; `--from parts.csv --write` takes the changes back |
 | `ecad diff BOARD` | what has changed since the last commit or save, or between two files, in words |

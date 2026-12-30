@@ -1,9 +1,11 @@
 //! Blocks that are kept for other projects, in a folder of the form that KiCad 9 and newer have
 //! for design blocks: `Mine.kicad_blocks/Name.kicad_block/Name.kicad_sch`, with a text in
-//! `Name.json`. The pages below the block lie next to it.
+//! `Name.json`. The pages below the block lie next to it, and so does its finished layout as
+//! `Name.kicad_pcb`, a board with nothing else on it.
 
 use crate::put::add;
 use crate::{Put, Refusal, file_name};
+use ecad_board::Board;
 use ecad_geom::Pt;
 use ecad_schematic::{Design, Page};
 use std::collections::HashMap;
@@ -21,6 +23,8 @@ pub struct Kept {
     pub description: String,
     /// The schematic in it.
     pub file: PathBuf,
+    /// Its finished layout, if it has one.
+    pub layout: Option<PathBuf>,
 }
 
 fn io_error(path: &Path) -> impl Fn(io::Error) -> Refusal + '_ {
@@ -62,8 +66,19 @@ impl Shelf {
         self.list().into_iter().find(|k| k.name.eq_ignore_ascii_case(name.trim()))
     }
 
-    /// Keeps the page of a sheet with all pages below it. One with the same name is only written
-    /// over if `replace` says so.
+    /// The layout of the block that a page came from.
+    pub(crate) fn layout_of(&self, page: &str) -> Option<PathBuf> {
+        let is_it = |k: &Kept| {
+            let text = std::fs::read_to_string(&k.file).unwrap_or_default();
+            // It stands at the beginning, before the symbols.
+            let end = text.find("(lib_symbols").unwrap_or(text.len());
+            !page.is_empty() && text[..end].contains(page)
+        };
+        self.list().into_iter().filter(|k| k.layout.is_some()).find(is_it)?.layout
+    }
+
+    /// Keeps the page of a sheet with all pages below it, and how it is laid out on the `board`, if
+    /// it is. One with the same name is only written over if `replace` says so.
     pub fn keep(
         &self,
         design: &Design,
@@ -71,6 +86,7 @@ impl Shelf {
         name: &str,
         description: &str,
         replace: bool,
+        board: Option<&Board>,
     ) -> Result<Kept, Refusal> {
         let file = file_name(name);
         let name = file.trim_end_matches(".kicad_sch").to_owned();
@@ -96,7 +112,19 @@ impl Shelf {
             })?;
             texts.push((folder.join(&names[page]), page_new.doc.write(Default::default())));
         }
+        let way = crate::layout::way(design, sheet);
+        let layout = match board.filter(|_| !way.is_empty()) {
+            Some(board) => ecad_repeat::cut_out(board, way)?,
+            None => None,
+        };
         std::fs::create_dir_all(&folder).map_err(io_error(&folder))?;
+        let path = folder.join(format!("{name}.kicad_pcb"));
+        match layout {
+            Some(b) => std::fs::write(&path, b.doc.write(Default::default())).map_err(io_error(&path))?,
+            // An older one may not fit any longer.
+            None if path.exists() => std::fs::remove_file(&path).map_err(io_error(&path))?,
+            None => {}
+        }
         for (path, text) in texts {
             std::fs::write(&path, text).map_err(io_error(&path))?;
         }
@@ -167,7 +195,8 @@ impl Kept {
         let words =
             std::fs::read_to_string(folder.join(format!("{name}.json"))).unwrap_or_default();
         let description = json_text(&words, "description").unwrap_or_default();
-        file.is_file().then_some(Kept { name, description, file })
+        let layout = Some(folder.join(format!("{name}.kicad_pcb"))).filter(|p| p.is_file());
+        file.is_file().then_some(Kept { name, description, file, layout })
     }
 }
 

@@ -169,7 +169,7 @@ pub fn seconds(seconds: f64) -> String {
 }
 
 /// A line through many points, with no more of them than can be seen.
-fn thinned(points: impl Iterator<Item = [f32; 2]>) -> Vec<[f32; 2]> {
+pub(crate) fn thinned(points: impl Iterator<Item = [f32; 2]>) -> Vec<[f32; 2]> {
     let mut out: Vec<[f32; 2]> = Vec::new();
     // Of all that fall together: the first, the highest, the lowest and the last.
     let mut group: Vec<[f32; 2]> = Vec::new();

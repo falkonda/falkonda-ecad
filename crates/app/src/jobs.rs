@@ -111,6 +111,11 @@ const PLACE: &[Entry] = &[
     ),
     run(Command::Keep, "Keep the selected part here", "All others go around it"),
     run(
+        Command::Repeat,
+        "Lay equal circuits out like this one",
+        "Select a part of the finished one. The others get the same places and tracks",
+    ),
+    run(
         Command::Compare,
         "Smaller, cheaper or cooler boards",
         "Makes some and shows them side by side",
@@ -193,6 +198,7 @@ const SIMULATE: &[Entry] = &[
         "Switch the board on and try it out",
         "Press its buttons, see its lights, measure its voltages",
     ),
+    run(Command::Plots, "The circuit, in plots", "Voltages and currents over time and frequency, from the schematic"),
     run(Command::Simulate, "Power and heat", "How warm it gets, and where voltage is lost"),
     run(Command::Analyzer, "Network analyzer", "Measures antennas, coils and fast lines"),
 ];
@@ -270,6 +276,7 @@ const MORE: [(&str, &[Command]); 5] = [
             Command::SelectAll,
             Command::SelectNet,
             Command::Alike,
+            Command::Repeat,
             Command::Replace,
             Command::Table,
         ],
@@ -467,7 +474,7 @@ impl App {
         let mut there = own.filter(|s| s.state != State::Missing).peekable();
         if job.stages().is_empty() {
             let is_on = job == Job::Simulate
-                && (self.shows_live() || self.shows_power() || self.shows_analyzer());
+                && (self.shows_live() || self.shows_power() || self.shows_analyzer() || self.shows_plots());
             return shown(None, State::Ahead, if is_on { "on".to_owned() } else { String::new() });
         }
         // A project without a file for it has nothing to do there.

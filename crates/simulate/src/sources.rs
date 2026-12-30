@@ -1,5 +1,6 @@
 //! Finds the files that a schematic names: beside it, inside it, or in a folder for models.
 
+use crate::stand_in::{MADE, library};
 use ecad_library::Places;
 use ecad_project::{embedded_file, embedded_file_in};
 use ecad_schematic::Design;
@@ -46,6 +47,9 @@ impl Sources {
 
     /// Finds a file that a schematic names, or a library in the folder `beside`.
     pub fn find(&self, name: &str, beside: Option<&Path>) -> Option<PathBuf> {
+        if name.strip_prefix(MADE).is_some_and(|made| library(made).is_some()) {
+            return Some(PathBuf::from(format!("{EMBEDDED}{name}")));
+        }
         if let Some(file) = name.strip_prefix(EMBEDDED) {
             return self.embedded.contains_key(file).then(|| PathBuf::from(name));
         }
@@ -65,6 +69,10 @@ impl Sources {
     pub fn read(&self, path: &Path) -> Result<Vec<u8>> {
         let text = path.to_string_lossy();
         match inside(&text) {
+            Some(name) if name.starts_with(MADE) => {
+                let own = name.strip_prefix(MADE).and_then(library);
+                own.map(String::into_bytes).ok_or_else(|| Error::from(ErrorKind::NotFound))
+            }
             Some(name) => {
                 self.embedded.get(name).cloned().ok_or_else(|| Error::from(ErrorKind::NotFound))
             }

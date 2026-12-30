@@ -5,7 +5,7 @@ use ecad_schematic::unescape;
 use ecad_text::markup::{Event, Kind, parse};
 
 /// The name of a net for SPICE. It allows fewer characters, and knows ground as `0` and `gnd`.
-pub(crate) fn node_name(net: &str) -> String {
+pub fn node_name(net: &str) -> String {
     let last = |name: &str| name.rsplit('/').next().unwrap_or("").to_owned();
     // A slash can be part of a name, as in `I{slash}O`.
     let slash_in_name = unescape(&last(net)).contains('/');

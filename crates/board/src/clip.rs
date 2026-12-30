@@ -15,6 +15,8 @@ use std::collections::{HashMap, HashSet};
 #[derive(Debug, Default)]
 pub struct Pasted {
     pub nodes: Vec<NodeId>,
+    /// What each of them is on the other board.
+    pub from: Vec<NodeId>,
     /// Things on layers that this board does not have.
     pub left_out: usize,
 }
@@ -91,6 +93,7 @@ impl Edit<'_> {
                 }
             }
             out.nodes.push(node);
+            out.from.push(item);
         }
         for &node in &out.nodes {
             rename_members(&mut self.board.doc, node, &new_ids);

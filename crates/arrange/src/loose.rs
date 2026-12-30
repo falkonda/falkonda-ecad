@@ -403,7 +403,7 @@ pub fn is_sign(text: &str) -> bool {
 /// out sooner than printed where people would read it for another pin.
 pub fn left_out(before: &Board, after: &Board) -> Vec<(String, String)> {
     let left: HashSet<NodeId> = after.texts.iter().map(|t| t.node).collect();
-    let gone = Loose::new(before).labels.into_iter().filter(|l| l.piece.nodes.iter().any(|n| !left.contains(n)));
+    let gone = Loose::new(before, &HashSet::new()).labels.into_iter().filter(|l| l.piece.nodes.iter().any(|n| !left.contains(n)));
     gone.filter_map(|l| {
         let part = before.footprints.iter().find(|f| f.node == l.part)?;
         Some((l.piece.text?.text, part.reference().to_owned()))
@@ -411,10 +411,11 @@ pub fn left_out(before: &Board, after: &Board) -> Vec<(String, String)> {
 }
 
 impl Loose {
-    pub fn new(board: &Board) -> Loose {
+    /// Without what goes along with a finished circuit.
+    pub fn new(board: &Board, carried: &HashSet<NodeId>) -> Loose {
         let mut out = Loose { labels: Vec::new(), others: Vec::new() };
         let bodies: Vec<[Rect; 2]> = board.footprints.iter().map(body).collect();
-        for piece in pieces(board) {
+        for piece in pieces(board).into_iter().filter(|p| !p.nodes.iter().any(|n| carried.contains(n))) {
             match owner(board, &bodies, &piece) {
                 Some((part, pad, away)) => {
                     let mut label = Label { piece, part, pad, away, was_wrong: false };

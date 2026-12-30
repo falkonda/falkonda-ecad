@@ -55,7 +55,7 @@ fn main() {
                         let own = design.sheets.iter().position(|s| s.page == made.page).unwrap();
                         let shelf = Shelf::new(Path::new(&args[0]).join("shelf.kicad_blocks"));
                         let kept =
-                            shelf.keep(&design, own, &format!("{name} {title}"), "", true).unwrap();
+                            shelf.keep(&design, own, &format!("{name} {title}"), "", true, None).unwrap();
                         let count = |d: &Design| d.parts.len();
                         let inside = design.sheets[own].parts.len();
                         let (before, sheet) = (count(&design), sheet.unwrap());

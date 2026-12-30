@@ -133,6 +133,7 @@ impl App {
             let rooms = self.rooms(window);
             self.show_checks(rooms.checks);
             self.show_power(rooms.checks);
+            self.show_plots(rooms.plots);
             self.show_switch_on(rooms.checks);
             self.show_live(rooms.checks);
             self.show_analyzer(rooms.checks);

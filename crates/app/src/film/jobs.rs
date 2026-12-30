@@ -27,6 +27,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Update => (3.4, "What is new on the page comes to the board.", update),
         Command::Usual => (3.4, "Each symbol gets the pads that most people take.", usual),
         Command::Keep => (3.8, "This one stays. The others arrange themselves around it.", keep),
+        Command::Repeat => (4.0, "One is finished, and the others become like it.", repeat),
         Command::Compare => (4.2, "Several finished boards. You pick one.", compare),
         Command::Route => (3.4, "Every thin line becomes a track.", route),
         Command::Wanted => (
@@ -51,6 +52,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Live => (4.6, "Press its buttons and see what happens.", live),
         Command::Simulate => (3.6, "The brighter, the hotter.", heat),
         Command::FirstOn => (4.4, "Measure where it says. If it is wrong, it names the part.", first_on),
+        Command::Plots => (3.8, "Click a wire to see its voltage.", plots),
         Command::Analyzer => (3.8, "How well an antenna takes its frequency.", analyzer),
         Command::Make => (3.8, "One file for each layer, all in one folder.", make),
         Command::Pins => (3.6, "Each net starts where its part is, so fewer of them cross.", compare),
@@ -294,6 +296,42 @@ fn keep(s: &mut Stage) {
     }
     s.key([98.0, 74.0], "Shift K", 1.2);
     s.hand(&[(0.1, [70.0, 86.0]), (0.7, own)], &[0.8]);
+}
+
+/// A small chip with two parts beside it, and its tracks.
+fn stage_of_two(s: &mut Stage, [x, y]: At, parts: [At; 3], has_tracks: bool) {
+    let at = |p: At| [x + p[0], y + p[1]];
+    let [chip, first, second] = parts.map(at);
+    if has_tracks {
+        s.line(&bend([chip[0] + 7.0, chip[1] - 5.0], [first[0] - 5.0, first[1]]), TRACK, front());
+        s.line(&bend([chip[0] + 7.0, chip[1] + 5.0], [second[0] - 5.0, second[1]]), TRACK, front());
+    }
+    s.ring(&pulled([chip[0] - 5.0, chip[1] - 8.0], [chip[0] + 5.0, chip[1] + 8.0]), 1.2, layer(Layer::F_SILK));
+    for (dx, dy) in [(-8.0, -5.0), (-8.0, 5.0), (8.0, -5.0), (8.0, 5.0)] {
+        s.field([chip[0] + dx - 2.5, chip[1] + dy - 1.7], [chip[0] + dx + 2.5, chip[1] + dy + 1.7], 0.5, front());
+    }
+    for [px, py] in [first, second] {
+        s.ring(&pulled([px - 9.0, py - 4.5], [px + 9.0, py + 4.5]), 1.0, layer(Layer::F_SILK));
+        for dx in [-5.0, 5.0] {
+            s.field([px + dx - 2.5, py - 2.5], [px + dx + 2.5, py + 2.5], 0.5, front());
+        }
+    }
+}
+
+fn repeat(s: &mut Stage) {
+    board(s, BOARD);
+    let done: [At; 3] = [[0.0, 0.0], [26.0, -8.0], [26.0, 8.0]];
+    let (first, second) = ([30.0, 28.0], [30.0, 66.0]);
+    // The parts of the other one lie about until they get the same places.
+    let loose: [At; 3] = [[6.0, 2.0], [40.0, 4.0], [52.0, -10.0]];
+    let near = s.since(1.6, 0.9);
+    let own = [0, 1, 2].map(|i| mix(loose[i], done[i], near));
+    stage_of_two(s, first, done, true);
+    stage_of_two(s, second, own, s.t > 2.6);
+    if s.t > 0.9 && s.t < 2.7 {
+        s.ring(&pulled([16.0, 13.0], [68.0, 43.0]), 1.2, theme::TEXT);
+    }
+    s.hand(&[(0.1, [88.0, 84.0]), (0.8, first)], &[0.9]);
 }
 
 fn compare(s: &mut Stage) {
@@ -648,6 +686,25 @@ fn first_on(s: &mut Stage) {
     }
     let found = s.since(2.4, 0.5);
     s.dot(PLACES[0].0, 11.0, theme::ERROR.fade(0.55 * found));
+}
+
+fn plots(s: &mut Stage) {
+    // A wire with a resistor in it, and below what goes in and what comes out.
+    s.line(&[[12.0, 24.0], [46.0, 24.0]], 1.6, good());
+    s.line(&[[74.0, 24.0], [126.0, 24.0]], 1.6, good());
+    s.line(&[[46.0, 18.0], [74.0, 18.0], [74.0, 30.0], [46.0, 30.0], [46.0, 18.0]], 1.4, theme::TEXT);
+    s.line(&[[12.0, 44.0], [12.0, 90.0], [126.0, 90.0]], 0.8, theme::CONTROL);
+    let wave = |high: f32, late: f32, part: f32| -> Vec<At> {
+        let n = ((112.0 * part) as usize).max(1);
+        (0..=n).map(|i| [13.0 + i as f32, 67.0 - high * (0.11 * i as f32 - late).sin()]).collect()
+    };
+    for (from, high, late, color) in [(0.9, 19.0, 0.0, theme::TRACES[0]), (2.2, 9.0, 0.9, theme::TRACES[1])] {
+        let part = s.since(from, 0.9);
+        if part > 0.0 {
+            s.line(&wave(high, late, part), 1.8, color.on(theme::GROUND));
+        }
+    }
+    s.hand(&[(0.1, [64.0, 58.0]), (0.6, [28.0, 25.0]), (1.4, [28.0, 25.0]), (2.0, [104.0, 25.0])], &[0.8, 2.1]);
 }
 
 fn analyzer(s: &mut Stage) {
