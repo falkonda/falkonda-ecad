@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 /// Shows how far some work is, and ends it after some time. Also says whether that was needed.
 pub fn follow<T>(most: Option<Duration>, work: impl FnOnce(&Watch) -> T) -> (T, bool) {
     let (start, watch) = (Instant::now(), Watch::default());
+    most.into_iter().for_each(|m| watch.end_in(m));
     let found = std::thread::scope(|s| {
         let (finished, wait) = channel::<()>();
         let watch = &watch;
@@ -23,9 +24,6 @@ pub fn follow<T>(most: Option<Duration>, work: impl FnOnce(&Watch) -> T) -> (T, 
             let mut stage = "";
             // The channel closes when the work ends, also if it panics.
             while wait.recv_timeout(Duration::from_millis(200)) == Err(RecvTimeoutError::Timeout) {
-                if most.is_some_and(|s| start.elapsed() > s) {
-                    watch.stop();
-                }
                 let now = watch.stage();
                 if now != stage {
                     stage = now;
@@ -48,7 +46,8 @@ pub fn follow<T>(most: Option<Duration>, work: impl FnOnce(&Watch) -> T) -> (T, 
         let _finished = finished;
         work(watch)
     });
-    (found, watch.is_stopped())
+    // Some time before the end it looks for nothing new any more.
+    (found, watch.is_late())
 }
 
 /// Options for what a person wants. Those from the fourth on are in the order of [`VARIABLES`].

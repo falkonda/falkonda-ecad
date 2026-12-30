@@ -88,11 +88,7 @@ fn main() {
         let before: HashSet<String> = nodes.filter_map(|n| Some(board.doc.text(board.doc.arg(board.doc.find(n, "uuid")?, 0)?).into_owned())).collect();
         let watch = std::sync::Arc::new(Watch::default());
         if let Some(s) = std::env::var("STOP").ok().and_then(|s| s.parse().ok()) {
-            let watch = watch.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs_f64(s));
-                watch.stop();
-            });
+            watch.end_in(std::time::Duration::from_secs_f64(s));
         }
         let start = Instant::now();
         let places = Places::new(&board);

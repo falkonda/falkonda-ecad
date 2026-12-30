@@ -116,9 +116,12 @@ pub(crate) fn elbows(a: Vec2, b: Vec2) -> [Vec2; 2] {
 /// tracks, and lets the router learn why. Gives them for the final tracks, too, if it was asked.
 pub fn finish<'a>(router: &mut Router<'a>, look: impl Fn(&mut Router<'a>, &Tidy<'a>) -> Seen) -> (Tidy<'a>, Option<Vec<Gap>>) {
     const TRIES: usize = 6;
+    /// The same if there is hardly any time left.
+    const LAST: usize = 2;
+    router.finishes = true;
     let expected = router.routes.iter().map(|r| r.missing as usize).sum();
     let mut best: Option<(Seen, Vec<NetRoute>, Tidy<'a>)> = None;
-    for _ in 0..TRIES {
+    for i in 0..TRIES {
         let tidy = finished(router);
         if router.is_stopped() {
             match best {
@@ -132,21 +135,44 @@ pub fn finish<'a>(router: &mut Router<'a>, look: impl Fn(&mut Router<'a>, &Tidy<
         if best.as_ref().is_none_or(|b| open < b.0.gaps.len()) {
             best = Some((seen, router.routes.clone(), tidy));
         }
-        if open <= expected {
+        if open <= expected || router.is_late() && i + 1 >= LAST {
             break;
         }
         // Some ways did not fit after all. Now that it knows where, others may be better.
         router.back_to_grid();
         let nets = router.nets();
         router.mend(&nets);
+        // This is no finishing, and leaves the last part of the time.
+        router.finishes = false;
         router.rescue(&nets);
+        router.finishes = true;
     }
     let (seen, routes, mut tidy) = best.unwrap();
     router.restore(routes);
+    let first = tidy.strands.len();
     let count = seen.bridges.into_iter().filter(|&b| tidy.bridge(b)).count();
     router.say(|| format!("{count} more bridges between pads and planes"));
-    (tidy, Some(seen.gaps))
+    let mut gaps = seen.gaps;
+    // The copper of a plane flows differently around a bridge, which can cut a piece of it off.
+    for near in [NEAR_BRIDGE, f64::INFINITY] {
+        if tidy.strands.len() == first || router.is_stopped() {
+            break;
+        }
+        let now = look(router, &tidy).gaps;
+        if now.len() <= gaps.len() {
+            gaps = now;
+            break;
+        }
+        let at: Vec<Vec2> = now.iter().flat_map(|g| g.ends.iter().map(|e| e.at.vec())).collect();
+        let before = tidy.strands.len();
+        tidy.drop_strands(first, |s| at.iter().any(|p| (*p - s.points[0]).length() <= near));
+        router.say(|| format!("{} of them cut something off", before - tidy.strands.len()));
+    }
+    (tidy, Some(gaps))
 }
+
+/// Bridges this close to a new gap are the first to be taken away again.
+const NEAR_BRIDGE: f64 = 5_000_000.0;
 
 /// Draws the tracks of some nets as well as it goes, and those of all others only on the grid.
 pub(crate) fn drawn<'a>(router: &mut Router<'a>, nets: &[u32]) -> Tidy<'a> {
@@ -219,7 +245,10 @@ pub(crate) fn finished<'a>(router: &mut Router<'a>) -> Tidy<'a> {
     guard(router, &mut tidy);
     let open = count_open(router);
     let board = router.task.bounds.grown(1_000_000);
-    tidy.change(router, &nets, open, board, "polished", &|t, nets, area| t.polish(nets, area));
+    let (awkward, easy): (Vec<u32>, Vec<u32>) = nets.iter().partition(|n| router.awkward.contains(n));
+    for some in [easy, awkward].into_iter().filter(|s| !s.is_empty()) {
+        tidy.change(router, &some, open, board, "polished", &|t, nets, area| t.polish(nets, area));
+    }
     let of_task = &router.task.nets;
     let wide: Vec<u32> = nets.iter().copied().filter(|&n| of_task[n as usize].power.is_some() || of_task[n as usize].wished.is_some()).collect();
     let power: Vec<u32> = nets.into_iter().filter(|&n| of_task[n as usize].power.is_some()).collect();
@@ -251,14 +280,13 @@ fn guard<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>) -> Vec<u32> {
         let faults = tidy.mend();
         let Some(worst) = faults.iter().max_by(|a, b| a.missing.total_cmp(&b.missing)) else { break };
         let net = worst.piece.net;
-        let at_via = |s: &Strand| s.net == net && s.points.contains(&worst.piece.a);
-        let strand = match worst.what {
-            What::Side(i, _) => Some(i),
-            What::Via(_) => tidy.strands.iter().position(at_via),
+        let (strand, wire) = match worst.what {
+            What::Side(i, _) => (Some(i), Some(tidy.strands[i].wire)),
+            What::Via(i) => (None, router.wire_with_via(net, tidy.vias[i].cell, tidy.vias[i].kind)),
         };
         let neck = strand.map_or(0.0, |i| router.task.nets[net as usize].neck[tidy.strands[i].layer] / 2.0);
         match strand {
-            Some(i) if matches!(worst.what, What::Side(..)) && tidy.strands[i].half > neck => {
+            Some(i) if tidy.strands[i].half > neck => {
                 tidy.lift(i);
                 tidy.strands[i].half = neck;
                 tidy.put(i);
@@ -266,7 +294,7 @@ fn guard<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>) -> Vec<u32> {
             _ => {
                 router.say(|| format!("{:.0} nm are missing for {:?}", worst.missing, worst.piece));
                 router.avoid(&worst.piece);
-                router.remove(net, strand.map_or(0, |i| tidy.strands[i].wire));
+                router.remove(net, wire.unwrap_or(0));
                 tidy.renew(router, net);
                 lost.push(net);
             }
@@ -326,6 +354,16 @@ impl<'a> Tidy<'a> {
         self.strands.push(Strand { net: p.net, wire: usize::MAX, layer, half: p.half, points: vec![p.a, p.b], handles: Vec::new() });
         self.put(self.strands.len() - 1);
         true
+    }
+
+    /// Takes away the tracks from the one numbered `first` on that `is_bad` says.
+    fn drop_strands(&mut self, first: usize, is_bad: impl Fn(&Strand) -> bool) {
+        for i in (first..self.strands.len()).rev() {
+            if is_bad(&self.strands[i]) {
+                self.lift(i);
+                self.strands.remove(i);
+            }
+        }
     }
 
     /// Takes a net from the grid again.
@@ -493,7 +531,7 @@ impl<'a> Tidy<'a> {
         nets.iter().chain(with_planes).for_each(|&n| self.renew(router, n));
         self.mend();
         // Out of time, single nets are not worth it any more.
-        let least = if router.is_stopped() { router.nets().len() / 8 } else { 0 };
+        let least = if router.is_late() { router.nets().len() / 8 } else { 0 };
         if nets.len() > least.max(1) {
             let (a, b) = nets.split_at(nets.len() / 2);
             self.shorten_nets(router, a, with_planes, allowed, is_worth);
@@ -505,7 +543,7 @@ impl<'a> Tidy<'a> {
     /// way.
     fn change(&mut self, router: &mut Router<'a>, nets: &[u32], allowed: usize, area: Rect, how: &str, what: &dyn Fn(&mut Self, &BTreeSet<u32>, Rect)) {
         const SMALL: i64 = 1_000_000;
-        if router.is_stopped() {
+        if router.is_late() {
             return;
         }
         let set: BTreeSet<u32> = nets.iter().copied().collect();
@@ -534,6 +572,7 @@ impl<'a> Tidy<'a> {
             self.change(router, b, allowed, area, how, what);
             return;
         }
+        router.awkward.insert(nets[0]);
         // All of the net but for the place where it goes wrong.
         let points = self.strands.iter().filter(|s| s.net == nets[0]).flat_map(|s| s.points.iter().map(|p| p.round()));
         let Rect { min, max } = Rect::of(points.filter(|p| area.contains(*p)));

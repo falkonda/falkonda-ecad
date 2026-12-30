@@ -126,6 +126,8 @@ const TURN_AT_VIAS: [f32; 5] = [0.0, 0.5, 3.0, 12.0, 20.0];
 /// How much further the rough look goes each time that a search gets to where it ended, as a factor
 /// and in steps.
 const MORE: (f32, f32) = (1.02, 2.0);
+/// No board has more kinds of vias.
+const KINDS: usize = 16;
 /// How much worse a small via is than the usual one.
 pub const SMALL_VIA: f32 = 1.3;
 /// The same for a via that does not go through the board: each step more at the factory makes the whole board
@@ -371,7 +373,14 @@ impl Query<'_> {
     pub fn run(&self, s: &mut Scratch) -> Option<Way> {
         // Where nets must not cross, a way that is still not found after a long time is not worth it.
         const LONG: u64 = 400_000;
-        let most = if self.costs.conflict.is_finite() { u64::MAX } else { LONG };
+        // Where they may, there nearly always is one. Only pairs would have to cross others where they can't, and one that is not found
+        // after this has none.
+        const LONGEST: u64 = 4_000_000;
+        let most = match self.costs.conflict.is_finite() {
+            false => LONG,
+            true if self.is_pair => LONGEST,
+            true => u64::MAX,
+        };
         let mut guide = std::mem::take(&mut s.guide);
         let way = if guide.find(self) { self.search(s, Some(&mut guide), most) } else { None };
         s.guide = guide;
@@ -394,10 +403,11 @@ impl Query<'_> {
     /// Gives up after so many points.
     fn search(&self, s: &mut Scratch, mut guide: Option<&mut Guide>, most: u64) -> Option<Way> {
         let last = s.visited.saturating_add(most);
-        // After so many points any good way will do, and those that got far come first.
-        const SLOW: u64 = 1_000_000;
-        const PAST: f32 = 0.6;
-        let slow = s.visited.saturating_add(SLOW);
+        // After so many points any good way will do, and those that got far come first: what a way cost so far only counts so
+        // much then. Few searches get there, but on large boards they would take most of the time.
+        const CONTENT: [(u64, f32); 3] = [(50_000, 0.95), (250_000, 0.85), (1_000_000, 0.6)];
+        let first = s.visited;
+        let mut content = CONTENT.iter().peekable();
         let mut past = 1.0;
         let (maps, grid) = (self.maps, &self.maps.grid);
         let Window { x0, y0, x1, y1 } = self.window;
@@ -505,15 +515,15 @@ impl Query<'_> {
             if total >= best.0 || s.visited >= last || past < 1.0 && best.0 < f32::INFINITY {
                 break;
             }
-            if past == 1.0 && s.visited >= slow && guide.is_some() {
-                past = PAST;
+            if let Some((_, now)) = content.next_if(|c| s.visited - first >= c.0 && guide.is_some()) {
                 s.heap.push((total, i));
                 let nodes = &s.nodes;
-                s.heap.change(|(total, i)| total - (1.0 - PAST) * nodes.get((i & !VIAS) as usize).cost);
+                s.heap.change(|(total, i)| total - (past - now) * nodes.get((i & !VIAS) as usize).cost);
+                past = *now;
                 continue;
             }
             if i & VIAS != 0 {
-                self.look_at_vias(s, &guide, (i & !VIAS) as usize, &vias, &neck, past);
+                self.look_at_vias(s, &guide, (total, (i & !VIAS) as usize), &vias, &neck, past);
                 continue;
             }
             let i = i as usize;
@@ -656,8 +666,11 @@ impl Query<'_> {
         !self.is_pair && vias.len() == 2
     }
 
-    /// Goes on from a node to the other layers.
-    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, i: usize, vias: &[(View<'_>, u32)], neck: &View<'_>, past: f32) {
+    /// Goes on from a node to the other layers. Those from where it is much further than the search has come in all, `total`,
+    /// have to wait: most are never needed, and writing them down takes longer than anything else on boards with many layers.
+    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, (total, i): (f32, usize), vias: &[(View<'_>, u32)], neck: &View<'_>, past: f32) {
+        /// So much further than the search has come is still soon: at the first look, and when it comes back.
+        const SOON: (f32, f32) = (2.0, 16.0);
         let (maps, grid, round) = (self.maps, &self.maps.grid, s.round);
         let Window { x0, y0, x1, y1 } = self.window;
         let (w, h) = (x1 - x0, y1 - y0);
@@ -673,28 +686,43 @@ impl Query<'_> {
         if self.closed.is_some_and(|c| c.has_via(at)) {
             return;
         }
-        if !self.keeps_from_own_vias(maps.via_of[self.class][0] as usize, at) {
-            return;
-        }
-        if !is_hub && self.has_via_near(&s.nodes, i, (w, h)) {
-            return;
-        }
         let history = maps.history[maps.history_at(grid.layers, x, y)];
         let is_in_pad = maps.is_in_pad(at);
-        let of = |(f, kind): (f32, u8)| {
-            // A short one is filled anyway.
-            let in_pad = if is_in_pad && kind < 2 { VIA_IN_PAD } else { 1.0 };
-            node.cost + (self.costs.via + (f - 1.0) * self.costs.via.max(4.0)) * (1.0 + history) * in_pad
-        };
-        let through = (vias.len() == 2).then(|| self.via_factor(vias, at, [0, grid.layers - 1]));
-        if through.is_some_and(|t| t.0 == f32::INFINITY) {
+        // Those that go on from this layer, the best first: how good they are, what is spent with them, and what they join.
+        let mut kinds = [(f32::INFINITY, f32::INFINITY, 0); KINDS];
+        let mut count = 0;
+        for (k, (view, joins)) in vias.iter().enumerate().filter(|v| v.1.1 >> layer & 1 == 1).take(KINDS) {
+            let f = self.costs.of_kind(k) * view.factor(at);
+            if f < f32::INFINITY {
+                // A short one is filled anyway.
+                let in_pad = if is_in_pad && k < 2 { VIA_IN_PAD } else { 1.0 };
+                let cost = node.cost + (self.costs.via + (f - 1.0) * self.costs.via.max(4.0)) * (1.0 + history) * in_pad;
+                let place = kinds[..count].iter().position(|o| f < o.0).unwrap_or(count);
+                kinds[place..=count].rotate_right(1);
+                kinds[place] = (f, cost, *joins);
+                count += 1;
+            }
+        }
+        let kinds = &kinds[..count];
+        let cheapest = kinds.iter().map(|k| k.1).fold(f32::INFINITY, f32::min);
+        if cheapest == f32::INFINITY {
+            return;
+        }
+        let least = guide.as_ref().map_or(0.0, |g| g.least(lx, ly));
+        let is_again = total > past * node.cost + self.costs.via + least + 0.5;
+        let enough = total + if is_again { SOON.1 } else { SOON.0 };
+        let mut later = f32::INFINITY;
+        if past * cheapest + least > enough {
+            s.heap.push((past * cheapest + least, i as u32 | VIAS));
             return;
         }
         let after = if self.is_pair { copy | 2 } else { copy };
+        let mut may = None;
         for l in (0..grid.layers).filter(|&l| l != layer && (self.barred >> l & 1 == 0 || is_in_pad)) {
-            let factor = through.unwrap_or_else(|| self.via_factor(vias, at, [layer, l]));
-            let cost = of(factor);
-            if cost == f32::INFINITY {
+            let Some(&(_, cost, _)) = kinds.iter().find(|k| k.2 >> l & 1 == 1) else { continue };
+            let all = past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly));
+            if all > enough {
+                later = later.min(all);
                 continue;
             }
             let n = i % (w * h) + (l + after * grid.layers) * w * h;
@@ -706,8 +734,16 @@ impl Query<'_> {
             if owner != FREE && owner != self.net {
                 continue;
             }
+            // This takes longer than all else, so it waits until there is something to go on to.
+            let is_apart = || self.keeps_from_own_vias(maps.via_of[self.class][0] as usize, at) && (is_hub || !self.has_via_near(&s.nodes, i, (w, h)));
+            if !*may.get_or_insert_with(is_apart) {
+                return;
+            }
             s.nodes.set(n, Node { cost, mark: round << ROUND | (VIA + level as u32) });
-            s.heap.push((past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly)), n as u32));
+            s.heap.push((all, n as u32));
+        }
+        if later < f32::INFINITY {
+            s.heap.push((later, i as u32 | VIAS));
         }
     }
 
