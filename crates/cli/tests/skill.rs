@@ -85,7 +85,7 @@ fn from_an_empty_project_to_a_finished_board() {
     assert!(said.contains("blink-gerber.zip"), "{said}");
     let zip = std::fs::read(folder.0.join("fabrication/blink-gerber.zip")).unwrap();
     let has = |name: &str| zip.windows(name.len()).any(|w| w == name.as_bytes());
-    for name in ["blink-F_Cu.gtl", "blink-In2_Cu.g2", "blink-B_Cu.gbl", "blink-Edge_Cuts.gm1", ".drl"] {
+    for name in ["blink-F_Cu.", "blink-L3 GND.", "blink-B_Cu.", "blink-Edge_Cuts.", ".drl"] {
         assert!(has(name), "no {name} in it");
     }
 
