@@ -47,9 +47,12 @@ In the window, `F9` opens the page for scripts. The full guides:
 
 ## With a language model
 
-Falkonda needs none. If you want one to help, there are two ways:
+Falkonda needs none. If you want one to help, there are three ways:
 
-- `ecad serve FILE` is a server (MCP) through which it works on a board or a schematic.
+- It works on the design that is open in the window, and you watch: [Work with an AI](work-with-an-ai.md). AI programs start
+  `ecad serve` for that.
+- `ecad serve FILE` is a server (MCP) through which it works on a saved board or schematic without a window. If the file is
+  open in a window that lets an AI in, it works there instead, so that nothing is written over.
 - [This skill](https://github.com/falkonda/falkonda-ecad/blob/main/.claude/skills/ecad/SKILL.md) tells it how to use the commands.
 
 Look through what it makes, as you would with your own work.

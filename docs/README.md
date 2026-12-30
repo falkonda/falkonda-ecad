@@ -19,6 +19,7 @@ experience.
 | Order it | [Files for the factory](guide/make.md) |
 | Switch the real board on, or find what is broken | [First switch-on](guide/run.md#first-switch-on) |
 | Bring a design from another program | [Other programs](guide/import.md) |
+| Let an AI help while I watch | [Work with an AI](guide/work-with-an-ai.md) |
 | Work without a window | [Commands and scripts](guide/commands.md) |
 | Look up a key | [Keys](guide/keys.md) |
 

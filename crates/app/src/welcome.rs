@@ -385,11 +385,3 @@ fn folder_in(ui: &mut Ui, folder: &Path, room: f32, style: TextStyle) -> String 
         }
     }
 }
-
-/// Where new projects go unless one says otherwise.
-pub fn home() -> Option<PathBuf> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
-    let home = PathBuf::from(home);
-    let documents = home.join("Documents");
-    Some(if documents.is_dir() { documents } else { home }.join("Boards"))
-}

@@ -32,6 +32,8 @@ pub enum Icon {
     Wire,
     Close,
     Sound,
+    /// An AI program.
+    Star,
     Silent,
     Copy,
     Cube,
@@ -66,6 +68,7 @@ impl Icon {
         match self {
             Icon::Mark => "M0 0 L23 0 L16 7 L7 7 L7 24 L0 24 Z",
             Icon::Stone => "M14.25 8.5 L20 14.25 L14.25 20 L8.5 14.25 Z",
+            Icon::Star => "M12 3.5 C12.8 8.9 15.1 11.2 20.5 12 C15.1 12.8 12.8 15.1 12 20.5 C11.2 15.1 8.9 12.8 3.5 12 C8.9 11.2 11.2 8.9 12 3.5 Z",
             Icon::After => "M9.5 6 L15.5 12 L9.5 18",
             Icon::Before => "M14.5 6 L8.5 12 L14.5 18",
             Icon::Below => "M6 9.5 L12 15.5 L18 9.5",
