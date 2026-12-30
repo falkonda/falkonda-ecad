@@ -45,6 +45,39 @@ that chip with all its lines and parts.
 - **Open the file of any sheet** and the whole design opens, at that sheet.
 - **Variants** (`Shift V`) are the same board with other parts on it.
 
+## Find and replace
+
+`Ctrl H` finds words on all sheets and on the board: names of nets, values, names of parts, footprints, and texts.
+
+1. Type what you look for, press `Tab`, and type what to put there.
+2. Each line shows a place, before and after. Take the tick away where it has to stay. **Show** goes there.
+3. Click the button at the bottom right. It says how many places change.
+
+A net is renamed on all sheets at once and stays one net. Where the new name is that of another net or part, the line
+says so and has no tick, because the two nets would be joined. Afterwards `F8` brings the new names to the board.
+
+As a command: `ecad replace my-board.kicad_sch SDA I2C_SDA` shows it, and `--write` does it.
+
+## Change many parts at once
+
+Select a part and click **Select all that are alike** (`Ctrl Shift A`), for example all with the same value. What you change at the right then
+changes for all of them. On the board this works for tracks, vias and texts too.
+
+## All parts in a table
+
+**Table of all parts, to change many at once** in the list of all commands shows every part of every sheet, with its value, footprint and all its fields.
+
+1. Parts that are alike share a line. Take the tick away at **One line for all that are alike** to see each part.
+2. Click a cell and type. `Enter` goes down, `Tab` to the right. Drag over several cells first, and all of them change.
+3. **New column…** adds a field of your own, such as an order number. The tick under *Fitted* says whether a part is put on the board.
+4. `Ctrl Z` takes a change back.
+
+A click on the name of a column sorts by it, and the field at the top left shows only parts with these words. Cells can be copied
+to a spreadsheet and back. For more work there, click **Save as CSV…**, change the file, and take it back with **Open a CSV…**.
+
+As commands: `ecad table my-board.kicad_sch parts.csv` writes the table. After you changed it,
+`ecad table my-board.kicad_sch --from parts.csv` shows what is new, and `--write` puts it into the schematic.
+
 ## Mistakes
 
 ```sh

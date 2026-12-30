@@ -33,6 +33,8 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `mend` | Repairs mistakes on a board: works each repair out on a copy, checks everything again, and only offers what works. In the list of mistakes and as `ecad repair` |
 | `renew` | Finds, fetches and checks new versions of the program, puts them in place, and goes back to the one before |
 | `earlier` | Keeps what a board or schematic was before it is saved over, and goes back to it: in the window and as `ecad earlier` |
+| `diff` | What is different between two boards or schematics, in words, also against a commit of git |
+| `merge` | Puts what two people changed in the same file into one, by parts and tracks, and says where they disagree |
 | `guide` | What a design still needs and why: open points as tips, short [lessons](../crates/guide/lessons/en), and courses that build a real board |
 | `fab` | Files for making the board: Gerbers, drill files and part positions |
 | `solid` | Reads the 3D models of parts, STEP and VRML, as triangles with colours |
@@ -43,6 +45,9 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `step` | Writes the board with its parts as a STEP file |
 | `drawing` | Drawings of a board for the board house and for assembly, as a PDF |
 | `exchange` | The whole board in one file for a factory: IPC-2581 and ODB++ |
+| `even` | Lines parts up and spreads them evenly. The router takes their tracks along |
+| `table` | The parts of a schematic as a table, to change many at once, and as CSV |
+| `replace` | Finds words in a schematic and on a board, puts others there, and tells which nets that would join |
 | `pins` | Chooses the pins of a processor so that its tracks get short, changes the schematic, and writes the pins for the program |
 | `panel` | Several copies of a board on one sheet: grooves or bridges, strips, marks and holes for the machine |
 | `render3d` | Draws the board in 3D on the graphics card, with shadows; says what the pointer meets |

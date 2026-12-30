@@ -79,6 +79,8 @@ pub enum Event {
     SavePack(PathBuf),
     /// Where the list to order by goes.
     SaveOrder(PathBuf),
+    /// Where the table of parts goes.
+    SaveTable(PathBuf),
     /// The graphics cards of this computer.
     Cards(Vec<crate::prefs::Card>),
     LostFocus,

@@ -271,11 +271,11 @@ pub fn choose(own: &Processor, nets: &Nets, board: &Board, routed_too: bool) -> 
     let after = field.reach(&on);
     let moves = start.iter().zip(&on).filter(|(a, b)| a != b).map(|(a, b)| (*a, *b)).collect();
     let mut renamed = BTreeMap::new();
-    for w in 0..on.len() {
+    for (w, &at) in start.iter().enumerate() {
         if let Some((_, which, _)) = field.name_of(w)
             && let Some(new) = names.get(which).filter(|n| *n != which)
         {
-            renamed.insert(start[w], new.clone());
+            renamed.insert(at, new.clone());
         }
     }
     Some(Choice { moves, renamed, lines: lines(&on), routed, before, after })

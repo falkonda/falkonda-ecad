@@ -48,13 +48,14 @@ How to get a KiCad 11 to compare with: [build-kicad-11](docs/notes/build-kicad-1
 | --- | --- |
 | Layout of the code, editing boards and schematics | [port-architecture](docs/notes/port-architecture.md) |
 | The window | [app-window](docs/notes/app-window.md), [guided-path](docs/notes/guided-path.md) |
-| Schematics | [schematic-parts](docs/notes/schematic-parts.md), [neat-schematics](docs/notes/neat-schematics.md), [electrical-checks](docs/notes/electrical-checks.md), [assembly-variants](docs/notes/assembly-variants.md) |
+| Schematics | [schematic-parts](docs/notes/schematic-parts.md), [neat-schematics](docs/notes/neat-schematics.md), [line-up-and-replace](docs/notes/line-up-and-replace.md), [electrical-checks](docs/notes/electrical-checks.md), [assembly-variants](docs/notes/assembly-variants.md) |
 | Rules, copper fills, design checks | [design-rules](docs/notes/design-rules.md), [isolation](docs/notes/isolation.md), [supply-areas](docs/notes/supply-areas.md), [design-checks](docs/notes/design-checks.md), [repairs](docs/notes/repairs.md), [printed-names](docs/notes/printed-names.md) |
 | Placing and routing | [part-placement](docs/notes/part-placement.md), [engineers-habits](docs/notes/engineers-habits.md), [board-shapes](docs/notes/board-shapes.md), [whole-boards](docs/notes/whole-boards.md), [layouts](docs/notes/layouts.md), [fixed-places](docs/notes/fixed-places.md), [processor-pins](docs/notes/processor-pins.md), [autorouter](docs/notes/autorouter.md), [autorouter-tests](docs/notes/autorouter-tests.md), [router](docs/notes/router.md), [length-tuning](docs/notes/length-tuning.md), [short-vias](docs/notes/short-vias.md) |
 | Signals, power, EMC | [signal-guide](docs/notes/signal-guide.md), [fast-signals](docs/notes/fast-signals.md), [signal-eyes](docs/notes/signal-eyes.md), [antennas](docs/notes/antennas.md), [noise](docs/notes/noise.md), [stackups](docs/notes/stackups.md) |
 | Simulation | [simulation](docs/notes/simulation.md), [board-simulation](docs/notes/board-simulation.md), [processors](docs/notes/processors.md), [rp2040](docs/notes/rp2040.md), [esp32](docs/notes/esp32.md), [python](docs/notes/python.md), [wifi](docs/notes/wifi.md), [devices](docs/notes/devices.md), [chips-by-pins](docs/notes/chips-by-pins.md), [motors](docs/notes/motors.md), [sound](docs/notes/sound.md) |
 | Libraries | [part-library](docs/notes/part-library.md), [datasheets](docs/notes/datasheets.md) |
 | Files of other programs and old KiCad | [importers](docs/notes/importers.md), [allegro-format](docs/notes/allegro-format.md), [pads-format](docs/notes/pads-format.md), [easyeda-import](docs/notes/easyeda-import.md), [easyeda-pro-format](docs/notes/easyeda-pro-format.md), [old-kicad-files](docs/notes/old-kicad-files.md) |
+| Two versions of a design | [compare-and-merge](docs/notes/compare-and-merge.md) |
 | Factory files, PDF | [schematic-to-factory](docs/notes/schematic-to-factory.md), [panels](docs/notes/panels.md), [fabrication-output](docs/notes/fabrication-output.md) |
 | New versions of the app | [renewing](docs/notes/renewing.md) |
 | Windows | [windows](docs/notes/windows.md) |
@@ -79,5 +80,5 @@ What other programs have and we don't, ranked: [missing-tools](docs/notes/missin
 | Importers | The rest of PADS (its own files, schematics, libraries), then others by use |
 | Factory files | Searchable text on boards |
 | Window | Where the current of a fast signal flows |
-| Not started | Compare two versions of a design, several people on one board (on a server people run themselves), several boards in one project, rigid-flex |
+| Not started | Several people on one board (on a server people run themselves), several boards in one project, rigid-flex |
 | Never tried | Windows on a real PC, macOS |
