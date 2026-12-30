@@ -91,9 +91,9 @@ fn one_part_has_its_own_answer_in_both_halves() {
     assert_eq!((printed(&p), noted(&mut p, "R1")), (all.clone(), None));
 
     // Said on the page, it comes to the board with the update.
+    picks(&mut p, "R1");
     p.app.run(Command::Switch);
-    let i = p.doc().pages.as_ref().unwrap().design.parts.iter().position(|p| p.reference == "R1").unwrap();
-    p.app.select(vec![Target::Part(i as u32)]);
+    assert!(p.doc().is_schematic() && !p.doc().selection.is_empty());
     assert!(p.app.set_printed("never"), "{}", notice(&p));
     p.presses(Key::F8);
     p.wait(0.1);
@@ -101,7 +101,7 @@ fn one_part_has_its_own_answer_in_both_halves() {
         p.presses(Key::Enter);
         p.wait(0.1);
     }
-    assert!(!p.doc().is_schematic());
+    assert!(!p.doc().is_schematic(), "{}", notice(&p));
     assert!(!printed(&p).contains(&"R1".to_owned()));
     std::fs::remove_dir_all(dir).unwrap();
 }
