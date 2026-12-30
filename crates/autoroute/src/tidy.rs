@@ -149,10 +149,30 @@ pub fn finish<'a>(router: &mut Router<'a>, look: impl Fn(&mut Router<'a>, &Tidy<
     }
     let (seen, routes, mut tidy) = best.unwrap();
     router.restore(routes);
+    let first = tidy.strands.len();
     let count = seen.bridges.into_iter().filter(|&b| tidy.bridge(b)).count();
     router.say(|| format!("{count} more bridges between pads and planes"));
-    (tidy, Some(seen.gaps))
+    let mut gaps = seen.gaps;
+    // The copper of a plane flows differently around a bridge, which can cut a piece of it off.
+    for near in [NEAR_BRIDGE, f64::INFINITY] {
+        if tidy.strands.len() == first || router.is_stopped() {
+            break;
+        }
+        let now = look(router, &tidy).gaps;
+        if now.len() <= gaps.len() {
+            gaps = now;
+            break;
+        }
+        let at: Vec<Vec2> = now.iter().flat_map(|g| g.ends.iter().map(|e| e.at.vec())).collect();
+        let before = tidy.strands.len();
+        tidy.drop_strands(first, |s| at.iter().any(|p| (*p - s.points[0]).length() <= near));
+        router.say(|| format!("{} of them cut something off", before - tidy.strands.len()));
+    }
+    (tidy, Some(gaps))
 }
+
+/// Bridges this close to a new gap are the first to be taken away again.
+const NEAR_BRIDGE: f64 = 5_000_000.0;
 
 /// Draws the tracks of some nets as well as it goes, and those of all others only on the grid.
 pub(crate) fn drawn<'a>(router: &mut Router<'a>, nets: &[u32]) -> Tidy<'a> {
@@ -332,6 +352,16 @@ impl<'a> Tidy<'a> {
         self.strands.push(Strand { net: p.net, wire: usize::MAX, layer, half: p.half, points: vec![p.a, p.b], handles: Vec::new() });
         self.put(self.strands.len() - 1);
         true
+    }
+
+    /// Takes away the tracks from the one numbered `first` on that `is_bad` says.
+    fn drop_strands(&mut self, first: usize, is_bad: impl Fn(&Strand) -> bool) {
+        for i in (first..self.strands.len()).rev() {
+            if is_bad(&self.strands[i]) {
+                self.lift(i);
+                self.strands.remove(i);
+            }
+        }
     }
 
     /// Takes a net from the grid again.

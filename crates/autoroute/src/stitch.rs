@@ -445,24 +445,42 @@ pub fn add_ground_vias(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &W
     }
     let mut found: Vec<Found> = search.found;
     let copper = |found: &[Found]| copper_of(found, &task);
+    let look = |found: &[Found]| {
+        let mut with = routed.clone();
+        copper(found).add_to(&mut with).ok().map(|()| filled(&with, rules))
+    };
+    let is_known = |g: &Gap| gaps.iter().any(|o| o.net == g.net && o.ends.map(|e| e.at) == g.ends.map(|e| e.at));
+    let is_near = |f: &Found, now: &[Gap], far: f64| {
+        now.iter().filter(|g| !is_known(g)).any(|g| point_to_side(f.at, g.ends[0].at.vec(), g.ends[1].at.vec()) < far)
+    };
+    const NEAR: f64 = 2_000_000.0;
     // They cut the planes of other nets a bit, which must not take a connection.
+    let mut poured = None;
     for round in 0.. {
         const ROUNDS: usize = 5;
-        const NEAR: f64 = 2_000_000.0;
-        let mut with = routed.clone();
-        if found.is_empty() || copper(&found).add_to(&mut with).is_err() {
+        if found.is_empty() {
             return;
         }
-        let (poured, now) = filled(&with, rules);
+        let Some((board, now)) = look(&found) else { return };
         if now.len() <= gaps.len() {
-            let all = areas(&poured, &task);
-            found.retain(|f| all.iter().any(|a| a.net == f.net && (a.are_joined(&task, f.at) || !f.track.is_empty() && a.layers(f.at, 0.0) != 0)));
+            poured = Some(board);
             break;
         }
-        let is_known = |g: &Gap| gaps.iter().any(|o| o.net == g.net && o.ends.map(|e| e.at) == g.ends.map(|e| e.at));
-        let new: Vec<[Vec2; 2]> = now.iter().filter(|g| !is_known(g)).map(|g| g.ends.map(|e| e.at.vec())).collect();
-        let is_near = |f: &Found| new.iter().any(|g| point_to_side(f.at, g[0], g[1]) < NEAR * (1 + round) as f64);
-        if round < ROUNDS { found.retain(|f| !is_near(f)) } else { found.clear() }
+        let far = NEAR * (1 + round) as f64;
+        if round < ROUNDS { found.retain(|f| !is_near(f, &now, far)) } else { found.clear() }
+    }
+    // Those that join nothing go again, unless a small piece of copper hangs on one of them by its edge only.
+    let all = poured.map_or(Vec::new(), |b| areas(&b, &task));
+    let is_of_use = |f: &Found| all.iter().any(|a| a.net == f.net && (a.are_joined(&task, f.at) || !f.track.is_empty() && a.layers(f.at, 0.0) != 0));
+    let (mut found, mut others): (Vec<Found>, Vec<Found>) = found.into_iter().partition(is_of_use);
+    for far in [NEAR, f64::INFINITY] {
+        let now = if others.is_empty() { Vec::new() } else { look(&found).map_or(Vec::new(), |l| l.1) };
+        if now.len() <= gaps.len() {
+            break;
+        }
+        let (back, rest) = others.into_iter().partition(|f| is_near(f, &now, far));
+        found.extend::<Vec<Found>>(back);
+        others = rest;
     }
     out.ground_vias += found.len();
     let new = copper(&found);
