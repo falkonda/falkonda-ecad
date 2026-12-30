@@ -219,7 +219,7 @@ impl App {
         }
         match view {
             Some((pose, _)) => self.camera.set(pose),
-            None => self.camera.jump(doc.outline(), self.insets()),
+            None => self.camera.jump(doc.to_see(), self.insets()),
         }
         self.last_click = None;
         self.after_change();

@@ -2,6 +2,7 @@ use crate::track::{place, point, save};
 use ecad_arrange::wish::wish;
 use ecad_arrange::{FIELD, Here, Wish};
 use ecad_board::{Board, Layer, NetId};
+use ecad_draft::Follow;
 use ecad_drc::Kind;
 use ecad_geom::{Angle, Pt, pt};
 use ecad_route::{Changes, Mode, Place, Pose, Router, Settings};
@@ -74,6 +75,7 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
     let pushed = changes.hidden().filter(is_other).count();
 
     let mut board = old.clone();
+    let sizes = Follow::new(&old);
     let nodes: Vec<_> = parts.iter().map(|&p| old.footprints[p].node).collect();
     let wishes = held(&old, &nodes);
     board.edit("Move", |e| {
@@ -86,6 +88,7 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         }
         if by == pt(0, 0) { Ok(()) } else { e.translate(&nodes, by) }
     })?;
+    let along = sizes.go(&mut board, "Move")?;
     // An area may have joined what it does not reach any more.
     let before = filled(&old)?;
     let mut now = filled(&board)?;
@@ -106,6 +109,9 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         return Err(format!("{} can't go there without trouble:\n  {list}\n--anyway takes that", names.join(" and ")).into());
     }
     println!("{said}");
+    if along > 0 {
+        println!("  {along} sizes went along");
+    }
     if pushed > 0 {
         println!("  pushed {pushed} tracks and vias of other nets aside");
     }

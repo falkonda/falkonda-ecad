@@ -313,7 +313,7 @@ impl Document {
             self.versions.went_back();
         }
         match after {
-            After::Board(new) => self.take_board(*new),
+            After::Board(new) => self.take_moved(*new, "Change"),
             After::Sheets(new, pages) => self.take_design(*new, &pages),
         }
         if !changed {

@@ -1,4 +1,5 @@
 use ecad_board::Board;
+use ecad_draft::Follow;
 use ecad_geom::{MM, Pt, format_mm, pt};
 use ecad_outline::{Form, Path as Line, Plan, UNITS, find, put, room};
 use std::path::Path;
@@ -133,7 +134,10 @@ pub fn draw(board: &mut Board, shape: &Shape) -> Result<usize, Box<dyn std::erro
     let center = old.as_ref().map_or_else(|| middle_of(board), |o| o.center());
     let paths = shape.paths(center)?;
     let is_all = matches!(shape, Shape::Plan(_));
-    Ok(board.edit("Change the shape of the board", |e| put(e, old.as_ref(), &paths, is_all))?.1)
+    let sizes = Follow::new(board);
+    let lost = board.edit("Change the shape of the board", |e| put(e, old.as_ref(), &paths, is_all))?.1;
+    sizes.go(board, "Change the shape of the board")?;
+    Ok(lost)
 }
 
 /// Where the parts are, or else the middle of the page.

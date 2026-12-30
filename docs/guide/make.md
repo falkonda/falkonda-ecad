@@ -139,8 +139,12 @@ As a command: `ecad step board.kicad_pcb board.step`. `--no-parts` gives the bar
 - `Enter` writes the size of the whole board, and where its screw holes are.
 
 **Write a note with an arrow** (under **Make**) points at a place and says something about it. Both go on the layer for
-drawings, which is not printed. Another layer, the units and the digits are at the right when you select one. A size
-follows when you change its unit, and KiCad can change it too. As a command: `ecad measure my-board.kicad_pcb`.
+drawings, which is not printed. Another layer, the units and the digits are at the right when you select one, and KiCad
+can change them too. As a command: `ecad measure my-board.kicad_pcb`.
+
+Sizes follow the board. When you drag a part, the sizes that begin or end on it go along and show the new number while
+you drag, so you can put a plug exactly 12 mm from the edge. Give the board another shape, and its sizes say the new
+ones. The commands `ecad move`, `line-up`, `place` and `shape` take them along too.
 
 ## Print
 

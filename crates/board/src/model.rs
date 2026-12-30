@@ -179,11 +179,12 @@ pub struct Footprint {
 impl Board {
     /// Finds a footprint by its id or its reference.
     pub fn footprint(&self, name: &str) -> Option<&Footprint> {
-        let by_id = self.footprints.iter().find(|f| self.doc_id(f.node) == Some(name));
+        let by_id = self.footprints.iter().find(|f| self.id_of(f.node) == Some(name));
         by_id.or_else(|| self.footprints.iter().find(|f| f.reference().eq_ignore_ascii_case(name)))
     }
 
-    fn doc_id(&self, node: NodeId) -> Option<&str> {
+    /// The id that the file gives an item. It stays the same in another file.
+    pub fn id_of(&self, node: NodeId) -> Option<&str> {
         let id = self.doc.find(node, "uuid").or_else(|| self.doc.find(node, "tstamp"))?;
         Some(self.doc.raw(self.doc.arg(id, 0)?).trim_matches('"'))
     }

@@ -688,7 +688,7 @@ impl App {
         self.drop_tool();
         let Some(doc) = &mut self.doc else { return };
         match after {
-            After::Board(new) => doc.take_board(*new),
+            After::Board(new) => doc.take_moved(*new, "Script"),
             After::Sheets(new, changed) => doc.take_design(*new, &changed),
         }
         self.after_change();

@@ -13,7 +13,8 @@ use crate::loose::Pulls;
 use crate::page_change::{Route, new_names};
 use crate::pages::{Owner, PAGE_GRID, What};
 use crate::trial::{Attempt, Trial};
-use ecad_board::{Board, Edit, EditError};
+use ecad_board::{Board, Dimension, Edit, EditError};
+use ecad_draft::Dragged;
 use ecad_geom::{Angle, Pt, Rect, pt};
 use ecad_scene::{Scene, Source, Surface};
 use ecad_schematic::EditAll;
@@ -94,6 +95,8 @@ pub(crate) struct Moving {
     pub items: Vec<u32>,
     /// Tracks that stay joined to what moves.
     followers: Arc<Followers>,
+    /// Sizes that measure what moves.
+    sizes: Dragged,
     /// The point that is kept on the grid, and that they are turned around.
     anchor: Pt,
     /// Where the pointer took hold. `None` until it is over the board.
@@ -158,6 +161,7 @@ impl Moving {
                 targets: found.targets.iter().copied().collect(),
                 found,
                 followers: Arc::default(),
+                sizes: Dragged::default(),
                 clashes: None,
                 aside: None,
                 lands: false,
@@ -174,6 +178,8 @@ impl Moving {
         let mut targets = found.targets.clone();
         targets.extend(followers.carried.iter().map(|&i| Target::Item(i)));
         items.extend(followers.carried.iter().chain(&followers.replaced));
+        let sizes = if copy { Dragged::default() } else { Dragged::new(&doc.board, &nodes) };
+        items.extend(size_items(doc, &sizes));
         items.sort_unstable();
         items.dedup();
         Moving {
@@ -193,6 +199,7 @@ impl Moving {
             targets: targets.into_iter().collect(),
             found,
             followers: Arc::new(followers),
+            sizes,
             clashes: None,
             aside: None,
             lands: false,
@@ -269,12 +276,31 @@ impl Moving {
         Ok(())
     }
 
-    /// The tracks that follow, as they run now, and those that make way.
-    pub fn following(&self) -> Option<Scene> {
-        if let Some(shown) = self.aside.as_ref().and_then(Aside::shown) {
-            return Some(shown.clone());
+    fn sizes_now(&self) -> Vec<Dimension> {
+        let way = self.way();
+        self.sizes.at(|p| way.of(p))
+    }
+
+    /// The tracks that follow, as they run now, and those that make way. Sizes too, so that one sees how
+    /// far it is while one drags.
+    pub fn following(&self, doc: &Document) -> Option<Scene> {
+        let shown = self.aside.as_ref().and_then(Aside::shown).cloned();
+        let tracks = shown.or_else(|| (!self.followers.is_empty()).then(|| self.followers.shapes(&self.way())));
+        if self.sizes.is_empty() {
+            return tracks;
         }
-        (!self.followers.is_empty()).then(|| self.followers.shapes(&self.way()))
+        let mut all = ecad_scene::build_sizes(&doc.board, &self.sizes_now());
+        for sheet in tracks.into_iter().flat_map(|t| t.sheets) {
+            let Some(own) = all.sheets.iter_mut().find(|s| s.surface == sheet.surface) else {
+                all.sheets.push(sheet);
+                continue;
+            };
+            let base = own.vertices.len() as u32;
+            own.bars.extend(sheet.bars);
+            own.vertices.extend(sheet.vertices);
+            own.indices.extend(sheet.indices.iter().map(|i| i + base));
+        }
+        Some(all)
     }
 
     /// What was asked to move, without what goes along.
@@ -291,6 +317,7 @@ impl Moving {
         let Some(answer) = self.aside.as_ref().and_then(|a| a.answer.as_ref()) else { return };
         let mut items = doc.items_of(&self.found.targets);
         items.extend(answer.changes().hidden().filter_map(|p| doc.item_of(p)));
+        items.extend(size_items(doc, &self.sizes));
         items.sort_unstable();
         items.dedup();
         self.items = items;
@@ -833,6 +860,11 @@ impl App {
         self.moving.as_ref().map(|m| (&m.shapes, m.by))
     }
 
+    /// The sizes that measure what moves, as they are where it is now.
+    pub fn sizes_in_motion(&self) -> Vec<Dimension> {
+        self.moving.as_ref().map(Moving::sizes_now).unwrap_or_default()
+    }
+
     /// What is tried out at the moment.
     pub(crate) fn trial(&self) -> Option<&Trial> {
         match &self.drawing {
@@ -873,6 +905,15 @@ impl App {
         let keys = format!("{turn} turns, {flip} {flips}, {tracks}Esc cancels");
         Some(format!("{what}{}   Δ {x}, {y}   {keys}", m.title))
     }
+}
+
+/// Their places among the items that are drawn.
+fn size_items(doc: &Document, sizes: &Dragged) -> Vec<u32> {
+    let is_one = |s: &Source| matches!(s, Source::Dimension(i) if sizes.nodes().any(|n| n == doc.board.dimensions[*i as usize].node));
+    if sizes.is_empty() {
+        return Vec::new();
+    }
+    (0..).zip(&doc.scene.items).filter(|(_, i)| is_one(&i.source)).map(|(n, _)| n).collect()
 }
 
 fn is_sheet(o: Owner) -> bool {

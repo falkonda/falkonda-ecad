@@ -20,7 +20,7 @@ mod table;
 mod text;
 
 pub use barcode::BarcodeDrawing;
-pub use board::{build, build_again};
+pub use board::{build, build_again, build_sizes};
 pub use canvas::{Canvas, Stand};
 pub use stroke::path;
 pub use dimension::Drawing as DimensionDrawing;

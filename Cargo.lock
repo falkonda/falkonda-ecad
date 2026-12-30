@@ -1419,6 +1419,7 @@ dependencies = [
  "ecad-package",
  "ecad-poly",
  "ecad-rules",
+ "ecad-scene",
  "ecad-sexpr",
  "ecad-shape",
  "rayon",
