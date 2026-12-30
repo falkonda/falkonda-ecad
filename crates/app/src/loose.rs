@@ -311,7 +311,8 @@ impl App {
         if let Some(loose) = doc.loose.as_ref().filter(|_| self.loose) {
             let marked = self.marked(doc);
             let nets = self.focus();
-            let fans = self.fanout().is_some_and(Fanout::is_focused);
+            let fans = self.fanout().is_some_and(Fanout::is_focused)
+                || self.rows().is_some_and(crate::rows::Rows::is_focused);
             let quiet = theme::QUIET.fade(if fans {
                 0.15
             } else if marked.is_empty() && nets.is_empty() {

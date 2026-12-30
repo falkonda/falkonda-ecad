@@ -70,7 +70,7 @@ pub fn told(board: &Board, gains: &[Gain]) -> Option<String> {
     let what = if connections == 1 { "1 connection has" } else { &format!("{connections} connections have") };
     let what = if connections == 0 { "The board is too full for vias that all go through it" } else { &format!("{what} no room for vias through the whole board{of}") };
     let how = if vias == 1 { "1 via ends" } else { &format!("{vias} vias end") };
-    let factory = Pressing::of(board).says().map_or(String::new(), |s| format!(". {s}"));
+    let factory = Pressing::of(board).says_with_price().map_or(String::new(), |s| format!(". {s}"));
     Some(format!("{what}, so {how} inside it{factory}"))
 }
 
@@ -78,6 +78,6 @@ pub fn told(board: &Board, gains: &[Gain]) -> Option<String> {
 pub fn told_of(board: &Board) -> Option<String> {
     let vias = board.vias.iter().filter(|v| v.kind != ecad_board::ViaKind::Through).count();
     let what = if vias == 1 { "1 via ends" } else { &format!("{vias} vias end") };
-    let factory = Pressing::of(board).says()?;
+    let factory = Pressing::of(board).says_with_price()?;
     Some(format!("{what} inside the board, where one through all of it had no room. {factory}"))
 }

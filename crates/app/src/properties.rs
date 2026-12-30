@@ -540,7 +540,12 @@ impl App {
                     begin = Some((s.clone(), field));
                 }
                 let sign = match s {
-                    Setting::Shape | Setting::Layer | Setting::Net | Setting::Place => {
+                    Setting::Shape
+                    | Setting::Layer
+                    | Setting::Net
+                    | Setting::Place
+                    | Setting::Units
+                    | Setting::Digits => {
                         Some(Icon::Below)
                     }
                     _ if self.on_schematic() && *s == Setting::Field("Footprint".to_owned()) => {

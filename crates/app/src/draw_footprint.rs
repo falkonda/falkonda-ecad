@@ -379,7 +379,9 @@ impl Open {
         }
         let (w, h) = r.size();
         let around = |v: i64| (v as f64 * 1.12).max(2e6);
-        let k = (f64::from(self.area.w) / around(w)).min(f64::from(self.area.h) / around(h)).min(200e-6);
+        let k = (f64::from(self.area.w) / around(w)).min(f64::from(self.area.h) / around(h));
+        // A window can be so small that nothing is left for the picture.
+        let k = k.clamp(1e-9, 200e-6);
         let middle = |a: i32, b: i32| f64::midpoint(f64::from(a), f64::from(b));
         (k, [middle(r.min.x, r.max.x), middle(r.min.y, r.max.y)])
     }
@@ -643,6 +645,9 @@ impl Open {
     /// What lies below the picture: the grid.
     fn draw_grid(&self, ui: &mut Ui) {
         let area = self.area;
+        if area.w <= 0.0 || area.h <= 0.0 {
+            return;
+        }
         let (k, middle) = self.view();
         let mut grid = f64::from(self.grid.max(1));
         for by in [2.0, 2.5, 2.0].into_iter().cycle() {
@@ -1837,7 +1842,9 @@ impl App {
             if let Some(open) = &mut desk.open {
                 open.area = rest.inset(1.0, 1.0);
                 // It stays while one draws, and would jump with each new pad otherwise.
-                open.view = Some(open.view());
+                if open.area.w > NEAR && open.area.h > NEAR {
+                    open.view = Some(open.view());
+                }
             }
             let next = desk.change_by_pointer(ui);
             if let Some(field) = next {

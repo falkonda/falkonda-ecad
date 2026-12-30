@@ -150,7 +150,17 @@ const ROUTE: &[Entry] = &[
         "Lead all pads of a chip out",
         "For chips with rows of pads below them. Then the rest is easy to route",
     ),
+    run(
+        Command::Rows,
+        "Rows of vias",
+        "A wall beside a fast track or at the board's edge, or all over an area",
+    ),
     run(Command::Zone, "Fill an area with copper", "Mostly for ground"),
+    run(
+        Command::KeepOut,
+        "Keep an area free",
+        "No tracks, vias or copper there. Around antennas, or below something high",
+    ),
     run(Command::Fill, "Fill all copper areas again", "After tracks or parts have moved"),
     run(Command::NextLoose, "Go to the next open connection", "What is not joined yet"),
     run(Command::Loose, "Hide or show open connections", "The thin lines from pad to pad"),
@@ -199,6 +209,12 @@ const MAKE: &[Entry] = &[
         "The real board is here: where to measure, and what is broken",
     ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
+    run(
+        Command::Measure,
+        "Write sizes on the board",
+        "With arrows, for whoever makes it or its case. Also all at once",
+    ),
+    run(Command::Note, "Write a note with an arrow", "What somebody has to know about one place"),
     run(
         Command::ForCase,
         "Save it as a STEP file",

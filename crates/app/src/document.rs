@@ -436,6 +436,11 @@ impl Document {
         self.keep_look(&before, self.active);
     }
 
+    /// Shows a layer that may be hidden.
+    pub(crate) fn show_layer(&mut self, surface: Surface) {
+        self.layers.iter_mut().filter(|r| r.surface == surface).for_each(|r| r.visible = true);
+    }
+
     /// Shows the same layers as before.
     pub fn keep_look(&mut self, before: &[LayerRow], active: Option<Surface>) {
         for r in &mut self.layers {

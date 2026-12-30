@@ -196,3 +196,20 @@ fn a_new_footprint_is_drawn_from_nothing() {
     assert!(file.contains("F.CrtYd") && SMALL.contains("pad"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Without room for the picture the grid was looked for without end.
+#[test]
+fn a_window_without_room_for_the_picture_does_not_hang() {
+    let (mut p, dir) = board("draw-pads-tiny");
+    p.does(Event::Resize([20, 20]));
+    p.app.run(Command::DrawFootprint);
+    p.wait(0.1);
+    for size in [[1, 1], [274, 100], [1200, 60], [1200, 800]] {
+        p.does(Event::Resize(size));
+        p.wait(0.05);
+    }
+    // With room again it shows all of it.
+    let [a, b] = [0.0, 1.0].map(|x| p.app.place_on_footprint(x, 0.0).unwrap());
+    assert!(b[0] - a[0] > 20.0, "{a:?} {b:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

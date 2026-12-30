@@ -6,8 +6,8 @@ use crate::keep;
 use crate::measure;
 use crate::pages::{Owner, Pages, What};
 use ecad_arrange::FIELD;
-use ecad_board::{EditError, Footprint, Layer, NetId, Text};
-use ecad_edit::values::{format_angle, set_value};
+use ecad_board::{DimensionKind, EditError, Footprint, Keepout, Layer, NetId, Text, Units, Zone};
+use ecad_edit::values::{format_angle, quoted, set_value};
 use ecad_geom::{Angle, Nm, Pt, format_mm, pt};
 use ecad_scene::{Source, Surface};
 use ecad_schematic::{DrawingKind, LabelKind, Power, Shape, TextStyle, Vary, unescape};
@@ -44,6 +44,18 @@ pub enum Setting {
     OnBoard,
     /// Where a person wants a part.
     Place,
+    /// Of an area.
+    AreaName,
+    /// Whether an area is on this layer.
+    OnLayer(Layer),
+    /// Whether a keep-out area forbids this. The word of the file.
+    Forbids(&'static str),
+    /// What a size on the board is written in.
+    Units,
+    Digits,
+    /// Words before and after the number of a size.
+    Before,
+    After,
 }
 
 /// How a setting is changed.
@@ -63,6 +75,29 @@ const SHAPES: [(Shape, &str, &str); 5] = [
     (Shape::TriState, "three states", "tri_state"),
     (Shape::Passive, "passive", "passive"),
 ];
+
+/// What a keep-out area can forbid: how people call it, and the file.
+pub(crate) const FORBIDS: [(&str, &str); 5] = [
+    ("No tracks", "tracks"),
+    ("No vias", "vias"),
+    ("No copper areas", "copperpour"),
+    ("No pads", "pads"),
+    ("No parts", "footprints"),
+];
+
+/// Units of a size, with their number in the file.
+pub(crate) const UNITS: [(Units, &str, &str); 3] =
+    [(Units::Mm, "mm", "2"), (Units::Mils, "mil", "1"), (Units::Inch, "inch", "0")];
+
+fn forbids(k: &Keepout, what: &str) -> bool {
+    match what {
+        "tracks" => k.tracks,
+        "vias" => k.vias,
+        "copperpour" => k.copper,
+        "pads" => k.pads,
+        _ => k.footprints,
+    }
+}
 
 /// How people call a shape.
 pub(crate) fn shape_name(s: Shape) -> &'static str {
@@ -91,6 +126,12 @@ impl Setting {
             Setting::Shape => "shape",
             Setting::Fitted | Setting::InPartsList | Setting::OnBoard => "use",
             Setting::Place => "place",
+            Setting::AreaName => "name of the area",
+            Setting::OnLayer(_) => "layers",
+            Setting::Forbids(_) => "keep-out",
+            Setting::Units => "units",
+            Setting::Digits => "digits",
+            Setting::Before | Setting::After => "text",
         }
     }
 
@@ -114,7 +155,8 @@ fn rows<const N: usize>(all: [(&str, Setting); N]) -> Rows {
 impl Setting {
     /// Whether it can only be on or off.
     pub(crate) fn is_tick(&self) -> bool {
-        matches!(self, Setting::Fitted | Setting::InPartsList | Setting::OnBoard)
+        use Setting::*;
+        matches!(self, Fitted | InPartsList | OnBoard | OnLayer(_) | Forbids(_))
     }
 }
 
@@ -147,15 +189,52 @@ impl Document {
                     rows([(TITLE, Words), ("Layer", Layer), ("Size", Size)])
                 }
                 Source::Barcode(_) => rows([(TITLE, Words), ("Layer", Layer)]),
-                Source::Zone(_) => rows([
-                    ("Net", Net),
-                    ("Priority", Priority),
-                    ("Clearance", Clearance),
-                    ("Thinnest part", Thinnest),
-                ]),
+                Source::Zone(i) => {
+                    let z = &self.board.zones[i as usize];
+                    let mut all = match z.keepout {
+                        Some(_) => {
+                            let mut all = rows([(TITLE, AreaName)]);
+                            all.extend(FORBIDS.map(|(name, word)| (name.to_owned(), Forbids(word))));
+                            all
+                        }
+                        None => rows([
+                            ("Net", Net),
+                            ("Priority", Priority),
+                            ("Clearance", Clearance),
+                            ("Thinnest part", Thinnest),
+                        ]),
+                    };
+                    all.extend(self.area_layers(z).map(|l| (self.layer_tick(l), OnLayer(l))));
+                    all
+                }
+                Source::Dimension(i) => match self.board.dimensions[i as usize].kind {
+                    DimensionKind::Leader { .. } => {
+                        rows([(TITLE, Words), ("Layer", Layer), ("Letters", Size)])
+                    }
+                    DimensionKind::Center => rows([("Layer", Layer)]),
+                    _ => rows([
+                        ("Layer", Layer),
+                        ("Letters", Size),
+                        ("Units", Units),
+                        ("Digits", Digits),
+                        ("Before it", Before),
+                        ("After it", After),
+                    ]),
+                },
                 _ => Vec::new(),
             },
         }
+    }
+
+    /// The layers that an area may be on. Those on layers without copper stay there.
+    pub(crate) fn area_layers(&self, z: &Zone) -> impl Iterator<Item = Layer> + '_ {
+        let is_copper = z.layers.iter().all(Layer::is_copper) && z.teardrop.is_none();
+        let all = self.board.layers.iter().map(|d| d.layer);
+        all.filter(move |l| is_copper && l.is_copper())
+    }
+
+    pub(crate) fn layer_tick(&self, l: Layer) -> String {
+        format!("On {}", self.layer_name(l))
     }
 
     fn page_settings(&self, pages: &Pages, t: Target) -> Rows {
@@ -234,6 +313,8 @@ impl Document {
                 Control::Choose(all.map(LayerRow::title).collect())
             }
             Setting::Net => Control::Choose(self.nets_by_size()),
+            Setting::Units => Control::Choose(UNITS.map(|u| u.1.to_owned()).to_vec()),
+            Setting::Digits => Control::Choose((0..=5).map(|d| d.to_string()).collect()),
             Setting::Place => Control::Choose(keep::choices(!self.is_schematic())),
             Setting::Words => {
                 let is_long = |t: &Target| match (&self.pages, *t) {
@@ -319,9 +400,27 @@ impl Document {
                     _ => Some(self.layer_name(c.layer)),
                 }
             }
+            Source::Dimension(i) => {
+                let d = &b.dimensions[i as usize];
+                match s {
+                    Setting::Words => Some(d.format.instead.clone().unwrap_or_default()),
+                    Setting::Size | Setting::Layer => words(&d.text),
+                    Setting::Units => {
+                        UNITS.iter().find(|u| u.0 == d.format.units).map(|u| u.1.to_owned())
+                    }
+                    Setting::Digits => Some(d.format.precision.to_string()),
+                    Setting::Before => Some(d.format.prefix.clone()),
+                    Setting::After => Some(d.format.suffix.clone()),
+                    _ => None,
+                }
+            }
             Source::Zone(i) => {
                 let z = &b.zones[i as usize];
+                let yes = |on: bool| Some(if on { "yes" } else { "no" }.to_owned());
                 match s {
+                    Setting::AreaName => Some(z.name.clone()),
+                    Setting::OnLayer(l) => yes(z.layers.contains(*l)),
+                    Setting::Forbids(what) => yes(forbids(&z.keepout?, what)),
                     Setting::Net if z.net == NetId::NONE => Some(NO_NET.to_owned()),
                     Setting::Net => Some(self.net_name(z.net).to_owned()),
                     Setting::Priority => Some(z.priority.to_string()),
@@ -533,6 +632,12 @@ impl Document {
         unit: Unit,
     ) -> Result<(), String> {
         let new = New::read(self, s, text, unit)?;
+        if let Setting::OnLayer(l) = *s
+            && !new.on
+            && targets.iter().any(|t| self.is_only_on(*t, l))
+        {
+            return Err("It has to be on one layer at least. Del deletes it".to_owned());
+        }
         if s.shifts() && targets.iter().any(|t| self.is_locked(*t)) {
             return Err("This is locked. Press L to unlock it".to_owned());
         }
@@ -549,6 +654,12 @@ impl Document {
         done.map_err(|e| format!("This did not work: {e}"))
     }
 
+    fn is_only_on(&self, t: Target, l: Layer) -> bool {
+        let Target::Item(i) = t else { return false };
+        let Source::Zone(z) = self.item(i).source else { return false };
+        self.board.zones[z as usize].layers.iter().eq([l])
+    }
+
     fn set_on_board(
         &mut self,
         targets: &[Target],
@@ -556,9 +667,23 @@ impl Document {
         new: &New,
         label: &str,
     ) -> Result<(), EditError> {
+        if let Setting::OnLayer(l) = *s {
+            return self.put_on_layer(targets, l, new.on, label);
+        }
         let mut todo = Vec::new();
         for &t in targets {
             let (mut node, mut at) = (self.node(t), pt(0, 0));
+            // The words of a size are a text inside of it.
+            if let Target::Item(i) = t
+                && let Source::Dimension(d) = self.item(i).source
+            {
+                let text = self.board.dimensions[d as usize].text.node;
+                match s {
+                    Setting::Size => node = text,
+                    Setting::Layer if text != node => todo.push((text, at, 0.0)),
+                    _ => {}
+                }
+            }
             match (t, s) {
                 (Target::Part(f), _) => {
                     let f = &self.board.footprints[f as usize];
@@ -589,6 +714,29 @@ impl Document {
                     move |doc: &mut Doc| set_value(doc, node, name, &format_mm(new.length))
                 };
                 match s {
+                    Setting::Words | Setting::Units | Setting::Digits | Setting::Before | Setting::After
+                        if e.board().doc.head(node) == Some("dimension") =>
+                    {
+                        let (name, value) = match s {
+                            Setting::Words => ("override_value", quoted(&new.text)),
+                            Setting::Units => ("units", new.text.clone()),
+                            Setting::Digits => ("precision", new.text.clone()),
+                            Setting::Before => ("prefix", quoted(&new.text)),
+                            _ => ("suffix", quoted(&new.text)),
+                        };
+                        e.change(node, |doc| match doc.find(node, "format") {
+                            Some(format) => set_value(doc, format, name, &value),
+                            None => set_value(doc, node, "format", &format!("({name} {value})")),
+                        })??;
+                    }
+                    Setting::AreaName => {
+                        e.change(node, |doc| set_value(doc, node, "name", &quoted(&new.text)))??;
+                    }
+                    Setting::Forbids(what) => e.change(node, |doc| {
+                        let word = if new.on { "not_allowed" } else { "allowed" };
+                        let within = doc.find(node, "keepout").unwrap_or(node);
+                        set_value(doc, within, what, word)
+                    })??,
                     Setting::Reference | Setting::Value | Setting::Words => {
                         e.set_text(node, &new.text)?;
                     }
@@ -619,6 +767,20 @@ impl Document {
                 }
             }
             Ok(None)
+        })
+    }
+
+    fn put_on_layer(&mut self, targets: &[Target], l: Layer, on: bool, label: &str) -> Result<(), EditError> {
+        let mut todo = Vec::new();
+        for &t in targets {
+            let Target::Item(i) = t else { continue };
+            let Source::Zone(z) = self.item(i).source else { continue };
+            let z = &self.board.zones[z as usize];
+            let layers = self.area_layers(z).filter(|x| if *x == l { on } else { z.layers.contains(*x) });
+            todo.push((z.node, layers.collect::<Vec<Layer>>()));
+        }
+        self.change(label, |e| {
+            todo.iter().try_for_each(|(node, layers)| e.set_layers(*node, layers)).map(|()| None)
         })
     }
 
@@ -843,7 +1005,17 @@ impl New {
                     return Err("This needs a name".to_owned());
                 }
             }
-            Setting::Value | Setting::Field(_) | Setting::Place => {
+            // The place of the spaces in these is meant.
+            Setting::Before | Setting::After => new.text = text.to_owned(),
+            Setting::Units => {
+                let known = UNITS.iter().find(|u| u.1 == text.trim());
+                new.text = known.ok_or("There is no such unit")?.2.to_owned();
+            }
+            Setting::Digits => {
+                let number: Option<u32> = text.trim().parse().ok().filter(|n| *n < 6);
+                new.text = number.ok_or("This is a number from 0 to 5")?.to_string();
+            }
+            Setting::Value | Setting::Field(_) | Setting::Place | Setting::AreaName => {
                 new.text = text.trim().to_owned()
             }
             Setting::Words => {
@@ -900,7 +1072,11 @@ impl New {
                 let known = SHAPES.iter().find(|n| n.1 == text);
                 new.text = known.ok_or("There is no such shape")?.2.to_owned();
             }
-            Setting::Fitted | Setting::InPartsList | Setting::OnBoard => new.on = text == "yes",
+            Setting::Fitted
+            | Setting::InPartsList
+            | Setting::OnBoard
+            | Setting::OnLayer(_)
+            | Setting::Forbids(_) => new.on = text == "yes",
         }
         Ok(new)
     }

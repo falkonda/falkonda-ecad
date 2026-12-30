@@ -235,6 +235,45 @@ fn short_vias_only_where_and_as_often_as_wanted() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A pad in a ring of another net, with a sheet of a third on the back: only a via that ends inside gets out.
+#[test]
+fn the_same_board_with_normal_vias_is_one_click_away() {
+    let (p, dir) = four_layers("normal", 0.0994);
+    drop(p);
+    let text = std::fs::read_to_string(dir.join("a.kicad_pcb")).unwrap();
+    let pad = |name: &str, net: &str, [x, y, w, h]: [f64; 4], layer: &str| {
+        format!(
+            r#"(footprint "P" (layer "{layer}") (uuid "{name}") (at {x} {y})
+            (pad "1" smd rect (at 0 0) (size {w} {h}) (layers "{layer}") (net "{net}") (uuid "p{name}")))"#
+        )
+    };
+    let pads = [
+        pad("r1", "RING", [20.0, 14.0, 4.0, 1.0], "F.Cu"),
+        pad("r2", "RING", [20.0, 17.0, 4.0, 1.0], "F.Cu"),
+        pad("r3", "RING", [18.5, 15.5, 1.0, 3.0], "F.Cu"),
+        pad("r4", "RING", [21.5, 15.5, 1.0, 3.0], "F.Cu"),
+        pad("a", "SHUT", [20.0, 15.5, 0.6, 0.6], "F.Cu"),
+        pad("b", "SHUT", [16.0, 15.5, 1.0, 1.0], "F.Cu"),
+        pad("c", "SHEET", [20.0, 15.5, 6.0, 6.0], "B.Cu"),
+    ];
+    let end = text.trim_end().len() - 1;
+    std::fs::write(dir.join("b.kicad_pcb"), format!("{}{})", &text[..end], pads.concat())).unwrap();
+    let mut p = Person::at(Document::open(&dir.join("b.kicad_pcb")).unwrap());
+    let inside = |p: &Person| p.doc().board.vias.iter().filter(|v| v.kind != ecad_board::ViaKind::Through).count();
+    p.app.run(Command::Route);
+    p.waits_for_tracks();
+    let (some, says) = (inside(&p), p.app.auto.outcome.as_ref().unwrap().short_vias.as_ref().unwrap().says.clone());
+    assert!(some > 0 && says.contains("In small numbers"), "{says}");
+    p.clicks_button("normal vias");
+    p.waits_for_tracks();
+    assert_eq!(inside(&p), 0);
+    // One step back is the board before, and the wishes of the project are as they were.
+    assert_eq!(p.app.wishes(), &Wishes::default());
+    p.app.run(Command::Undo);
+    assert_eq!(inside(&p), some);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_board_with_thick_sheets_can_be_built_for_a_laser() {
     let (mut p, dir) = four_layers("thick", 0.2104);

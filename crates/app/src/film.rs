@@ -471,6 +471,7 @@ fn film(does: Does, turn: &str) -> Option<Film> {
         Command::Lengths => (3.4, "Drag along a track to make it longer.", lengths),
         Command::Stroke => (4.6, "Draw roughly from chip to chip. Tracks follow.", stroke),
         Command::Fanout => (3.6, "Click a chip. Each pad gets its own way out.", ways_out),
+        Command::Rows => (3.2, "Click a track. Vias on both sides keep its waves in.", rows),
         Command::Outline => (3.0, "Pull it open, or type its size.", outline),
         Command::Zone => (3.0, "Enter fills the board with copper, or click corners.", zone),
         Command::Line => (4.2, "Click each corner, double click to end.", lines),
@@ -478,6 +479,9 @@ fn film(does: Does, turn: &str) -> Option<Film> {
         Command::Rectangle => (3.0, "Click a corner, then the one across.", rectangle),
         Command::Circle => (3.0, "Click the middle, then the edge.", circle),
         Command::Polygon => (4.2, "Click each corner, double click to fill it.", polygon),
+        Command::Measure => (4.0, "Click both ends, then where the line goes.", size),
+        Command::Note => (4.0, "Click what it is about, then where the words go.", note),
+        Command::KeepOut => (3.4, "Pull it open. Copper stays out of it.", keep_out),
         Command::BoardText => (3.5, "Click where it goes, then type.", board_text),
         Command::Part => (3.7, "Type what you need, then click where it goes.", part),
         Command::Power => (2.8, "Pick a supply or ground, then click a pin.", power),
@@ -700,6 +704,92 @@ fn zone(s: &mut Stage) {
     }
     s.pad(ground, front);
     s.key([96.0, 72.0], "Enter", 1.0);
+}
+
+fn rows(s: &mut Stage) {
+    let line = [[14.0, 60.0], [44.0, 60.0], [68.0, 36.0], [124.0, 36.0]];
+    let front = layer(Layer::F_CU);
+    s.field([8.0, 8.0], [130.0, 88.0], 2.0, front.fade(0.35));
+    s.line(&line, TRACK + 7.0, theme::GROUND);
+    s.line(&line, TRACK, front);
+    let vias: [At; 10] = [
+        [20.0, 47.0], [38.5, 47.0], [51.0, 34.5], [64.0, 23.0], [83.0, 23.0], [102.0, 23.0], [30.0, 73.0],
+        [50.0, 72.0], [63.0, 59.0], [76.0, 49.0],
+    ];
+    let more: [At; 2] = [[95.0, 49.0], [114.0, 49.0]];
+    for (i, v) in vias.into_iter().chain(more).enumerate() {
+        let there = s.since(1.2 + 0.06 * i as f32, 0.15);
+        if there > 0.0 {
+            s.dot(v, 4.2 * there, layer(Layer::F_MASK).fade(there));
+            s.dot(v, 1.9 * there, theme::GROUND);
+        }
+    }
+    s.hand(&[(0.1, [90.0, 74.0]), (0.8, [60.0, 44.0])], &[0.9]);
+}
+
+fn keep_out(s: &mut Stage) {
+    let (a, b) = ([84.0, 10.0], [124.0, 48.0]);
+    let way = [(0.1, [60.0, 60.0]), (0.6, a), (0.8, a), (1.9, b)];
+    let front = layer(Layer::F_CU);
+    // The copper around it goes back once the area is there.
+    let gone = s.since(2.1, 0.4);
+    s.field([12.0, 10.0], [a[0], 86.0], 2.0, front.fade(0.5));
+    s.field([a[0], b[1]], [124.0, 86.0], 2.0, front.fade(0.5));
+    s.field(a, b, 0.0, front.fade(0.5 * (1.0 - gone)));
+    if s.t > 0.7 {
+        let edge = pulled(a, on_way(&way, s.t));
+        s.ring(&edge, 1.6, front);
+        if gone > 0.0 {
+            s.line(&[edge[0], edge[2]], 1.0, front.fade(gone));
+            s.line(&[edge[1], edge[3]], 1.0, front.fade(gone));
+        }
+    }
+    s.hand(&way, &[0.7, 2.0]);
+}
+
+/// A line with arrows at both ends.
+fn arrows(s: &mut Stage, a: At, b: At, color: Color) {
+    s.line(&[a, b], 1.2, color);
+    for (tip, way) in [(a, 1.0), (b, -1.0)] {
+        for side in [-3.0, 3.0] {
+            s.line(&[tip, [tip[0] + way * 6.0, tip[1] + side]], 1.2, color);
+        }
+    }
+}
+
+fn size(s: &mut Stage) {
+    let (a, b, line) = ([30.0, 62.0], [106.0, 62.0], 26.0);
+    let way = [(0.1, [70.0, 88.0]), (0.6, a), (0.8, a), (1.6, b), (1.9, b), (2.8, [84.0, line])];
+    let ink = layer(Layer::F_SILK);
+    s.field([a[0], 62.0], [b[0], 86.0], 0.0, laminate());
+    s.ring(&pulled([a[0], 62.0], [b[0], 86.0]), 1.6, layer(Layer::EDGE));
+    if s.t > 1.7 {
+        let y = on_way(&way, s.t)[1].min(58.0);
+        for end in [a, b] {
+            s.line(&[[end[0], end[1] - 3.0], [end[0], y - 4.0]], 1.0, ink);
+        }
+        arrows(s, [a[0], y], [b[0], y], ink);
+        s.words([54.0, y - 8.0], "38 mm", 11.0, ink);
+    }
+    s.hand(&way, &[0.7, 1.7, 2.9]);
+}
+
+fn note(s: &mut Stage) {
+    let (tip, to) = ([42.0, 66.0], [74.0, 30.0]);
+    let way = [(0.1, [90.0, 86.0]), (0.6, tip), (0.8, tip), (1.6, to), (1.9, to), (2.3, [110.0, 78.0])];
+    let ink = layer(Layer::F_SILK);
+    s.part([32.0, 72.0], 0.0, false);
+    if s.t > 0.7 {
+        let end = if s.t > 1.7 { to } else { on_way(&way, s.t) };
+        s.line(&[tip, end], 1.2, ink);
+        s.dot(tip, 2.4, ink);
+    }
+    if s.t > 1.7 {
+        let typed = s.typed("Gets hot", 2.0).to_owned();
+        s.words([to[0] + 4.0, to[1]], &typed, 12.0, ink);
+    }
+    s.key([96.0, 56.0], "Enter", 3.1);
+    s.hand(&way, &[0.7, 1.7]);
 }
 
 fn lines(s: &mut Stage) {
