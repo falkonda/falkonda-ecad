@@ -4,7 +4,8 @@
 //! `at X Y`, `press`, `release`, `click`, `middle`, `wheel N`, `key NAME`, `do COMMAND`, `type TEXT`, `new FOLDER/NAME`, `drop FILE`,
 //! `ctrl`, `shift`, `alt`, `up`, `wait SECONDS`, `sleep SECONDS` for work in the background, `models` until all 3D models
 //! are read, `router` until the router is done, `whole` until the whole board is made, `power` until the simulation is, `layouts` until those to choose from are known, `layout N` to take one, `live` until the board runs, `save FILE`, `time`, and `took` for the step before
-//! it. `strip X Y WIDTH HEIGHT N SECONDS` takes N pictures of a place while something moves, and `sheet FILE` saves
+//! it. `button NAME` clicks one by its name. `ai TOOL JSON` calls a tool as an AI program does, through the real
+//! command `ecad serve` in `ECAD_COMMAND`, and `heard` waits for the answer. `strip X Y WIDTH HEIGHT N SECONDS` takes N pictures of a place while something moves, and `sheet FILE` saves
 //! all strips below each other. Places are in points.
 
 use ecad_app::app::{App, Command, Request};
@@ -25,6 +26,13 @@ struct Run {
     took: f64,
     /// Strips of pictures: rows of pixels, all equally long.
     strips: Vec<Vec<u8>>,
+    ai: Option<Ai>,
+}
+
+/// An AI program, which is another one that runs.
+struct Ai {
+    program: std::process::Child,
+    answers: std::sync::mpsc::Receiver<String>,
 }
 
 fn main() -> Outcome<()> {
@@ -76,11 +84,17 @@ fn main() -> Outcome<()> {
     if let Some(folder) = std::env::var_os("ECAD_EARLIER") {
         app.store = Some(ecad_earlier::Store::at(folder));
     }
+    // Its doors are listed in `XDG_STATE_HOME`.
+    if let Some(command) = std::env::var_os("ECAD_COMMAND") {
+        app.aide.folder = ecad_link::folder();
+        app.aide.home = std::env::var_os("ECAD_HOME").map(Into::into);
+        app.aide.server = vec![command.to_string_lossy().into_owned(), "serve".to_owned()];
+    }
     // Scripts that are kept in a file.
     if let Some(file) = std::env::var_os("ECAD_SCRIPTS") {
         app.scripts.load(file.into());
     }
-    let mut run = Run { app, stage, texture, size, now: 0.0, took: 0.0, strips: Vec::new() };
+    let mut run = Run { app, stage, texture, size, now: 0.0, took: 0.0, strips: Vec::new(), ai: None };
     if board != "-" {
         let from = Instant::now();
         run.app.open(board.into());
@@ -108,6 +122,20 @@ fn main() -> Outcome<()> {
             }
             "middle" => run.send(Event::Press(Button::Middle)),
             "wheel" => run.send(Event::Wheel(next()?.parse()?)),
+            "button" => {
+                let name = next()?;
+                run.settle(0.1);
+                let at = run.app.place_of_button(name).ok_or(format!("there is no {name}"))?;
+                run.send(Event::Pointer(at));
+                run.send(Event::Press(Button::Left));
+                run.send(Event::Release(Button::Left));
+                run.settle(0.1);
+            }
+            "ai" => {
+                let (tool, arguments) = (next()?, next()?);
+                run.ask(tool, serde_json::from_str(arguments)?)?;
+            }
+            "heard" => run.hear()?,
             "ctrl" => run.send(Event::Mods(Mods { command: true, ..Mods::default() })),
             "shift" => run.send(Event::Mods(Mods { shift: true, ..Mods::default() })),
             "up" => run.send(Event::Mods(Mods::default())),
@@ -258,6 +286,43 @@ impl Run {
                 _ => {}
             }
         }
+    }
+
+    fn ask(&mut self, tool: &str, arguments: serde_json::Value) -> Outcome<()> {
+        use std::io::{BufRead, Write};
+        let line = |method: &str, params| serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        if self.ai.is_none() {
+            let command = std::env::var_os("ECAD_COMMAND").ok_or("ECAD_COMMAND says how to start `ecad`")?;
+            let piped = std::process::Stdio::piped;
+            let mut program = std::process::Command::new(command).arg("serve").stdin(piped()).stdout(piped()).spawn()?;
+            let out = std::io::BufReader::new(program.stdout.take().ok_or("it says nothing")?);
+            let (send, answers) = std::sync::mpsc::channel();
+            std::thread::spawn(move || out.lines().map_while(Result::ok).all(|l| send.send(l).is_ok()));
+            let hello = serde_json::json!({"clientInfo": {"name": "claude-code"}});
+            writeln!(program.stdin.as_mut().ok_or("it hears nothing")?, "{}", line("initialize", hello))?;
+            answers.recv()?;
+            self.ai = Some(Ai { program, answers });
+        }
+        let ai = self.ai.as_mut().ok_or("no AI")?;
+        let call = serde_json::json!({"name": tool, "arguments": arguments});
+        writeln!(ai.program.stdin.as_mut().ok_or("it hears nothing")?, "{}", line("tools/call", call))?;
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        self.settle(0.2);
+        Ok(())
+    }
+
+    fn hear(&mut self) -> Outcome<()> {
+        for _ in 0..5000 {
+            if let Some(answer) = self.ai.as_ref().and_then(|a| a.answers.try_recv().ok()) {
+                let answer: serde_json::Value = serde_json::from_str(&answer)?;
+                println!("{}", answer["result"]["content"][0]["text"].as_str().unwrap_or("a picture"));
+                self.settle(0.2);
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.settle(0.02);
+        }
+        Err("no answer came".into())
     }
 
     fn draw(&mut self) -> bool {

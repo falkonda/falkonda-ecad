@@ -226,6 +226,7 @@ const MORE: [(&str, &[Command]); 4] = [
             Command::Reload,
             Command::Bring,
             Command::Script,
+            Command::Aide,
             Command::Look,
             Command::Units,
             Command::Colors,

@@ -43,6 +43,14 @@ pub fn create(path: &Path) -> Result<PathBuf, String> {
     Ok(file("kicad_sch"))
 }
 
+/// Where new projects go unless one says otherwise.
+pub fn home() -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    let home = PathBuf::from(home);
+    let documents = home.join("Documents");
+    Some(if documents.is_dir() { documents } else { home }.join("Boards"))
+}
+
 fn json(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {

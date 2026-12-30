@@ -45,9 +45,14 @@ const LIMIT: Duration = Duration::from_secs(60);
 
 /// Runs a script on a board. `selected` are the items that it finds as `selected`.
 pub fn run(board: &mut Board, script: &str, selected: &[NodeId]) -> Answer {
+    run_as(&label(script), board, script, selected)
+}
+
+/// [`run`], with a name for the step to undo.
+pub fn run_as(name: &str, board: &mut Board, script: &str, selected: &[NodeId]) -> Answer {
     let options = options();
     let mut answer = Answer { text: String::new(), ok: false, changed: false };
-    let done = board.edit(label(script), |edit| {
+    let done = board.edit(name, |edit| {
         let mut world = BoardWorld::new(edit, selected);
         let report = Runner::new(NoSolids).run_in(&mut world, script, &options);
         answer.text = report.to_string();
@@ -65,9 +70,20 @@ pub fn run(board: &mut Board, script: &str, selected: &[NodeId]) -> Answer {
 /// Runs a script on a schematic. New things go on the sheet with this place in
 /// [`Design::sheets`], unless the script says otherwise. `selected` are items on it.
 pub fn run_on_sheets(design: &mut Design, script: &str, sheet: usize, selected: &[NodeId]) -> Answer {
+    run_on_sheets_as(&label(script), design, script, sheet, selected)
+}
+
+/// [`run_on_sheets`], with a name for the step to undo.
+pub fn run_on_sheets_as(
+    name: &str,
+    design: &mut Design,
+    script: &str,
+    sheet: usize,
+    selected: &[NodeId],
+) -> Answer {
     let options = options();
     let mut answer = Answer { text: String::new(), ok: false, changed: false };
-    let done = design.edit_all(label(script), |edit| {
+    let done = design.edit_all(name, |edit| {
         let mut world = SheetWorld::new(edit, sheet, selected);
         let report = Runner::new(NoSolids).run_in(&mut world, script, &options);
         answer.text = report.to_string();
@@ -127,7 +143,7 @@ pub fn sheet_words() -> Vec<String> {
 }
 
 /// What to call the step to undo: the comment at the top of the script, if there is one.
-fn label(script: &str) -> String {
+pub fn label(script: &str) -> String {
     let first = script.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let comment = first.strip_prefix('#').map(|c| c.trim_start_matches('#').trim()).unwrap_or("");
     if comment.is_empty() { "Script".to_owned() } else { comment.chars().take(60).collect() }

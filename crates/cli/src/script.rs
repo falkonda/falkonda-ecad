@@ -30,6 +30,7 @@ pub fn run(board: &str, script: &str, mut options: &[&str]) -> Outcome {
         }
         file => std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?,
     };
+    crate::files::call_it(ecad_script::label(&script));
     if board.ends_with(".kicad_sch") {
         if out != board {
             return Err("a schematic can have several files, so -o is only for boards".into());
