@@ -25,6 +25,7 @@
 mod capacitor;
 mod cell;
 mod checked;
+mod cure;
 mod copper;
 mod drive;
 mod element;
@@ -40,6 +41,7 @@ mod live;
 mod made;
 mod module;
 mod noise;
+mod web;
 mod note;
 mod pins;
 mod ready;
@@ -70,7 +72,9 @@ pub use live::{
     work_of, Joins, Own, Visit, Wifi, Wireless,
     is_program, programs_near, Lack, Program, Python, Script, is_python, program_changed,
 };
-pub use noise::{ABOVE, Hum, Noise, Quiet, Ripple};
+pub use cure::{Change, Cure};
+pub use noise::{ABOVE, Held, Hum, Noise, Quiet, Ripple};
+pub use web::Cause;
 pub use note::{During, Note, degrees};
 pub use pins::pins;
 pub use report::{Fed, Hot, Rail, Report, Runs, all_pins, filled};
@@ -136,6 +140,10 @@ pub struct Settings {
     pub around: f64,
     /// Wind along the board, in metres a second.
     pub wind: f64,
+    /// How much currents of chips change at once, in amperes, in place of a guess.
+    pub steps: Vec<(u32, f64)>,
+    /// The part of its voltage by which a supply may shake.
+    pub allowed: f64,
 }
 
 impl Default for Settings {
@@ -147,9 +155,15 @@ impl Default for Settings {
             heat: Vec::new(),
             around: 25.0,
             wind: 0.0,
+            steps: Vec::new(),
+            allowed: ALLOWED,
         }
     }
 }
+
+/// The part of its voltage by which a supply may shake, as most chips and most makers of processors
+/// ask for.
+const ALLOWED: f64 = 0.05;
 
 /// How hard the chips work.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -167,6 +181,8 @@ pub struct Bench<'a> {
     intent: &'a Intent,
     around: f64,
     wind: f64,
+    steps: Vec<(u32, f64)>,
+    allowed: f64,
     pub elements: Vec<Element>,
     /// In the order of [`Roles::parts`].
     pub parts: Vec<Stand>,
@@ -289,6 +305,8 @@ impl<'a> Bench<'a> {
             intent,
             around: settings.around,
             wind: settings.wind,
+            steps: settings.steps.clone(),
+            allowed: settings.allowed,
             elements,
             parts,
             inputs,

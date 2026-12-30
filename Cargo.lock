@@ -1387,6 +1387,7 @@ dependencies = [
  "ecad-sexpr",
  "ecad-shape",
  "ecad-signal",
+ "ecad-sim",
  "rayon",
 ]
 

@@ -70,6 +70,25 @@ voltage or more** tells what to order where the drawing says nothing. Write the 
 No part has exactly its value. **How far off they can be** tells what each supply can be on real boards, and which parts are
 the cause. If a supply can get too high for a chip, it says so. Write `10k 0.1%` into a value for a better resistor.
 
+### Is each supply quiet enough?
+
+![The supply of a chip over frequency, with its limit](../pictures/supply-impedance.webp)
+
+A chip takes its current in short bursts, and its supply must not shake. Click a supply in the list: the curve has to stay
+below the line in the lit part. If it does not, Falkonda says which capacitor or which copper is the cause and what to
+change. **Change this value** does it, on the board and in the schematic.
+
+```text
+$ ecad impedance board.kicad_pcb
+VCC, 4.99 V
+  U9  1.72 Ω at 28.7 MHz  should be 998 mΩ for steps of 250 mA  too high 17.8 MHz to 28.7 MHz
+  U9: the way through C4 (32 %), the way through C6 (32 %), the way into U9 itself (30 %)
+  To do: put 100 nF (0402) right beside U9. Then all is well.
+```
+
+How much its current changes at once is a guess. Your data sheet knows better: type it below the curve, or
+`--step U9=100m`. `--spare` lists capacitors that no chip would miss, and `--to FILE.s1p` writes the curve for other programs.
+
 It lists the values that nobody has checked against a data sheet. Give it the ones you know:
 `--supply VIN=12`, `--load +3V3=0.5`.
 

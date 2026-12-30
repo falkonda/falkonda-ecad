@@ -7,6 +7,7 @@
 //! with coils in place of resistances, and the same solver finds out how.
 
 use crate::mesh::Mesh;
+use crate::plates::{self, Plate};
 use crate::net::{Fine, Joints, Layered, Picture};
 use crate::reduce::reduce;
 use ecad_board::{Layer, NetId};
@@ -22,6 +23,10 @@ const SIDE: Nm = 250_000;
 const PLANE: f64 = 3.0;
 /// The most that matters of how wide some copper is, in millimetres.
 const WIDEST: f64 = 12.0;
+/// The coil of a square of any size between two wide planes that are one millimetre apart, in nanohenries.
+const SHEET: f64 = 1.2566;
+/// From this width on, in millimetres, it is taken as endless. Widths come out below `WIDEST` in corners.
+const WIDE: f64 = 0.7 * WIDEST;
 /// The least coil of the way into a part, in henries.
 const LEAST: f64 = 1e-11;
 /// Where no ground is above or below, it is about so far away, in millimetres.
@@ -35,8 +40,8 @@ const STUB: f64 = 0.5;
 pub struct Grounds {
     /// Of each copper layer: the squares, and whether they are part of a plane.
     layers: Vec<Option<(Mesh, Vec<bool>)>>,
-    /// How far each layer is from the first one, in millimetres.
-    depths: Vec<f64>,
+    /// How much insulation is between each layer and each other one, in millimetres.
+    apart: Vec<Vec<f64>>,
     names: Vec<Layer>,
     /// Vias, and pads with holes: the place, the first and last layer, and the size of the hole.
     holes: Vec<(Pt, usize, usize, f64)>,
@@ -52,6 +57,8 @@ pub struct Loops {
     pub growth: Vec<f64>,
     /// The resistance of this copper compared with how much coil it is, in ohms per henry.
     pub ratio: f64,
+    /// The last places are not those of parts, but of areas as capacitors. Those are not in `growth`.
+    pub plates: Vec<Plate>,
 }
 
 /// In millimetres.
@@ -60,17 +67,30 @@ fn apart(a: Pt, b: Pt) -> f64 {
 }
 
 impl Grounds {
-    /// How far the next plane is above and below a place on a layer, in millimetres.
-    fn heights(&self, layer: usize, at: Pt) -> [Option<f64>; 2] {
+    /// The next plane above and below a place on a layer.
+    fn next(&self, layer: usize, at: Pt) -> [Option<usize>; 2] {
         let is_plane = |&l: &usize| {
             let Some((mesh, planes)) = &self.layers[l] else { return false };
             mesh.at(at).is_some_and(|n| planes[n as usize])
         };
-        let far = |l: usize| (self.depths[l] - self.depths[layer]).abs().max(0.02);
-        [
-            (0..layer).rev().find(is_plane).map(far),
-            (layer + 1..self.depths.len()).find(is_plane).map(far),
-        ]
+        [(0..layer).rev().find(is_plane), (layer + 1..self.names.len()).find(is_plane)]
+    }
+
+    /// How far they are, in millimetres.
+    fn heights(&self, layer: usize, at: Pt) -> [Option<f64>; 2] {
+        let far = |l: usize| self.apart[layer][l].max(0.02);
+        self.next(layer, at).map(|l| l.map(far))
+    }
+
+    /// What a square millimetre of copper on a layer holds against the planes above and below it, in
+    /// farads, and what is lost of it.
+    pub(crate) fn holds(&self, stack: &ecad_signal::Stack, layer: Layer, at: Pt) -> (f64, f64) {
+        let Some(from) = self.names.iter().position(|&l| l == layer) else { return (0.0, 0.0) };
+        let own = self.next(from, at).into_iter().flatten();
+        let own = own.filter_map(|to| plates::between(stack, layer, self.names[to]));
+        let (farads, lost) =
+            own.fold((0.0, 0.0), |sum, p| (sum.0 + p.farads, sum.1 + p.farads * p.loss));
+        (farads, if farads > 0.0 { lost / farads } else { 0.0 })
     }
 
     /// How far the nearest plane is from a place on a layer, in millimetres.
@@ -86,7 +106,11 @@ impl Grounds {
 
     /// The coil of a square of copper that is so wide, in nanohenries.
     fn square(&self, layer: usize, at: Pt, width: f64) -> f64 {
-        let one = |h: f64| loop_over_plane(width, h) * width;
+        // Of what is wider than anybody looks, no field gets out at the sides.
+        let one = |h: f64| match width < WIDE {
+            true => loop_over_plane(width, h) * width,
+            false => SHEET * h,
+        };
         match self.heights(layer, at) {
             [Some(a), Some(b)] => 1.0 / (1.0 / one(a) + 1.0 / one(b)),
             [Some(h), None] | [None, Some(h)] => one(h),
@@ -146,8 +170,8 @@ impl Picture<'_> {
                 })
             })
             .collect();
-        let depth = |&l: &Layer| self.stack.distance(names[0], l).unwrap_or(0.0);
-        let depths = names.iter().map(depth).collect();
+        let far = |a: Layer, b: Layer| self.stack.distance(a, b).unwrap_or(0.0);
+        let apart = names.iter().map(|&a| names.iter().map(|&b| far(a, b)).collect()).collect();
         let place = |l: Layer| names.iter().position(|&n| n == l);
         let mm = |n: Nm| f64::from(n) / f64::from(MM);
         let mut holes = Vec::new();
@@ -166,7 +190,7 @@ impl Picture<'_> {
                 _ => {}
             }
         }
-        Grounds { layers, depths, names, holes }
+        Grounds { layers, apart, names, holes }
     }
 
     /// The coils between places on a net. Each place is given by its pads on the net, which share
@@ -177,6 +201,28 @@ impl Picture<'_> {
         grounds: &Grounds,
         net: NetId,
         places: &[(Vec<PadRef>, Vec<PadRef>)],
+    ) -> Option<Loops> {
+        self.solve_loops(grounds, net, places, 0)
+    }
+
+    /// The same with the areas of the net as capacitors, which come after all other places. They are
+    /// split into `most` cells at most.
+    pub fn loops_and_plates(
+        &self,
+        grounds: &Grounds,
+        net: NetId,
+        places: &[(Vec<PadRef>, Vec<PadRef>)],
+        most: usize,
+    ) -> Option<Loops> {
+        self.solve_loops(grounds, net, places, most)
+    }
+
+    fn solve_loops(
+        &self,
+        grounds: &Grounds,
+        net: NetId,
+        places: &[(Vec<PadRef>, Vec<PadRef>)],
+        cells: usize,
     ) -> Option<Loops> {
         let Joints { count, layers, holes, pads } = self.joints(net, Fine::Side(SIDE))?;
         let mut links: Vec<(u32, u32, f64)> = Vec::new();
@@ -214,9 +260,18 @@ impl Picture<'_> {
             let henries = (self.back(grounds, low) * 1e-9).max(LEAST) * nodes.len() as f64;
             links.extend(nodes.into_iter().map(|n| (n, place, 1.0 / henries)));
         }
-        let size = places.len();
+        let plates = match cells {
+            0 => Vec::new(),
+            most => plates::plates(&self.stack, grounds, &layers, most),
+        };
+        for ((_, nodes), place) in plates.iter().zip(count + places.len() as u32..) {
+            let share = 1.0 / (LEAST * nodes.len() as f64);
+            links.extend(nodes.iter().map(|&n| (n, place, share)));
+        }
+        let size = places.len() + plates.len();
         let growth = reduce(count as usize + size, &links, count as usize);
-        Some(Loops { count: size, growth, ratio: all.0 / all.1.max(1e-30) })
+        let plates = plates.into_iter().map(|p| p.0).collect();
+        Some(Loops { count: size, growth, ratio: all.0 / all.1.max(1e-30), plates })
     }
 
     /// How wide the copper of a net is around each square, in millimetres.

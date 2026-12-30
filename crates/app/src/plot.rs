@@ -161,11 +161,19 @@ pub fn times([from, to]: [f64; 2], zero: f64) -> Vec<(f64, String)> {
 }
 
 pub fn volts(volts: f64) -> String {
-    amps(volts).replace("0 mA", "0 V").replace('A', "V")
+    in_unit(volts, "V")
+}
+
+/// With another unit than amperes. Nothing at all has no thousandths.
+fn in_unit(value: f64, unit: &str) -> String {
+    match &*amps(value) {
+        "0 mA" => format!("0 {unit}"),
+        text => text.replace('A', unit),
+    }
 }
 
 pub fn seconds(seconds: f64) -> String {
-    amps(seconds).replace("0 mA", "0 s").replace('A', "s")
+    in_unit(seconds, "s")
 }
 
 /// A line through many points, with no more of them than can be seen.
@@ -198,6 +206,12 @@ pub(crate) fn thinned(points: impl Iterator<Item = [f32; 2]>) -> Vec<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn values_keep_their_size() {
+        assert_eq!([volts(0.43), volts(0.0), volts(4.93)], ["430 mV", "0 V", "4.93 V"]);
+        assert_eq!([seconds(0.02), seconds(0.0)], ["20 ms", "0 s"]);
+    }
 
     #[test]
     fn steps_are_easy_to_count_in() {
