@@ -55,6 +55,7 @@ mod parts;
 mod line_up;
 mod pins;
 mod place;
+mod product;
 mod replace;
 mod table;
 mod roles;
@@ -370,6 +371,20 @@ ecad: tools for KiCad boards and schematics
       --across N  --down N      how many beside and below each other
       --score  --tabs           grooves (V-cut) to break along, or small bridges with holes
       --no-rails                without strips at the edges for the machine that puts parts on
+  ecad product FILE             several boards that are one product: how they are joined, and what is wrong
+                                between them. FILE ends in .ecad_product; each board stays a project of its own
+      new PROJECT...            makes FILE of these boards and joins the plugs that clearly belong together
+      add PROJECT... [--name NAME]    remove BOARD    rename BOARD NAME
+      join Main.J3 Eye.J1       joins two plugs. How is chosen, or say --plugged or --cable MM
+          --wire MM2  --pins 1=2,2=1  --by-name    copper of a wire, which pins, or the pins by their names
+      cut Main.J3               takes a connection out
+      suggest [--join]          plugs that seem to belong together
+      pins Main.J3              what each pin meets
+      follow NET                where a net goes on over all boards
+      fix [N...]                puts right what a cable can, all or by the numbers of the findings
+      accept N...               says that findings are fine; --not that they are not after all
+      make FOLDER               files for the factory of each board, one parts list, and tables of the cables
+      --json                    for programs
   ecad line-up BOARD|SCHEMATIC HOW PART...
                                 lines parts up or spreads them evenly, with their tracks or wires. HOW is left,
                                 right, top, bottom, column (middles one below the other), row (beside each
@@ -629,6 +644,7 @@ pub fn run() -> ExitCode {
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
         ["panel", file, folder, options @ ..] => panel::run(file, folder, options),
+        ["product", file, words @ ..] => product::run(file, words),
         ["line-up", file, options @ ..] => line_up::run(file, options),
         ["replace", file, options @ ..] => replace::run(file, options),
         ["table", file, options @ ..] => table::run(file, options),

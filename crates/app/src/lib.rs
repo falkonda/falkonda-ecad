@@ -112,6 +112,7 @@ pub mod looking;
 mod loose;
 pub mod make;
 mod many;
+mod product;
 mod pins;
 mod make_part;
 pub mod manual;

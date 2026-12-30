@@ -36,6 +36,7 @@ ecad-drawing.workspace = true
 ecad-even.workspace = true
 ecad-exchange.workspace = true
 ecad-panel.workspace = true
+ecad-product.workspace = true
 ecad-pins.workspace = true
 ecad-fab.workspace = true
 ecad-formats.workspace = true

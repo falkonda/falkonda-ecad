@@ -270,6 +270,16 @@ impl Desk {
                 }
                 Request::Keep => self.app.kept.save(),
                 Request::ChooseFile => self.choose(),
+                Request::ChooseBoard(folder) => {
+                    let dialog = rfd::AsyncFileDialog::new()
+                        .set_title("Another board of the product")
+                        .add_filter("Projects of KiCad", &["kicad_pro", "kicad_pcb", "kicad_sch"]);
+                    let dialog = match folder {
+                        Some(folder) => dialog.set_directory(folder),
+                        None => dialog,
+                    };
+                    self.ask(dialog, None);
+                }
                 Request::ChooseProgram(folder) => {
                     let dialog = rfd::AsyncFileDialog::new()
                         .set_title("The program of the processor")
@@ -448,7 +458,7 @@ impl Desk {
             return;
         }
         self.choosing = true;
-        let ours = ["kicad_pro", "kicad_pcb", "kicad_sch", "pro", "sch"].map(str::to_owned);
+        let ours = ["kicad_pro", "kicad_pcb", "kicad_sch", "pro", "sch", ecad_product::ENDING].map(str::to_owned);
         // Some systems tell large and small letters apart.
         let others = ecad_formats::ENDINGS
             .iter()

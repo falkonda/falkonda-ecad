@@ -56,6 +56,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Analyzer => (3.8, "How well an antenna takes its frequency.", analyzer),
         Command::Make => (3.8, "One file for each layer, all in one folder.", make),
         Command::Pins => (3.6, "Each net starts where its part is, so fewer of them cross.", compare),
+        Command::Product => (4.0, "A plug of one board, then the plug it goes to on the other.", product),
         Command::Many => (4.0, "The factory makes them together, and you break them apart.", make),
         Command::ForCase => (4.0, "One file that every mechanical program opens.", space),
         Command::Print => (3.4, "On paper, or as a PDF.", print),
@@ -1072,4 +1073,27 @@ fn packs(s: &mut Stage) {
     let up = 14.0 * open;
     s.line(&[[46.0, 62.0], [68.0 - 34.0 * open, 62.0 - up]], 2.6, side);
     s.line(&[[90.0, 62.0], [68.0 + 34.0 * open, 62.0 - up]], 2.6, side);
+}
+
+/// Two boards, and the cable from one plug to the other.
+fn product(s: &mut Stage) {
+    board(s, [[8.0, 16.0], [54.0, 80.0]]);
+    board(s, [[92.0, 28.0], [130.0, 72.0]]);
+    let (from, to) = ([46.0, 48.0], [100.0, 50.0]);
+    let part = s.since(2.0, 0.7);
+    if part > 0.0 {
+        for dy in [-6.0, -2.0, 2.0, 6.0] {
+            let way = [[from[0], from[1] + dy], [73.0, from[1] + dy], [73.0, to[1] + dy], [to[0], to[1] + dy]];
+            s.line(&begun(&way, part), 1.6, good());
+        }
+    }
+    for p in [from, to] {
+        s.ring(&pulled([p[0] - 5.0, p[1] - 11.0], [p[0] + 5.0, p[1] + 11.0]), 1.2, layer(Layer::F_SILK));
+        for dy in [-6.0, -2.0, 2.0, 6.0] {
+            s.field([p[0] - 2.5, p[1] + dy - 1.2], [p[0] + 2.5, p[1] + dy + 1.2], 0.4, front());
+        }
+    }
+    let near = s.since(3.0, 0.3);
+    tick(s, [73.0, 24.0], near);
+    s.hand(&[(0.1, [30.0, 86.0]), (0.8, from), (1.2, from), (1.8, to)], &[0.9, 1.9]);
 }
