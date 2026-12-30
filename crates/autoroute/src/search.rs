@@ -6,7 +6,7 @@ use ecad_geom::Vec2;
 use crate::guide::Guide;
 use crate::own::Own;
 use crate::plane::Islands;
-use crate::price::Prices;
+use crate::price::{Group, Prices};
 
 /// What things cost, in steps of the grid.
 #[derive(Clone, Debug)]
@@ -145,7 +145,7 @@ pub struct Scratch {
     nodes: Nodes,
     /// The search in which a node is an end, as its mark, and its cost.
     ends: Nodes,
-    /// For each place, the least cost with which vias from there were looked at, and in which search.
+    /// For each place and each group of vias, the least cost with which vias from there were looked at, and in which search.
     hubs: Vec<(u32, f32)>,
     heap: Queue,
     pub guide: Guide,
@@ -417,8 +417,9 @@ impl Query<'_> {
         let size = copies * single;
         s.nodes.reserve(size);
         s.ends.reserve(size);
-        if s.hubs.len() < w * h {
-            s.hubs.resize(w * h, (0, 0.0));
+        let groups = self.groups();
+        if s.hubs.len() < w * h * groups.len() {
+            s.hubs.resize(w * h * groups.len(), (0, 0.0));
         }
         s.round += 1;
         if s.round >= u32::MAX >> ROUND {
@@ -613,6 +614,12 @@ impl Query<'_> {
                         continue;
                     }
                     *hub = (round, node.cost);
+                } else if !self.is_pair {
+                    let hubs = &s.hubs[(ly * w + lx) * groups.len()..][..groups.len()];
+                    let is_worth_it = |(g, hub): (&Group, &(u32, f32))| g.layers >> layer & 1 == 1 && (hub.0 != round || hub.1 > node.cost);
+                    if !groups.iter().zip(hubs).any(is_worth_it) {
+                        continue;
+                    }
                 }
                 // Most are never worth a look, so for now it only notes the least that they may cost.
                 let least = guide.as_ref().map_or(0.0, |g| g.least(lx, ly));
@@ -660,6 +667,12 @@ impl Query<'_> {
         here.map(|(i, p)| (cost(p), i)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f32::INFINITY, 0))
     }
 
+    /// The vias that it may use, by the layers that they join.
+    fn groups(&self) -> &[Group] {
+        let all = self.prices.groups_of(self.class);
+        if self.is_pair || self.costs.short == f32::INFINITY { &all[..1] } else { all }
+    }
+
     /// Whether all layers can be reached from any other at a place. Then only the one that is cheapest to get to
     /// needs a look.
     fn is_hub(&self, vias: &[(View<'_>, u32)]) -> bool {
@@ -691,7 +704,11 @@ impl Query<'_> {
         // Those that go on from this layer, the best first: how good they are, what is spent with them, and what they join.
         let mut kinds = [(f32::INFINITY, f32::INFINITY, 0); KINDS];
         let mut count = 0;
-        for (k, (view, joins)) in vias.iter().enumerate().filter(|v| v.1.1 >> layer & 1 == 1).take(KINDS) {
+        let groups = self.groups();
+        let hubs = (ly * w + lx) * groups.len();
+        // Where a cheaper way came along on another layer, its vias are better.
+        let is_beaten = |joins: u32| !self.is_pair && !is_hub && groups.iter().zip(&s.hubs[hubs..]).any(|(g, hub)| g.layers == joins && hub.0 == round && hub.1 < node.cost);
+        for (k, (view, joins)) in vias.iter().enumerate().filter(|v| v.1.1 >> layer & 1 == 1 && !is_beaten(v.1.1)).take(KINDS) {
             let f = self.costs.of_kind(k) * view.factor(at);
             if f < f32::INFINITY {
                 // A short one is filled anyway.
@@ -736,7 +753,17 @@ impl Query<'_> {
             }
             // This takes longer than all else, so it waits until there is something to go on to.
             let is_apart = || self.keeps_from_own_vias(maps.via_of[self.class][0] as usize, at) && (is_hub || !self.has_via_near(&s.nodes, i, (w, h)));
-            if !*may.get_or_insert_with(is_apart) {
+            if may.is_none() {
+                may = Some(is_apart());
+                if may == Some(true) && !self.is_pair && !is_hub {
+                    for (g, hub) in groups.iter().zip(&mut s.hubs[hubs..]) {
+                        if kinds.iter().any(|k| k.2 == g.layers) {
+                            *hub = (round, node.cost);
+                        }
+                    }
+                }
+            }
+            if may == Some(false) {
                 return;
             }
             s.nodes.set(n, Node { cost, mark: round << ROUND | (VIA + level as u32) });
