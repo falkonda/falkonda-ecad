@@ -27,7 +27,8 @@ Crate `ecad-flex`, command `ecad flex`, page `crates/app/src/bends.rs` (`Command
 - Holes 1.27 mm and outer copper 0.64 mm from where the film begins: Epec, and Cadence's list after IPC-2223E.
 - Film: copper, cover film, stiffeners and limits: jlcpcb.com/capabilities/flex-pcb-capabilities. PCBWay's and OSH Park's
   limits: pcbway.com/fpc-rigid-flex-pcb.html, docs.oshpark.com/services/flex. All read on 2026-12-30. AISLER's pages say nothing about film.
-- Dk 3.2 of film is from memory (DuPont Pyralux AP), and not checked.
+- Film without glue: Dk 3.4, loss 0.002, as DuPont says of Pyralux AP (dupont.com/products/pyralux-ap.html). Those of the film with
+  glue (bondply, coverlay: 3.4 and 0.02) are from memory; JLCPCB says 3.0 to 4.0 for glue.
 
 ## Factory files
 - Gerber: `crates/fab/src/gerber/flex.rs`. The function of these files is `Other,…`, as Gerber knows no names for them.

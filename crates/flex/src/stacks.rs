@@ -48,7 +48,7 @@ impl Film {
 }
 
 /// The words for the list of a board: material, permittivity and loss.
-const FILM: &str = "(material \"Polyimide\") (epsilon_r 3.2) (loss_tangent 0.003)";
+const FILM: &str = "(material \"Polyimide\") (epsilon_r 3.4) (loss_tangent 0.002)";
 const BOND: &str = "(material \"Polyimide bondply\") (epsilon_r 3.4) (loss_tangent 0.02)";
 const COVERLAY: &str = "(material \"Polyimide coverlay\") (epsilon_r 3.4) (loss_tangent 0.02)";
 const PREPREG: &str = "(material \"No-flow prepreg\") (epsilon_r 4) (loss_tangent 0.02)";

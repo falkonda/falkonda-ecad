@@ -257,7 +257,6 @@ fn area(flex: &Flex, i: usize, a: &Area, copper: &[Layer]) -> Option<Fault> {
     say(Kind::Stack, Severity::Error, text).map(|f| f.with(Repair::Film(i)))
 }
 
-
 /// Tracks, vias and parts on layers that are not there where the board is flexible.
 fn cut_off(board: &Board, a: &Area, copper: &[Layer]) -> Option<Fault> {
     let ends: LayerSet = copper.iter().copied().filter(|l| !a.kept.contains(l)).collect();
