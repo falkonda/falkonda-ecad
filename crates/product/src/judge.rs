@@ -259,6 +259,7 @@ impl<'a> Judge<'a, '_> {
             out
         };
         let names = [named(0), named(1)];
+        let before = self.found.len();
         let mut swapped: Vec<(usize, String)> = Vec::new();
         let mut open: [Vec<(usize, String)>; 2] = Default::default();
         for (k, wire) in seen.wires.iter().enumerate() {
@@ -280,6 +281,7 @@ impl<'a> Judge<'a, '_> {
                 }
             }
         }
+        self.together(i, link, before);
         if !swapped.is_empty() {
             let each: Vec<&str> = swapped.iter().map(|s| s.1.as_str()).collect();
             let says = format!("Lines are swapped: {}.", listed(&each, 4));
@@ -298,6 +300,35 @@ impl<'a> Judge<'a, '_> {
             let f = self.add(Level::Note, "goes-nowhere", Some(i), says, "Fine if the other board has no use for it.");
             (f.wires, f.places) = (open.iter().map(|o| o.0).collect(), plugs.to_vec());
         }
+    }
+
+    /// Plugs with another order of pins are one mistake, not one for each pin.
+    fn together(&mut self, i: usize, link: &Link, before: usize) {
+        let wrong: Vec<Finding> = self.found[before..].iter().filter(|f| f.level == Level::Wrong && !f.wires.is_empty() && f.kind != "no-pin").cloned().collect();
+        if wrong.len() < 3 {
+            return;
+        }
+        let left = self.found.split_off(before);
+        self.found.extend(left.into_iter().filter(|f| !wrong.contains(f)));
+        let whole = self.whole;
+        let seen = &whole.links[i];
+        let wires: Vec<usize> = wrong.iter().flat_map(|f| f.wires.clone()).collect();
+        let pairs: Vec<String> = wires
+            .iter()
+            .map(|k| {
+                let nets = whole.nets_of(seen, &seen.wires[*k]).map(|n| n.map_or(String::new(), |n| whole.title(n)));
+                format!("{} on {}", nets[0], nets[1])
+            })
+            .collect();
+        let says = format!("The pins of {} and {} are in another order: {}.", link.ends[0], link.ends[1], listed(&pairs, 5));
+        let f = self.add(Level::Wrong, "other-order", Some(i), says, wrong[0].help.clone());
+        (f.wires, f.fix) = (wires, wrong[0].fix.clone());
+        f.places = wrong.into_iter().flat_map(|w| w.places).fold(Vec::new(), |mut all, p| {
+            if !all.contains(&p) {
+                all.push(p);
+            }
+            all
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -321,8 +352,9 @@ impl<'a> Judge<'a, '_> {
         let mut tell = |level, kind, says: String, help: &str| {
             let f = self.add(level, kind, Some(i), says, help);
             (f.wires, f.places) = (vec![k], places.clone());
-            if level == Level::Wrong {
+            if level == Level::Wrong && fix.is_some() {
                 f.fix.clone_from(&fix);
+                f.help = "The cable can cross the wires so that each meets its like.".to_owned();
             }
         };
         use NetKind::{Ground, Signal, Supply};

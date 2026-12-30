@@ -270,8 +270,12 @@ fn of_board(board: &Board, design: Option<&Design>) -> Member {
                 let known = intent.nets.get(i);
                 Net {
                     name: name.to_string(),
-                    kind: roles.nets.get(i).map_or(NetKind::None, |n| n.kind),
-                    volts: known.and_then(|n| n.volts),
+                    // A net with one pad on its board does nothing there, but may on the next one.
+                    kind: match roles.nets.get(i).map_or(NetKind::None, |n| n.kind) {
+                        NetKind::None if !name.is_empty() => NetKind::of_name(name).unwrap_or(NetKind::Signal),
+                        kind => kind,
+                    },
+                    volts: known.and_then(|n| n.volts).or_else(|| ecad_intent::volts(name)),
                     amps: known.and_then(|n| Some(n.amps.as_ref()?.amps)),
                     pins: Vec::new(),
                 }
@@ -285,12 +289,14 @@ fn of_board(board: &Board, design: Option<&Design>) -> Member {
         }
         let part = out.parts.len();
         let mut own: Vec<Pin> = Vec::new();
-        for pad in role.pads.iter().filter(|p| !p.number.is_empty()) {
+        // The roles leave out nets that end on this board, but a plug takes them to the next one.
+        for (pad, there) in role.pads.iter().zip(&f.pads).filter(|(p, _)| !p.number.is_empty()) {
             if own.iter().any(|p| p.number == pad.number) {
                 continue;
             }
-            let i = pad.net.0 as usize;
-            let net = (pad.net != ecad_board::NetId::NONE && i < out.nets.len()).then_some(i);
+            let i = there.net.0 as usize;
+            let is_open = there.net == ecad_board::NetId::NONE || i >= out.nets.len() || out.nets[i].name.starts_with("unconnected-(");
+            let net = (!is_open).then_some(i);
             if let Some(net) = net {
                 out.nets[net].pins.push((part, own.len()));
             }

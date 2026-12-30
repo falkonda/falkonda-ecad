@@ -8,12 +8,15 @@ rust-version.workspace = true
 
 [dependencies]
 ecad-board.workspace = true
+ecad-connect.workspace = true
+ecad-finish.workspace = true
 ecad-geom.workspace = true
 ecad-intent.workspace = true
 ecad-roles.workspace = true
 ecad-rules.workspace = true
 ecad-schematic.workspace = true
 ecad-sexpr.workspace = true
+ecad-shops.workspace = true
 rayon.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 

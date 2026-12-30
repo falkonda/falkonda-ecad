@@ -112,7 +112,9 @@ pub fn by_name(whole: &Whole, seen: &Seen) -> Option<Vec<[String; 2]>> {
     for (i, (_, net)) in left.iter().enumerate() {
         let is_done = match net.as_ref().map(|n| n.kind) {
             Some(NetKind::Ground) => take(&mut right, i, &|o| o.as_ref().is_some_and(|o| o.kind == NetKind::Ground)),
-            Some(NetKind::Supply) => take(&mut right, i, &|o| o.as_ref().is_some_and(|o| o.kind == NetKind::Supply && is_same_supply(net.as_ref(), Some(o)))),
+            Some(NetKind::Supply) => [is_same_supply, may_be_same_supply].iter().any(|same| {
+                take(&mut right, i, &|o| o.as_ref().is_some_and(|o| o.kind == NetKind::Supply && net.as_ref().is_some_and(|n| same(n, o))))
+            }),
             _ => is_signal(net).is_some_and(|name| {
                 let mine = job(&name);
                 let crossed = match mine {
@@ -155,10 +157,14 @@ pub fn by_name(whole: &Whole, seen: &Seen) -> Option<Vec<[String; 2]>> {
 }
 
 /// By their voltages if both have one, or else by their names.
-pub(crate) fn is_same_supply(a: Option<&Net>, b: Option<&Net>) -> bool {
-    let (Some(a), Some(b)) = (a, b) else { return false };
+pub(crate) fn is_same_supply(a: &Net, b: &Net) -> bool {
     match (a.volts, b.volts) {
         (Some(u), Some(v)) => (u - v).abs() <= 0.06 * u.abs().max(v.abs()),
         _ => a.own_name().is_some_and(|a| b.own_name().is_some_and(|b| plain(&a) == plain(&b))),
     }
+}
+
+/// Nothing says that they are different: `VDD` may be 3.3 V.
+pub(crate) fn may_be_same_supply(a: &Net, b: &Net) -> bool {
+    is_same_supply(a, b) || a.volts.is_none() || b.volts.is_none()
 }

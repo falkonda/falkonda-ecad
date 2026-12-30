@@ -292,6 +292,17 @@ impl Product {
         self.links.iter().position(|l| l.has(end))
     }
 
+    /// Puts right what a finding tells how to. False if it does not.
+    pub fn mend(&mut self, finding: &crate::Finding) -> bool {
+        let Some(link) = finding.link.and_then(|i| self.links.get_mut(i)) else { return false };
+        match (&finding.fix, &mut link.by) {
+            (Some(crate::Fix::Pins(pins)), By::Cable(_)) => link.pins = Some(pins.clone()),
+            (Some(crate::Fix::Wire(wire)), By::Cable(c)) => c.wire_mm2 = Some(*wire),
+            _ => return false,
+        }
+        true
+    }
+
     /// Joins two plugs. A plug sits in one place only, so what was at either goes.
     pub fn join(&mut self, link: Link) -> usize {
         self.links.retain(|l| !link.ends.iter().any(|e| l.has(e)));

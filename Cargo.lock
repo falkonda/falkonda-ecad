@@ -1279,6 +1279,7 @@ dependencies = [
  "ecad-paper",
  "ecad-parts",
  "ecad-pins",
+ "ecad-product",
  "ecad-project",
  "ecad-render",
  "ecad-renew",
@@ -2012,12 +2013,15 @@ name = "ecad-product"
 version = "0.2.0"
 dependencies = [
  "ecad-board",
+ "ecad-connect",
+ "ecad-finish",
  "ecad-geom",
  "ecad-intent",
  "ecad-roles",
  "ecad-rules",
  "ecad-schematic",
  "ecad-sexpr",
+ "ecad-shops",
  "rayon",
  "serde_json",
 ]

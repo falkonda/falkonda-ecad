@@ -8,6 +8,7 @@ pub mod cables;
 pub mod family;
 mod file;
 mod judge;
+mod make;
 pub mod meet;
 mod member;
 mod names;
@@ -18,7 +19,8 @@ pub mod wires;
 pub use file::{By, Cable, ENDING, End, Link, Product, USUAL_LENGTH, Used, is_product, product_of};
 pub use judge::{Finding, Fix, Level, Place, judge};
 pub use member::{Member, Net, Pad, Part, Pin, Sort, Stands};
-pub use suggest::{Suggestion, suggest};
+pub use make::{Folder, make};
+pub use suggest::{Suggestion, how, join_sure, suggest};
 pub use whole::{At, Seen, Whole, Wire};
 
 use std::path::Path;

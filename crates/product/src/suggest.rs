@@ -2,13 +2,14 @@
 //! meets has the same name.
 
 use crate::family::{Half, family, half};
-use crate::file::{By, Cable, End, Link};
+use crate::file::{By, Cable, End, Link, Product};
 use crate::meet::Fit;
-use crate::member::{Net, Part};
+use crate::member::{Member, Net, Part};
 use crate::names::{Job, job, plain};
 use crate::whole::{Seen, Whole};
-use crate::wires::is_same_supply;
+use crate::wires::{is_same_supply, may_be_same_supply};
 use ecad_roles::NetKind;
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Suggestion {
@@ -71,7 +72,8 @@ fn rate(a: &Net, b: &Net) -> (f64, bool) {
     use NetKind::{Ground, Signal, Supply};
     match (a.kind, b.kind) {
         (Ground, Ground) => (1.0, true),
-        (Supply, Supply) => (if is_same_supply(Some(a), Some(b)) { 1.0 } else { -2.0 }, true),
+        (Supply, Supply) if is_same_supply(a, b) => (1.0, true),
+        (Supply, Supply) => (if may_be_same_supply(a, b) { 0.5 } else { -2.0 }, true),
         (Ground, Supply) | (Supply, Ground) => (-3.0, true),
         (Signal, Signal) => {
             let (Some(x), Some(y)) = (a.own_name(), b.own_name()) else { return (0.0, false) };
@@ -95,7 +97,7 @@ pub fn suggest(whole: &Whole) -> Vec<Suggestion> {
             for (p, q) in free(a).flat_map(|p| free(b).map(move |q| (p, q))) {
                 let ends = [End::new(whole.name(a), &p.reference), End::new(whole.name(b), &q.reference)];
                 let Some((link, seen)) = way(whole, ends, [p, q]) else { continue };
-                let (mut score, mut agree, mut named, mut signals) = (0.0, 0, 0, 0);
+                let (mut score, mut agree, mut named, mut signals, mut plain) = (0.0, 0, 0, 0, 0);
                 for wire in &seen.wires {
                     let [Some(x), Some(y)] = whole.nets_of(&seen, wire).map(|n| n.and_then(|n| whole.net(n))) else { continue };
                     let (one, is_known) = rate(x, y);
@@ -103,9 +105,10 @@ pub fn suggest(whole: &Whole) -> Vec<Suggestion> {
                     named += usize::from(is_known);
                     agree += usize::from(is_known && one > 0.0);
                     signals += usize::from(one >= 2.0);
+                    plain += usize::from(one >= 1.0);
                 }
                 // Ground on ground alone says nothing.
-                let is_enough = signals > 0 || agree >= 2 && seen.wires.len() <= 4;
+                let is_enough = signals > 0 || plain >= 2 && seen.wires.len() <= 4;
                 if agree >= 2 && 2 * agree > named && is_enough && score > 0.0 {
                     let is_sure = agree >= SURE && signals > 0 && 5 * agree >= 4 * named;
                     all.push(Suggestion { link, agree, named, is_sure, score });
@@ -124,4 +127,20 @@ pub fn suggest(whole: &Whole) -> Vec<Suggestion> {
         out.push(Suggestion { is_sure: s.is_sure && is_alone, ..s.clone() });
     }
     out
+}
+
+/// Joins all plugs of which it is sure. Gives what it joined.
+pub fn join_sure(product: &mut Product, members: &[Option<Arc<Member>>]) -> Vec<Link> {
+    let sure: Vec<Link> = suggest(&Whole::new(product, members.to_vec())).into_iter().filter(|s| s.is_sure).map(|s| s.link).collect();
+    for link in &sure {
+        product.join(link.clone());
+    }
+    sure
+}
+
+/// The way in which two plugs go together: one in the other where they are made for it, or else a cable.
+pub fn how(whole: &Whole, ends: [End; 2]) -> By {
+    let parts = [0, 1].map(|i| whole.plug(&ends[i]).ok().and_then(|p| whole.part(p)));
+    let [Some(a), Some(b)] = parts else { return By::Cable(Cable::default()) };
+    way(whole, ends, [a, b]).map_or(By::Cable(Cable::default()), |w| w.0.by)
 }

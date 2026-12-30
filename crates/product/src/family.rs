@@ -36,18 +36,18 @@ const fn wired(name: &'static str, amps: f64, wires: [f64; 2], housing: &'static
 
 /// Words in the name of a footprint or symbol, in capitals, and what they mean. The first that fits counts.
 const FAMILIES: [(&[&str], Family); 15] = [
-    (&["JST_PH_", "JST_PH"], wired("JST PH", 2.0, [0.05, 0.22], "PHR-#", "SPH-002T-P0.5S")),
-    (&["JST_XH_", "JST_XH"], wired("JST XH", 3.0, [0.05, 0.35], "XHP-#", "SXH-001T-P0.6")),
-    (&["JST_SH_", "JST_SH"], wired("JST SH", 1.0, [0.03, 0.08], "SHR-##V-S-B", "SSH-003T-P0.2-H")),
-    (&["JST_GH_", "JST_GH"], wired("JST GH", 1.0, [0.05, 0.14], "GHR-##V-S", "SSHL-002T-P0.2")),
-    (&["JST_ZH_", "JST_ZH"], wired("JST ZH", 1.0, [0.05, 0.14], "ZHR-#", "SZH-002T-P0.5")),
-    (&["JST_VH_", "JST_VH"], wired("JST VH", 7.0, [0.33, 0.83], "VHR-#N", "SVH-21T-P1.1")),
+    (&["JST_PH", "B-PH-"], wired("JST PH", 2.0, [0.05, 0.22], "PHR-#", "SPH-002T-P0.5S")),
+    (&["JST_XH", "B-XH-"], wired("JST XH", 3.0, [0.05, 0.35], "XHP-#", "SXH-001T-P0.6")),
+    (&["JST_SH", "B-SRSS"], wired("JST SH", 1.0, [0.03, 0.08], "SHR-##V-S-B", "SSH-003T-P0.2-H")),
+    (&["JST_GH", "B-GHS"], wired("JST GH", 1.0, [0.05, 0.14], "GHR-##V-S", "SSHL-002T-P0.2")),
+    (&["JST_ZH", "B-ZR"], wired("JST ZH", 1.0, [0.05, 0.14], "ZHR-#", "SZH-002T-P0.5")),
+    (&["JST_VH", "P-VH"], wired("JST VH", 7.0, [0.33, 0.83], "VHR-#N", "SVH-21T-P1.1")),
     (&["PICOBLADE"], wired("Molex PicoBlade", 1.0, [0.03, 0.14], "51021-##00", "50079-8000")),
     (&["MICRO-FIT", "MICROFIT"], Family { cable: None, ..wired("Molex Micro-Fit", 5.0, [0.05, 0.5], "", "") }),
     (&["MINI-FIT", "MINIFIT"], Family { cable: None, ..wired("Molex Mini-Fit", 9.0, [0.2, 1.3], "", "") }),
     (&["IDC-HEADER", "IDC_HEADER"], Family { cable: None, ..wired("ribbon cable 2.54 mm", 1.0, [0.08, 0.09], "", "") }),
     (&["TERMINALBLOCK", "TERMINAL_BLOCK", "SCREW_TERMINAL"], Family { cable: None, is_keyed: false, ..wired("screw terminal", 8.0, [0.14, 1.5], "", "") }),
-    (&["PINHEADER", "PIN_HEADER", "PINSOCKET", "PIN_SOCKET", "SOCKET_STRIP"], Family {
+    (&["PINHEADER", "PIN_HEADER", "PINSOCKET", "PIN_SOCKET", "SOCKET_STRIP", "HDR-TH", "HDR-SMD"], Family {
         name: "pin header",
         amps: 2.0,
         wires: [0.05, 0.35],
@@ -93,7 +93,11 @@ pub fn half(part: &Part) -> Half {
         // `DF40C-100DS` is the half with holes, `DF40C-100DP` the one with pins.
         return if footprint.contains("DS-") { Half::Holes } else { Half::Pins };
     }
-    if is(&["SOCKET", "_FEMALE", "RECEPTACLE"]) {
+    // EasyEDA: `HDR-TH_4P-P2.54-V-F`.
+    if footprint.contains("HDR-") && footprint.ends_with("-M") {
+        return Half::Pins;
+    }
+    if is(&["SOCKET", "_FEMALE", "RECEPTACLE"]) || footprint.contains("HDR-") && footprint.ends_with("-F") {
         return Half::Holes;
     }
     Half::Either
