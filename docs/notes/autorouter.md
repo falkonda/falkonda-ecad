@@ -110,8 +110,9 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 - Tried and not worth it: weighting the guess from the start (1 to 2 % longer tracks, hardly faster), telling the processor what to load next (twice, also with the
   short vias), huge pages, conflicts that get dearer faster (more vias).
 - A long search gets content step by step (`CONTENT` in `search`): after 50,000 points what the way costs so far counts 0.95 times, after 250,000 0.85, after a million 0.6, and then
-  the first way found is taken. With laser vias on vme-wren 4 % of the searches took half of all the time before. Where conflicts are allowed, 4 million points are the end
-  (`LONGEST`): one pair looked at 44 million in vain. The same for `guide` gained nothing.
+  the first way found is taken. With laser vias on vme-wren 4 % of the searches took half of all the time before. For pairs 4 million points are the end (`LONGEST`): one looked at
+  44 million in vain. Trap: with the same limit for all nets, long ways across the largest board counted as impossible, and nobody tried them again (6 open instead of 4). The same
+  for `guide` gained nothing.
 - With short vias a place leads to up to 11 other layers. Those that are much further than the search has come wait (`SOON` in `look_at_vias`), as most are never needed. Trap: the
   margin has to be wide when a place comes up again, or it comes up for each layer and all takes twice as long. Whether other vias of the net are too close takes the
   longest, so that comes last. A round with laser vias for all nets on vme-wren takes 32 s with all this instead of 124.

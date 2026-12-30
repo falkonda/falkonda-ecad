@@ -78,6 +78,17 @@ impl NetRoute {
     }
 }
 
+/// When [`Router::make_room`] ends before all is connected.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GivesUp {
+    /// Only if nothing helps.
+    Never,
+    /// After the first try in vain.
+    InVain,
+    /// Then, too, and on large boards as soon as something has no way to a pair, which can move.
+    ForPairs,
+}
+
 /// Where a pin can be entered.
 #[derive(Clone, Debug, Default)]
 pub struct Entry {
@@ -468,7 +479,7 @@ impl<'a> Router<'a> {
         if self.missing() > 0 {
             self.give_way();
             let nets = self.nets();
-            self.make_room(&nets, links, 0, true);
+            self.make_room(&nets, links, 0, GivesUp::InVain);
         }
         self.costs.conflict = f32::INFINITY;
         if !self.is_stopped() {
@@ -604,7 +615,7 @@ impl<'a> Router<'a> {
         self.costs.conflict = f32::INFINITY;
         self.settle_fights(&nets);
         self.give_way();
-        let next = self.make_room(&nets, &self.to_pairs(), 0, true);
+        let next = self.make_room(&nets, &self.to_pairs(), 0, GivesUp::ForPairs);
         debug_assert!(nets.iter().all(|&n| self.fights(n).iter().all(|&f| f == 0)));
         next
     }
@@ -619,7 +630,7 @@ impl<'a> Router<'a> {
 
     /// Goes on with the other tries.
     pub fn settle_rest(&mut self, next: usize) {
-        self.make_room(&self.nets(), &self.to_pairs(), next, false);
+        self.make_room(&self.nets(), &self.to_pairs(), next, GivesUp::Never);
     }
 
     /// The nets that lead to pairs. They decide whether a pair can stay as it is.
@@ -779,7 +790,7 @@ impl<'a> Router<'a> {
         if self.is_stopped() {
             return;
         }
-        self.make_room(nets, &[], 0, false);
+        self.make_room(nets, &[], 0, GivesUp::Never);
     }
 
     /// The same, where `links` count more than others.
@@ -789,8 +800,8 @@ impl<'a> Router<'a> {
     /// Unlike in [`Router::negotiate`], nothing ever crosses, so it does not go around in circles
     /// where only a few nets are left that all want the same place.
     ///
-    /// Begins with a try and says which one comes next. If it `gives_up`, one in vain is the last.
-    pub fn make_room(&mut self, nets: &[u32], links: &[u32], first: usize, gives_up: bool) -> usize {
+    /// Begins with a try and says which one comes next.
+    pub fn make_room(&mut self, nets: &[u32], links: &[u32], first: usize, until: GivesUp) -> usize {
         /// What it costs to push another net aside, for each try.
         const PRICES: [f32; 4] = [20.0, 60.0, 10.0, 120.0];
         /// So many ways in vain are enough, or this many for all that is missing.
@@ -807,8 +818,14 @@ impl<'a> Router<'a> {
         self.is_stuck = false;
         self.round = 1;
         self.effort.usual.fetch_max(self.looked - self.in_rescues, Relaxed);
-        if lacking(self) as usize > MANY {
+        let is_large = self.wanted > crate::laid::LARGE;
+        let gives_up = until != GivesUp::Never;
+        if lacking(self) as usize > if is_large { 0 } else { MANY } {
             self.make_room_singly(nets, &lacking);
+            // The rest takes minutes there, and to move a pair helps more.
+            if is_large && until == GivesUp::ForPairs && links.iter().any(|&n| self.missing_of(n) > 0) {
+                return first;
+            }
         }
         let mut next = first;
         for (i, price) in PRICES.into_iter().enumerate().skip(first) {
@@ -825,7 +842,7 @@ impl<'a> Router<'a> {
             let mut last: VecDeque<u32> = VecDeque::new();
             while !queue.is_empty() {
                 let some = self.next_of(&mut queue);
-                let enough = if self.effort.is_short { SOON } else if self.has_tried_enough() || (i > 0 && is_repeated) { IN_VAIN.0 } else { IN_VAIN.0.max(IN_VAIN.1 / best.0.max(1) as usize) };
+                let enough = if self.effort.is_short { SOON } else if self.has_tried_enough() || (i > 0 && is_repeated) || is_large && gives_up { IN_VAIN.0 } else { IN_VAIN.0.max(IN_VAIN.1 / best.0.max(1) as usize) };
                 if in_vain > enough || self.is_stopped() {
                     break;
                 }
@@ -977,7 +994,7 @@ impl<'a> Router<'a> {
                 self.say(|| format!("with vias that go less deep: {before} missing to {}", all(self)));
                 self.in_vain = 0;
                 // Searches are slow with them, and what a first try does not find the others hardly do.
-                self.make_room(&nets, &self.to_pairs(), 0, true);
+                self.make_room(&nets, &self.to_pairs(), 0, GivesUp::InVain);
             }
             Some(most) => {
                 for &n in &open {
