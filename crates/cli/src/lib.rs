@@ -434,6 +434,12 @@ ecad: tools for KiCad boards and schematics
   ecad names BOARD              printed names that are wrong, missing, twice or beside another part,
                                 and marks for pin 1 and polarity at the wrong pin
       --fix  -o FILE            correct what has one right answer; into another file
+  ecad names BOARD print [WHICH] [-o FILE]
+                                choose which names are printed: auto (those of small resistors and
+                                capacitors only where nearly all have room), all, larger (no small
+                                parts) or none. Names keep off pads, vias and each other
+  ecad names FILE PART always|never|auto
+                                the same for one part, on a board or in the schematic
   ecad why BOARD                what could be better on parts, tracks and vias, and why, and how many
                                 are fine
   ecad why BOARD PLACE...       why the things there are as they are: what they join or serve, why

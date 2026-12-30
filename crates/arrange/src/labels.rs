@@ -1,6 +1,8 @@
 //! Puts the names of parts where they can be read: beside their part, off the pads and off each
 //! other.
 
+use crate::loose::Taken;
+use crate::names::Need;
 use crate::problem::shifted;
 use crate::random::Random;
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, LayerSet, Text};
@@ -30,6 +32,8 @@ const ROUNDS: usize = 4;
 const ON_PAD: f64 = 30.0;
 const ON_NAME: f64 = 30.0;
 const ON_LINE: f64 = 20.0;
+/// The letters break up at its hole, also where the mask covers it.
+pub(crate) const ON_VIA: f64 = 20.0;
 /// Under another part it cannot be read, and beside it, it seems to be that part's name.
 const ON_PART: f64 = 10.0;
 /// The same under its own part, and the most of that. In the middle of a large part is better than far away.
@@ -145,6 +149,8 @@ struct Name {
     others: Vec<Rect>,
     /// What it should keep off, and what that costs.
     near: Vec<(Rect, f64)>,
+    /// How many times worse than for the least it is if there is no place for it.
+    weight: f64,
 }
 
 /// Whether the middle of a part is within another one.
@@ -177,6 +183,15 @@ pub(crate) fn names_of(f: &Footprint) -> impl Iterator<Item = &Text> {
     f.texts.iter().filter(move |t| t.field.is_some() && t.visible && !t.knockout && printed.contains(t.layer))
 }
 
+/// Where vias come up, on the front (0) and on the back (1).
+pub(crate) fn vias(board: &Board) -> impl Iterator<Item = (usize, Rect)> {
+    let on = |v: &ecad_board::Via, layer: Layer| v.top == layer || v.bottom == layer;
+    board.vias.iter().flat_map(move |v| {
+        let sides = [Layer::F_CU, Layer::B_CU].into_iter().enumerate().filter(move |(_, l)| on(v, *l));
+        sides.map(|(side, l)| (side, Rect::of([v.position]).grown(v.size_on(l) / 2 + GAP / 2 - CLOSE)))
+    })
+}
+
 /// The parts that stayed, but whose names have pads, holes or lines of `moved` parts on them now.
 pub fn covered(board: &Board, moved: &HashSet<NodeId>) -> HashSet<NodeId> {
     let sides = [(Layer::F_SILK, Layer::F_CU), (Layer::B_SILK, Layer::B_CU)];
@@ -203,8 +218,14 @@ pub fn covered(board: &Board, moved: &HashSet<NodeId>) -> HashSet<NodeId> {
 /// How many names people do not find at their parts any more: those that are gone since `before`, those that are
 /// under another part, those that are far away, by how far they are, and half of those that are nearer to another part with the same letters.
 pub(crate) fn astray(before: &Board, board: &Board) -> f64 {
-    let bodies: Vec<(Option<&str>, [Rect; 2])> = board.footprints.iter().map(|f| (letters(f.reference()), body(f))).collect();
     let names = |b: &Board| b.footprints.iter().map(|f| names_of(f).filter(|t| t.text == f.reference()).count()).sum::<usize>();
+    let gone = names(before).saturating_sub(names(board)) as f64;
+    gone + how_bad(board).iter().sum::<f64>()
+}
+
+/// The same for the printed names of each part: 0 if they are where people look for them, 1 if nobody finds them.
+pub(crate) fn how_bad(board: &Board) -> Vec<f64> {
+    let bodies: Vec<(Option<&str>, [Rect; 2])> = board.footprints.iter().map(|f| (letters(f.reference()), body(f))).collect();
     let one = |(f, (like, own)): (&Footprint, &(Option<&str>, [Rect; 2]))| {
         let of = |t: &Text| {
             let is_under = |side: usize, room: &Rect| bodies.iter().zip(&board.footprints)
@@ -220,8 +241,29 @@ pub(crate) fn astray(before: &Board, board: &Board) -> f64 {
         };
         names_of(f).filter(|t| t.text == f.reference()).map(of).sum::<f64>()
     };
-    let gone = names(before).saturating_sub(names(board)) as f64;
-    gone + board.footprints.iter().zip(&bodies).map(one).sum::<f64>()
+    board.footprints.iter().zip(&bodies).map(one).collect()
+}
+
+/// How bad a place may be before a name looks for a better one.
+const FINE: f64 = 0.2;
+
+/// Those of these parts with a name that is cut by something, lies over other print, or is not where people look
+/// for it.
+pub(crate) fn homeless(board: &Board, of: &HashSet<NodeId>) -> HashSet<NodeId> {
+    let taken = Taken::new(board, &HashSet::new(), of).with_vias(board);
+    let mut names: Vec<(NodeId, usize, Rect)> = Vec::new();
+    for f in board.footprints.iter().filter(|f| of.contains(&f.node)) {
+        names.extend(names_of(f).map(|t| (f.node, usize::from(t.layer == Layer::B_SILK), item::text(t, &t.text, MAX_ERROR).bounds())));
+    }
+    names.sort_by_key(|n| n.2.min.x);
+    let mut out: HashSet<NodeId> = names.par_iter().filter(|n| !taken.is_clear(&n.2.grown(CLOSE - GAP / 2), n.1)).map(|n| n.0).collect();
+    for (i, a) in names.iter().enumerate() {
+        let near = names[i + 1..].iter().take_while(|b| b.2.min.x < a.2.max.x);
+        near.filter(|b| b.1 == a.1 && common(&a.2, &b.2) > 0.0).for_each(|b| out.extend([a.0, b.0]));
+    }
+    let bad = board.footprints.iter().zip(how_bad(board)).filter(|(f, bad)| *bad > FINE && of.contains(&f.node));
+    out.extend(bad.map(|(f, _)| f.node));
+    out
 }
 
 /// Finds places for the names of some parts. The others are left alone.
@@ -291,6 +333,10 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
         }
     }
 
+    for (side, room) in vias(board) {
+        things[side].push((board.doc.root(), room, ON_VIA));
+    }
+
     let bodies: Vec<(Option<&str>, [Rect; 2])> = board.footprints.iter().map(|f| (letters(f.reference()), body(f))).collect();
     let least = ecad_rules::Settings::of(board).setup.text_height.max(SMALL);
     let mut names: Vec<Name> = Vec::new();
@@ -323,8 +369,11 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
         let body = bodies[i].1[side];
         let is_other = |b: &Rect| !b.is_empty() && b.touches(&reach) && !lies_in(&body, b);
         let others = bodies.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| b.1[side]).filter(is_other).collect();
-        names.push(Name { text: t.node, from: t.position, angle: t.angle.0, is_back, boxes, small, own, body, alike, others, near });
+        let weight = Need::of(f).weight();
+        names.push(Name { text: t.node, from: t.position, angle: t.angle.0, is_back, boxes, small, own, body, alike, others, near, weight });
     }
+    // Of two that are in each other's way at the end, the first one is hidden.
+    names.sort_by(|a, b| a.weight.total_cmp(&b.weight));
 
     let on_board = |r: &Rect| !edge.is_good || corners(r).iter().all(|&c| edge.area.contains(c));
     let choices: Vec<Vec<Choice>> = names.par_iter().map(|n| choices(n, &on_board)).collect();
@@ -358,6 +407,7 @@ struct Choice {
     apart: Rect,
     /// Something is there that a check would find, and that nobody can read the name on.
     is_bad: bool,
+    weight: f64,
 }
 
 /// All places for a name, the best first.
@@ -387,8 +437,8 @@ fn choices(me: &Name, on_board: &dyn Fn(&Rect) -> bool) -> Vec<Choice> {
         } else if own > 0.0 && me.others.iter().any(|b| gap(&room, b) < own) {
             cost += CARELESS;
         }
-        cost += if is_bad { LOST } else { 0.0 };
-        Choice { at, turned, cost, room, apart: Rect { min: grown.min - by, max: grown.max + by }, is_bad }
+        cost += if is_bad { LOST * me.weight } else { 0.0 };
+        Choice { at, turned, cost, room, apart: Rect { min: grown.min - by, max: grown.max + by }, is_bad, weight: me.weight }
     };
     let mut out: Vec<Choice> = places(me).into_iter().map(choice).collect();
     out.sort_by(|a, b| a.cost.total_cmp(&b.cost));
@@ -402,21 +452,24 @@ fn between(a: &Choice, b: &Choice) -> f64 {
     }
     let area = clash(&a.room, &b.apart).max(clash(&b.room, &a.apart));
     let is_lost = common(&a.room.grown(CLOSE / 2), &b.room.grown(CLOSE / 2)) > 0.0;
-    ON_NAME * area + if is_lost { LOST } else { 0.0 }
+    ON_NAME * area + if is_lost { LOST * a.weight.min(b.weight) } else { 0.0 }
 }
 
 /// Finds a place for names that have none yet, wherever that is. Up to so many others move for it.
 fn rescue(names: &[Name], choices: &[Vec<Choice>], places: &mut [usize]) {
     const OTHERS: usize = 2;
-    let is_near = |a: &Name, b: &Name| a.is_back == b.is_back;
+    // Only these can ever be in each other's way.
+    let reach: Vec<Rect> = choices.iter().map(|all| all.iter().fold(Rect::EMPTY, |r, c| r.union(c.apart))).collect();
+    let near: Vec<Vec<usize>> = (0..names.len()).into_par_iter().map(|i| {
+        (0..names.len()).filter(|&j| j != i && names[j].is_back == names[i].is_back && reach[j].touches(&reach[i])).collect()
+    }).collect();
     // What a name costs at a place, with where the others are.
     let cost = |places: &[usize], i: usize, k: usize| {
-        let others = (0..names.len()).filter(|&j| j != i && is_near(&names[i], &names[j]));
-        choices[i][k].cost + others.map(|j| between(&choices[i][k], &choices[j][places[j]])).sum::<f64>()
+        choices[i][k].cost + near[i].iter().map(|&j| between(&choices[i][k], &choices[j][places[j]])).sum::<f64>()
     };
     let is_lost = |places: &[usize], i: usize| cost(places, i, places[i]) >= LOST && {
         let own = choices[i][places[i]];
-        own.is_bad || (0..names.len()).any(|j| j != i && is_near(&names[i], &names[j]) && between(&own, &choices[j][places[j]]) >= LOST)
+        own.is_bad || near[i].iter().any(|&j| between(&own, &choices[j][places[j]]) >= LOST)
     };
     for i in 0..names.len() {
         if !is_lost(places, i) {
@@ -427,7 +480,7 @@ fn rescue(names: &[Name], choices: &[Vec<Choice>], places: &mut [usize]) {
             if best.as_ref().is_some_and(|b| own.cost >= b.0) {
                 break;
             }
-            let in_way: Vec<usize> = (0..names.len()).filter(|&j| j != i && is_near(&names[i], &names[j]) && between(own, &choices[j][places[j]]) > 0.0).collect();
+            let in_way: Vec<usize> = near[i].iter().copied().filter(|&j| between(own, &choices[j][places[j]]) > 0.0).collect();
             if in_way.len() > OTHERS {
                 continue;
             }

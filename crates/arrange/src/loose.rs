@@ -241,7 +241,10 @@ pub(crate) fn from_pin(label: &Rect, pin: &[Rect]) -> f64 {
 }
 
 /// Whether a text is the name of the board, who made it, or its revision.
-fn is_title(board: &Board, text: &str) -> bool {
+pub(crate) fn is_title(board: &Board, text: &str) -> bool {
+    if ["${TITLE", "${REVISION", "${PROJECTNAME", "${COMPANY", "${ISSUE_DATE"].iter().any(|v| text.contains(v)) {
+        return true;
+    }
     // A revision such as "C" alone is in many texts.
     let has = |value: &str| value.len() >= 4 && text.contains(value);
     let words = |s: &str| -> Vec<String> { s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_uppercase).collect() };
@@ -343,6 +346,12 @@ impl Taken {
         }
         let closed = board_area(board, MAX_ERROR);
         Taken { things, area: closed.is_good.then_some(closed.area).filter(|a| !a.is_empty()) }
+    }
+
+    /// With the vias too, which print breaks up at.
+    pub fn with_vias(mut self, board: &Board) -> Taken {
+        crate::labels::vias(board).for_each(|(side, room)| self.things[side].push((room, ON_PRINT)));
+        self
     }
 
     pub fn cost(&self, room: &Rect, side: usize) -> f64 {

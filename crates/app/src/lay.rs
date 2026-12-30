@@ -533,7 +533,7 @@ fn try_all(
         let r = &t.routed;
         let moved: HashSet<NodeId> = t.proposal.moves.iter().map(|m| m.node).collect();
         let (board, homeless) =
-            complete(t.finished()?, &moved, own.ready.gets_ground, compute, &watch.quiet_part())?;
+            complete(t.finished()?, board, &moved, own.ready.gets_ground, compute, &watch.quiet_part())?;
         let mut found: Vec<Doubt> = homeless.into_iter().collect();
         found.extend(ecad_finish::left_out(&own.ready.board, &board));
         found.extend(doubts(&board, false));

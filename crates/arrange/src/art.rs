@@ -259,7 +259,7 @@ impl Free {
 
     /// The best free place for some prints that stay as they lie to each other, as how far they move.
     /// `at_edge` is the edge that they are to be at, in quarter turns, and where along it.
-    fn place(&self, prints: &[Print], at_edge: Option<(u8, Option<f64>)>) -> Option<Pt> {
+    pub fn place(&self, prints: &[Print], at_edge: Option<(u8, Option<f64>)>) -> Option<Pt> {
         let all = prints.iter().fold(Rect::EMPTY, |a, p| a.union(p.all()));
         let is_open = prints.iter().any(|p| p.is_open != [false; 2]);
         let step = i64::from(if is_open { COARSE.max(self.maps[0][0].cell) } else { self.maps[0][0].cell });

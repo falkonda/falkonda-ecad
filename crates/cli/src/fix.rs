@@ -28,51 +28,60 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
             None => (FIELD, text.parse::<Wish>()?.to_string()),
         },
     };
+    // Only a row of pins has the second one.
+    let mut all = vec![(name, text.as_str())];
+    all.extend((place == FREE).then_some((plugged::FIELD, "")));
+    let label = "Say where a part has to be";
     if is_board {
         let mut board = Board::open(path)?;
         let f = board.footprint(part).ok_or(format!("there is no {part} on this board"))?;
         if let Some(from) = place.parse::<Apart>().ok().and_then(|a| a.from).filter(|_| name == plugged::FIELD) {
             board.footprint(&from).filter(|o| o.node != f.node).ok_or(format!("there is no other part {from} on this board"))?;
         }
-        let (node, is_locked) = (f.node, f.locked);
-        let was_row = place == FREE && f.field(plugged::FIELD).is_some();
-        board.edit("Say where a part has to be", |e| {
-            if was_row {
-                e.set_field(node, plugged::FIELD, "")?;
-            }
-            e.set_field(node, name, &text)
-        })?;
+        let is_locked = f.locked;
+        say_on_board(&mut board, part, label, &all)?;
         crate::files::save(&board, path)?;
         if is_locked {
             eprintln!("{part} is locked on this board, so it stays where it is until it is unlocked");
         }
     } else {
-        let mut design = Design::load(path)?;
-        let old = crate::around::texts(&design);
-        let mut found = design.parts.iter().filter(|p| p.reference.eq_ignore_ascii_case(part)).peekable();
-        found.peek().ok_or(format!("there is no {part} in this schematic"))?;
-        let mut all: Vec<_> = found.map(|p| (design.sheets[p.sheet].page, design.page(p.sheet).symbols[p.symbol].node)).collect();
-        all.sort_unstable();
-        all.dedup();
-        let is_same = |p: &&ecad_schematic::Part| all.contains(&(design.sheets[p.sheet].page, design.page(p.sheet).symbols[p.symbol].node));
-        let mut others: Vec<String> = design.parts.iter().filter(is_same).map(|p| p.reference.clone()).collect();
-        others.retain(|r| !r.eq_ignore_ascii_case(part));
-        for (page, node) in all {
-            let was_row = place == FREE && design.pages[page].1.symbols.iter().any(|s| s.node == node && s.field(plugged::FIELD).is_some());
-            design.edit(page, "Say where a part has to be", |e| {
-                if was_row {
-                    e.set_field(node, plugged::FIELD, "")?;
-                }
-                e.set_field(node, name, &text)
-            })?;
-        }
-        crate::around::save(&design, &old)?;
-        if !others.is_empty() {
-            eprintln!("The page of {part} is used several times, so this holds for {} too", others.join(", "));
-        }
+        say_in_schematic(path, part, label, &all)?;
     }
     println!("{part}: {}", if text.is_empty() { "wherever it fits best" } else { &text });
     Ok(ExitCode::SUCCESS)
+}
+
+/// Writes fields of a part on a board. Empty ones are only emptied if they are there.
+pub(crate) fn say_on_board(board: &mut Board, part: &str, label: &str, all: &[(&str, &str)]) -> Result<(), Box<dyn std::error::Error>> {
+    let f = board.footprint(part).ok_or(format!("there is no {part} on this board"))?;
+    let node = f.node;
+    let new: Vec<_> = all.iter().filter(|(name, text)| !text.is_empty() || f.field(name).is_some()).collect();
+    board.edit(label, |e| new.iter().try_for_each(|(name, text)| e.set_field(node, name, text)))?;
+    Ok(())
+}
+
+/// The same in a schematic, which it saves.
+pub(crate) fn say_in_schematic(path: &Path, part: &str, label: &str, fields: &[(&str, &str)]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut design = Design::load(path)?;
+    let old = crate::around::texts(&design);
+    let mut found = design.parts.iter().filter(|p| p.reference.eq_ignore_ascii_case(part)).peekable();
+    found.peek().ok_or(format!("there is no {part} in this schematic"))?;
+    let mut all: Vec<_> = found.map(|p| (design.sheets[p.sheet].page, design.page(p.sheet).symbols[p.symbol].node)).collect();
+    all.sort_unstable();
+    all.dedup();
+    let is_same = |p: &&ecad_schematic::Part| all.contains(&(design.sheets[p.sheet].page, design.page(p.sheet).symbols[p.symbol].node));
+    let mut others: Vec<String> = design.parts.iter().filter(is_same).map(|p| p.reference.clone()).collect();
+    others.retain(|r| !r.eq_ignore_ascii_case(part));
+    for (page, node) in all {
+        let has = |name: &str| design.pages[page].1.symbols.iter().any(|s| s.node == node && s.field(name).is_some());
+        let new: Vec<_> = fields.iter().filter(|(name, text)| !text.is_empty() || has(name)).collect();
+        design.edit(page, label, |e| new.iter().try_for_each(|(name, text)| e.set_field(node, name, text)))?;
+    }
+    crate::around::save(&design, &old)?;
+    if !others.is_empty() {
+        eprintln!("The page of {part} is used several times, so this holds for {} too", others.join(", "));
+    }
+    Ok(())
 }
 
 fn of_schematic(path: &Path) -> crate::Outcome {
