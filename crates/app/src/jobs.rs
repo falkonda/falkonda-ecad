@@ -226,6 +226,11 @@ const MAKE: &[Entry] = &[
     ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
     run(
+        Command::Names,
+        "Choose the names printed on the board",
+        "All, or without those of small resistors and capacitors where there is no room",
+    ),
+    run(
         Command::Measure,
         "Write sizes on the board",
         "With arrows, for whoever makes it or its case. Also all at once",

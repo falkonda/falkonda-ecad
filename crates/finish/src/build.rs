@@ -6,11 +6,12 @@ use crate::holes::widen_holes;
 use crate::trim::trim_print;
 use crate::ready::{marked, ready as prepared};
 use crate::smaller::{Heat, Swap, shrink};
-use ecad_arrange::{Form, Options, Trial, fit, signs, place_and_route_with, place_art, smallest};
+use ecad_arrange::title::print_title;
+use ecad_arrange::{Form, Options, Trial, fit, names, signs, place_and_route_with, place_art, smallest};
 use ecad_autoroute::wishes::Wishes;
 use ecad_autoroute::{ground_vias, route_as_wished};
 use ecad_blocks::Layouts;
-use ecad_board::{Board, EditError};
+use ecad_board::{Board, EditError, Footprint};
 use ecad_classes::Plan;
 use ecad_compute::{Compute, Watch};
 use ecad_library::Libraries;
@@ -119,15 +120,22 @@ pub fn build_with(
     if wish.anew {
         there.clear();
     }
+    if board.footprints.is_empty() {
+        board = crate::ready::titled(board, design);
+    }
     let mut components = design.components(&Nets::new(design), Audience::Board);
     let swaps = wish.how.swaps.map_or_else(Vec::new, |heat| shrink(&mut components, libraries, heat));
     let variants = design.variants();
     let update = ecad_update::apply(&mut board, &components, &variants, libraries, &wish.update.for_design(design))?;
+    if !there.is_empty() {
+        board.edit_along("Print names", ecad_arrange::names::obey)?;
+    }
 
     let (mut layers, mut tight, mut signals, mut notes) = (None, None, Plan::default(), Vec::new());
     let nodes = board.footprints.iter().map(|f| f.node);
     let new: HashSet<NodeId> = nodes.filter(|n| !there.contains(n)).collect();
     let mut printed = new.clone();
+    let mut before = board.clone();
     let (mut gets_ground, mut taken) = (false, HashSet::new());
     if !new.is_empty() {
         (wish.show)(&board);
@@ -141,6 +149,7 @@ pub fn build_with(
             ready = prepared(board, &drawn, is_new, Some(most))?;
         }
         let bare = ready.board.clone();
+        before = bare.clone();
         if is_new {
             // With other layers it is a new file.
             printed = ready.board.footprints.iter().map(|f| f.node).collect();
@@ -209,7 +218,7 @@ pub fn build_with(
     if !printed.is_empty() && !signs::labelled(&board).is_empty() {
         print_words(&mut board, &printed)?;
     }
-    let (mut board, homeless) = complete(board, &printed, gets_ground, compute, watch)?;
+    let (mut board, homeless) = complete(board, &before, &printed, gets_ground, compute, watch)?;
     let ends = ecad_repeat::loose_ends(&board, &taken);
     if !ends.is_empty() {
         board.edit("Leave out loose ends", |e| e.delete(&ends))?;
@@ -226,6 +235,7 @@ pub fn build_with(
     all.extend(doubts(&board, false));
     notes.extend(ecad_isolation::hints(&board, &Roles::of(&board)));
     notes.extend(ecad_autoroute::short::told_of(&board));
+    notes.extend(told_of_names(&before, &board, &printed));
     Ok(Built { board, update, doubts: all, layers, signals, notes, swaps })
 }
 
@@ -235,9 +245,10 @@ fn copper_layers(board: &Board) -> usize {
 
 /// Does what a board needs once its parts have their places and most of its tracks: lays what is open, gives
 /// ground to inner layers if `gets_ground`, fills the areas, and prints words at the connectors and the logos
-/// among the parts that were `placed` where there is room. Says if there is none for a logo.
+/// among the parts that were `placed` where there is room. Of their names it prints those that help, but none that
+/// was hidden `before`. Says if there is no room for a logo.
 pub fn complete(
-    mut board: Board, placed: &HashSet<NodeId>, gets_ground: bool, compute: &Compute, watch: &Watch,
+    mut board: Board, before: &Board, placed: &HashSet<NodeId>, gets_ground: bool, compute: &Compute, watch: &Watch,
 ) -> Result<(Board, Option<Doubt>), EditError> {
     if board.footprints.iter().any(|f| !f.pads.is_empty()) {
         watch.begin("laying what is still open");
@@ -289,6 +300,12 @@ pub fn complete(
         print_words(&mut board, placed)?;
     }
     let homeless = place_art(&mut board, placed)?;
+    let which = names::wanted(before);
+    let shown: HashSet<NodeId> = before.footprints.iter().filter(|f| names::is_named(f)).map(|f| f.node).collect();
+    board.edit("Choose the printed names", |e| names::print_names(e, placed, which, Some(&shown)).map(|_| ()))?;
+    if gets_ground && which != names::Which::None {
+        print_title(&mut board)?;
+    }
     widen_holes(&mut board, placed)?;
     trim_print(&mut board, placed)?;
     let of = |n: &NodeId| board.footprints.iter().find(|f| f.node == *n).map(|f| f.reference().to_owned());
@@ -296,6 +313,17 @@ pub fn complete(
     let text = format!("There is no free place to print {}, so it lies where the schematic left it", names.join(", "));
     let doubt = (!homeless.is_empty()).then_some(Doubt { about: About::Outline, text, nodes: homeless });
     Ok((board, doubt))
+}
+
+/// What became of the names of small parts, if they had to go.
+fn told_of_names(before: &Board, board: &Board, placed: &HashSet<NodeId>) -> Option<String> {
+    if names::wanted(before) != names::Which::Auto {
+        return None;
+    }
+    let had: HashSet<NodeId> = before.footprints.iter().filter(|f| names::is_named(f)).map(|f| f.node).collect();
+    let is_gone = |f: &&Footprint| placed.contains(&f.node) && had.contains(&f.node) && !names::is_named(f) && names::Need::of(f) == names::Need::Small;
+    let n = board.footprints.iter().filter(is_gone).count();
+    (n >= names::HABIT).then(|| format!("The names of {n} small parts are not printed, as they stand too close together. The drawing for assembly has them all"))
 }
 
 /// Prints at some parts what to plug in where.

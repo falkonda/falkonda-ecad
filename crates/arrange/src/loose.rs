@@ -4,7 +4,7 @@
 //! but all of them before there are tracks, as they would join pads and tracks of different nets.
 
 use crate::art::{Free, Print};
-use crate::labels::{GAP, SMALL, LINES, body, gap, letters};
+use crate::labels::{GAP, LINES, ON_VIA, SMALL, body, gap, letters, vias};
 use crate::problem::{BACK, FRONT, shifted};
 use crate::proposal::PartMove;
 use crate::state::middle;
@@ -241,7 +241,10 @@ pub(crate) fn from_pin(label: &Rect, pin: &[Rect]) -> f64 {
 }
 
 /// Whether a text is the name of the board, who made it, or its revision.
-fn is_title(board: &Board, text: &str) -> bool {
+pub(crate) fn is_title(board: &Board, text: &str) -> bool {
+    if ["${TITLE", "${REVISION", "${PROJECTNAME", "${COMPANY", "${ISSUE_DATE"].iter().any(|v| text.contains(v)) {
+        return true;
+    }
     // A revision such as "C" alone is in many texts.
     let has = |value: &str| value.len() >= 4 && text.contains(value);
     let words = |s: &str| -> Vec<String> { s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_uppercase).collect() };
@@ -299,6 +302,9 @@ fn owner(board: &Board, bodies: &[[Rect; 2]], piece: &Piece) -> Option<(NodeId, 
 pub(crate) struct Taken {
     pub things: [Vec<(Rect, f64)>; 2],
     area: Option<PolySet>,
+    /// Vias that print rather keeps off, and what a square millimetre of them costs.
+    vias: [Vec<Rect>; 2],
+    pub on_via: f64,
 }
 
 pub(crate) fn overlap(a: &Rect, b: &Rect) -> f64 {
@@ -342,7 +348,20 @@ impl Taken {
             }
         }
         let closed = board_area(board, MAX_ERROR);
-        Taken { things, area: closed.is_good.then_some(closed.area).filter(|a| !a.is_empty()) }
+        Taken { things, area: closed.is_good.then_some(closed.area).filter(|a| !a.is_empty()), vias: Default::default(), on_via: 0.0 }
+    }
+
+    /// With the vias too, which print breaks up at.
+    pub fn with_vias(mut self, board: &Board) -> Taken {
+        vias(board).for_each(|(side, room)| self.things[side].push((room, ON_PRINT)));
+        self
+    }
+
+    /// The same, but print that has no other place may go over them: a word with a hole in it is better than none.
+    pub fn rather_off_vias(mut self, board: &Board) -> Taken {
+        vias(board).for_each(|(side, room)| self.vias[side].push(room));
+        self.on_via = ON_VIA;
+        self
     }
 
     pub fn cost(&self, room: &Rect, side: usize) -> f64 {
@@ -350,6 +369,7 @@ impl Taken {
         let is_off = self.area.as_ref().is_some_and(|a| corners(room.grown(GAP)).iter().any(|&c| !a.contains(c)));
         let hits = self.things[side].iter().map(|(r, cost)| (overlap(room, r), cost)).filter(|h| h.0 > 0.0);
         hits.map(|(area, cost)| cost * area + if *cost >= ON_PRINT { TOUCH } else { 0.0 }).sum::<f64>()
+            + if self.on_via > 0.0 { self.on_via * self.vias[side].iter().map(|r| overlap(room, r)).sum::<f64>() } else { 0.0 }
             + if is_off { OFF_BOARD } else { 0.0 }
     }
 
@@ -595,11 +615,10 @@ impl Label {
                 all.into_iter().filter(|s| !(s.0 && is_sign)).collect()
             }
         };
-        let near: Vec<(Rect, f64)> = {
-            let reach = Rect::of([wanted]).grown(FAR + half_of(&self.piece.room, false, 1.0).x + half_of(&self.piece.room, false, 1.0).y);
-            taken.things[side].iter().filter(|t| t.0.touches(&reach)).copied().collect()
-        };
-        let here = Taken { things: if side == FRONT { [near, Vec::new()] } else { [Vec::new(), near] }, area: taken.area.clone() };
+        let reach = Rect::of([wanted]).grown(FAR + half_of(&self.piece.room, false, 1.0).x + half_of(&self.piece.room, false, 1.0).y);
+        let mut here = Taken { things: Default::default(), area: taken.area.clone(), vias: Default::default(), on_via: taken.on_via };
+        here.things[side] = taken.things[side].iter().filter(|t| t.0.touches(&reach)).copied().collect();
+        here.vias[side] = taken.vias[side].iter().filter(|r| r.touches(&reach)).copied().collect();
         let mut best = (f64::INFINITY, Place { at: wanted, turn: Angle(0.0), small: None });
         let steps = FAR / STEP;
         for &(is_across, is_small, extra) in &shapes {

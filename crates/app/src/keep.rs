@@ -9,6 +9,7 @@ use crate::line::Line;
 use crate::settings::Setting;
 use crate::theme;
 use crate::ui::Area;
+use ecad_arrange::names;
 use ecad_arrange::plugged::{self, ALONE, Apart};
 use ecad_arrange::wish::{Spot, wish};
 use ecad_arrange::{FIELD, Here, Wish};
@@ -127,6 +128,14 @@ pub(crate) fn words(text: &str, unit: Unit) -> String {
     if all.is_empty() { FREE.to_owned() } else { all.join(", ") }
 }
 
+/// Writes a field of a footprint, or takes it away if there is nothing to say.
+pub(crate) fn put_field(e: &mut ecad_board::Edit, node: NodeId, name: &str, to: &str) -> Result<(), EditError> {
+    match to.is_empty() {
+        true => e.change(node, |doc| remove(doc, node, name)),
+        false => e.set_field(node, name, to),
+    }
+}
+
 /// What a footprint says about its place.
 pub(crate) fn field_of(f: &Footprint) -> &str {
     f.field(FIELD).unwrap_or_default()
@@ -203,7 +212,7 @@ impl Document {
             // Somebody may have said something else meanwhile.
             if c.said.now(design, part) == *from {
                 let own = |f: &&ecad_schematic::Field| {
-                    let mut goes = [FIELD, plugged::FIELD].into_iter();
+                    let mut goes = [FIELD, plugged::FIELD, names::FIELD].into_iter();
                     goes.any(|name| c.said == Said::Field(name) && f.name == name)
                 };
                 let field = design.symbol(part).fields.iter().find(own).map(|f| f.node);
@@ -461,12 +470,7 @@ impl App {
             return;
         }
         let put = |e: &mut ecad_board::Edit| -> Result<Option<Vec<NodeId>>, EditError> {
-            for (node, to) in &all {
-                match to.is_empty() {
-                    true => e.change(*node, |doc| remove(doc, *node, name))?,
-                    false => e.set_field(*node, name, to)?,
-                }
-            }
+            all.iter().try_for_each(|(node, to)| put_field(e, *node, name, to))?;
             Ok(None)
         };
         let done = if along { doc.change_along(label, put) } else { doc.change(label, put) };

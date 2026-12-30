@@ -57,6 +57,7 @@ mod product;
 mod power;
 mod prefs;
 mod print;
+mod printed;
 mod project;
 mod quick;
 mod repair;

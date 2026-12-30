@@ -237,6 +237,7 @@ commands! {
     Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
+    Names "Names printed on the board" "",
     ForCase "Save as a STEP file for the case" "",
     MakePart "Make a part from its datasheet…" "",
     Power "Place a power symbol" "P",
@@ -623,6 +624,7 @@ pub struct App {
     pub(crate) jobs: Jobs,
     pub live: Live,
     pub(crate) numbering: Option<Numbering>,
+    pub(crate) printed: Option<crate::printed::Printing>,
     pub(crate) naming: Option<crate::naming::Naming>,
     pub(crate) replace: Option<crate::replace::Replace>,
     pub(crate) table: Option<crate::table::Parts>,
@@ -800,6 +802,7 @@ impl App {
             jobs: Jobs::default(),
             live: Live::default(),
             numbering: None,
+            printed: None,
             naming: None,
             replace: None,
             table: None,
@@ -1384,6 +1387,7 @@ impl App {
             Command::Print => self.print(),
             Command::ForCase => self.save_for_case(),
             Command::Number => self.number_parts(),
+            Command::Names => self.choose_names(),
             Command::Tidy => self.tidy_page(),
             Command::Around => self.draw_around(),
             Command::Feed => self.draw_feed(),
@@ -1832,6 +1836,7 @@ impl App {
             || self.adding.is_open()
             || self.new_part.open
             || self.numbering.is_some()
+            || self.printed.is_some()
             || self.naming.is_some()
             || self.replace.is_some()
             || self.table.is_some()
@@ -1933,6 +1938,7 @@ impl App {
         let is_window = self.prefs_open
             || self.about_open
             || self.numbering.is_some()
+            || self.printed.is_some()
             || self.arrival.is_some()
             || self.followed.is_some()
             || self.newer.is_some()
@@ -1987,6 +1993,7 @@ impl App {
             || self.arrival.is_some()
             || self.followed.is_some()
             || self.numbering.is_some()
+            || self.printed.is_some()
             || self.prefs_open
             || self.about_open
             || self.newer.is_some()

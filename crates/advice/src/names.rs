@@ -7,6 +7,7 @@
 
 use crate::text::list;
 use ecad_arrange::labels::{self, body, gap, letters, seems_of};
+use ecad_arrange::names::{Need, Which, print_names};
 use ecad_board::{Board, Footprint, Layer, Text};
 use ecad_geom::{MM, Nm, Pt, Rect, pt};
 use ecad_guide::{Basis, Fix, Level, Mark, Tip};
@@ -116,7 +117,7 @@ pub fn names(board: &Board, roles: &Roles) -> Vec<Tip> {
     tips.extend(twice(&picture));
     tips.extend(strayed(board, &picture));
     tips.extend(unseen(board, &picture));
-    tips.extend(missing(&picture));
+    tips.extend(missing(board, &picture));
     tips.extend(marks(board, roles, &picture));
     tips.extend(crate::words::words(board, roles));
     tips
@@ -282,9 +283,16 @@ fn unseen(board: &Board, p: &Picture) -> Option<Tip> {
     }
 }
 
-/// Parts without a name, on boards where most have one.
-fn missing(p: &Picture) -> Option<Tip> {
-    let should = |i: &usize| !is_silent(p.parts[*i].kind) && p.parts[*i].kind != Kind::Jumper;
+/// Parts without a name, on boards where most have one. Those of small parts are left out together on purpose, and
+/// others because somebody said so.
+fn missing(board: &Board, p: &Picture) -> Option<Tip> {
+    let small = |i: usize| Need::of(p.parts[i].f) == Need::Small;
+    let is_bare = [Layer::F_CU, Layer::B_CU].map(|side| {
+        let own: Vec<usize> = (0..p.parts.len()).filter(|&i| small(i) && p.parts[i].f.side == side).collect();
+        2 * own.iter().filter(|&&i| p.is_named(i)).count() <= own.len()
+    });
+    let is_left_out = |i: usize| ecad_arrange::names::said(p.parts[i].f) == Some(false) || small(i) && is_bare[usize::from(p.parts[i].f.side == Layer::B_CU)];
+    let should = |i: &usize| !is_silent(p.parts[*i].kind) && p.parts[*i].kind != Kind::Jumper && !is_left_out(*i);
     let all: Vec<usize> = p.by_name.values().flatten().copied().filter(should).collect();
     let mut without: Vec<usize> = all.iter().copied().filter(|&i| !p.is_named(i)).collect();
     if without.is_empty() || (all.len() - without.len()) as f64 <= MOST * all.len() as f64 {
@@ -297,7 +305,14 @@ fn missing(p: &Picture) -> Option<Tip> {
         all => format!("{} parts have no printed name", all.len()),
     };
     let says = format!("The others have one, so these are hard to find: {}.", list(&names));
-    Some(Tip::new("no-name", Level::Advice, title).says(says).about(without.iter().map(|&i| p.parts[i].f.node)))
+    let of: HashSet<NodeId> = without.iter().map(|&i| p.parts[i].f.node).collect();
+    let tip = Tip::new("no-name", Level::Advice, title).says(says).about(without.iter().map(|&i| p.parts[i].f.node));
+    let mut after = board.clone();
+    let told = after.edit("Print names", |e| print_names(e, &of, Which::All, None));
+    match told.is_ok_and(|t| t.printed > 0) {
+        false => Some(tip),
+        true => Some(tip.fix(Fix::board("Print them where there is room", move |e| print_names(e, &of, Which::All, None).map(|_| ())))),
+    }
 }
 
 /// Marks of a footprint that point to another pin than they should.

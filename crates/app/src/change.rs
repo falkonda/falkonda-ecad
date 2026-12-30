@@ -242,6 +242,8 @@ impl Document {
         if left.is_empty() {
             left.extend(fresh.iter().flat_map(|f| f.parts.iter().chain(&f.others)));
         }
+        // Names that somebody asked for in the schematic. Without them the update is as good.
+        let _ = board.edit_along("Update", ecad_arrange::names::obey);
         take_along(&sizes, board, "Update");
         self.versions.went_on();
         self.redraw();

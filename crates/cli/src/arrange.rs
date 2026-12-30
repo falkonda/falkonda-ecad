@@ -189,7 +189,7 @@ fn routed(board: &Board, all: &[Trial], is_stopped: bool, out: &str, tells: bool
     }
     tell_locked(board, &old_tracks(board, &best.proposal));
     let moved: HashSet<_> = best.proposal.moves.iter().map(|m| m.node).collect();
-    let (mut finished, homeless) = ecad_finish::complete(best.finished()?, &moved, gets_ground, compute, &Watch::default())?;
+    let (mut finished, homeless) = ecad_finish::complete(best.finished()?, board, &moved, gets_ground, compute, &Watch::default())?;
     let mut doubts: Vec<_> = homeless.into_iter().collect();
     doubts.extend(ecad_finish::left_out(board, &finished));
     doubts.extend(ecad_finish::doubts(&finished, false));
