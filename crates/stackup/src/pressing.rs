@@ -252,7 +252,8 @@ const RING: Nm = 150_000;
 const DRILL: Nm = 200_000;
 
 /// The short vias that a router may use on this board, which all go together: laser holes from both outsides
-/// to the next layer, and drilled holes through all layers between. Empty if the board has only two layers
+/// to the next layer, drilled holes through all layers between, and laser holes one layer further in, which are made
+/// when those between are pressed together and drilled anyway. Empty if the board has only two layers
 /// or no laser gets through its outer sheets; [`for_lasers`](crate::for_lasers) then has another stack.
 pub fn short_vias(board: &Board) -> Vec<ShortVia> {
     let stack = Stack::new(board);
@@ -266,7 +267,11 @@ pub fn short_vias(board: &Board) -> Vec<ShortVia> {
     };
     let (Some(first), Some(last)) = (laser(front, below), laser(above, back)) else { return Vec::new() };
     let inside = ShortVia { kind: ViaKind::Buried, top: below, bottom: above, drill: DRILL, diameter: DRILL + RING };
-    vec![first, inside, last]
+    let mut all = vec![first, inside, last];
+    if let [_, a, b, .., c, d, _] = layers[..] {
+        all.extend([laser(a, b), laser(c, d)].into_iter().flatten());
+    }
+    all
 }
 
 fn rounded(length: Nm) -> String {
@@ -300,6 +305,13 @@ mod tests {
             assert_eq!(vias[1].kind, ViaKind::Buried);
             assert!(vias[0].drill <= 125_000 && vias[0].diameter == vias[0].drill + RING);
         }
+        // A soft sheet below the first one takes a laser, too, before the outer layers come on.
+        let usual = crate::with_layers(&board, &crate::for_lasers(&crate::with_layers(&board, &choice(6))).unwrap());
+        let text = usual.doc.write(Default::default()).replace("(type \"core\")", "(type \"prepreg\")").replace("(thickness 0.55)", "(thickness 0.1)");
+        let vias = short_vias(&Board::parse(text).unwrap());
+        assert_eq!(vias.len(), 5);
+        assert!(vias[3..].iter().all(|v| v.kind == ViaKind::Micro));
+        assert_eq!((vias[3].top, vias[4].bottom), (vias[1].top, vias[1].bottom));
         // What is usual for four layers is too thick outside.
         assert_eq!(short_vias(&crate::with_layers(&board, &choice(4))), []);
     }

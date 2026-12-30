@@ -9,7 +9,7 @@ use crate::own::Own;
 use crate::leads::{self, Both, Lead, Leads};
 use crate::pairs::{Gate, GateId};
 use crate::price::Prices;
-use crate::search::{Costs, Planes, Port, Query, Scratch, Way, Window};
+use crate::search::{Costs, Planes, Port, Query, SHORT_VIA, SHORT_VIA_IF_FULL, Scratch, Way, Window};
 use crate::task::{NOT_NICE, Task};
 use crate::tidy::{PlacedVia, Strand};
 use crate::world::{Piece, World};
@@ -229,6 +229,7 @@ impl<'a> Router<'a> {
         let mut new = Router::with_maps(task, Maps::new(task, old.maps.grid.step, Some(&old.maps)), watch);
         new.log = old.log;
         new.effort = old.effort.clone();
+        new.costs.short = old.costs.short;
         let count = new.maps.narrow.len().min(old.maps.narrow.len());
         (0..count).filter(|&n| old.maps.narrow[n] == THIN).for_each(|n| new.maps.narrow[n] = THIN);
         new
@@ -244,7 +245,7 @@ impl<'a> Router<'a> {
             const OTHER_WAY: f32 = 1.2;
             wished_way(task, l).unwrap_or_else(|| by_way(task.prices[l], OTHER_WAY, l % 2 == 0))
         });
-        let costs = Costs { via: (task.via_price * MM / step) as f32, layers: layers.collect(), conflict: 0.5, short: false };
+        let costs = Costs { via: (task.via_price * MM / step) as f32, layers: layers.collect(), conflict: 0.5, short: f32::INFINITY };
         let threads = rayon::current_num_threads() + 1;
         let mut maps = maps;
         let mut sheets = sheets(task, &maps);
@@ -694,7 +695,7 @@ impl<'a> Router<'a> {
                     let ((ax, ay), (bx, by)) = (self.place(s[0]), self.place(s[1]));
                     if layer != l {
                         let in_pad = if thin < 2 && self.maps.is_in_pad(s[0] as usize % self.maps.grid.sheet) { crate::search::VIA_IN_PAD } else { 1.0 };
-                        return in_pad * costs.via * crate::search::of_kind(thin as usize) * (1.0 + self.maps.history[self.maps.history_at(self.maps.grid.layers, ax, ay)]);
+                        return in_pad * costs.via * costs.of_kind(thin as usize) * (1.0 + self.maps.history[self.maps.history_at(self.maps.grid.layers, ax, ay)]);
                     }
                     let long = (ax as f32 - bx as f32).hypot(ay as f32 - by as f32);
                     long * costs.layers[layer][0] * if thin > 0 { self.maps.narrow[net as usize] } else { 1.0 } * (1.0 + self.maps.history[self.maps.history_at(layer, bx, by)])
@@ -916,7 +917,7 @@ impl<'a> Router<'a> {
     pub fn go_less_deep(&mut self) {
         let all = |r: &Self| r.missing() + r.hopeless();
         let before = all(self);
-        if self.task.shorts.is_empty() || !self.goes_less_deep || self.effort.is_short || before == 0 || self.is_stopped() {
+        if self.task.shorts.is_empty() || !self.goes_less_deep || self.is_full() || self.effort.is_short || before == 0 || self.is_stopped() {
             return;
         }
         let nets = self.nets();
@@ -926,7 +927,7 @@ impl<'a> Router<'a> {
         if shut_in.as_ref().is_some_and(|s| self.no_help.contains(s)) {
             return;
         }
-        self.costs.short = true;
+        self.costs.short = SHORT_VIA;
         self.costs.conflict = f32::INFINITY;
         // What nothing could join before may be joined now.
         for &n in &open {
@@ -937,7 +938,8 @@ impl<'a> Router<'a> {
                 self.mend(&open);
                 self.say(|| format!("with vias that go less deep: {before} missing to {}", all(self)));
                 self.in_vain = 0;
-                self.make_room(&nets, &self.to_pairs(), 0, false);
+                // Searches are slow with them, and what a first try does not find the others hardly do.
+                self.make_room(&nets, &self.to_pairs(), 0, true);
             }
             Some(most) => {
                 for &n in &open {
@@ -949,13 +951,39 @@ impl<'a> Router<'a> {
                 }
             }
         }
-        self.costs.short = false;
+        self.costs.short = f32::INFINITY;
         let left = all(self);
         self.say(|| format!("{left} are missing with {} vias that go less deep", self.short_vias()));
         if left >= before {
             self.restore(old);
             self.no_help.extend(shut_in);
         }
+    }
+
+    /// Whether the board has too little room for vias that all go through it, so that any net may take others.
+    pub fn is_full(&self) -> bool {
+        self.costs.short < f32::INFINITY
+    }
+
+    /// Lets all nets take vias that do not go through the board if so many wires have no room that a few of them would
+    /// not help. Says whether it did.
+    fn fills_up(&mut self, bad: usize) -> bool {
+        /// So many of all wires. Boards that came to an end without such vias had at most 15 percent after 8 rounds, and
+        /// one that did not had 30.
+        const MANY: f64 = 0.25;
+        /// The board gets dearer, so a few wires on a small one are left for [`Router::go_less_deep`].
+        const LEAST: usize = 50;
+        let bad = bad + self.hopeless() as usize;
+        let may = !self.task.shorts.is_empty() && self.task.plan.shorts.most.is_none() && !self.is_full();
+        if !may || bad < LEAST || (bad as f64) < MANY * f64::from(self.wanted) {
+            return false;
+        }
+        self.say(|| format!("{bad} wires have no room, so vias need not go through the whole board any more"));
+        self.costs.short = SHORT_VIA_IF_FULL;
+        self.price_again();
+        // What nothing could join before may be joined now.
+        self.routes.iter_mut().filter(|r| r.missing > 0).for_each(|r| r.regions.clear());
+        true
     }
 
     /// How many vias of a wire do not go through the whole board.
@@ -1104,6 +1132,13 @@ impl<'a> Router<'a> {
                 break;
             }
             self.is_stuck = round > best.1 + 2;
+            if (round == WAITS || fights == 0) && self.fills_up(bad) {
+                again.extend(nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())));
+                again.sort_by_key(|a| a.0);
+                again.dedup_by_key(|a| a.0);
+                self.route_all(&again, true);
+                continue;
+            }
             if fights == 0 {
                 // What the planes need may have changed since they were connected.
                 let before = (self.wire_count(), self.missing());

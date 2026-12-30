@@ -22,6 +22,8 @@ room on the other layers and make a board dearer.
 - `presses`: how often one after another. A pack of two layers around a core costs none, as that sheet is bought like this.
 - `faults()` are doubts before the files are made (`About::Holes`), `says()` is one line for people.
 - `short_vias(&board)`: the kinds that a router may use, which all go together. Empty if no laser gets through the outer sheets.
+  Laser holes from the second to the third layer (and at the back) come along if that sheet is thin and soft: the layers between are pressed
+  before the outer ones for the buried holes anyway, so they cost no more presses.
   `for_lasers(&board)` then has a build with thin ones. What JLCPCB builds of four layers when nobody asks has 0.21 mm there, too much.
 - Limits of holes are those of JLCPCB's help page on HDI boards, December 2026: insulation up to 0.127 mm, no hole deeper than wide,
   0.15 mm more copper than hole.
@@ -35,13 +37,18 @@ room on the other layers and make a board dearer.
 ## In the autorouter (`crates/autoroute/src/short.rs`)
 - `Allowed::of` takes the kinds from `short_vias(&board)`, the sizes from there or the rules, whichever is larger, and the person's wish. It is
   part of the `Plan`, as tasks are made anew from it.
-- All is routed without them first. Only what stays open is tried again with them (`Router::go_less_deep`), also what has no way at all with
+- All is routed without them first. Unless the board is full (below), only what stays open is tried again with them (`Router::go_less_deep`), also what has no way at all with
   plain vias. If that connects nothing more, all goes back. So a board that has room never gets one, and each one that is there has a reason.
 - When: at the end of a try, before the tracks are drawn; with fast pairs, as soon as moving them left no fewer connections open six times
   (`IN_VAIN` in `with_pairs`), or once above 1,000 connections. There one such move takes minutes, so to wait longer means that the time is over first. A later try that
   connects all without them wins.
 - In the search they are kinds 2 and up beside the usual and the small via (`Task::shorts`), three times as dear, each with a map of its own that only
   has walls on the layers it joins. Pairs don't use them. They may be in pads, as the factory fills them anyway.
+- **Full boards** (`fills_up` in `route`): if a quarter of all wires, but at least 50, have no room after 8 rounds or no way at all, vias through the
+  board are too large for it, and all nets may take short ones from then on. They cost 0.6 of a usual via then: the factory's extra steps are paid
+  once, however many there are, and two short ones block less than one through all layers. No connection is to blame alone, so `Gain::connections` is 0
+  and `told` says that the board is too full. Not with `most`. On the Rex 489 of 1,641 wires fought after 8 rounds. With this 31 did after 20, without
+  it 355, and the plan took 5 minutes instead of 17.
 - `most` goes net by net and takes a way back that needs too many.
 - `Outcome::short_vias` has the vias and won connections of each net, `short::told` makes a line of it, for the command and the window. A finished
   board only has `told_of`.
@@ -51,10 +58,8 @@ room on the other layers and make a board dearer.
 The drill files of a board with a via from layer 1 to 2 are the same as those of KiCad 11.0.0-rc1, line by line (2026-12-28).
 
 ## Next
-- **They come too late on dense boards.** On the Rex with the sizes of its engineers (`autorouter-tests.md`) the time is over before their turn comes, and
-  45 of 1,641 stay open. 498 wires still fight after 8 rounds of the plan and 329 after 26: that says early enough that vias through the board have no
-  room, so the plan itself should get short ones then.
+- Fewer of them on full boards: 2,103 vias on the Rex, people have 1,886. Buried ones are as wide there as the rules ask of vias through the board.
 - `LAYS_SHORT_VIAS` in `wishes.rs` is on. The questions of the window belong into the guide.
 - The result beside the same board with normal vias, one click apart.
-- Laser vias on top of each other or on buried ones, through more than one sheet; choosing the kind of a via that is there.
+- Laser vias on top of each other or on buried ones, or through two sheets at once; choosing the kind of a via that is there.
 - Boards made from a schematic: a build with thin sheets where that saves layers.

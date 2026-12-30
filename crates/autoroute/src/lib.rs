@@ -471,7 +471,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         if laid::elsewhere(&mut router, &mut made, &stuck) {
             continue;
         }
-        if !router.goes_less_deep && !task.shorts.is_empty() && !watch.is_stopped() {
+        if !router.goes_less_deep && !task.shorts.is_empty() && !router.is_full() && !watch.is_stopped() {
             router.goes_less_deep = true;
             continue;
         }
@@ -522,7 +522,7 @@ fn outcome(router: &mut Router<'_>, board: &Board, rules: &Rules) -> Outcome {
     let copper = copper(&tidy, router.task);
     let mut short_vias: BTreeMap<NetId, usize> = BTreeMap::new();
     copper.vias.iter().filter(|v| v.short.is_some()).for_each(|v| *short_vias.entry(v.net).or_default() += 1);
-    let by_short = router.by_short_vias();
+    let by_short = if router.is_full() { BTreeMap::new() } else { router.by_short_vias() };
     let gain = |(net, vias): (NetId, usize)| short::Gain { net, vias, connections: by_short.get(&net.0).copied().unwrap_or(0) };
     let short_vias = short_vias.into_iter().map(gain).collect();
     Outcome { copper, open, wanted: router.wanted, short_vias, ..Outcome::default() }
