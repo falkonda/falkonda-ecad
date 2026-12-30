@@ -938,7 +938,8 @@ impl<'a> Router<'a> {
                 self.mend(&open);
                 self.say(|| format!("with vias that go less deep: {before} missing to {}", all(self)));
                 self.in_vain = 0;
-                self.make_room(&nets, &self.to_pairs(), 0, false);
+                // Searches are slow with them, and what a first try does not find the others hardly do.
+                self.make_room(&nets, &self.to_pairs(), 0, true);
             }
             Some(most) => {
                 for &n in &open {
