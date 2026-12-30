@@ -324,7 +324,7 @@ impl Maps {
         };
         let via_of = task.classes.iter().enumerate().map(|(i, c)| {
             let through = [c.via, c.small_via.unwrap_or(c.via)].map(|size| via_map_of(i, size, every));
-            through.into_iter().chain(task.shorts.iter().map(|s| via_map_of(i, s.size, s.layers))).collect()
+            through.into_iter().chain(task.shorts.iter().zip(&c.shorts).map(|(s, &size)| via_map_of(i, size, s.layers))).collect()
         });
         let via_of = via_of.collect();
         let most = (0..tracks.len()).max_by_key(|&i| uses[i]).map(|i| (tracks[i].class, tracks[i].half.clone()));

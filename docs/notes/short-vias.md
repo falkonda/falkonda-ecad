@@ -42,6 +42,8 @@ room on the other layers and make a board dearer.
 - When: at the end of a try, before the tracks are drawn; with fast pairs, as soon as moving them left no fewer connections open six times
   (`IN_VAIN` in `with_pairs`), or once above 1,000 connections. There one such move takes minutes, so to wait longer means that the time is over first. A later try that
   connects all without them wins.
+  Also above 1,000 connections, if the plan already had no way for all, what fights at the end takes them right away (`settle_less_deep`), without the other
+  tries before it. On vme-wren those tries took so long that the time was over before the first short via.
 - In the search they are kinds 2 and up beside the usual and the small via (`Task::shorts`), three times as dear, each with a map of its own that only
   has walls on the layers it joins. Pairs don't use them. They may be in pads, as the factory fills them anyway.
 - **Full boards** (`fills_up` in `route`): if a quarter of all wires, but at least 50, have no room after 8 rounds or no way at all, vias through the
@@ -49,6 +51,11 @@ room on the other layers and make a board dearer.
   once, however many there are, and two short ones block less than one through all layers. No connection is to blame alone, so `Gain::connections` is 0
   and `told` says that the board is too full. Not with `most`. On the Rex 489 of 1,641 wires fought after 8 rounds. With this 31 did after 20, without
   it 355, and the plan took 5 minutes instead of 17.
+  The same above 1,000 connections if after 12 rounds more than 70 % of what fought after 8 still does. On vme-wren 410 wires did (463 after 8). After 22 rounds
+  it were 31 with short vias and 215 without, and 4 connections stayed open in the end instead of 13.
+- **Sizes**: rules of a project for vias mostly mean those through the board, but KiCad holds them against all. So `Class::shorts` has a size for each class that
+  fits everywhere, in all areas with a name, too. vme-wren asks for 0.4 mm with a hole of 0.2 under its large chips; before, 108 laser vias were smaller. A smaller one
+  outside of such an area is not tried yet.
 - `most` goes net by net and takes a way back that needs too many.
 - `Outcome::short_vias` has the vias and won connections of each net, `short::told` makes a line of it, for the command and the window. A finished
   board only has `told_of`.

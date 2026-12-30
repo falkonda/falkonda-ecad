@@ -55,6 +55,8 @@ struct Base {
 const TRIES: usize = 2;
 /// If a place to start is bad, others so close to it are too, in nanometres.
 const ALIKE: f64 = 1_000_000.0;
+/// Boards with more connections are large.
+pub const LARGE: u32 = 1_000;
 /// Pairs further away from an open connection are not to blame, in nanometres.
 pub const NEAR: f64 = 3_000_000.0;
 
@@ -304,16 +306,22 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
     if !shut_in.is_empty() {
         return Some(Err(shut_in));
     }
-    // Moving a pair is faster than all tries to get past it.
-    let next = own.settle();
-    let left = stuck(&mut own, true);
-    if !left.is_empty() && (!own.goes_less_deep || task.shorts.is_empty() || own.is_full()) {
-        keep(&own);
-        *last = Some(own.ways());
-        return Some(Err(left));
+    let may_go_less_deep = own.goes_less_deep && !task.shorts.is_empty() && !own.is_full();
+    // On a large board each try takes minutes. Where the plan found no way for all, others would not either.
+    if may_go_less_deep && own.wanted > LARGE && router.missing() > 0 {
+        own.settle_less_deep();
+    } else {
+        // Moving a pair is faster than all tries to get past it.
+        let next = own.settle();
+        let left = stuck(&mut own, true);
+        if !left.is_empty() && !may_go_less_deep {
+            keep(&own);
+            *last = Some(own.ways());
+            return Some(Err(left));
+        }
+        own.settle_rest(next);
+        own.go_less_deep();
     }
-    own.settle_rest(next);
-    own.go_less_deep();
     let left = stuck(&mut own, true);
     if !left.is_empty() {
         keep(&own);

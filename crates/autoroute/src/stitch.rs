@@ -3,7 +3,7 @@
 
 use crate::real::filled;
 use crate::solid::{Outline, Solid, point_to_side};
-use crate::task::{Task, ViaSize};
+use crate::task::{Pin, Task, ViaSize};
 use crate::tidy::elbows;
 use crate::wishes::Plan;
 use crate::world::{Piece, World};
@@ -240,6 +240,44 @@ impl Search<'_> {
         }
     }
 
+    /// Gives a pad between two pairs a via straight in front of it or behind it, so close that both still can leave.
+    fn lead_out(&mut self, areas: &Areas, pad: &Between) {
+        const FAR: f64 = 1_000_000.0;
+        const STEP: f64 = 50_000.0;
+        let (net, pin) = (areas.net, &self.task.pins[pad.pin as usize]);
+        let own = &self.task.nets[net as usize];
+        let (layers, solid) = &pin.copper[0];
+        let layer = layers.trailing_zeros() as usize;
+        if own.barred & layers != 0 {
+            return;
+        }
+        let half = own.width[layer].min(pin.width).max(own.neck[layer]) / 2.0;
+        let track = |to: Vec2| Piece { net, layers: *layers, a: pin.center, b: to, half, drill: 0.0 };
+        let class = self.task.class(net as usize);
+        let bounds = solid.bounds.size();
+        let steps = ((bounds.0.max(bounds.1) as f64 + FAR) / STEP) as usize;
+        let places = (0..=steps).flat_map(|k| [1.0, -1.0].map(|s| (pin.center + pad.way.scaled(s * k as f64 * STEP)).round().vec()));
+        // A plug at the edge of a board has pads on both sides, and those behind it need the same way out.
+        let of_class = |p: &Pin| &self.task.classes[self.task.nets[p.net as usize].class];
+        let is_behind = |p: &&Pin| p.is_pad && p.net != net && p.layers().count_ones() == 1 && p.layers() != *layers && (p.center - pin.center).length() < 3.0 * FAR;
+        let behind: Vec<(Vec2, f64)> = self.task.pins.iter().filter(is_behind).map(|p| (p.center, of_class(p).thinnest[p.layers().trailing_zeros() as usize] / 2.0 + self.task.between[own.class][self.task.nets[p.net as usize].class].via)).collect();
+        let is_good = |at: Vec2, size: ViaSize| {
+            let away = solid.distance(at, 2.0 * FAR);
+            let leaves_room = pad.beside.iter().chain(&behind).all(|&(p, room)| (at - p).cross(pad.way).abs() >= size.width / 2.0 + room);
+            away >= size.width / 2.0 && away < FAR && leaves_room && areas.layers(at, size.width / 2.0) & !layers != 0 && self.has_room(net, at, size) && self.world.fits(&track(at))
+        };
+        let sizes = [Some(class.via), class.small_via.filter(|_| class.small_in.is_empty())];
+        let found = sizes.into_iter().flatten().find_map(|size| places.clone().find(|&at| is_good(at, size)).map(|at| (at, size)));
+        if let Some((at, size)) = found
+            && !self.through.near(net, pin.center, bounds.0.max(bounds.1) as f64 / 2.0 + FAR).any(|t| self.world.fits(&track(t)))
+            && self.take(net, at, size)
+            && !areas.reach(layer, solid, at)
+        {
+            self.world.add(track(at));
+            self.found.last_mut().unwrap().track = vec![track(at)];
+        }
+    }
+
     /// Puts some into the large pads of chips, if an area on another layer can take their heat.
     fn cool(&mut self, areas: &Areas) {
         /// More solder than this would run into larger holes.
@@ -295,6 +333,50 @@ impl Search<'_> {
     }
 }
 
+/// A narrow pad with a pad of a fast pair on both sides, as plugs for fast signals have them.
+struct Between {
+    pin: u32,
+    /// Along it.
+    way: Vec2,
+    /// The middles of those pads, and how far something else has to stay away from there for a line.
+    beside: [(Vec2, f64); 2],
+}
+
+fn between_pairs(task: &Task) -> Vec<Between> {
+    /// From the middle of a pad to that of the next.
+    const PITCH: f64 = 1_000_000.0;
+    /// As much longer than wide they are at least. Those of chips with many balls are not.
+    const LONG: f64 = 1.3;
+    let is_small = |p: &&Pin| p.is_pad && p.layers().count_ones() == 1;
+    let of_net = |n: u32| task.nets[n as usize].pins.iter().map(|&p| &task.pins[p as usize]).filter(is_small);
+    let mut lines: Vec<(u32, Vec2, f64)> = Vec::new();
+    for pair in task.pairs.iter().filter(|p| p.is_fast) {
+        let far = |p: &Pin| pair.width[p.layers().trailing_zeros() as usize].min(p.width) / 2.0 + pair.clearance;
+        lines.extend(pair.nets.iter().flat_map(|&n| of_net(n)).map(|p| (p.layers(), p.center, far(p))));
+    }
+    lines.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+    let mut nets: Vec<u32> = task.planes.iter().map(|p| p.net).collect();
+    nets.sort_unstable();
+    nets.dedup();
+    let mut out = Vec::new();
+    for i in nets.into_iter().flat_map(|n| &task.nets[n as usize].pins).copied() {
+        let pin = &task.pins[i as usize];
+        let Some(middle) = pin.middle.filter(|m| is_small(&pin) && m.half.x.max(m.half.y) >= (LONG - 1.0) * pin.width / 2.0 && m.half.x.min(m.half.y) < 1.0) else { continue };
+        let along = if middle.half.x > middle.half.y { Vec2::new(1.0, 0.0) } else { Vec2::new(0.0, 1.0) };
+        let way = along.rotated(middle.turn);
+        let first = lines.partition_point(|l| l.1.x < pin.center.x - PITCH);
+        let near = lines[first..].iter().take_while(|l| l.1.x <= pin.center.x + PITCH).filter(|l| l.0 == pin.layers());
+        // In the same row, on either side.
+        let near = near.filter(|l| (l.1 - pin.center).length() <= PITCH && (l.1 - pin.center).dot(way).abs() < pin.width / 2.0);
+        let (left, right): (Vec<_>, Vec<_>) = near.map(|l| (l.1, l.2)).partition(|l| (l.0 - pin.center).cross(way) > 0.0);
+        let closest = |of: Vec<(Vec2, f64)>| of.into_iter().min_by(|a, b| (a.0 - pin.center).length().total_cmp(&(b.0 - pin.center).length()));
+        if let (Some(a), Some(b)) = (closest(left), closest(right)) {
+            out.push(Between { pin: i, way, beside: [a, b] });
+        }
+    }
+    out
+}
+
 fn copper_of(found: &[Found], task: &Task) -> Copper {
     let mut copper = Copper::default();
     for f in found {
@@ -306,14 +388,22 @@ fn copper_of(found: &[Found], task: &Task) -> Copper {
 
 /// The first via of each pad that needs several, as close as it goes, before tracks take its place: grounds of
 /// switching regulators, of their capacitors and of surge protectors.
+///
+/// Also of pads between fast pairs, next to which nothing may have room any more once these have their lines.
 pub fn first_ways_down(board: &Board, task: &Task, rules: &Rules) -> Copper {
-    if task.plan.no_ground_vias || task.plan.is_for_parts() || !task.pins.iter().any(|p| p.ways_down > 1) || task.planes.is_empty() {
+    let is_wanted = !task.plan.no_ground_vias && !task.plan.is_for_parts() && !task.planes.is_empty();
+    let shut_in = if is_wanted { between_pairs(task) } else { Vec::new() };
+    if !is_wanted || shut_in.is_empty() && !task.pins.iter().any(|p| p.ways_down > 1) {
         return Copper::default();
     }
     let mut through = Through::default();
     board.vias.iter().for_each(|v| through.add(v.net.0, v.position.vec()));
     let mut search = Search { task, world: World::new(task), through, found: Vec::new() };
-    areas(&filled(board, rules).0, task).iter().for_each(|a| search.serve(a, true));
+    let areas = areas(&filled(board, rules).0, task);
+    areas.iter().for_each(|a| search.serve(a, true));
+    for a in &areas {
+        shut_in.iter().filter(|b| task.pins[b.pin as usize].net == a.net).for_each(|b| search.lead_out(a, b));
+    }
     copper_of(&search.found, task)
 }
 

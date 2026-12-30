@@ -28,7 +28,7 @@ fn check(board: &Path, before: &HashSet<String>, is_known: bool) -> Option<BTree
             if v["severity"] == "error" || list == "unconnected_items" {
                 let kind = v["type"].as_str()?;
                 *found.entry(kind.to_owned()).or_default() += 1;
-                let is_track = |i: &serde_json::Value| i["description"].as_str().is_some_and(|d| d.starts_with("Track") || d.contains("Via "));
+                let is_track = |i: &serde_json::Value| i["description"].as_str().is_some_and(|d| d.starts_with("Track") || d.contains("Via ") || d.contains(" via "));
                 let of_tracks = |i: &serde_json::Value| is_track(i) && i["uuid"].as_str().is_none_or(|u| !before.contains(u));
                 if OURS.contains(&kind) && v["items"].as_array()?.iter().any(of_tracks) {
                     *found.entry(WRONG.to_owned()).or_default() += 1;
@@ -52,7 +52,7 @@ const WRONG: &str = "with tracks or vias";
 /// What a router can be blamed for, if a track or via is in it.
 const OURS: &[&str] = &[
     "clearance", "creepage", "tracks_crossing", "shorting_items", "hole_clearance", "copper_edge_clearance", "track_width",
-    "via_diameter", "annular_width", "drill_out_of_range", "hole_to_hole", "items_not_allowed", "zones_intersect", "holes_co_located",
+    "via_diameter", "annular_width", "drill_out_of_range", "microvia_drill_out_of_range", "hole_to_hole", "items_not_allowed", "zones_intersect", "holes_co_located",
 ];
 
 fn main() {

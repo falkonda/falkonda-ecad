@@ -292,6 +292,28 @@ fn first_ways_down_come_before_the_tracks() {
     assert_eq!(found.iter().filter(|v| v.at == first.vias[0].at).count(), 1);
 }
 
+/// In a plug, the ground between two fast pairs gets its way down before they take all the room beside it.
+#[test]
+fn ground_between_fast_pairs_has_a_way_down_first() {
+    let plug = |name: &str, x: f64, turn: f64| {
+        let nets = ["GND", "PCIE_RX0_P", "PCIE_RX0_N", "GND", "PCIE_RX1_P", "PCIE_RX1_N", "GND"];
+        let pad = |(i, net): (usize, &&str)| format!(r#"(pad "{i}" smd rect (at 0 {} {turn}) (size 0.9 0.35) (layers "F.Cu") (net "{net}") (uuid "{name}{i}"))"#, 0.8 * i as f64);
+        let pads: String = nets.iter().enumerate().map(pad).collect();
+        format!(r#"(footprint "Plug" (layer "F.Cu") (uuid "{name}") (at {x} 13 {turn}) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS")) {pads})"#)
+    };
+    let b = board(r#""F.Cu" "B.Cu""#, &(plug("J1", 8.0, 0.0) + &plug("J2", 32.0, 0.0)));
+    let places = Places::new(&b);
+    let rules = Rules::load(&b, &places);
+    let (_, _, first) = with_first_ways(&b, &Task::new(&b, &rules, &places), &rules).unwrap();
+    assert_eq!(first.vias.len(), 2, "{:?}", first.vias);
+    for (f, v) in b.footprints.iter().zip(&first.vias) {
+        let pad = f.pads[3].position;
+        assert!((v.at.y - pad.y).abs() < 1_000 && v.at.distance(pad) < 1_500_000.0, "{:?} for {pad:?}", v.at);
+    }
+    // The pairs still have room on both sides.
+    routed(&b, &Wishes::default());
+}
+
 /// Copper spreads the heat by itself, so more holes than these carry no more of it.
 #[test]
 fn very_large_pads_have_few_holes() {
