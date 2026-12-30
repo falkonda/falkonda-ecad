@@ -8,7 +8,8 @@ use crate::facts::Unit;
 use crate::input::Key;
 use crate::shapes::Shaping;
 use crate::ui::Area;
-use ecad_board::{Board, EditError, Layer, NetId, Shape, Zone};
+use ecad_board::{Board, EditError, Layer, NetId, Shape, Units, Zone};
+use ecad_draft::{KeepOut, Look, Measure, board_edge, board_sizes, circle_near, likely_net};
 use ecad_edit::values::{quoted, set_value};
 use ecad_geom::{Angle, Geometry, Pt, Rect, format_mm, pt};
 use ecad_scene::{Scene, Surface};
@@ -32,6 +33,10 @@ pub(crate) struct Sketch {
     pub shown: Option<Scene>,
     /// The layer that was on top before.
     before: Option<Surface>,
+    /// The first two corners are the middle of a circle and a place on it, to measure its radius.
+    is_round: bool,
+    /// Units and letters of a size.
+    look: Look,
     /// The shape that the board gets, for its edge.
     pub shape: Option<Shaping>,
 }
@@ -54,14 +59,17 @@ impl Tool {
                 | Zone
                 | ViaArea
                 | BoardText
+                | Measure
+                | Note
+                | KeepOut
         )
     }
 
     /// How many clicks it takes. `None` if one can go on for as long as one likes.
     fn clicks(self) -> Option<usize> {
         match self {
-            Tool::Line | Tool::Polygon | Tool::Zone => None,
-            Tool::Arc => Some(3),
+            Tool::Line | Tool::Polygon | Tool::Zone | Tool::KeepOut => None,
+            Tool::Arc | Tool::Measure => Some(3),
             _ => Some(2),
         }
     }
@@ -76,8 +84,22 @@ impl Tool {
             Tool::Zone => "Fill an area with copper",
             Tool::ViaArea => "Allow short vias here",
             Tool::BoardText => "Write a text",
+            Tool::Measure => "Write a size",
+            Tool::Note => "Write a note",
+            Tool::KeepOut => "Keep an area free",
             _ => "Draw a line",
         }
+    }
+}
+
+/// The size that these places ask for. Two of them only show how far they are apart yet.
+fn measure(corners: &[Pt], is_round: bool) -> Option<Measure> {
+    match *corners {
+        [middle, on, at] if is_round => Some(Measure::Radius { middle, on, at }),
+        [_, _] if is_round => None,
+        [a, b] if a != b => Some(Measure::Straight { a, b, beside: 0 }),
+        [a, b, at] => Measure::between(a, b, at),
+        _ => None,
     }
 }
 
@@ -194,26 +216,6 @@ fn ends_of(shape: &Shape, out: &mut Vec<Pt>) {
     }
 }
 
-/// Whether a net is ground, by its name.
-fn is_ground(net: &str) -> bool {
-    let name = net.rsplit('/').next().unwrap_or(net).to_uppercase();
-    name.contains("GND") || ["VSS", "GROUND", "0V"].contains(&name.as_str())
-}
-
-/// The net that an area is most likely for: ground, or else the one with the most pads.
-fn likely_net(board: &Board) -> String {
-    let mut count = vec![0; board.nets.len()];
-    for pad in board.footprints.iter().flat_map(|f| &f.pads) {
-        if let Some(n) = count.get_mut(pad.net.0 as usize).filter(|_| pad.net != NetId::NONE) {
-            *n += 1;
-        }
-    }
-    let most = (0..count.len())
-        .filter(|&i| count[i] > 0)
-        .max_by_key(|&i| (is_ground(&board.nets[i]), count[i], !i));
-    most.map_or(String::new(), |i| board.nets[i].clone())
-}
-
 impl Sketch {
     pub fn is_busy(&self) -> bool {
         !self.corners.is_empty()
@@ -222,7 +224,7 @@ impl Sketch {
     /// Forgets what is begun.
     pub fn clear(&mut self) {
         self.corners.clear();
-        (self.shown, self.ends) = (None, None);
+        (self.shown, self.ends, self.is_round) = (None, None, false);
     }
 
     /// The corners so far and the pointer.
@@ -234,8 +236,36 @@ impl Sketch {
     /// The corners of the rectangle that is pulled open by its first corner.
     fn pulled(&self, tool: Tool) -> Option<Vec<Pt>> {
         let (&[a], Some(b)) = (self.corners.as_slice(), self.at) else { return None };
-        let is_area = matches!(tool, Tool::Zone | Tool::Polygon);
+        let is_area = matches!(tool, Tool::Zone | Tool::Polygon | Tool::KeepOut);
         (is_area && a.x != b.x && a.y != b.y).then(|| vec![a, pt(b.x, a.y), b, pt(a.x, b.y)])
+    }
+
+    /// What will be put on the board, as in a file.
+    fn items(&self, tool: Tool, corners: &[Pt], words: Option<&Words>, priority: u32) -> Vec<String> {
+        let look = Look { layer: self.layer, ..self.look.clone() };
+        match (tool, words) {
+            (Tool::Note, words) => {
+                let &[tip, at, ..] = corners else { return Vec::new() };
+                let words = words.map_or("", Words::said).trim();
+                // Until something is typed there is only the arrow.
+                if tip == at || words.is_empty() && self.corners.len() > 1 && self.at.is_none() {
+                    return Vec::new();
+                }
+                vec![Measure::Note { tip, at, words: words.to_owned() }.text(&look)]
+            }
+            (_, Some(words)) => vec![text_item(words, self.layer)],
+            (Tool::Measure, _) => measure(corners, self.is_round).iter().map(|m| m.text(&look)).collect(),
+            (Tool::KeepOut, _) if corners.len() > 2 => {
+                let area = KeepOut {
+                    corners: corners.to_vec(),
+                    layers: vec![self.layer],
+                    no: KeepOut::USUAL,
+                    name: String::new(),
+                };
+                vec![area.text(|l| l.name())]
+            }
+            _ => items(tool, corners, self.layer, priority),
+        }
     }
 
     /// How large it is, for the status line.
@@ -250,6 +280,11 @@ impl Sketch {
                 format!("{} × {}", side(at.x, first.x), side(at.y, first.y))
             }
             Tool::Circle => format!("Radius {}", unit.length(far(first, at).round())),
+            Tool::Measure => {
+                let look = &self.look;
+                measure(&self.all(), self.is_round).map(|m| m.says(look)).filter(|s| !s.is_empty())?
+            }
+            Tool::Note => return None,
             Tool::Arc if self.corners.len() > 1 => return None,
             _ => unit.length(far(last, at).round()),
         })
@@ -281,13 +316,17 @@ impl App {
         let layer = match tool {
             Tool::Outline => Layer::EDGE,
             Tool::Zone if flipped => active.filter(|l| l.is_copper()).unwrap_or(Layer::B_CU),
-            Tool::Zone => active.filter(|l| l.is_copper()).unwrap_or(Layer::F_CU),
+            Tool::Zone | Tool::KeepOut => active.filter(|l| l.is_copper()).unwrap_or(Layer::F_CU),
+            Tool::Measure | Tool::Note => {
+                active.filter(|l| is_for_sizes(*l)).unwrap_or(Look::for_board(&doc.board).layer)
+            },
             _ if flipped => active.or(self.habits.layer).unwrap_or(Layer::B_SILK),
             _ => active.or(self.habits.layer).unwrap_or(Layer::F_SILK),
         };
         let shape = (tool == Tool::Outline).then(|| Shaping::of(doc));
         // From one tool to the next, what was there before the first one counts.
         let before = self.sketch().map_or(doc.active, |s| s.before);
+        let look = Look { units: units(self.unit), ..Look::for_board(&doc.board) };
         self.select(Vec::new());
         self.hover(None);
         self.drag = None;
@@ -300,6 +339,8 @@ impl App {
             ends: None,
             shown: None,
             before,
+            is_round: false,
+            look,
             shape,
         };
         self.drawing = Some(Drawing::sketching(tool, sketch));
@@ -309,7 +350,7 @@ impl App {
             let edge = Surface::Layer(Layer::EDGE);
             let has_edge = doc.layers.iter().any(|r| r.surface == edge);
             // An area is of copper, and those layers are always listed.
-            doc.list_all_layers(tool != Tool::Zone && (tool != Tool::Outline || !has_edge));
+            doc.list_all_layers(!matches!(tool, Tool::Zone | Tool::KeepOut) && (tool != Tool::Outline || !has_edge));
         }
         self.keep_sketch_layer(false);
         if let Some(p) = self.pointer.filter(|_| !self.over_ui()) {
@@ -339,13 +380,14 @@ impl App {
         let (Some(s), Some(doc)) = (&mut d.sketch, &mut self.doc) else { return };
         let fits = |l: Layer| match d.tool {
             Tool::Outline => l == Layer::EDGE,
-            Tool::Zone => l.is_copper(),
+            Tool::Zone | Tool::KeepOut => l.is_copper(),
+            Tool::Measure | Tool::Note => is_for_sizes(l),
             _ => true,
         };
         match doc.active {
             Some(Surface::Layer(l)) if take && fits(l) => {
                 s.layer = l;
-                if d.tool != Tool::Zone {
+                if !matches!(d.tool, Tool::Zone | Tool::KeepOut | Tool::Measure | Tool::Note) {
                     self.habits.layer = Some(l);
                 }
             }
@@ -374,6 +416,13 @@ impl App {
         let ends = s.ends.get_or_insert_with(|| {
             let mut all = Vec::new();
             doc.board.shapes.iter().for_each(|shape| ends_of(shape, &mut all));
+            if matches!(tool, Tool::Measure | Tool::Note) {
+                // One measures between parts and to them.
+                let parts = &doc.board.footprints;
+                all.extend(parts.iter().flat_map(|f| &f.pads).map(|p| p.position));
+                all.extend(doc.board.vias.iter().map(|v| v.position));
+                parts.iter().flat_map(|f| &f.shapes).for_each(|shape| ends_of(shape, &mut all));
+            }
             all
         });
         let far = |q: &Pt| (q.x as f64 - at.x as f64).hypot(q.y as f64 - at.y as f64);
@@ -381,6 +430,12 @@ impl App {
         let near = ends.iter().chain(first).copied().min_by(|a, b| far(a).total_cmp(&far(b)));
         if let Some(q) = near.filter(|q| far(q) <= reach) {
             return (q, true);
+        }
+        if tool == Tool::Measure
+            && s.corners.is_empty()
+            && let Some((_, on)) = circle_near(&doc.board, at, reach)
+        {
+            return (on, true);
         }
         let round = |v: i32| crate::change::nearest(v as f64, step);
         let grid = pt(round(at.x), round(at.y));
@@ -412,11 +467,11 @@ impl App {
         let Some(d) = &mut self.drawing else { return };
         let Some(s) = &mut d.sketch else { return };
         let items = match &d.words {
-            Some(words) => vec![text_item(words, s.layer)],
+            Some(words) => s.items(d.tool, &s.corners, Some(words), 0),
             None if s.shape.is_some() => s.shape_items(),
             None => {
                 let pulled = s.pulled(d.tool).filter(|_| d.held);
-                items(d.tool, &pulled.unwrap_or_else(|| s.all()), s.layer, 0)
+                s.items(d.tool, &pulled.unwrap_or_else(|| s.all()), None, 0)
             }
         };
         let items: Vec<String> = items.into_iter().filter(|i| !i.is_empty()).collect();
@@ -443,6 +498,13 @@ impl App {
         }
         if !first {
             return self.sketch_corner();
+        }
+        // On a circle one means its radius, but not on the points where lines end.
+        let is_end = s.ends.as_ref().is_some_and(|e| e.contains(&at));
+        let round = (d.tool == Tool::Measure && s.caught && !is_end).then_some(&self.doc).and_then(Option::as_ref);
+        if let Some((middle, on)) = round.and_then(|doc| circle_near(&doc.board, at, 1e4)) {
+            (s.corners, s.is_round) = (vec![middle, on], true);
+            return self.try_sketch();
         }
         s.corners.push(at);
         d.held = true;
@@ -487,6 +549,10 @@ impl App {
             None if closed && d.tool != Tool::Line => return self.finish_sketch(),
             _ => s.corners.push(at),
         }
+        if d.tool == Tool::Note {
+            d.words = Some(Words::plain(at));
+            return self.try_sketch();
+        }
         if closed || d.tool.clicks() == Some(s.corners.len()) {
             return self.finish_sketch();
         }
@@ -506,13 +572,48 @@ impl App {
             self.drop_tool();
             return self.allow_short_vias_in(area);
         }
+        if tool == Tool::KeepOut {
+            return self.put_keep_out();
+        }
         let few = matches!(tool, Tool::Polygon | Tool::Zone) && s.corners.len() < 3;
         let (priority, raised) = match tool {
             Tool::Zone if !few => priorities(doc, &s.corners, layer),
             _ => (0, Vec::new()),
         };
-        let new = if few { Vec::new() } else { items(tool, &s.corners, layer, priority) };
+        let new = if few { Vec::new() } else { s.items(tool, &s.corners, None, priority) };
         self.put_sketch(tool, layer, &net, &new, &raised);
+    }
+
+    /// Keeps the area free that was drawn, on all copper layers. What it forbids and where is changed at once
+    /// beside it.
+    fn put_keep_out(&mut self) {
+        let Some(s) = self.sketch() else { return };
+        let mut corners = s.corners.clone();
+        corners.dedup();
+        let Some(doc) = self.doc.as_ref().filter(|_| corners.len() > 2) else { return self.drop_begun() };
+        let layers = doc.board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()).collect();
+        let area = KeepOut { corners, layers, no: KeepOut::USUAL, name: String::new() };
+        self.drop_begun();
+        self.drop_tool();
+        self.change(Tool::KeepOut.label(), |e| {
+            let text = area.text(|l| e.layer_name(l));
+            Ok(Some(vec![e.add(&text)?]))
+        });
+    }
+
+    /// Writes how large the board is, and where its screws go.
+    fn measure_board(&mut self) {
+        let (Some(s), Some(doc)) = (self.sketch(), &self.doc) else { return };
+        if board_edge(&doc.board).is_empty() {
+            return self.tell("Draw the board's outline first, with O".to_owned(), false);
+        }
+        let look = Look { layer: s.layer, ..s.look.clone() };
+        let all = board_sizes(&doc.board, true, &look);
+        if all.is_empty() {
+            return self.tell("The size of the board is written already".to_owned(), false);
+        }
+        let new: Vec<String> = all.iter().map(|m| m.text(&look)).collect();
+        self.put_sketch(Tool::Measure, look.layer, "", &new, &[]);
     }
 
     /// Covers all of the board with copper.
@@ -530,9 +631,13 @@ impl App {
     pub(crate) fn finish_board_words(&mut self) {
         let Some(d) = &mut self.drawing else { return };
         let (Some(words), Some(s)) = (d.words.take(), &d.sketch) else { return };
-        let (item, layer) = (text_item(&words, s.layer), s.layer);
-        let items = if item.is_empty() { Vec::new() } else { vec![item] };
-        self.put_sketch(Tool::BoardText, layer, "", &items, &[]);
+        let (tool, layer) = (d.tool, s.layer);
+        let mut items = match words.said().trim().is_empty() {
+            true => Vec::new(),
+            false => s.items(tool, &s.corners, Some(&words), 0),
+        };
+        items.retain(|i| !i.is_empty());
+        self.put_sketch(tool, layer, "", &items, &[]);
     }
 
     pub(crate) fn put_sketch(
@@ -569,6 +674,10 @@ impl App {
             }
             Ok(Some(if once { new } else { Vec::new() }))
         });
+        // Some layers are hidden until somebody wants them.
+        if let Some(doc) = &mut self.doc {
+            doc.show_layer(Surface::Layer(layer));
+        }
     }
 
     /// Gives `false` for keys that mean nothing here.
@@ -577,6 +686,7 @@ impl App {
         let Some(s) = self.sketch_mut() else { return false };
         match key {
             Key::Enter if !s.is_busy() && tool == Some(Tool::Zone) => self.cover_board(),
+            Key::Enter if !s.is_busy() && tool == Some(Tool::Measure) => self.measure_board(),
             Key::Enter if !s.is_busy() && tool == Some(Tool::Outline) => self.take_shape(),
             Key::Tab if tool == Some(Tool::Outline) => self.type_size(0),
             Key::Escape if s.is_busy() => self.drop_begun(),
@@ -584,6 +694,9 @@ impl App {
             Key::Enter if s.is_busy() => self.finish_sketch(),
             Key::Backspace | Key::Delete if s.is_busy() => {
                 s.corners.pop();
+                if s.is_round {
+                    s.corners.clear();
+                }
                 if !s.is_busy() {
                     self.drop_begun();
                 }
@@ -603,7 +716,7 @@ impl App {
         // On copper the thin edge of an area could not be seen, so its outline is drawn on top.
         let tool = self.drawing.as_ref().map(|d| (d.tool, d.held));
         let around = match tool {
-            Some((tool @ (Tool::Zone | Tool::Polygon), is_held)) if s.is_busy() => {
+            Some((tool @ (Tool::Zone | Tool::Polygon | Tool::KeepOut), is_held)) if s.is_busy() => {
                 s.pulled(tool).filter(|_| is_held).unwrap_or_else(|| s.all())
             }
             _ => Vec::new(),
@@ -644,13 +757,23 @@ impl App {
             (Tool::Circle, false) => "Circle   Click on the middle",
             (Tool::Circle, true) => "Click on its edge",
             (Tool::Polygon, false) => "Filled shape   Click on the first corner",
-            (Tool::Polygon | Tool::Zone, true) => "Click for a corner, double click ends",
+            (Tool::Polygon | Tool::Zone | Tool::KeepOut, true) => "Click for a corner, double click ends",
             (Tool::Outline, false) => "Board edge   Type its size, or pull it open",
             (Tool::Rectangle | Tool::Outline | Tool::ViaArea, true) => {
                 "Click on the corner across, Shift for a square"
             }
             (Tool::BoardText, false) => "Text   Click where it goes",
             (Tool::BoardText, true) => "Enter puts the text down, Shift Enter starts a new line",
+            (Tool::Measure, false) => {
+                "Size   Click two places, or a circle. Enter writes the size of the whole board"
+            }
+            (Tool::Measure, true) if s.is_round => "Click where the number goes",
+            (Tool::Measure, true) if s.corners.len() == 1 => "Click where it ends",
+            (Tool::Measure, true) => "Click where the line goes: beside, above or below them",
+            (Tool::Note, false) => "Note   Click what it is about",
+            (Tool::Note, true) if d.words.is_none() => "Click where the words go",
+            (Tool::Note, true) => "Enter puts the note down",
+            (Tool::KeepOut, false) => "Keep free   Pull the area open or click its corners",
             (Tool::Zone, false) => {
                 "Copper area   Pull it open or click its corners, Enter covers the whole board"
             }
@@ -661,8 +784,21 @@ impl App {
             Tool::Zone => format!(" for {}", crate::facts::connected(&ecad_schematic::unescape(&s.net))),
             _ => String::new(),
         };
-        let on = if d.tool == Tool::ViaArea { String::new() } else { format!("   On {layer}{net}") };
+        let on = if matches!(d.tool, Tool::ViaArea | Tool::KeepOut) { String::new() } else { format!("   On {layer}{net}") };
         Some(format!("{size}{what}{on}"))
+    }
+}
+
+/// Whether sizes and notes may be drawn there. On copper they would join tracks.
+fn is_for_sizes(l: Layer) -> bool {
+    !l.is_copper() && ![Layer::EDGE, Layer::F_COURTYARD, Layer::B_COURTYARD].contains(&l)
+}
+
+fn units(unit: Unit) -> Units {
+    match unit {
+        Unit::Millimetre => Units::Mm,
+        Unit::Inch => Units::Inch,
+        Unit::Mil => Units::Mils,
     }
 }
 
@@ -742,14 +878,5 @@ mod tests {
             assert_eq!(encloses(&l, pt(x, y)), yes, "{x} {y}");
         }
         assert!(l.iter().all(|p| encloses(&l, *p)));
-    }
-
-    #[test]
-    fn ground_has_many_names() {
-        for (net, yes) in [("GND", true), ("/power/AGND", true), ("VSS", true), ("VSSA_EN", false)]
-        {
-            assert_eq!(is_ground(net), yes, "{net}");
-        }
-        assert!(!is_ground("/ground/OUT") && !is_ground(""));
     }
 }

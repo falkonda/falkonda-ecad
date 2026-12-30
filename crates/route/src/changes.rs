@@ -283,7 +283,7 @@ impl Router<'_> {
     }
 
     /// None for marks and for what is no track or via. A part of something locked is locked.
-    fn copper(&self, item: &Item, is_part: bool) -> Option<Copper> {
+    pub(crate) fn copper(&self, item: &Item, is_part: bool) -> Option<Copper> {
         if item.traits.is_virtual {
             return None;
         }

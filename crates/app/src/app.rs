@@ -253,6 +253,9 @@ commands! {
     Circle "Draw a circle" "C",
     Polygon "Draw a filled shape" "G",
     BoardText "Write a text" "T",
+    Measure "Write a size, with arrows" "Shift S",
+    Note "Write a note with an arrow" "",
+    KeepOut "Keep an area free of tracks and copper" "Shift O",
     Fit "Show the whole board" "Home",
     ZoomToSelection "Zoom to selection" "Z",
     Closer "Zoom in" "+",
@@ -446,6 +449,9 @@ impl Command {
             Command::Circle => Tool::Circle,
             Command::Polygon => Tool::Polygon,
             Command::BoardText => Tool::BoardText,
+            Command::Measure => Tool::Measure,
+            Command::Note => Tool::Note,
+            Command::KeepOut => Tool::KeepOut,
             _ => return None,
         })
     }
@@ -1288,6 +1294,7 @@ impl App {
             Command::Track | Command::Pair | Command::Lengths | Command::Fanout => {}
             Command::Stroke => {}
             Command::Rectangle | Command::Circle | Command::Polygon | Command::BoardText => {}
+            Command::Measure | Command::Note | Command::KeepOut => {}
             Command::Fit if self.in_space() => self.fit_space(),
             Command::Fit => {
                 let area = self.doc.as_ref().map_or(Rect::EMPTY, Document::outline);
@@ -2065,9 +2072,11 @@ impl App {
             (_, Key::Letter('i')) if mods.shift && !self.on_schematic() => Command::Rules,
             (_, Key::Letter('i')) if !self.on_schematic() => Command::Wanted,
             (_, Key::Letter('o')) if self.on_schematic() => Command::Fields,
+            (_, Key::Letter('o')) if mods.shift => Command::KeepOut,
             (_, Key::Letter('o')) => Command::Outline,
             (_, Key::Letter('d')) => Command::Line,
             (_, Key::Letter('s')) if self.on_schematic() => Command::Signal,
+            (_, Key::Letter('s')) if mods.shift => Command::Measure,
             (_, Key::Letter('s')) => Command::Rectangle,
             (_, Key::Letter('c')) => Command::Circle,
             (_, Key::Letter('g')) => Command::Polygon,

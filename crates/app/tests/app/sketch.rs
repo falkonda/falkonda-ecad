@@ -25,6 +25,13 @@ fn person() -> Person {
     Person::at(Document::new("board.kicad_pcb".into(), Board::parse(BOARD).unwrap()))
 }
 
+/// Shift and a letter.
+fn shifted(p: &mut Person, letter: char) {
+    p.does(Event::Mods(Mods { shift: true, ..Mods::default() }));
+    p.presses(Key::Letter(letter));
+    p.does(Event::Mods(Mods::default()));
+}
+
 fn mm(x: f64, y: f64) -> ecad_geom::Pt {
     pt((x * 1e6) as i32, (y * 1e6) as i32)
 }
@@ -187,4 +194,79 @@ fn a_copper_area_is_pulled_open_or_covers_the_board() {
     // The large one lies below the small one.
     let priorities: Vec<u32> = p.doc().board.zones.iter().map(|z| z.priority).collect();
     assert_eq!(priorities, [1, 0]);
+}
+
+#[test]
+fn sizes_are_written_with_arrows() {
+    let mut p = person();
+    shifted(&mut p, 's');
+    // From pad to pad, and the line above them.
+    p.clicks(20.1, 20.1);
+    p.clicks(39.9, 19.9);
+    p.clicks(30.0, 12.0);
+    let d = p.doc().board.dimensions.last().unwrap();
+    assert_eq!((d.start, d.end), (mm(20.0, 20.0), mm(40.0, 20.0)));
+    let ecad_board::DimensionKind::Orthogonal { height, vertical: false } = d.kind else { panic!("{d:?}") };
+    assert!((height + 8_000_000).abs() < 1_000_000, "{height}");
+    // The tool stays. Enter writes the size of the board, but only once.
+    p.presses(Key::Enter);
+    let there = p.doc().board.dimensions.len();
+    assert_eq!(there, 3);
+    p.presses(Key::Enter);
+    assert_eq!(p.doc().board.dimensions.len(), there);
+    p.presses(Key::Escape);
+
+    let size = (0..p.doc().scene.items.len() as u32).map(Target::Item);
+    let size = size.into_iter().find(|t| p.doc().facts(*t, Unit::Millimetre).title == "20 mm").unwrap();
+    let doc = p.app.doc.as_mut().unwrap();
+    for (what, to) in [(Setting::Units, "inch"), (Setting::Digits, "2"), (Setting::After, " max.")] {
+        doc.set(&[size], &what, to, Unit::Millimetre).unwrap();
+    }
+    doc.set(&[size], &Setting::Size, "2", Unit::Millimetre).unwrap();
+    assert_eq!(doc.facts(size, Unit::Millimetre).title, "0.79 in max.");
+    assert_eq!(doc.setting(size, &Setting::Size, Unit::Millimetre), "2 mm");
+    assert!(doc.set(&[size], &Setting::Digits, "9", Unit::Millimetre).is_err());
+}
+
+#[test]
+fn a_note_points_at_what_it_is_about() {
+    let mut p = person();
+    p.app.run(Command::Note);
+    p.clicks(20.0, 20.0);
+    p.clicks(30.0, 40.0);
+    p.types("Gets hot");
+    p.presses(Key::Enter);
+    let d = p.doc().board.dimensions.last().unwrap();
+    assert_eq!((d.start, d.format.instead.as_deref()), (mm(20.0, 20.0), Some("Gets hot")));
+    // Without words there is no note.
+    p.clicks(20.0, 20.0);
+    p.clicks(30.0, 50.0);
+    p.presses(Key::Enter);
+    assert_eq!(p.doc().board.dimensions.len(), 1);
+}
+
+#[test]
+fn a_kept_out_area_says_what_it_forbids() {
+    let mut p = person();
+    shifted(&mut p, 'o');
+    p.drags([10.0, 30.0], [60.0, 50.0]);
+    let (area, zone) = (p.doc().selection[0], p.doc().board.zones[0].clone());
+    let no = zone.keepout.unwrap();
+    assert_eq!([no.tracks, no.vias, no.copper, no.pads, no.footprints], [true, true, true, false, false]);
+    assert_eq!(zone.layers.iter().count(), 3);
+
+    let doc = p.app.doc.as_mut().unwrap();
+    assert_eq!(doc.facts(area, Unit::Millimetre).kind, "Keep-out area");
+    let mut set = |what: Setting, to: &str| {
+        let area = doc.selection[0];
+        doc.set(&[area], &what, to, Unit::Millimetre).map(|()| doc.board.zones[0].clone())
+    };
+    assert!(set(Setting::Forbids("footprints"), "yes").unwrap().keepout.unwrap().footprints);
+    assert!(!set(Setting::Forbids("vias"), "no").unwrap().keepout.unwrap().vias);
+    assert_eq!(set(Setting::AreaName, "Antenna").unwrap().name, "Antenna");
+    set(Setting::OnLayer(Layer::F_CU), "no").unwrap();
+    let left = set(Setting::OnLayer(Layer::B_CU), "no").unwrap();
+    assert!(left.layers.iter().eq([Layer::from_name("In1.Cu").unwrap()]));
+    let last = Setting::OnLayer(left.layers.iter().next().unwrap());
+    assert!(set(last, "no").unwrap_err().contains("one layer"));
 }

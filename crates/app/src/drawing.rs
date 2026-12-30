@@ -65,6 +65,12 @@ pub enum Tool {
     Outline,
     /// An area of copper.
     Zone,
+    /// How far things are apart, with arrows.
+    Measure,
+    /// Words with an arrow.
+    Note,
+    /// An area where things are forbidden.
+    KeepOut,
     /// Where vias may end inside the board. It goes to the wishes and not on the board.
     ViaArea,
 }
@@ -1176,12 +1182,15 @@ impl App {
             (Icon::Fanout, Tool::Fanout, Command::Fanout),
             (Icon::Outline, Tool::Outline, Command::Outline),
             (Icon::Zone, Tool::Zone, Command::Zone),
+            (Icon::KeepOut, Tool::KeepOut, Command::KeepOut),
             (Icon::Line, Tool::Line, Command::Line),
             (Icon::Arc, Tool::Arc, Command::Arc),
             (Icon::Rectangle, Tool::Rectangle, Command::Rectangle),
             (Icon::Circle, Tool::Circle, Command::Circle),
             (Icon::Polygon, Tool::Polygon, Command::Polygon),
             (Icon::Text, Tool::BoardText, Command::BoardText),
+            (Icon::Measure, Tool::Measure, Command::Measure),
+            (Icon::Note, Tool::Note, Command::Note),
         ];
         let tools: &[_] = if self.on_schematic() { &tools } else { &for_boards };
         let mut rest = area;

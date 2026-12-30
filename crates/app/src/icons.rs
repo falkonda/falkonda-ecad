@@ -18,6 +18,9 @@ pub enum Icon {
     Ring,
     Ell,
     Zone,
+    KeepOut,
+    Measure,
+    Note,
     Check,
     Update,
     Label,
@@ -117,6 +120,11 @@ impl Icon {
                 "M4 4 L20 4 L20 20 L4 20 Z M4 10 L10 4 M4 16 L16 4 M5 20 L20 5 M11 20 L20 11 \
                  M17 20 L20 17"
             }
+            Icon::KeepOut => "M4 4 L20 4 L20 20 L4 20 Z M8 8 L16 16 M16 8 L8 16",
+            Icon::Measure => {
+                "M4 5 L4 19 M20 5 L20 19 M4 12 L20 12 M7.5 9 L4 12 L7.5 15 M16.5 9 L20 12 L16.5 15"
+            }
+            Icon::Note => "M4 20 L10 13 M4 15.5 L4 20 L8.5 20 M11 4 L20 4 L20 13 L11 13 Z",
             Icon::Bus => "M4 7 L13 7 L13 20 M4 11 L9 11 L9 20 M17 4 L20 7 M13 12 L17 8 L20 8",
             Icon::Check => "M5 12.5 L10 17.5 L19 7",
             Icon::Newer => {
