@@ -1319,7 +1319,7 @@ impl<'a> Router<'a> {
         dear.sort_by(|&a, &b| gates[a].cost().total_cmp(&gates[b].cost()));
         for i in dear.into_iter().take(MOST) {
             let price = |line: u32, node: u32, is_via: bool| self.price_on(self.on_lead(net, line, node, is_via));
-            let Some(new) = leads::both(self.task, &self.maps, &gates[i], pin, &price, FEW) else { continue };
+            let Some(new) = leads::both(self.task, &self.maps, &gates[i], pin, &price, FEW, None) else { continue };
             // What is longer than usual counts as well.
             let more = out[i].0.as_ref().map_or(0.0, |old| new.long - old.long).max(0.0) / self.maps.grid.step;
             let price = self.on_leads(net, new.lines.iter()).map(|at| self.price_on(at)).sum::<f32>() + more as f32;
