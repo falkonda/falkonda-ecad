@@ -606,6 +606,14 @@ impl<'a> Router<'a> {
         next
     }
 
+    /// The same, but what has no way right away may take vias that do not go through the board.
+    pub fn settle_less_deep(&mut self) {
+        self.costs.conflict = f32::INFINITY;
+        self.settle_fights(&self.nets());
+        self.give_way();
+        self.go_less_deep();
+    }
+
     /// Goes on with the other tries.
     pub fn settle_rest(&mut self, next: usize) {
         self.make_room(&self.nets(), &self.to_pairs(), next, false);

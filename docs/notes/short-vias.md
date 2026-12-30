@@ -42,6 +42,8 @@ room on the other layers and make a board dearer.
 - When: at the end of a try, before the tracks are drawn; with fast pairs, as soon as moving them left no fewer connections open six times
   (`IN_VAIN` in `with_pairs`), or once above 1,000 connections. There one such move takes minutes, so to wait longer means that the time is over first. A later try that
   connects all without them wins.
+  Also above 1,000 connections, if the plan already had no way for all, what fights at the end takes them right away (`settle_less_deep`), without the other
+  tries before it. On vme-wren those tries took so long that the time was over before the first short via.
 - In the search they are kinds 2 and up beside the usual and the small via (`Task::shorts`), three times as dear, each with a map of its own that only
   has walls on the layers it joins. Pairs don't use them. They may be in pads, as the factory fills them anyway.
 - **Full boards** (`fills_up` in `route`): if a quarter of all wires, but at least 50, have no room after 8 rounds or no way at all, vias through the
