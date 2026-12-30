@@ -105,9 +105,9 @@ impl Own {
             let (cells, start) = match slot {
                 0 | 1 => {
                     let sheet = maps.number_of([wide, neck][slot], layer);
-                    (&maps.sheets[sheet].cells, self.tracks[sheet])
+                    (maps.numbered(sheet), self.tracks[sheet])
                 }
-                k => (&maps.vias[vias[k - 2]].cells, self.vias[k - 2]),
+                k => (maps.of_via(vias[k - 2]), self.vias[k - 2]),
             };
             let others = |cell: usize| {
                 let owner = cells[cell] & BLOCKED;

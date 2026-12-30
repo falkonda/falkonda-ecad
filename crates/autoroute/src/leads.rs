@@ -217,7 +217,7 @@ impl<'a> Look<'a> {
 
     /// Whether the smallest via has room.
     fn takes_via(&self, i: usize) -> bool {
-        let owner = self.maps.vias[self.via].cells[i] & BLOCKED;
+        let owner = self.maps.of_via(self.via)[i] & BLOCKED;
         !self.task.nets[self.net as usize].no_vias && (owner == FREE || owner == self.net)
     }
 

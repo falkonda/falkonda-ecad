@@ -80,7 +80,7 @@ pub struct Way {
 struct Node {
     cost: f32,
     /// The search it was reached in, and in the lowest bits how: a step in one of eight
-    /// directions, [`START`], or a via from level `how - VIA`.
+    /// directions, [`START`], a via from level `how - VIA`, or a [`HOP`].
     mark: u32,
 }
 
@@ -112,11 +112,20 @@ impl Nodes {
 }
 
 /// Of a mark, how a node was reached, whether it is done, and where the number of the search starts.
-const HOW: u32 = 0xff;
-const DONE: u32 = 1 << 8;
-const ROUND: u32 = 9;
+const HOW: u32 = 0x1fff;
+const DONE: u32 = 1 << 13;
+const ROUND: u32 = 14;
 const START: u32 = 8;
 const VIA: u32 = 16;
+/// Some steps straight on along layer `l` and then a via there: `HOP + (steps * 8 + direction) * 32 + l`.
+const HOP: u32 = 256;
+/// More steps are not needed for the distance between two vias.
+const LONGEST_HOP: usize = 30;
+
+fn hop_of(how: u32) -> (usize, usize, usize) {
+    let how = (how - HOP) as usize;
+    (how / 256, how / 32 % 8, how % 32)
+}
 /// In the queue, stands for all vias from a node.
 const VIAS: u32 = 1 << 31;
 /// Extra cost for turning by 0, 45, 90, 135 and 180 degrees.
@@ -181,6 +190,20 @@ pub struct Scratch {
     round: u32,
     /// How many points were looked at so far.
     pub visited: u64,
+    /// How many of them there were when the room for nodes was last given back.
+    given_back: u64,
+}
+
+impl Scratch {
+    /// Gives the room for nodes back from time to time. A few looks at a whole large board would otherwise keep gigabytes that
+    /// all others hardly touch, and to take it again costs little next to so many points.
+    pub fn give_back(&mut self) {
+        const MANY: u64 = 20_000_000;
+        if self.visited - self.given_back > MANY {
+            self.nodes = Nodes::default();
+            self.given_back = self.visited;
+        }
+    }
 }
 
 /// Gives the least first, or nearly: things are sorted into buckets by cost. What is added while it
@@ -358,8 +381,7 @@ impl Query<'_> {
     fn via_views(&self) -> Vec<(View<'_>, u32)> {
         let kinds = if self.is_pair || self.costs.short == f32::INFINITY { 2 } else { usize::MAX };
         let view = |(k, &map): (usize, &u16)| {
-            let map = &self.maps.vias[map as usize];
-            (View { cells: &map.cells, own: self.own, bits: self.own.of_vias(k), net: self.net, conflict: self.costs.conflict }, map.layers)
+            (View { cells: self.maps.of_via(map as usize), own: self.own, bits: self.own.of_vias(k), net: self.net, conflict: self.costs.conflict }, self.maps.vias[map as usize].layers)
         };
         self.maps.via_of[self.class].iter().enumerate().take(kinds).map(view).collect()
     }
@@ -437,6 +459,12 @@ impl Query<'_> {
         let (grid, w) = (&self.maps.grid, self.window.x1 - self.window.x0);
         let h = self.window.y1 - self.window.y0;
         let mut out = format!("{} points", s.visited - before);
+        for e in self.ends.iter().step_by(self.ends.len().div_ceil(6).max(1)) {
+            let (l, i) = (e.node as usize / grid.sheet, e.node as usize % grid.sheet);
+            let views = &self.views()[l];
+            let at = |i: usize| (s.nodes.get(l * w * h + i).mark >> ROUND == s.round, views.0.cells[i] & BLOCKED, views.0.factor(i), views.1.factor(i), views.0.cells[i] >> STEP_BITS & 15);
+            out += &format!("\n    end on layer {l} at {:?}: {:?}, right {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", grid.point(i), at(i), at(i + 1), at(i + 2), at(i + 3), at(i + 4), at(i + 6), at(i + 8), at(i + 10), at(i + 12));
+        }
         for layer in 0..grid.layers {
             let mut b = ecad_geom::Rect::EMPTY;
             let mut count = 0;
@@ -545,10 +573,13 @@ impl Query<'_> {
         };
         start_on_planes(s, &guide, &mut squares);
 
-        let views = self.views();
+        let all_views = self.views();
         let vias = self.via_views();
         let thinner = self.maps.narrow[self.net as usize];
         let is_hub = self.is_hub(&vias);
+        // The layers on which one kind of via ends and another goes on.
+        let joins = |a: &Group, b: &Group| if a.layers & !b.layers != 0 && b.layers & !a.layers != 0 { a.layers & b.layers } else { 0 };
+        let hops = if self.is_pair { 0 } else { groups.iter().flat_map(|a| groups.iter().map(move |b| joins(a, b))).fold(0, |all, l| all | l) };
         let mut best = (f32::INFINITY, u32::MAX);
         let mut is_extended = false;
         loop {
@@ -576,7 +607,7 @@ impl Query<'_> {
                 continue;
             }
             if i & VIAS != 0 {
-                self.look_at_vias(s, &guide, (total, (i & !VIAS) as usize), &vias, &views, past);
+                self.look_at_vias(s, &guide, (total, (i & !VIAS) as usize), &vias, &all_views, past);
                 continue;
             }
             let i = i as usize;
@@ -611,7 +642,7 @@ impl Query<'_> {
             {
                 best = (node.cost, i as u32);
             }
-            let (here, views) = (y * grid.columns + x, &views[layer]);
+            let (here, views) = (y * grid.columns + x, &all_views[layer]);
             let how = node.mark & HOW;
             let costs = &self.costs.layers[layer];
             let before_via = if self.is_pair && how >= VIA { s.nodes.get(i % (w * h) + (how - VIA) as usize * w * h).mark & HOW } else { START };
@@ -656,6 +687,9 @@ impl Query<'_> {
                     s.heap.push((past * cost + guess(&guide, layer, nx as usize, ny as usize), n as u32));
                 }
             }
+            if how >= VIA && hops >> layer & 1 == 1 && !self.no_vias {
+                self.hop(s, &guide, i, &vias, &all_views, past);
+            }
             // Vias next to each other on the same way make no sense. And if they were looked at from
             // another layer that is cheaper to get to, the other layers are reached already.
             if how < VIA && !self.no_vias {
@@ -687,6 +721,15 @@ impl Query<'_> {
             nodes.push((layer * grid.sheet + (ly + y0) * grid.columns + lx + x0) as u32);
             match s.nodes.get(i).mark & HOW {
                 START => break,
+                how if how >= HOP => {
+                    let (steps, d, layer) = hop_of(how);
+                    let (dx, dy) = STEPS[d];
+                    i = i % (w * h) + layer * w * h;
+                    for _ in 0..steps {
+                        nodes.push((layer * grid.sheet + (i / w % h + y0) * grid.columns + i % w + x0) as u32);
+                        i = (i as i64 - dx as i64 - dy as i64 * w as i64) as usize;
+                    }
+                }
                 how if how >= VIA => i = i % (w * h) + (how - VIA) as usize * w * h,
                 how => {
                     let (dx, dy) = STEPS[how as usize];
@@ -822,6 +865,88 @@ impl Query<'_> {
         }
         if later < f32::INFINITY {
             s.heap.push((later, i as u32 | VIAS));
+        }
+    }
+
+    /// Goes on from a node right behind a via, with some steps straight on and then a via of another kind.
+    ///
+    /// Two vias of a net need some distance. But where a via fits at each point of a layer, the cheapest way to each of them has
+    /// one right there, and a search only knows the cheapest. So it would never find a place to which only two short vias
+    /// lead, one after the other.
+    fn hop(&self, s: &mut Scratch, guide: &Option<&mut Guide>, i: usize, vias: &[(View<'_>, u32)], views: &[(View<'_>, View<'_>)], past: f32) {
+        /// It may be so many steps longer than needed.
+        const LONGER: usize = 3;
+        let (maps, grid, round) = (self.maps, &self.maps.grid, s.round);
+        let Window { x0, y0, x1, y1 } = self.window;
+        let (w, h) = (x1 - x0, y1 - y0);
+        let (layer, lx, ly) = (i / (w * h), i % w, i / w % h);
+        let node = s.nodes.get(i);
+        let how = node.mark & HOW;
+        let from = if how >= HOP { hop_of(how).2 } else { (how - VIA) as usize };
+        let of_class = &maps.via_of[self.class];
+        let drill = |k: usize| maps.vias[of_class[k] as usize].size.drill;
+        let is_last = |k: &usize| vias[*k].1 >> from & vias[*k].1 >> layer & 1 == 1;
+        let last = (0..vias.len()).filter(is_last).map(drill).fold(0.0, f64::max);
+        let thinner = maps.narrow[self.net as usize];
+        for (k, (view, joins)) in vias.iter().enumerate().filter(|v| v.1.1 >> layer & 1 == 1 && v.1.1 >> from & 1 == 0) {
+            // Both may be a little beside their points.
+            let apart = self.via_distance - drill(0) + (last + drill(k)) / 2.0 + 0.5 * grid.step;
+            for (d, &(dx, dy)) in STEPS.iter().enumerate() {
+                let long = if dx != 0 && dy != 0 { std::f32::consts::SQRT_2 } else { 1.0 };
+                let least = (apart / (long as f64 * grid.step)).ceil() as usize;
+                for steps in least..(least + LONGER).min(LONGEST_HOP) {
+                    let (x, y) = (lx as i64 + dx as i64 * steps as i64, ly as i64 + dy as i64 * steps as i64);
+                    if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+                        break;
+                    }
+                    let (x, y) = (x as usize, y as usize);
+                    let at = (y + y0) * grid.columns + x + x0;
+                    let f = self.costs.of_kind(k) * view.factor(at);
+                    if f == f32::INFINITY {
+                        continue;
+                    }
+                    let via = (self.costs.via + (f - 1.0) * self.costs.via.max(4.0)) * (1.0 + maps.history[maps.history_at(grid.layers, x + x0, y + y0)]);
+                    let is_better = |s: &Scratch, l: usize, cost: f32| {
+                        let old = s.nodes.get((l * h + y) * w + x);
+                        old.mark >> ROUND != round || old.mark & DONE == 0 && old.cost > cost
+                    };
+                    let is_open = |l: usize| [FREE, self.net].contains(&(views[l].1.cells[at] & BLOCKED)) && self.barred >> l & 1 == 0;
+                    let about = node.cost + via + steps as f32 * long;
+                    let mut to = joins & !(1 << layer);
+                    for l in 0..grid.layers {
+                        if to >> l & 1 == 1 && !(is_better(s, l, about) && is_open(l)) {
+                            to &= !(1 << l);
+                        }
+                    }
+                    if to == 0 {
+                        continue;
+                    }
+                    // Only now is it worth a look at the steps.
+                    let mut cost = node.cost + via;
+                    for step in 0..steps {
+                        let place = |k: usize| ((lx as i64 + dx as i64 * k as i64) as usize + x0, (ly as i64 + dy as i64 * k as i64) as usize + y0);
+                        let ((ax, ay), (bx, by)) = (place(step), place(step + 1));
+                        let there = by * grid.columns + bx;
+                        if self.closed.is_some_and(|c| c.has_track(layer * grid.sheet + there)) {
+                            cost = f32::INFINITY;
+                            break;
+                        }
+                        let (f, _) = step_factor(&views[layer], thinner, ay * grid.columns + ax, there, d);
+                        cost += long * self.costs.layers[layer][[0, 2, 1, 2][d & 3]] * f * (1.0 + maps.history[maps.history_at(layer, bx, by)]);
+                    }
+                    if cost == f32::INFINITY || self.closed.is_some_and(|c| c.has_via(at)) || !self.keeps_from_own_vias(of_class[0] as usize, at) {
+                        continue;
+                    }
+                    for l in 0..grid.layers {
+                        if to >> l & 1 == 0 || !is_better(s, l, cost) {
+                            continue;
+                        }
+                        let n = (l * h + y) * w + x;
+                        s.nodes.set(n, Node { cost, mark: round << ROUND | (HOP + ((steps * 8 + d) * 32 + layer) as u32) });
+                        s.heap.push((past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, x, y)), n as u32));
+                    }
+                }
+            }
         }
     }
 
