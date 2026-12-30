@@ -1,5 +1,4 @@
-use ecad_b        bends.iter().for_each(|f| println!("{}: {} [{}]", f.severity.name(), f.text, f.kind.key()));
-oard::Board;
+use ecad_board::Board;
 use ecad_drc::{Decisions, Finding, Kind, Severity};
 use ecad_geom::{Angle, Pt, Transform};
 use ecad_schematic::{Audience, Component, Design, Nets};
@@ -93,6 +92,7 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
         let is_wanted = |t: &&ecad_guide::Tip| !errors_only || t.level == ecad_guide::Level::Problem;
         crate::names::tell(&printed.iter().filter(is_wanted).cloned().collect::<Vec<_>>());
         unwanted.iter().for_each(|b| println!("error: {}", b.text));
+        bends.iter().for_each(|f| println!("{}: {} [{}]", f.severity.name(), f.text, f.kind.key()));
     }
     if let Some(e) = &checked.rule_error {
         eprintln!("The rule file has a mistake, so none of its rules were used: {e}");
