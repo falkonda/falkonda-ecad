@@ -631,7 +631,11 @@ fn points(ui: &mut Ui, line: Area, review: Option<&Review>) {
 
 /// Whether something else than open connections is known to be wrong.
 fn is_wrong(doubts: &Option<Vec<Doubt>>) -> bool {
-    doubts.iter().flatten().any(|d| d.about != About::Connections)
+    doubts.iter().flatten().any(|d| !matches!(d.about, About::Connections | About::Question))
+}
+
+fn has_question(doubts: &Option<Vec<Doubt>>) -> bool {
+    doubts.iter().flatten().any(|d| d.about == About::Question)
 }
 
 /// What a finished layout measures: square millimetres, millimetres of track, and vias.
@@ -719,6 +723,7 @@ fn verdict(ui: &mut Ui, mut at: Area, doubts: &Option<Vec<Doubt>>) {
     }
     let (words, color) = match is_wrong(doubts) {
         true => ("Has mistakes", theme::WARNING),
+        false if has_question(doubts) => ("One thing to measure", theme::WARNING),
         false => ("No mistakes", theme::QUIET),
     };
     ui.text(at.cut_top(STEP), Side::Left, words, text(theme::SMALL, color));

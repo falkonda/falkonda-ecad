@@ -713,10 +713,12 @@ impl Problem {
 
         let pieces = held::pieces(board);
         let held: HashSet<NodeId> = pieces.iter().filter(|p| p.holds()).flat_map(|p| p.parts.iter().copied()).collect();
-        // One part alone goes where it was asked to.
-        let rows = if options.only.is_none() { plugged(board, &roles) } else { Vec::new() };
+        let mut rows = plugged(board, &roles);
+        if let Some(only) = &options.only {
+            rows.retain(|r| r.is_there || r.rows.iter().any(|&i| only.contains(&board.footprints[i].node)));
+        }
         let mut stays = what_stays(board, &roles, options, (!has_no_outline).then_some(&closed.area), &held);
-        for i in rows.iter().flat_map(|r| r.in_the_way(board, &roles)) {
+        for i in rows.iter().filter(|_| options.only.is_none()).flat_map(|r| r.in_the_way(board, &roles)) {
             // They stand where a module cannot be plugged in, or under it where nobody gets at them.
             let f = &board.footprints[i];
             stays[i] &= f.locked || options.stay.contains(&f.node) || held.contains(&f.node);
@@ -765,8 +767,10 @@ impl Problem {
         front_only(board, &roles, &mut parts);
         if options.only.is_none() {
             join_units(board, &mut parts, has_no_outline);
-            join_rows(board, &rows, &mut parts, options.keep_angles, (!has_no_outline).then_some(size));
         }
+        // A part that goes somewhere alone may go under a module, and a finished board is judged as it is.
+        let is_dense = options.keep_angles || options.only.is_some();
+        join_rows(board, &rows, &mut parts, options.keep_angles, is_dense, (!has_no_outline).then_some(size));
         let guesses = guesses(board, &rows);
         let covers = covers(board, &roles, &mut parts);
         let mut pins: Vec<Pin> = Vec::new();
@@ -1184,8 +1188,7 @@ fn join(board: &Board, parts: &mut [Part], i: usize, ride: Ride) -> bool {
 const MOST_PADS: usize = 1 << 16;
 
 /// Makes one of the rows that hold one module, and keeps the room under it free.
-fn join_rows(board: &Board, all: &[Plugged], parts: &mut [Part], is_measured: bool, size: Option<f64>) {
-    // A finished board is judged as it is.
+fn join_rows(board: &Board, all: &[Plugged], parts: &mut [Part], is_measured: bool, is_dense: bool, size: Option<f64>) {
     for found in all.iter().filter(|p| p.is_there || !is_measured) {
         if found.rows.iter().any(|&i| parts[i].ride.is_some() || parts[i].base.0 != 0.0) {
             continue;
@@ -1223,9 +1226,9 @@ fn join_rows(board: &Board, all: &[Plugged], parts: &mut [Part], is_measured: bo
     // Under it is room for what is flat, but only if the board is too small to leave that free.
     let taken: f64 = parts.iter().filter(|p| p.stands_on() == FRONT).map(|p| p.area).sum::<f64>() + covered.iter().map(|c| c.1).sum::<f64>();
     let is_full = size.is_some_and(|s| taken / (s / f64::from(MM).powi(2)) > CROWDED);
-    if is_full || is_measured {
+    if is_full || is_dense {
         for (p, f) in parts.iter_mut().zip(&board.footprints) {
-            p.goes_under = is_flat(f, p.kind);
+            p.goes_under = is_flat(f, p.kind) || f.locked;
         }
     } else {
         covered.iter().for_each(|&(i, area)| parts[i].area += area);

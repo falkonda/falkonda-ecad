@@ -9,6 +9,7 @@
 
 use crate::Options;
 use crate::frame::least_area;
+use crate::plugged::{Misfit, Plugged, misfits, plugged};
 use crate::problem::{PinShape, Place, Problem, shifted};
 use crate::state::{State, middle};
 use ecad_board::Board;
@@ -22,6 +23,8 @@ use std::collections::BTreeMap;
 pub enum Habit {
     /// Nothing is in the way of anything else, and all is on the board.
     Fits,
+    /// What is plugged into rows of pins goes in, and nothing tall or used by people is under it.
+    Modules,
     /// Parts with fast or weak currents are right at the pins that they serve.
     Helpers,
     /// What feeds and what listens is near what it is connected to.
@@ -45,14 +48,15 @@ pub enum Habit {
 }
 
 impl Habit {
-    pub const ALL: [Habit; 11] = [
-        Habit::Fits, Habit::Helpers, Habit::Strays, Habit::Openings, Habit::EdgeRoom, Habit::Quiet, Habit::Channels,
-        Habit::Rows, Habit::SameWay, Habit::InLine, Habit::Size,
+    pub const ALL: [Habit; 12] = [
+        Habit::Fits, Habit::Modules, Habit::Helpers, Habit::Strays, Habit::Openings, Habit::EdgeRoom, Habit::Quiet,
+        Habit::Channels, Habit::Rows, Habit::SameWay, Habit::InLine, Habit::Size,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             Habit::Fits => "Nothing in the way",
+            Habit::Modules => "Modules go in",
             Habit::Helpers => "Helpers at their pins",
             Habit::Strays => "Short ways",
             Habit::Openings => "Sockets at the edge",
@@ -70,6 +74,7 @@ impl Habit {
     pub fn why(self) -> &'static str {
         match self {
             Habit::Fits => "each part has its own room",
+            Habit::Modules => "a module needs its pins where the board has them, and room under it",
             Habit::Helpers => "capacitors, crystals and the like work only right beside their chip",
             Habit::Strays => "small parts stand at what they are connected to",
             Habit::Openings => "a plug gets in from outside",
@@ -87,7 +92,7 @@ impl Habit {
     /// and then whether it looks neat.
     fn weight(self) -> f64 {
         match self {
-            Habit::Fits | Habit::Helpers => 3.0,
+            Habit::Fits | Habit::Modules | Habit::Helpers => 3.0,
             Habit::Strays | Habit::Openings | Habit::Quiet => 2.0,
             Habit::EdgeRoom | Habit::Channels | Habit::Rows | Habit::Size => 1.0,
             Habit::SameWay | Habit::InLine => 0.5,
@@ -263,6 +268,7 @@ pub fn review(board: &Board, roles: Roles) -> Review {
         checks: Vec::new(),
     };
     judge.fits();
+    judge.modules();
     judge.helpers();
     judge.strays();
     judge.openings();
@@ -331,6 +337,17 @@ impl Judge<'_> {
             }));
         }
         self.add(Habit::Fits, all);
+    }
+
+    fn modules(&mut self) {
+        let found = plugged(self.board, &self.problem.roles);
+        let nodes = |p: &Plugged| p.rows.iter().map(|&i| self.board.footprints[i].node).collect::<Vec<_>>();
+        let good = |p: &Plugged| Remark { parts: nodes(p), good: 1.0, says: String::new() };
+        let mut all: Vec<Remark> = found.iter().filter(|p| p.is_sure && p.is_there).map(good).collect();
+        // That nobody said how large it is makes the places no worse.
+        let wrong = misfits(self.board).into_iter().filter(|m| m.0 != Misfit::Guess);
+        all.extend(wrong.map(|(_, b)| Remark { parts: vec![b.node], good: 0.0, says: b.text }));
+        self.add(Habit::Modules, all);
     }
 
     /// Whether the bodies of two parts share area. Those of parts under a module or a shield do.

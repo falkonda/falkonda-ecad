@@ -22,11 +22,11 @@ pub struct Ride {
 }
 
 impl Ride {
-    /// Where the part is while the other one is at a place.
     pub fn new(on: usize, turn: u8, by: Pt) -> Ride {
         Ride { on: on as u32, turn, by, first_pad: 0 }
     }
 
+    /// Where the part is while the other one is at a place.
     pub fn place(self, on: Place) -> Place {
         let turns = on.pose & 3;
         // On the other side everything turns the other way round.

@@ -5,9 +5,11 @@ use crate::app::App;
 use crate::document::{Document, Target};
 use crate::facts::Unit;
 use crate::icons::Icon;
+use crate::line::Line;
 use crate::settings::Setting;
 use crate::theme;
 use crate::ui::Area;
+use ecad_arrange::plugged::{self, ALONE, Apart};
 use ecad_arrange::wish::{Spot, wish};
 use ecad_arrange::{FIELD, Here, Wish};
 use ecad_board::{EditError, Footprint, Layer};
@@ -136,10 +138,10 @@ fn is_exact(w: &Wish) -> bool {
 }
 
 /// Takes the field away.
-fn remove(doc: &mut Doc, footprint: NodeId) {
+fn remove(doc: &mut Doc, footprint: NodeId, name: &str) {
     doc.remove_where(footprint, |doc, n| {
         let is_field = doc.head(n) == Some("property");
-        is_field && doc.arg(n, 0).is_some_and(|a| doc.text(a) == FIELD)
+        is_field && doc.arg(n, 0).is_some_and(|a| doc.text(a) == name)
     });
 }
 
@@ -200,7 +202,10 @@ impl Document {
             let Some(part) = design.parts.iter().find(is_it) else { continue };
             // Somebody may have said something else meanwhile.
             if c.said.now(design, part) == *from {
-                let own = |f: &&ecad_schematic::Field| c.said == Said::Field(FIELD) && f.name == FIELD;
+                let own = |f: &&ecad_schematic::Field| {
+                    let mut goes = [FIELD, plugged::FIELD].into_iter();
+                    goes.any(|name| c.said == Said::Field(name) && f.name == name)
+                };
                 let field = design.symbol(part).fields.iter().find(own).map(|f| f.node);
                 todo.push((c, field, to));
             }
@@ -265,8 +270,11 @@ impl App {
         if self.refuses() {
             return false;
         }
-        let Some(doc) = &self.doc else { return false };
         let new = new.trim();
+        if new.eq_ignore_ascii_case(ALONE) || new.parse::<Apart>().is_ok_and(|a| a.from.is_some()) {
+            return self.set_apart(new);
+        }
+        let Some(doc) = &self.doc else { return false };
         let old = |text: &str| text.parse::<Wish>().unwrap_or_default();
         let merged = |text: &str| -> Result<Wish, String> {
             let old = old(text);
@@ -348,6 +356,75 @@ impl App {
         true
     }
 
+    /// Says how far a row of pins is from the other one that holds the same module, or that it holds none.
+    pub fn set_apart(&mut self, new: &str) -> bool {
+        let said = new.parse::<Apart>().ok();
+        let text = said.as_ref().map_or(ALONE.to_owned(), Apart::to_string);
+        let Some(doc) = &self.doc else { return false };
+        if doc.is_schematic() {
+            return self.set_directly(&Setting::Field(plugged::FIELD.to_owned()), &text);
+        }
+        let nodes = self.picked();
+        let [node] = *nodes else {
+            self.tell("Select one of the two rows of pins".to_owned(), true);
+            return false;
+        };
+        let all = &doc.board.footprints;
+        let from = said.as_ref().and_then(|s| s.from.as_ref());
+        let is_other = |f: &&Footprint| from.is_some_and(|r| f.reference().eq_ignore_ascii_case(r)) && f.node != node;
+        if let Some(from) = from.filter(|_| !all.iter().any(|f| is_other(&f))) {
+            self.tell(format!("There is no other part {from}"), true);
+            return false;
+        }
+        let name = all.iter().find(|f| f.node == node).map_or(String::new(), |f| f.reference().to_owned());
+        let is_open = ecad_finish::is_open(&doc.board);
+        self.write_fields("Say how far apart rows of pins are", plugged::FIELD, vec![(node, text)], false);
+        let Some(doc) = &self.doc else { return false };
+        let is_wrong = plugged::misfits(&doc.board).iter().any(|m| m.0 == plugged::Misfit::Rows && m.1.node == node);
+        let words = match (from, said.as_ref()) {
+            (Some(from), Some(s)) if !is_wrong => format!("{name} and {from} hold one module, {} mm apart", s.mm),
+            (Some(from), Some(s)) if is_open => {
+                format!("{name} goes {} mm from {from} when the parts are placed", s.mm)
+            }
+            (Some(_), Some(_)) => {
+                // All others have to make room for the module.
+                self.new_layout();
+                return true;
+            }
+            _ => format!("{name} holds no module together with others"),
+        };
+        self.tell(words, false);
+        true
+    }
+
+    /// What was only a guess about the selected row of pins is what somebody says now.
+    pub(crate) fn apart_is_right(&mut self) {
+        if let Some(said) = self.apart_of_picked() {
+            self.set_apart(&Apart { is_guess: false, ..said }.to_string());
+        }
+    }
+
+    fn apart_of_picked(&self) -> Option<Apart> {
+        let [node] = *self.picked() else { return None };
+        let f = self.doc.as_ref()?.board.footprints.iter().find(|f| f.node == node)?;
+        plugged::apart(f)?.ok()
+    }
+
+    /// Lets one type how far apart the rows of a module are, in the row "Place" of the panel.
+    pub(crate) fn type_apart(&mut self) {
+        let before = self.apart_of_picked().map(|a| Apart { is_guess: false, ..a }.to_string());
+        self.type_setting(Setting::Place, Area::default());
+        if let (Some(typing), Some(before)) = (&mut self.typing, before) {
+            typing.line = Line::new(before);
+        }
+    }
+
+    /// Looks for layouts of the whole board, whatever is selected.
+    pub(crate) fn new_layout(&mut self) {
+        self.select(Vec::new());
+        self.place_all();
+    }
+
     /// Lets the selected parts go where they are wanted, around all others.
     pub(crate) fn put_there(&mut self) {
         let nodes = self.picked();
@@ -362,23 +439,30 @@ impl App {
 
     /// Writes where these footprints have to be, on the board and in the schematic. `along` if this
     /// belongs to the last change.
-    pub(crate) fn write_places(
+    pub(crate) fn write_places(&mut self, label: &str, all: Vec<(NodeId, String)>, along: bool) {
+        self.write_fields(label, FIELD, all, along);
+    }
+
+    /// The same for any field that is about where parts are.
+    fn write_fields(
         &mut self,
         label: &str,
+        name: &'static str,
         mut all: Vec<(NodeId, String)>,
         along: bool,
     ) {
         let Some(doc) = &mut self.doc else { return };
-        let now = |n: NodeId| doc.board.footprints.iter().find(|f| f.node == n).map(field_of);
-        all.retain(|(n, to)| now(*n).is_some_and(|now| now != to));
+        let said = |f: &Footprint| f.field(name).unwrap_or_default().to_owned();
+        let now = |n: NodeId| doc.board.footprints.iter().find(|f| f.node == n).map(said);
+        all.retain(|(n, to)| now(*n).is_some_and(|now| now != *to));
         if all.is_empty() {
             return;
         }
         let put = |e: &mut ecad_board::Edit| -> Result<Option<Vec<NodeId>>, EditError> {
             for (node, to) in &all {
                 match to.is_empty() {
-                    true => e.change(*node, |doc| remove(doc, *node))?,
-                    false => e.set_field(*node, FIELD, to)?,
+                    true => e.change(*node, |doc| remove(doc, *node, name))?,
+                    false => e.set_field(*node, name, to)?,
                 }
             }
             Ok(None)
@@ -387,7 +471,7 @@ impl App {
         if let Err(e) = done {
             return self.tell(format!("{label} did not work: {e}"), true);
         }
-        self.tell_schematic(label, &Said::Field(FIELD), &all);
+        self.tell_schematic(label, &Said::Field(name), &all);
         self.after_change();
     }
 

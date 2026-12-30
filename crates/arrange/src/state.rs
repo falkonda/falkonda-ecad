@@ -265,7 +265,9 @@ impl<'a> State<'a> {
 
     /// How much of a part is under the module that another one holds, if it may not be there.
     fn under(&self, i: usize, at: Place, j: usize, other: Place, side: usize) -> f64 {
-        let Some((_, over)) = self.problem.shape(i, at).over.filter(|o| usize::from(o.0) == side && !self.problem.parts[j].goes_under) else { return 0.0 };
+        let may = |p: &crate::problem::Part| p.goes_under || p.wish.is_some_and(|w| w.spot.is_some());
+        let over = self.problem.shape(i, at).over.filter(|o| usize::from(o.0) == side && !may(&self.problem.parts[j]));
+        let Some((_, over)) = over else { return 0.0 };
         let over = shifted(&over, at.at - other.at);
         self.problem.shape(j, other).boxes[side].iter().map(|r| common(&over, r)).sum()
     }

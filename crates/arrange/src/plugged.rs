@@ -64,9 +64,16 @@ impl fmt::Display for Apart {
     }
 }
 
+/// Says in the field that nothing is plugged into a row of pins together with others.
+pub const ALONE: &str = "alone";
+
 /// What the field of a footprint says, if it has one.
 pub fn apart(f: &Footprint) -> Option<Result<Apart, String>> {
-    f.field(FIELD).filter(|t| !t.trim().is_empty()).map(str::parse)
+    f.field(FIELD).filter(|t| !t.trim().is_empty() && !is_alone(f)).map(str::parse)
+}
+
+fn is_alone(f: &Footprint) -> bool {
+    f.field(FIELD).is_some_and(|t| t.trim().eq_ignore_ascii_case(ALONE))
 }
 
 /// Modules whose rows are always so many millimetres apart, by what is in their names, without anything
@@ -332,11 +339,20 @@ impl Plugged {
     /// Parts that cannot stay where they are: the rows if no module fits into them, and what is under it that
     /// people have to reach. The kinds are those of [`is_flat`].
     pub(crate) fn in_the_way(&self, board: &Board, roles: &Roles) -> Vec<usize> {
-        match (self.is_there, self.covers) {
-            (false, _) => self.rows.clone(),
-            (true, true) => under(board, self).filter(|&i| !is_flat(&board.footprints[i], roles.parts[i].kind)).collect(),
-            _ => Vec::new(),
+        let is_flat = |i: &usize| is_flat(&board.footprints[*i], roles.parts[*i].kind);
+        if self.is_there {
+            return under(board, self).filter(|i| self.covers && !is_flat(i)).collect();
         }
+        // What stands between them now would be in the way again.
+        let all = &board.footprints;
+        let around = self.rows.iter().map(|&i| pads(&all[i])).fold(Rect::EMPTY, Rect::union);
+        let is_near = self.apart.is_some_and(|mm| around.size().0.min(around.size().1) < i64::from(nm(2.0 * mm)));
+        let is_between = |i: &usize| {
+            let own = pads(&all[*i]);
+            is_near && !own.is_empty() && around.contains(crate::state::middle(&own)) && all[*i].side == all[self.rows[0]].side
+        };
+        let between = (0..all.len()).filter(|i| !self.rows.contains(i) && is_between(i) && !is_flat(i));
+        self.rows.iter().copied().chain(between).collect()
     }
 }
 
@@ -496,6 +512,16 @@ impl Finder<'_> {
             left.retain(|i| !rows.contains(i));
             out.push(Group { rows, is_sure: true });
         }
+        // Whatever they are called, the pins of such a board are on them.
+        let sides = |side: usize| {
+            let is_it = move |i: &&usize| self.rows[*i].on(&ESP32).is_some_and(|o| o.0 == side);
+            left.iter().filter(is_it).copied().collect::<Vec<_>>()
+        };
+        if let ([a], [b]) = (&*sides(0), &*sides(1))
+            && self.rows[a].count == self.rows[b].count
+        {
+            out.push(Group { rows: vec![*a, *b], is_sure: true });
+        }
         out
     }
 
@@ -621,7 +647,8 @@ impl Finder<'_> {
 
 impl<'a> Finder<'a> {
     fn new(board: &'a Board, roles: &'a Roles) -> Finder<'a> {
-        let rows = (0..board.footprints.len()).filter_map(|i| Some((i, row(board, roles, i)?))).collect();
+        let all = (0..board.footprints.len()).filter(|&i| !is_alone(&board.footprints[i]));
+        let rows = all.filter_map(|i| Some((i, row(board, roles, i)?))).collect();
         Finder { board, roles, rows, is_heap: crate::frame::heaped(board).into_iter().any(|h| h) || is_beside(board) }
     }
 }
@@ -666,13 +693,24 @@ fn list(names: &[&str]) -> String {
     }
 }
 
+/// Why a module cannot be plugged in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Misfit {
+    /// Its rows are not where its pins are.
+    Rows,
+    /// Nobody said how far apart they have to be.
+    Guess,
+    /// Something is under it that is too tall there, or that people have to reach.
+    Under,
+}
+
 /// What keeps a module from being plugged in on a finished board: rows that do not stand where its pins are,
 /// and parts under it that are too tall or that somebody has to reach.
-pub fn misfits(board: &Board) -> Vec<Broken> {
+pub fn misfits(board: &Board) -> Vec<(Misfit, Broken)> {
     let mut out = Vec::new();
     for f in &board.footprints {
         if let Some(Err(e)) = apart(f) {
-            out.push(Broken { node: f.node, text: format!("The field {FIELD} of {} cannot be read: {e}", f.reference()) });
+            out.push((Misfit::Rows, Broken { node: f.node, text: format!("The field {FIELD} of {} cannot be read: {e}", f.reference()) }));
         }
     }
     let roles = Roles::of(board);
@@ -687,7 +725,7 @@ pub fn misfits(board: &Board) -> Vec<Broken> {
         let node = board.footprints[group.rows[group.rows.len() - 1]].node;
         let said = group.rows.iter().find_map(|&i| apart(&board.footprints[i]).and_then(Result::ok));
         let seen: Vec<Option<Seen>> = group.rows[1..].iter().map(|&j| finder.seen(group.rows[0], j)).collect();
-        let mut tell = |text: String| out.push(Broken { node, text });
+        let mut tell = |what: Misfit, text: String| out.push((what, Broken { node, text }));
         let is_guess = said.as_ref().is_some_and(|s| s.is_guess);
         let wants = finder.wants(&group.rows, said.as_ref());
         let needs = wants.map_or(String::new(), |mm| format!(", with {}{mm} mm between its rows", if is_guess { "about " } else { "" }));
@@ -706,16 +744,16 @@ pub fn misfits(board: &Board) -> Vec<Broken> {
             }
         });
         if says_sides {
-            tell(format!("{rows} hold one module{needs}, but they are on different sides of the board"));
+            tell(Misfit::Rows, format!("{rows} hold one module{needs}, but they are on different sides of the board"));
             continue;
         }
         if let Some(fault) = fault {
-            tell(format!("{rows} hold one module{needs}, which does not fit there: {fault}"));
+            tell(Misfit::Rows, format!("{rows} hold one module{needs}, which does not fit there: {fault}"));
             continue;
         }
         if let Some(s) = said.filter(|s| s.is_guess && wants == Some(s.mm)) {
-            tell(format!(
-                "Nothing says how far apart {rows} have to be, and {} mm is a guess. Measure it on the module that goes there, from the middle of one row of pins to that of the other",
+            tell(Misfit::Guess, format!(
+                "{} mm between {rows} is a guess. Measure it on the module, from the middle of one row of pins to that of the other",
                 s.mm
             ));
         }
@@ -723,13 +761,17 @@ pub fn misfits(board: &Board) -> Vec<Broken> {
         let heights = heights.get_or_insert_with(|| ecad_space::heights(board));
         for i in under(board, &found) {
             let f = &board.footprints[i];
+            // Somebody wants it there.
+            if f.locked || crate::wish::wish(f).is_some_and(|w| w.is_ok_and(|w| w.spot.is_some())) {
+                continue;
+            }
             let name = f.reference();
             let kind = roles.parts[i].kind;
             if matches!(kind, Kind::Connector | Kind::Switch | Kind::Battery) {
-                out.push(Broken { node: f.node, text: format!("{name} is under the module on {rows}, where nobody can reach it") });
+                out.push((Misfit::Under, Broken { node: f.node, text: format!("{name} is under the module on {rows}, where nobody can reach it") }));
             } else if heights[i].mm > UNDER {
                 let about = if heights[i].is_guess { "about " } else { "" };
-                out.push(Broken { node: f.node, text: format!("{name} is under the module on {rows} and {about}{:.1} mm tall, but usual sockets leave only {UNDER} mm there", heights[i].mm) });
+                out.push((Misfit::Under, Broken { node: f.node, text: format!("{name} is under the module on {rows} and {about}{:.1} mm tall, but usual sockets leave only {UNDER} mm there", heights[i].mm) }));
             }
         }
     }
