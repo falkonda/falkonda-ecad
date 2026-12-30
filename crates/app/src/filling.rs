@@ -146,6 +146,14 @@ impl App {
         }
     }
 
+    /// The board came from its file with the copper that belongs to it.
+    pub(crate) fn copper_is_as_read(&mut self) {
+        if let Some(doc) = &mut self.doc {
+            doc.filling.seen = doc.versions.now();
+            (doc.filling.old, doc.filling.due, doc.filling.before) = (false, None, None);
+        }
+    }
+
     /// An earlier or later state of the board is back, with the copper that it had. `unsure` if
     /// a change may have overtaken the copper of the one before.
     pub(crate) fn copper_is_back(&mut self, unsure: bool) {

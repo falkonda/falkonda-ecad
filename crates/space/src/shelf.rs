@@ -73,7 +73,7 @@ impl Shelf {
                 let (sender, wake, source) =
                     (self.sender.clone(), self.wake.clone(), source.clone());
                 self.compute.pool.spawn(move || {
-                    let solid = plan.map(|p| p.solid()).ok_or(Error::Empty);
+                    let solid = guarded(|| plan.map(|p| p.solid()).ok_or(Error::Empty));
                     // Nobody waits any more if this fails.
                     let _ = sender.send((source, solid));
                     wake();
@@ -98,7 +98,7 @@ impl Shelf {
             let sender = self.sender.clone();
             let (folder, wake) = (self.folder.clone(), self.wake.clone());
             self.compute.pool.spawn(move || {
-                let solid = read(&source, bytes, folder.as_deref());
+                let solid = guarded(|| read(&source, bytes, folder.as_deref()));
                 // Nobody waits any more if this fails.
                 let _ = sender.send((source, solid));
                 wake();
@@ -152,6 +152,12 @@ impl Shelf {
     pub fn get(&self, source: &Source) -> Option<Option<&Arc<Solid>>> {
         self.models.get(source)?.as_ref().map(Option::as_ref)
     }
+}
+
+/// Models come from anywhere. One that this program stumbles over is missing, and all others are seen.
+fn guarded(read: impl FnOnce() -> Result<Solid, Error>) -> Result<Solid, Error> {
+    let fault = |_| Err(Error::Damaged("this program has a fault there".to_owned()));
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_or_else(fault)
 }
 
 pub(crate) fn read(source: &Source, bytes: Option<Vec<u8>>, folder: Option<&Path>) -> Result<Solid, Error> {

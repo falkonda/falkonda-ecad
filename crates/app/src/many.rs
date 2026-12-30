@@ -3,6 +3,7 @@
 use crate::app::{App, Request};
 use crate::input::Key;
 use crate::mini::Mini;
+use crate::parts::{FAULT, answered};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, text};
 use ecad_board::Board;
@@ -124,8 +125,9 @@ impl App {
             }
             _ => {}
         }
-        if let Some(Ok(done)) = many.writing.as_ref().map(Receiver::try_recv) {
+        if let Some(done) = many.writing.as_ref().and_then(answered) {
             many.writing = None;
+            let done = done.unwrap_or_else(|| Err(FAULT.to_owned()));
             if let Err(e) = done {
                 return self.tell(format!("The files could not be written: {e}"), true);
             }

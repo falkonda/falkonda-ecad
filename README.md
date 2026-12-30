@@ -71,7 +71,8 @@ ATmega328P, STM32F103, RP2040 (Raspberry Pi Pico) and ESP32-C6 run the same file
 Real part shapes, in any colour of solder mask. Then one click makes the files for the factory, and says which factories can make the board and what makes it dearer.
 
 **Everything it chose can be changed**, down to [each width, gap and via](docs/guide/routing-rules.md). Change the schematic later, and one key brings it to the board. What a
-save replaces is kept, so you can go back. Everything the window does is also a command. Falkonda also opens
+save replaces is kept, so you can go back. Everything the window does is also a command.
+If you use an AI, [watch it work on your open board](docs/guide/work-with-an-ai.md), and stop it or take its steps back at any time. Falkonda also opens
 designs from Altium, Eagle, EasyEDA, Allegro, OrCAD and PADS. [The whole list](docs/what-works.md).
 
 > [!WARNING]
@@ -152,6 +153,18 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 ```
 
 `ecad help` lists all commands.
+
+### Let an AI do it
+
+Falkonda needs no AI, but any AI can use it: Claude Code, Codex, Gemini CLI, Cursor and others.
+
+```sh
+ecad skill --install
+```
+
+Start your AI again and write what you want: "Make me a night light with a coin cell and a switch." The skill teaches it the
+commands, to look at its own board, and to say what it guessed. An AI that opens this repository finds
+[the same skill](.agents/skills/ecad/SKILL.md) by itself.
 
 ## What is missing
 

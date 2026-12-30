@@ -33,6 +33,8 @@ pub struct Design {
     pub(crate) redo: Vec<Vec<usize>>,
     /// Pages that were added, with how long `undo` was with that change.
     pub(crate) made: Vec<(usize, usize)>,
+    /// The whole design before the first of these changes, and after the last one.
+    pub(crate) swaps: crate::edit_all::Swaps,
 }
 
 /// A page that is on no other page.
@@ -140,6 +142,7 @@ impl Design {
             undo: Vec::new(),
             redo: Vec::new(),
             made: Vec::new(),
+            swaps: Default::default(),
         }
     }
 

@@ -4,6 +4,7 @@ use crate::edit::Edit;
 use crate::{Design, Page};
 use ecad_edit::EditError;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The ways to change a design, inside [`Design::edit_all`].
 pub struct EditAll<'a> {
@@ -18,6 +19,19 @@ pub struct EditAll<'a> {
     uses: Vec<(String, String)>,
     /// What [`EditAll::add_page`] wrote over.
     replaced: Vec<(usize, Page)>,
+}
+
+/// Another design that stands in the place of this one, and what that change is called.
+#[derive(Debug, Clone)]
+struct Swap {
+    label: String,
+    design: Design,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Swaps {
+    before: Option<Arc<Swap>>,
+    after: Option<Arc<Swap>>,
 }
 
 impl EditAll<'_> {
@@ -161,6 +175,7 @@ impl Design {
             self.made.extend(new.iter().map(|&page| (page, depth + 1)));
             self.undo.push(pages);
             self.redo.clear();
+            self.swaps.after = None;
         }
         result
     }
@@ -202,8 +217,34 @@ impl Design {
         (0..self.pages.len()).filter(changed).map(|i| &self.pages[i]).collect()
     }
 
+    /// This design as what became of `old` in one change named `label`, however it was made. One undo leads
+    /// back to the old one. Nodes and pages of the two have nothing to do with each other.
+    pub fn in_place_of(mut self, mut old: Design, label: impl Into<String>) -> Design {
+        old.redo.clear();
+        old.pages.iter_mut().for_each(|p| p.1.history.forget_undone());
+        old.swaps.after = None;
+        self.swaps = Swaps { before: Some(Arc::new(Swap { label: label.into(), design: old })), after: None };
+        self
+    }
+
+    /// Puts the other design in the place of this one. That is a change of all its pages.
+    fn swap(&mut self, back: bool) -> Option<(Vec<usize>, String)> {
+        let swap = if back { self.swaps.before.take() } else { self.swaps.after.take() };
+        let Swap { label, design } = Arc::unwrap_or_clone(swap?);
+        let other = Some(Arc::new(Swap { label: label.clone(), design: std::mem::replace(self, design) }));
+        match back {
+            true => self.swaps.after = other,
+            false => self.swaps.before = other,
+        }
+        let all = (0..self.pages.len()).filter(|&p| self.is_used(p)).collect();
+        Some((all, label))
+    }
+
     /// Takes the last change back. Gives the pages it was on, and its name.
     pub fn undo(&mut self) -> Option<(Vec<usize>, String)> {
+        if self.undo.is_empty() {
+            return self.swap(true);
+        }
         let pages = self.undo.pop()?;
         let mut label = None;
         for &page in &pages {
@@ -217,6 +258,9 @@ impl Design {
 
     /// Makes the last undone change again. Gives the pages it was on, and its name.
     pub fn redo(&mut self) -> Option<(Vec<usize>, String)> {
+        if self.redo.is_empty() {
+            return self.swap(false);
+        }
         let pages = self.redo.pop()?;
         let mut label = None;
         for &page in &pages {
@@ -230,10 +274,12 @@ impl Design {
 
     /// The name of the change that [`Design::undo`] would take back.
     pub fn next_undo(&self) -> Option<&str> {
-        self.pages[*self.undo.last()?.first()?].1.next_undo()
+        let Some(pages) = self.undo.last() else { return self.swaps.before.as_ref().map(|s| &*s.label) };
+        self.pages[*pages.first()?].1.next_undo()
     }
 
     pub fn next_redo(&self) -> Option<&str> {
-        self.pages[*self.redo.last()?.first()?].1.next_redo()
+        let Some(pages) = self.redo.last() else { return self.swaps.after.as_ref().map(|s| &*s.label) };
+        self.pages[*pages.first()?].1.next_redo()
     }
 }

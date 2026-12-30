@@ -2,6 +2,7 @@
 //! folder. And what has to come first: footprints of packs that are not on this computer yet.
 //! Both may need the network, so they are done in the background.
 
+use crate::parts::{FAULT, answered};
 use crate::app::App;
 use crate::question::Next;
 use ecad_library::{Libraries, Places, outside};
@@ -103,7 +104,8 @@ impl App {
     }
 
     pub(crate) fn look_at_carried(&mut self) {
-        if let Some(Ok(())) = self.carry.fetching.as_ref().map(|f| f.answer.try_recv()) {
+        // Without an answer the review tells what is missing.
+        if self.carry.fetching.as_ref().is_some_and(|f| answered(&f.answer).is_some()) {
             let is_whole = self.carry.fetching.take().is_some_and(|f| f.is_whole);
             self.carry.fetched = true;
             if is_whole {
@@ -113,7 +115,8 @@ impl App {
             }
             self.carry.fetched = false;
         }
-        let Some(Ok(kept)) = self.carry.keeping.as_ref().map(Receiver::try_recv) else { return };
+        let Some(kept) = self.carry.keeping.as_ref().and_then(answered) else { return };
+        let kept = kept.unwrap_or_else(|| Err(FAULT.to_owned()));
         self.carry.keeping = None;
         if std::mem::take(&mut self.carry.again) {
             let next = self.carry.then.take();

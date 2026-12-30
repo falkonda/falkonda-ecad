@@ -1,6 +1,7 @@
 //! A folder with work from another program, or a zip of one, is dropped on the window or chosen.
 //! A page says what is in it, and one button brings all designs and libraries over.
 
+use crate::parts::FAULT;
 use crate::app::{App, Request};
 use crate::input::Key;
 use crate::question::Next;
@@ -10,7 +11,7 @@ use ecad_formats::{Level, Report};
 use ecad_migrate::{Done, Plan, Progress, place_for};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 const ROW: f32 = 44.0;
@@ -147,7 +148,11 @@ impl App {
                     self.bringing = None;
                     self.tell(format!("{name} could not be read: {e}"), true);
                 }
-                Err(_) => {}
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.bringing = None;
+                    self.tell(format!("{name} could not be read: {FAULT}"), true);
+                }
             },
             State::Working(_, coming) => match coming.try_recv() {
                 Ok(Ok(mut done)) => {
@@ -169,7 +174,11 @@ impl App {
                     self.bringing = None;
                     self.tell(format!("{name} could not be brought over: {e}"), true);
                 }
-                Err(_) => {}
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.bringing = None;
+                    self.tell(format!("{name} could not be brought over: {FAULT}"), true);
+                }
             },
             State::Found(_) | State::Done(_) => {}
         }

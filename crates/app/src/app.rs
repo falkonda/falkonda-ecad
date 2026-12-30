@@ -2,6 +2,7 @@
 
 use crate::add_parts::{self, Adding};
 use crate::advice::Advice;
+use crate::aide::Aide;
 use crate::analyzer::Analyzer;
 use crate::around::Around;
 use crate::arrival::{self, Arrival};
@@ -93,6 +94,12 @@ pub(crate) const DIMMED: f32 = 0.28;
 
 /// Gets the window to draw another frame. May be called from any thread.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// The threads for work in the background, which wake the window when something there goes wrong.
+fn watched(choice: Choice, wake: &Wake) -> Compute {
+    let wake = wake.clone();
+    Compute::watched(choice, move || wake())
+}
 
 /// Something only the window can do.
 #[derive(Clone, PartialEq, Debug)]
@@ -282,6 +289,7 @@ commands! {
     What "What is this?" "?",
     Guide "Show the next step, or hide it" "F1",
     Script "Write and run a script" "F9",
+    Aide "Work with an AI" "",
     Reload "Read the file again" "F5",
     Look "Only look, or allow changes" "Ctrl L",
     Colors "Colours of the window and the design" "",
@@ -347,7 +355,7 @@ impl Command {
                 New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
-                || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Check)
+                || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Aide | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
                 || matches!(self, Live | FirstOn | Analyzer | Signals);
         !looks
@@ -371,7 +379,7 @@ impl Command {
             || matches!(self, Loose | NextLoose | Check | Guide | Units | Pointer | Simulate)
             || matches!(self, Live | FirstOn | Analyzer | Signals);
         views
-            || matches!(self, New | Open | Window | Start | Search | Save | Copy | Reload)
+            || matches!(self, New | Open | Window | Start | Search | Save | Copy | Reload | Aide)
             || matches!(
                 self,
                 Look | What
@@ -515,6 +523,8 @@ pub struct App {
     pub(crate) cards: Option<Vec<Card>>,
     /// What heavy work runs on.
     pub compute: Compute,
+    /// How many times work in the background ended with a fault.
+    pub faults: u32,
     /// Pixels in a point, as the system wants it.
     system_scale: f32,
     pub review: Option<Review>,
@@ -633,6 +643,10 @@ pub struct App {
     pub(crate) minis: Minis,
     pub guide: Guide,
     pub scripts: Scripts,
+    /// AI programs that work on what is open.
+    pub aide: Aide,
+    pub(crate) elsewhere: crate::elsewhere::Elsewhere,
+    pub(crate) house: crate::house::House,
     /// The start screen is seen, although something is open.
     pub(crate) at_start: bool,
     pub kept: Kept,
@@ -684,7 +698,8 @@ impl App {
             picked_offers: Default::default(),
             color_places: Default::default(),
             cards: None,
-            compute: Compute::new(Choice::default()),
+            compute: watched(Choice::default(), &wake),
+            faults: 0,
             system_scale: scale as f32,
             review: None,
             making: None,
@@ -774,6 +789,9 @@ impl App {
             minis: Minis::default(),
             guide: Guide::default(),
             scripts: Scripts::default(),
+            aide: Aide::default(),
+            elsewhere: Default::default(),
+            house: Default::default(),
             at_start: false,
             kept: Kept::default(),
             looking: Looking::No,
@@ -789,7 +807,7 @@ impl App {
     /// Works by these preferences from now on.
     pub fn set_prefs(&mut self, prefs: Prefs) {
         if prefs.compute != self.prefs.compute {
-            self.compute = Compute::new(prefs.compute);
+            self.compute = watched(prefs.compute, &self.wake);
         }
         if let Some(renewal) = &self.renewal {
             renewal.looks_alone(prefs.renew);
@@ -898,6 +916,8 @@ impl App {
         } else {
             self.views.clear();
             self.other = None;
+            self.aide.forget();
+            self.elsewhere = Default::default();
             self.behind = false;
             self.picked_offers.clear();
             self.forget_path(&doc.path);
@@ -953,6 +973,16 @@ impl App {
         if title != self.title {
             self.title.clone_from(&title);
             self.requests.push(Request::Title(title));
+        }
+    }
+
+    /// Work in the background that ended with a fault leaves something out, and one should know.
+    fn hear_of_faults(&mut self) {
+        let new = self.compute.take_faults();
+        self.faults += new;
+        if new > 0 && self.notice.as_ref().is_none_or(|n| !n.error) {
+            let text = "This program has a fault, and something could not be worked out. Your work is still here.";
+            self.tell(text.to_owned(), true);
         }
     }
 
@@ -1308,6 +1338,7 @@ impl App {
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),
             Command::Script => self.script_or_not(),
+            Command::Aide => self.aide_or_not(),
             Command::Reload => {
                 self.shelves.forget();
                 if let Some(path) = self.doc.as_ref().map(|d| d.path.clone()) {
@@ -1445,6 +1476,8 @@ impl App {
         self.wear();
         let dt = (now - self.now).clamp(0.0, 0.05);
         self.now = now;
+        // Before those who waited for an answer, as they know better what is missing now.
+        self.hear_of_faults();
         self.finish_loading();
         self.finish_loading_other();
         self.fit_to_case();
@@ -1455,6 +1488,8 @@ impl App {
         self.finish_case_file();
         self.camera.advance(dt);
         self.keep_hand();
+        let pose = self.camera.pose();
+        self.aide.leads = false;
         for e in events {
             if e == Event::Key(Key::Enter) && self.hand_clicks() {
                 self.click_at_hand();
@@ -1477,6 +1512,9 @@ impl App {
         if self.moved_by() != before {
             // What is said about a move, and its lines, were laid out before it went on.
             self.pass(0.0);
+        }
+        if self.camera.pose() != pose && !std::mem::take(&mut self.aide.leads) {
+            self.stop_following_ai();
         }
         // Who places parts on a page aims at what is there. It must not slide away when a panel comes.
         if self.drawing.is_some() && self.on_schematic() {
@@ -1521,6 +1559,8 @@ impl App {
         self.look_at_new_parts();
         self.look_at_carried();
         self.look_at_bringing();
+        self.look_at_aide();
+        self.look_elsewhere();
     }
 
     fn take(&mut self, e: Event) {
@@ -2355,7 +2395,11 @@ impl App {
     pub fn draw(&mut self, stage: &mut Stage, output: &wgpu::TextureView) -> bool {
         self.wear();
         let changed = std::mem::take(&mut self.changed);
-        let mut parts: [(Vec<Paint>, f32); 5] = Default::default();
+        let (fresh, fresh_light) = self.lit_by_ai(changed.board);
+        if let Some(scene) = fresh {
+            stage.set(Part::Fresh, scene.as_ref());
+        }
+        let mut parts: [(Vec<Paint>, f32); 6] = Default::default();
         if let Some(c) = self.chooser.as_mut().filter(|c| c.fresh) {
             c.fresh = false;
             stage.set(Part::Sample, c.sample().map(|s| &s.scene));
@@ -2459,10 +2503,17 @@ impl App {
             };
             let body = theme::look().body.filter(|_| !doc.is_schematic());
             let body = body.map(|c| Paint::new(crate::body::BODY, c)).into_iter().collect();
+            // In one light colour, so that it is not taken for the selection.
+            theme::over(Some(self.over()));
+            let shine = theme::TEXT.rgba();
+            theme::over(None);
+            let shines = |p: &Paint| Paint { color: if is_fill(p.surface) { p.color } else { shine }, ..*p };
+            let fresh_paints = paints.iter().map(shines).collect();
             parts = [
                 (body, 1.0),
                 (App::map_paints(), if has_map { 1.0 } else { 0.0 }),
-                (paints, board),
+                (paints.clone(), board),
+                (fresh_paints, fresh_light),
                 (selected, if doc.has_zone() { 0.28 } else { 1.0 }),
                 (hovered, 1.0),
             ];
@@ -2504,6 +2555,7 @@ impl App {
         blurred
             || goes_on
             || self.camera.moving()
+            || self.fades_ai()
             || self.followed.as_ref().is_some_and(|f| f.is_moving())
             || self.ui.moving
             || self.ui.letters.is_full()
@@ -2520,7 +2572,7 @@ impl App {
         let own = own.chain(self.time_to_keep_work()).chain(self.time_to_lay());
         let own = own.chain(self.time_to_make()).chain(self.time_to_compare());
         let own = own.chain(self.time_to_film()).chain(self.time_to_analyze());
-        let own = own.chain(self.time_to_read_packs());
+        let own = own.chain(self.time_to_read_packs()).chain(self.time_to_aide());
         notice.into_iter().chain(own).chain(self.time_to_follow()).reduce(f64::min)
     }
 }
