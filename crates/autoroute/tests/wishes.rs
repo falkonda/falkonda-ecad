@@ -175,15 +175,16 @@ fn names_that_do_not_exist_are_said() {
 
 #[test]
 fn wishes_are_kept_as_text_variables() {
-    let texts = ["USB_*, CLK", "ANT", "DDR_*: In2.Cu In4.Cu; SPI: B.Cu", "RF", "F.Cu across, B.Cu down", "3.5 mm", "yes", "6 mm", "VDD_*: 1.2 mm; USB_VBUS: 0.8 mm", "no", "CAN*", "no", "most 2; at U1 U3; in 10 20.5 40 50"];
+    let texts = ["USB_*, CLK", "ANT", "DDR_*: In2.Cu In4.Cu; SPI: B.Cu", "RF", "F.Cu across, B.Cu down", "3.5 mm", "yes", "6 mm", "VDD_*: 1.2 mm; USB_VBUS: 0.8 mm", "no", "CAN*", "no", "most 2; at U1 U3; in 10 20.5 40 50", "no"];
     let (wishes, wrong) = Wishes::read(&texts);
     assert!(wrong.is_empty() && wishes.vias_in_pads && wishes.shape_tracks());
     assert_eq!((wishes.layers.len(), wishes.ways[1].1, wishes.via_price), (2, Way::Down, Some(3.5)));
     assert_eq!((wishes.widths[1].clone(), wishes.no_ground_vias, wishes.no_lengths), (("USB_VBUS".into(), 0.8), true, true));
     assert_eq!((wishes.short_vias.most, wishes.short_vias.parts.len(), wishes.short_vias.areas.len()), (Some(2), 2, 1));
+    assert!(wishes.no_supply_areas);
     assert_eq!(wishes.texts(), texts);
-    let (wishes, wrong) = Wishes::read(&["", "", "B.Cu", "", "F.Cu", "far", "maybe", "wide", "1 mm; VDD: 0; VDD: thick", "many", "", "short", "at; in 1 2 3; most"]);
-    assert_eq!((wishes, wrong.len()), (Wishes::default(), 13), "{wrong:?}");
+    let (wishes, wrong) = Wishes::read(&["", "", "B.Cu", "", "F.Cu", "far", "maybe", "wide", "1 mm; VDD: 0; VDD: thick", "many", "", "short", "at; in 1 2 3; most", "few"]);
+    assert_eq!((wishes, wrong.len()), (Wishes::default(), 14), "{wrong:?}");
     // As in the project of a board.
     let mut b = board(&PADS);
     b.beside.settings = Some(r#"{"text_variables": {"ROUTE_SKIP": "X"}}"#.into());

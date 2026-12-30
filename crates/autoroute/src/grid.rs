@@ -98,6 +98,10 @@ impl TrackMap {
 pub struct ViaMap {
     pub class: usize,
     pub size: ViaSize,
+    /// A bit for each layer that it joins.
+    pub layers: u32,
+    /// Whether it does not go through the whole board.
+    pub is_short: bool,
     pub cells: Vec<u32>,
     /// As for tracks.
     pub rough: Vec<Rough>,
@@ -129,8 +133,9 @@ pub struct Maps {
     pub narrow: Vec<f32>,
     /// For each plane, the map that says where its copper is.
     pub plane_maps: Vec<u16>,
-    /// For each class, the maps of its usual and its small via.
-    pub via_of: Vec<[u16; 2]>,
+    /// For each class, the maps of its usual and its small via, and of those that do not go through the board,
+    /// in the order of [`Task::shorts`].
+    pub via_of: Vec<Vec<u16>>,
     /// For each net, the squares with points that only it can use: the map, tracks before vias, and
     /// the square, counting through the layers.
     pub squares_of: Vec<Vec<(u16, u32)>>,
@@ -310,14 +315,17 @@ impl Maps {
         let planes = task.planes.iter().map(|p| map_of(task.nets[p.net as usize].class, &vec![p.min_width + PLANE_ROUNDING; layers], Some(p.clearance), p.layers, 0));
         let plane_maps = planes.collect();
         let mut vias: Vec<ViaMap> = Vec::new();
-        let mut via_map_of = |class: usize, size: ViaSize| {
-            let known = vias.iter().position(|v| v.size == size && task.is_alike(v.class, class));
+        let mut via_map_of = |class: usize, size: ViaSize, layers: u32| {
+            let known = vias.iter().position(|v| (v.size, v.layers) == (size, layers) && task.is_alike(v.class, class));
             known.unwrap_or_else(|| {
-                vias.push(ViaMap { class, size, cells: Vec::new(), rough: Vec::new(), shift: Vec::new() });
+                vias.push(ViaMap { class, size, layers, is_short: layers != every, cells: Vec::new(), rough: Vec::new(), shift: Vec::new() });
                 vias.len() - 1
             }) as u16
         };
-        let via_of = task.classes.iter().enumerate().map(|(i, c)| [c.via, c.small_via.unwrap_or(c.via)].map(|size| via_map_of(i, size)));
+        let via_of = task.classes.iter().enumerate().map(|(i, c)| {
+            let through = [c.via, c.small_via.unwrap_or(c.via)].map(|size| via_map_of(i, size, every));
+            through.into_iter().chain(task.shorts.iter().map(|s| via_map_of(i, s.size, s.layers))).collect()
+        });
         let via_of = via_of.collect();
         let most = (0..tracks.len()).max_by_key(|&i| uses[i]).map(|i| (tracks[i].class, tracks[i].half.clone()));
         let old = old.filter(|o| o.grid.is_same(&grid));
@@ -456,9 +464,9 @@ impl Maps {
             self.shift = all.collect();
         }
         for via in &mut self.vias {
-            let walls = walls_of(task).filter(|t| t.stops_via(&task.classes[via.class], via.size.width));
+            let walls = walls_of(task).filter(|t| t.layers & via.layers != 0 && t.stops_via(&task.classes[via.class], via.size.width));
             let walls = walls.map(|t| (t, task.via_reach(t, via.class, via.size), task.via_air(t, via.class, via.size)));
-            let before = old.and_then(|o| o.vias.iter().find(|v| (v.class, v.size) == (via.class, via.size)));
+            let before = old.and_then(|o| o.vias.iter().find(|v| (v.class, v.size, v.layers) == (via.class, via.size, via.layers)));
             let wishes = middles_of_pads(task, grid, via);
             via.shift = find_shifts(shadows, walls.collect(), VIA_SHIFT, before.map(|v| &v.shift[..]), &wishes);
         }
@@ -507,7 +515,7 @@ impl Maps {
             draw_walls(&shadows, shift, &walls, cells, true);
         }
         for via in &mut self.vias {
-            let things = walls_of(task).filter(|t| t.stops_via(&task.classes[via.class], via.size.width));
+            let things = walls_of(task).filter(|t| t.layers & via.layers != 0 && t.stops_via(&task.classes[via.class], via.size.width));
             let reach = |t| vec![task.via_reach(t, via.class, via.size) - SLACK];
             let air = |t| vec![task.via_air(t, via.class, via.size)];
             let walls: Vec<Wall> = things.map(|thing| Wall { thing, reach: reach(thing), air: air(thing) }).collect();
@@ -522,15 +530,23 @@ impl Maps {
                     }
                 }
             }
+            if let Some(places) = task.plan.shorts.places.as_ref().filter(|_| via.is_short) {
+                for i in 0..grid.sheet {
+                    let at = shifted(grid.point(i), via.shift[i]).round();
+                    if !places.iter().any(|r| r.contains(at)) {
+                        via.cells[i] |= BLOCKED;
+                    }
+                }
+            }
             // Solder would flow from small pads into vias.
             for pin in task.pins.iter().filter(|p| p.is_pad) {
                 let bounds = pin.copper.iter().map(|c| c.1.bounds).fold(Rect::EMPTY, Rect::union);
                 let [x0, y0, x1, y1] = grid.around(&bounds, via.size.width / 2.0 + grid.step);
                 for i in (y0..y1).flat_map(|y| (x0..x1).map(move |x| y * grid.columns + x)) {
                     let at = shifted(grid.point(i), via.shift[i]);
-                    if pin.misses(at, via.size) > 0.0 {
+                    if pin.misses(at, via.size, via.is_short.then_some(via.layers)) > 0.0 {
                         via.cells[i] |= BLOCKED;
-                    } else if pin.has_inside(at, via.size) {
+                    } else if !via.is_short && pin.has_inside(at, via.size) {
                         self.in_pads[i / 64] |= 1 << (i % 64);
                     }
                 }
@@ -576,7 +592,7 @@ impl Maps {
                 self.cover(task, k * self.grid.layers + layer, shift, [a, b], reach, air, out);
             }
         }
-        for (k, v) in self.vias.iter().enumerate() {
+        for (k, v) in self.vias.iter().enumerate().filter(|(_, v)| v.layers >> layer & 1 == 1 || task.is_apart(class, v.class)) {
             let ring = v.size.width / 2.0 + task.between[v.class][class].via;
             let hole = v.size.drill / 2.0 + task.hole_to_copper;
             let air = v.size.width / 2.0 + task.between[v.class][class].air;
@@ -587,17 +603,18 @@ impl Maps {
 
     /// Everything that a via is in the way of.
     pub fn cover_via(&self, task: &Task, map: usize, class: usize, at: Vec2, out: &mut Vec<Span>) {
-        let size = self.vias[map].size;
+        let ViaMap { size, layers, .. } = self.vias[map];
         for (k, m) in self.tracks.iter().enumerate() {
             let gap = task.between[class][m.class];
-            for layer in (0..self.grid.layers).filter(|&l| m.has(l)) {
+            let through = m.floor.is_none() && task.is_apart(class, m.class);
+            for layer in (0..self.grid.layers).filter(|&l| m.has(l) && (layers >> l & 1 == 1 || through)) {
                 let far = |gap: f64| (size.width / 2.0 + gap.max(m.floor.unwrap_or(0.0))).max(size.drill / 2.0 + task.hole_to_copper);
                 let [reach, air] = [gap.via, gap.air].map(|g| m.half[layer] + far(g) - SLACK);
                 let shift = &self.shift[layer * self.grid.sheet..];
                 self.cover(task, k * self.grid.layers + layer, shift, [at; 2], reach, air, out);
             }
         }
-        for (k, v) in self.vias.iter().enumerate() {
+        for (k, v) in self.vias.iter().enumerate().filter(|(_, v)| v.layers & layers != 0 || task.is_apart(class, v.class)) {
             let gap = task.between[class][v.class];
             let far = |gap: f64| ((size.width + v.size.width) / 2.0 + gap).max((size.drill + v.size.drill) / 2.0 + task.hole_gap) - SLACK;
             self.cover(task, self.tracks.len() * self.grid.layers + k, &v.shift, [at; 2], far(gap.via), far(gap.air), out);
@@ -865,16 +882,17 @@ fn lanes(task: &Task, grid: &Grid, layer: usize) -> Wishes {
 /// Vias have to be in the middle of pads that are hardly wider than their holes.
 fn middles_of_pads(task: &Task, grid: &Grid, via: &ViaMap) -> Wishes {
     let mut out: HashMap<usize, (f64, u32, Vec2)> = HashMap::new();
-    for pin in task.pins.iter().filter(|p| p.takes_vias && task.is_alike(task.nets[p.net as usize].class, via.class)) {
+    for pin in task.pins.iter().filter(|p| (p.takes_vias || via.is_short && p.is_pad) && task.is_alike(task.nets[p.net as usize].class, via.class)) {
         let Some(middle) = pin.middle else { continue };
         let limit = VIA_SHIFT * grid.step;
-        for (_, solid) in &pin.copper {
+        for (layers, solid) in &pin.copper {
             let [x0, y0, x1, y1] = grid.around(&solid.bounds, limit);
             for i in (y0..y1).flat_map(|y| (x0..x1).map(move |x| y * grid.columns + x)) {
                 let p = grid.point(i);
                 let q = middle.closest(p);
                 let far = (q - p).length();
-                if far <= limit && pin.has_inside(q, via.size) && out.get(&i).is_none_or(|o| far < o.0) {
+                let is_inside = if via.is_short { layers & via.layers != 0 && solid.distance(q, 1.0) == 0.0 } else { pin.has_inside(q, via.size) };
+                if far <= limit && is_inside && out.get(&i).is_none_or(|o| far < o.0) {
                     out.insert(i, (far, pin.net, q));
                 }
             }

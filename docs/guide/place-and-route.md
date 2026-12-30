@@ -123,6 +123,26 @@ next layer* in the panel beside the track. Falkonda takes a laser or a drilled h
 more. The page with the files for the board house says how often the board has to be pressed for it, and which holes
 nobody could make.
 
+The autorouter takes such vias by itself, but only for connections that have no room for one through the whole board. It
+then says how many there are, for which connections, and what the board house has to do for them. *What I want of the
+tracks* has the choice: never, at most so many, only at some parts, or only in an area.
+
+Around the pads and tracks of a supply it lays an area of copper on the outer layers where there is room for one. That
+carries more current and stays cooler. It goes away with the tracks, and *Areas of copper for supplies* switches it off.
+
+## Line up parts
+
+Select two or more parts. At the right, below their number, is a row of buttons. The first six bring them to one line: left, middle,
+right, top, middle, bottom. The last two make the gaps between them the same.
+
+- The tracks go along, and one `Ctrl Z` takes it all back.
+- Parts never end in a pile: a row that you line up on the left becomes a column.
+- A locked part stays, and the others go by it.
+- If a part lies on another one afterwards, or a track finds no way, it says so.
+
+In a schematic the same buttons line up symbols, with their wires. As a command:
+`ecad line-up my-board.kicad_pcb left R1 R2 R3`.
+
 ## Why is it like this?
 
 ![A note at a chip says what it does here and why its capacitor is close enough](../pictures/why-it-is-there.webp)

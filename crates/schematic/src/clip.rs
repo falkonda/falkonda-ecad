@@ -83,31 +83,13 @@ impl Edit<'_> {
     pub fn paste(&mut self, from: &Page) -> Result<Vec<NodeId>, EditError> {
         let mut new_ids = HashMap::new();
         let mut nodes = Vec::new();
-        let library = from.doc.find(from.doc.root(), "lib_symbols");
-        let text_of = |doc: &Doc, n: NodeId, name: &str| {
-            let a = doc.arg(doc.find(n, name)?, 0)?;
-            Some(doc.text(a).into_owned())
-        };
         for item in from.doc.args(from.doc.root()) {
             let Some(head) = from.doc.head(item).filter(|h| !is_setting(h) && *h != "sheet") else {
                 continue;
             };
             let is_symbol = head == "symbol";
             // Its definition comes along.
-            let mut lib_name = None;
-            if is_symbol && let Some(lib_id) = text_of(&from.doc, item, "lib_id") {
-                let name = text_of(&from.doc, item, "lib_name").unwrap_or(lib_id.clone());
-                let is_it =
-                    |&n: &NodeId| from.doc.arg(n, 0).is_some_and(|a| *from.doc.text(a) == *name);
-                let mut known = library.into_iter().flat_map(|l| from.doc.find_all(l, "symbol"));
-                if let Some(definition) = known.find(is_it) {
-                    let mut source =
-                        Doc::parse(format!("(kicad_symbol_lib (version {}))", from.version))?;
-                    let definition = source.import(&from.doc, definition);
-                    source.append(source.root(), definition);
-                    lib_name = self.define(&source, &lib_id)?.1;
-                }
-            }
+            let lib_name = if is_symbol { self.define_as_in(from, item)? } else { None };
             let version = self.page.version;
             let doc = &mut self.page.doc;
             let node = doc.import(&from.doc, item);
@@ -125,11 +107,7 @@ impl Edit<'_> {
                         || (version < PIN_IDS && doc.head(n) == Some("pin"))
                 });
                 if let Some(name) = lib_name {
-                    let name = doc.new_from_text(&format!("(lib_name {})", quoted(&name)))?;
-                    match doc.children(node).next() {
-                        Some(head) => doc.insert_after(head, name),
-                        None => doc.append(node, name),
-                    }
+                    name_definition(doc, node, &name)?;
                 }
                 if let Some(text) = self.instances_text(&reference.unwrap_or_default(), unit) {
                     let doc = &mut self.page.doc;
@@ -154,6 +132,46 @@ impl Edit<'_> {
         Ok(nodes)
     }
 
+    /// Takes over the definition of a symbol of another page. Gives the name that the symbol has to say, if it is
+    /// not the usual one.
+    fn define_as_in(&mut self, from: &Page, symbol: NodeId) -> Result<Option<String>, EditError> {
+        let library = from.doc.find(from.doc.root(), "lib_symbols");
+        let text_of = |name: &str| {
+            let a = from.doc.arg(from.doc.find(symbol, name)?, 0)?;
+            Some(from.doc.text(a).into_owned())
+        };
+        let Some(lib_id) = text_of("lib_id") else { return Ok(None) };
+        let name = text_of("lib_name").unwrap_or(lib_id.clone());
+        let is_it = |&n: &NodeId| from.doc.arg(n, 0).is_some_and(|a| *from.doc.text(a) == *name);
+        let mut known = library.into_iter().flat_map(|l| from.doc.find_all(l, "symbol"));
+        let Some(definition) = known.find(is_it) else { return Ok(None) };
+        let mut source = Doc::parse(format!("(kicad_symbol_lib (version {}))", from.version))?;
+        let definition = source.import(&from.doc, definition);
+        source.append(source.root(), definition);
+        Ok(self.define(&source, &lib_id)?.1)
+    }
+
+    /// Puts items of an earlier state of this page back, with their own ids, names and definitions. What has their
+    /// ids now has to be deleted before.
+    pub fn restore(&mut self, from: &Page, nodes: &[NodeId]) -> Result<Vec<NodeId>, EditError> {
+        let mut out = Vec::new();
+        for item in from.doc.args(from.doc.root()).filter(|n| nodes.contains(n)) {
+            let is_symbol = from.doc.head(item) == Some("symbol");
+            let lib_name = if is_symbol { self.define_as_in(from, item)? } else { None };
+            let doc = &mut self.page.doc;
+            let node = doc.import(&from.doc, item);
+            if is_symbol {
+                doc.remove_where(node, |doc, n| doc.head(n) == Some("lib_name"));
+                if let Some(name) = lib_name {
+                    name_definition(doc, node, &name)?;
+                }
+            }
+            self.insert(node);
+            out.push(node);
+        }
+        Ok(out)
+    }
+
     /// What a symbol is called on each sheet that shows this page. `None` for pages that are not
     /// part of a design.
     pub(crate) fn instances_text(&self, reference: &str, unit: u32) -> Option<String> {
@@ -175,4 +193,13 @@ impl Edit<'_> {
         s.push(')');
         (!projects.is_empty()).then_some(s)
     }
+}
+
+fn name_definition(doc: &mut Doc, symbol: NodeId, name: &str) -> Result<(), EditError> {
+    let name = doc.new_from_text(&format!("(lib_name {})", quoted(name)))?;
+    match doc.children(symbol).next() {
+        Some(head) => doc.insert_after(head, name),
+        None => doc.append(symbol, name),
+    }
+    Ok(())
 }

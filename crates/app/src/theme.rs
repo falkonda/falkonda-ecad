@@ -132,6 +132,9 @@ pub const FAINT: Color = tone(Tone::Faint);
 pub const INK: Color = tone(Tone::Ink);
 pub const ERROR: Color = tone(Tone::Error);
 pub const WARNING: Color = tone(Tone::Warning);
+/// What is new and what was there before, when two states of a design are compared. Always with words.
+pub const FRESH: Color = Color::hex(0x34c98a);
+pub const GONE: Color = Color::hex(0xf0605d);
 /// The cut through a board: what it is made of, the lines across it, and solder mask.
 pub const CORE: Color = tone(Tone::Core);
 pub const HATCH: Color = tone(Tone::Hatch);

@@ -327,8 +327,8 @@ impl<'q> Look<'q> {
         if !own.is_special(true, i) {
             return self.via_share * self.vias[i];
         }
-        let [usual, small] = maps.via_of[self.q.class];
-        let rough = |slot: usize, map: u16| own.in_square(slot, i, &maps.vias[map as usize].rough);
-        self.via_share * self.q.prices.via_with([rough(2, usual), rough(3, small)], i)
+                let kinds = if self.q.is_pair { 2 } else { usize::MAX };
+        let kinds = maps.via_of[self.q.class].iter().enumerate().take(kinds);
+        self.via_share * self.q.prices.via_with(kinds.map(|(k, &map)| own.in_square(2 + k, i, &maps.vias[map as usize].rough)), i)
     }
 }

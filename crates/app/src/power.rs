@@ -261,6 +261,7 @@ impl App {
             (self.checks.open, Command::Check),
             (self.wanted.open, Command::Wanted),
             (self.ruled.open, Command::Rules),
+            (self.differs.open, Command::Differs),
             (self.power.open, Command::Simulate),
             (self.live.open, Command::Live),
             (self.switch_on.open, Command::FirstOn),
@@ -278,6 +279,10 @@ impl App {
         self.aide.open &= keep == Command::Aide;
         self.ruled.open &= keep == Command::Rules;
         self.switch_on.open &= keep == Command::FirstOn;
+        if self.differs.open && keep != Command::Differs {
+            self.differs = Default::default();
+            self.changed.all();
+        }
         if self.power.open && keep != Command::Simulate {
             self.power_up_or_not();
         }

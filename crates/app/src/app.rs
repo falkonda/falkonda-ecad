@@ -67,6 +67,7 @@ use crate::whole::Whole;
 use ecad_earlier::Store;
 use ecad_board::{Board, Layer, NetId};
 use ecad_compute::{Choice, Compute};
+use ecad_even::Way;
 use ecad_formats::Imported;
 use ecad_geom::{Pt, Rect, pt, round};
 use ecad_render::look::Look;
@@ -143,6 +144,12 @@ pub enum Request {
     ChooseShopList,
     /// Wants a file for a list to order by, as `Event::SaveOrder`. With a name to start with.
     NameOrder(String),
+    /// Wants a table of parts, as `Event::File`.
+    ChooseTable,
+    /// Wants another board or schematic to compare with, as `Event::File`.
+    ChooseOther,
+    /// Wants a file for the table of parts, as `Event::SaveTable`. With a name to start with.
+    NameTable(String),
     /// `App::scripts` is to be written down.
     KeepScripts,
     /// `App::kept` is another now.
@@ -195,6 +202,17 @@ commands! {
     Turn "Rotate" "R",
     TurnBack "Rotate the other way" "Shift R",
     Swap "Move to the other side" "F",
+    Replace "Find and replace" "Ctrl H",
+    Table "Table of all parts, to change many at once" "",
+    Alike "Select all that are alike" "Ctrl Shift A",
+    LineLeft "Line up on the left" "",
+    LineMiddle "Line up in a column" "",
+    LineRight "Line up on the right" "",
+    LineTop "Line up at the top" "",
+    LineCentre "Line up in a row" "",
+    LineBottom "Line up at the bottom" "",
+    SpreadAcross "Same gaps from left to right" "",
+    SpreadDown "Same gaps from top to bottom" "",
     Follow "Take tracks along, or leave them" "T",
     Duplicate "Duplicate" "Ctrl D",
     Copy "Copy" "Ctrl C",
@@ -297,6 +315,7 @@ commands! {
     About "About Falkonda" "",
     Newer "Look for a new version" "",
     Earlier "Go back to an earlier version" "",
+    Differs "What has changed" "",
 }
 
 impl Command {
@@ -353,7 +372,7 @@ impl Command {
             matches!(
                 self,
                 New | Open | Window | Copy | Search | Fit | Flip | Front | Back | Copper | Default
-            ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Panels | Loose | Follow | Start)
+            ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Differs | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Aide | Check)
                 || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
@@ -534,6 +553,8 @@ pub struct App {
     pub(crate) printing: Option<Printing>,
     /// The board as a STEP file, while it is written.
     pub(crate) case_file: Option<crate::case_file::Saving>,
+    /// Parts on their way to one line.
+    pub(crate) lining: Option<crate::even::Lining>,
     pub(crate) wishes: Wishes,
     pub(crate) tidying: Option<Tidying>,
     pub(crate) around: Around,
@@ -571,10 +592,13 @@ pub struct App {
     pub(crate) signals: Signals,
     pub(crate) wanted: Wanted,
     pub(crate) ruled: Ruled,
+    pub(crate) differs: crate::differs::Differs,
     pub(crate) jobs: Jobs,
     pub live: Live,
     pub(crate) numbering: Option<Numbering>,
     pub(crate) naming: Option<crate::naming::Naming>,
+    pub(crate) replace: Option<crate::replace::Replace>,
+    pub(crate) table: Option<crate::table::Parts>,
     /// The board whose files were written last.
     pub(crate) made: Option<Weak<Board>>,
     pub(crate) chooser: Option<Chooser>,
@@ -707,6 +731,7 @@ impl App {
             pins: None,
             printing: None,
             case_file: None,
+            lining: None,
             wishes: Wishes::default(),
             tidying: None,
             around: Around::default(),
@@ -737,10 +762,13 @@ impl App {
             signals: Signals::default(),
             wanted: Wanted::default(),
             ruled: Ruled::default(),
+            differs: Default::default(),
             jobs: Jobs::default(),
             live: Live::default(),
             numbering: None,
             naming: None,
+            replace: None,
+            table: None,
             made: None,
             chooser: None,
             blocks: None,
@@ -949,6 +977,7 @@ impl App {
         self.forget_signals();
         self.forget_wanted();
         self.forget_ruled();
+        self.forget_differs();
         self.forget_live();
         self.saving = None;
         self.auto = Auto::default();
@@ -1230,6 +1259,17 @@ impl App {
             Command::Swap => self.turn_or_flip(Step::Flip),
             Command::Delete => self.delete(),
             Command::Lock => self.lock_or_unlock(),
+            Command::Replace => self.open_replace(),
+            Command::Table => self.open_table(),
+            Command::Alike => self.offer_alike(None),
+            Command::LineLeft => self.line_up(Way::Left),
+            Command::LineMiddle => self.line_up(Way::Middle),
+            Command::LineRight => self.line_up(Way::Right),
+            Command::LineTop => self.line_up(Way::Top),
+            Command::LineCentre => self.line_up(Way::Centre),
+            Command::LineBottom => self.line_up(Way::Bottom),
+            Command::SpreadAcross => self.line_up(Way::Across),
+            Command::SpreadDown => self.line_up(Way::Down),
             Command::Keep => self.keep_or_free(),
             Command::Repair => self.repair_all(),
             Command::Edit => self.begin_with(&[]),
@@ -1285,6 +1325,7 @@ impl App {
             Command::Newer if self.inside => self.requests.push(Request::Newer),
             Command::Newer => self.open_newer(),
             Command::Earlier => self.open_earlier(),
+            Command::Differs => self.differs_or_not(),
             Command::Look => self.look_or_not(),
             Command::Switch => self.switch(),
             Command::Update => {
@@ -1486,6 +1527,7 @@ impl App {
         self.follow_path();
         self.finish_script();
         self.finish_case_file();
+        self.finish_line();
         self.camera.advance(dt);
         self.keep_hand();
         let pose = self.camera.pose();
@@ -1551,6 +1593,7 @@ impl App {
         self.look_around();
         self.look_at_checks();
         self.look_at_repairs();
+        self.look_at_differs();
         self.look_at_power();
         self.look_at_switch_on();
         self.look_at_analyzer();
@@ -1576,6 +1619,7 @@ impl App {
                 self.ui.input.pointer = None;
             }
             Event::Press(b) => {
+                self.asks_no_more();
                 self.follow_mouse();
                 self.ui.input.pressed = Some(b);
             }
@@ -1625,7 +1669,8 @@ impl App {
                 self.opened_by = (!before && self.takes_text()).then_some(key);
             }
             Event::Paste(t) => {
-                if self.takes_text() {
+                if self.paste_in_table(&t) {
+                } else if self.takes_text() {
                     self.ui.input.text.push_str(&t);
                 } else {
                     self.paste(&t);
@@ -1654,11 +1699,12 @@ impl App {
             Event::SaveScript(file) => self.save_script(file, true),
             Event::SavePack(file) => self.save_pack(file),
             Event::SaveOrder(file) => self.save_order(file),
+            Event::SaveTable(file) => self.save_table(file),
             Event::Cards(cards) => self.cards = Some(cards),
             Event::FileOver(over) => self.file_over = over,
             Event::File(path) => {
                 self.file_over = false;
-                if self.take_shop_list(&path) {
+                if self.take_table(&path) || self.take_other(&path) || self.take_shop_list(&path) {
                     return;
                 }
                 if ecad_bench::is_program(&path) {
@@ -1723,6 +1769,8 @@ impl App {
             || self.new_part.open
             || self.numbering.is_some()
             || self.naming.is_some()
+            || self.replace.is_some()
+            || self.table.is_some()
             || self.prefs_open
             || self.about_open
             || self.newer.is_some()
@@ -1762,6 +1810,8 @@ impl App {
             || self.types_size()
             || self.new_part.open
             || self.naming.is_some()
+            || self.replace.is_some()
+            || self.table.is_some()
     }
 
     /// Copies what is picked in the open field, takes it out, or puts something in.
@@ -1777,6 +1827,8 @@ impl App {
         let query = query.or(self.variants.as_mut().map(|v| v.query_mut()));
         let query = query.or(self.new_part.line());
         let query = query.or(self.naming.as_mut().map(|n| n.line()));
+        let query = query.or(self.replace.as_mut().map(|r| r.line()));
+        let query = query.or(self.table.as_mut().and_then(|t| t.line()));
         let query = query.or(self.packs.as_mut().and_then(|p| p.line()));
         let query = query.or(self.buying.as_mut().and_then(|b| b.line()));
         let query = query.or(self.desk.as_mut().and_then(|d| d.line()));
@@ -1888,7 +1940,8 @@ impl App {
         if types && self.palette.is_none() && (!mods.command || is_for_words) {
             return self.ui.input.keys.push(key);
         }
-        if self.takes_text() && mods.command && clipboard {
+        let on_cells = self.table.as_ref().is_some_and(|t| !t.is_typing());
+        if self.takes_text() && mods.command && clipboard && !on_cells {
             return self.use_clipboard(key);
         }
         if self.chooser.is_some()
@@ -1896,6 +1949,8 @@ impl App {
             || self.variants.is_some()
             || self.new_part.open
             || self.naming.is_some()
+            || self.replace.is_some()
+            || self.table.is_some()
         {
             return self.ui.input.keys.push(key);
         }
@@ -1969,7 +2024,9 @@ impl App {
             (true, Key::Letter('z')) if mods.shift => Command::Redo,
             (true, Key::Letter('z')) => Command::Undo,
             (true, Key::Letter('y')) => Command::Redo,
+            (true, Key::Letter('a')) if mods.shift => Command::Alike,
             (true, Key::Letter('a')) => Command::SelectAll,
+            (true, Key::Letter('h')) => Command::Replace,
             (true, Key::Letter('d')) => Command::Duplicate,
             (true, Key::Letter('c')) => Command::Copy,
             (true, Key::Letter('x')) => Command::Cut,
@@ -2399,7 +2456,7 @@ impl App {
         if let Some(scene) = fresh {
             stage.set(Part::Fresh, scene.as_ref());
         }
-        let mut parts: [(Vec<Paint>, f32); 6] = Default::default();
+        let mut parts: [(Vec<Paint>, f32); 8] = Default::default();
         if let Some(c) = self.chooser.as_mut().filter(|c| c.fresh) {
             c.fresh = false;
             stage.set(Part::Sample, c.sample().map(|s| &s.scene));
@@ -2453,6 +2510,11 @@ impl App {
                 let pushed = self.ghost().and_then(|g| g.pushed);
                 stage.set(Part::Hover, pushed.or(shown.as_ref()));
             }
+            if changed.selection {
+                let [gone, new] = self.lit_differs();
+                stage.set(Part::Gone, gone);
+                stage.set(Part::New, new);
+            }
             let mut paints = self.paints();
             let has_map = self.shows_map();
             if has_map {
@@ -2494,13 +2556,20 @@ impl App {
             let moves = self.moving.is_some() || self.ghost().is_some_and(|g| g.is_on);
             let hovered = if moves { lit(0.4, 0.9) } else { lit(0.7, 0.55) };
             let is_live = self.shows_live();
-            let board = if focused {
+            let differs = self.lights_differs();
+            let board = if focused || differs {
                 DIMMED
             } else if is_live {
                 DUSK
             } else {
                 1.0
             };
+            let back = if doc.is_schematic() { theme::PAGE } else { theme::BOARD };
+            let one = |color: [f32; 4]| -> Vec<Paint> {
+                if differs { paints.iter().map(|p| crate::differs::paint(p, color)).collect() } else { Vec::new() }
+            };
+            let [gone, new] = crate::differs::colors(back).map(one);
+            let [over_gone, over_new] = if differs { self.differs_opacity() } else { [0.0; 2] };
             let body = theme::look().body.filter(|_| !doc.is_schematic());
             let body = body.map(|c| Paint::new(crate::body::BODY, c)).into_iter().collect();
             // In one light colour, so that it is not taken for the selection.
@@ -2516,6 +2585,8 @@ impl App {
                 (fresh_paints, fresh_light),
                 (selected, if doc.has_zone() { 0.28 } else { 1.0 }),
                 (hovered, 1.0),
+                (gone, over_gone),
+                (new, over_new),
             ];
         }
         let was_in_space = self.in_space();

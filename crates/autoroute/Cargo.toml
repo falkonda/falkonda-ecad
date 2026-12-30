@@ -20,6 +20,7 @@ ecad-rules.workspace = true
 ecad-sexpr.workspace = true
 ecad-shape.workspace = true
 ecad-signal.workspace = true
+ecad-stackup.workspace = true
 rayon.workspace = true
 serde_json = "1"
 

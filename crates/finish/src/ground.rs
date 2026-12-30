@@ -5,7 +5,7 @@ use crate::fine::via_width;
 use crate::share::{hungry, share, thin};
 use ecad_board::{Board, EditError, Layer, NetId};
 use ecad_geom::{Pt, format_mm};
-use ecad_poly::PolySet;
+use ecad_poly::{PolySet, Ring};
 use ecad_roles::{NetKind, Roles};
 use ecad_shape::closed::board_area;
 use ecad_stackup::{Purpose, planned};
@@ -76,11 +76,23 @@ fn whole(board: &Board, areas: &[(Layer, NetId)]) -> Vec<(Layer, NetId, PolySet)
     areas.iter().map(|&(layer, net)| (layer, net, area.clone())).collect()
 }
 
+/// The text of an area. One with a higher rank goes first where two overlap. `thin` is the gap to others and the
+/// thinnest copper.
+pub(crate) fn zone(layer: Layer, outline: &[Pt], rank: u32, thin: f64) -> String {
+    let points: String = outline.iter().map(|p| format!("(xy {} {})", format_mm(p.x), format_mm(p.y))).collect();
+    let priority = if rank > 0 { format!(" (priority {rank})") } else { String::new() };
+    format!(
+        "(zone (net 0) (net_name \"\") (layer \"{}\") (hatch edge 0.5){priority} \
+         (connect_pads (clearance {thin})) (min_thickness {thin}) \
+         (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts {points})))",
+        layer.name()
+    )
+}
+
 /// Lays areas, each on a layer for a net. Where two overlap, the later one goes first.
 fn lay(board: &mut Board, roles: &Roles, areas: &[(Layer, NetId, PolySet)]) -> Result<bool, EditError> {
-    let corner = |p: &Pt| format!("(xy {} {})", format_mm(p.x), format_mm(p.y));
-    let outlines = |(layer, net, area): &(Layer, NetId, PolySet)| -> Vec<(Layer, NetId, String)> {
-        area.polygons.iter().map(|p| (*layer, *net, p.outline.iter().map(corner).collect())).collect()
+    let outlines = |(layer, net, area): &(Layer, NetId, PolySet)| -> Vec<(Layer, NetId, Ring)> {
+        area.polygons.iter().map(|p| (*layer, *net, p.outline.clone())).collect()
     };
     let outlines: Vec<_> = areas.iter().flat_map(outlines).collect();
     if outlines.is_empty() {
@@ -88,18 +100,12 @@ fn lay(board: &mut Board, roles: &Roles, areas: &[(Layer, NetId, PolySet)]) -> R
     }
     let thin = thin(board, roles, via_width(board));
     let names = board.nets.clone();
-    let mut ranks: HashMap<Layer, usize> = HashMap::new();
+    let mut ranks: HashMap<Layer, u32> = HashMap::new();
     board.edit("Add ground", |e| {
         for (layer, net, points) in &outlines {
             let rank = ranks.entry(*layer).or_default();
-            let priority = if *rank > 0 { format!(" (priority {rank})") } else { String::new() };
+            let node = e.add(&zone(*layer, points, *rank, thin))?;
             *rank += 1;
-            let node = e.add(&format!(
-                "(zone (net 0) (net_name \"\") (layer \"{}\") (hatch edge 0.5){priority} \
-                 (connect_pads (clearance {thin})) (min_thickness {thin}) \
-                 (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts {points})))",
-                layer.name()
-            ))?;
             e.set_net(node, &names[net.0 as usize])?;
         }
         Ok(())

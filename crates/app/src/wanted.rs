@@ -843,6 +843,13 @@ impl Wanted {
             says(ui, &mut y, "They join the ground of all layers, which makes the board quieter and cooler.");
             let row = Area { h: theme::BUTTON, ..inner(y) };
             y += theme::BUTTON + 2.0;
+            if ui.check("supply areas", row, "Areas of copper for supplies", !self.wishes.no_supply_areas) {
+                let no_supply_areas = !self.wishes.no_supply_areas;
+                pressed = set(Wishes { no_supply_areas, ..self.wishes.clone() });
+            }
+            says(ui, &mut y, "On the outer layers, around their pads and tracks. They carry more current and stay cooler.");
+            let row = Area { h: theme::BUTTON, ..inner(y) };
+            y += theme::BUTTON + 2.0;
             if ui.check("lengths", row, "Equal lengths of fast signals", !self.wishes.no_lengths) {
                 let no_lengths = !self.wishes.no_lengths;
                 pressed = set(Wishes { no_lengths, ..self.wishes.clone() });
