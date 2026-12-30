@@ -21,20 +21,24 @@ pub fn build(board: &Board) -> Scene {
 /// Like [`build`], but reuses what `memory` holds from the last time. After a small change this
 /// is much faster.
 pub fn build_again(board: &Board, memory: &mut Memory) -> Scene {
-    let enabled = board.layers.iter().fold(LayerSet::EMPTY, |set, l| set | LayerSet::of(&[l.layer]));
-    let b = Builder {
-        board,
-        enabled,
-        copper: Copper::new(board),
-        dashes: Dashes { dash: board.dash_ratio, gap: board.gap_ratio, restart: true },
-        mask: board.margins.mask.unwrap_or(0),
-    };
+    let b = Builder::new(board, Copper::new(board));
     let mut parts = b.run();
     crate::mask::join(&mut parts, board.mask_min_width);
-    Sink::finish(parts, enabled, memory)
+    Sink::finish(parts, b.enabled, memory)
 }
 
-type Job<'a> = Box<dyn FnOnce(&mut Sink) + Send + 'a>;
+/// Only these sizes, as they would look on the board.
+pub fn build_sizes(board: &Board, sizes: &[Dimension]) -> Scene {
+    let b = Builder::new(board, Copper::default());
+    let mut sink = Sink::new();
+    for (i, d) in (0..).zip(sizes) {
+        sink.begin(Source::Dimension(i), NetId::NONE);
+        b.dimension(&mut sink, d, None);
+    }
+    Sink::finish(vec![sink], b.enabled, &mut Memory::default())
+}
+
+type Job<'a> =Box<dyn FnOnce(&mut Sink) + Send + 'a>;
 
 /// Splits a list into jobs of `size` items.
 fn each<'a, T: Sync>(
@@ -59,6 +63,14 @@ struct Builder<'a> {
     dashes: Dashes,
     /// How much solder mask openings grow, unless the item says otherwise.
     mask: i32,
+}
+
+impl<'a> Builder<'a> {
+    fn new(board: &'a Board, copper: Copper) -> Builder<'a> {
+        let enabled = board.layers.iter().fold(LayerSet::EMPTY, |set, l| set | LayerSet::of(&[l.layer]));
+        let dashes = Dashes { dash: board.dash_ratio, gap: board.gap_ratio, restart: true };
+        Builder { board, enabled, copper, dashes, mask: board.margins.mask.unwrap_or(0) }
+    }
 }
 
 impl Builder<'_> {

@@ -2,6 +2,7 @@
 
 use crate::document::{Document, Target, footprint_of};
 use ecad_board::{Board, Edit, EditError, NetId};
+use ecad_draft::Follow;
 use ecad_geom::{Pt, Rect, pt, round};
 use ecad_library::Libraries;
 use ecad_scene::Source;
@@ -188,7 +189,10 @@ impl Document {
         f: impl FnOnce(&mut Edit) -> Result<Option<Vec<NodeId>>, EditError>,
     ) -> Result<(), EditError> {
         let kept = self.kept();
-        let chosen = Arc::make_mut(&mut self.board).edit(label, f)?;
+        let sizes = Follow::new(&self.board);
+        let board = Arc::make_mut(&mut self.board);
+        let chosen = board.edit(label, f)?;
+        take_along(&sizes, board, label);
         self.versions.went_on();
         self.redraw();
         self.selection =
@@ -203,7 +207,10 @@ impl Document {
         f: impl FnOnce(&mut Edit) -> Result<Option<Vec<NodeId>>, EditError>,
     ) -> Result<(), EditError> {
         let kept = self.kept();
-        Arc::make_mut(&mut self.board).edit_along(label, f)?;
+        let sizes = Follow::new(&self.board);
+        let board = Arc::make_mut(&mut self.board);
+        board.edit_along(label, f)?;
+        take_along(&sizes, board, label);
         self.versions.became_another();
         self.redraw();
         self.selection = self.found(&kept);
@@ -218,8 +225,10 @@ impl Document {
         libraries: &Libraries,
         options: &Options,
     ) -> Result<Report, EditError> {
+        let sizes = Follow::new(&self.board);
         let board = Arc::make_mut(&mut self.board);
         let report = ecad_update::apply(board, components, variants, libraries, options)?;
+        take_along(&sizes, board, "Update");
         self.versions.went_on();
         self.redraw();
         let new: Vec<Kept> = report.added.iter().map(|n| Kept::Node(*n)).collect();
@@ -240,6 +249,12 @@ impl Document {
         self.redraw();
         self.selection = self.found(&kept);
         done.map(drop)
+    }
+
+    /// Takes a board on which things were moved, with the sizes that measure them.
+    pub(crate) fn take_moved(&mut self, mut new: Board, label: &str) {
+        take_along(&Follow::new(&self.board), &mut new, label);
+        self.take_board(new);
     }
 
     /// Goes on with a copy of the board that has one more change.
@@ -454,6 +469,12 @@ pub(crate) fn nearest(v: f64, step: f64) -> i32 {
 pub(crate) fn middle(r: Rect) -> Pt {
     let mid = |a: i32, b: i32| ((a as i64 + b as i64) / 2) as i32;
     pt(mid(r.min.x, r.max.x), mid(r.min.y, r.max.y))
+}
+
+/// Takes the sizes along that measure what was moved, as a part of the last change.
+fn take_along(sizes: &Follow, board: &mut Board, label: &str) {
+    // If it can't be done nothing is changed, and the sizes stay where they were.
+    let _ = sizes.go(board, label);
 }
 
 fn is_locked(doc: &Doc, node: NodeId) -> bool {
