@@ -5,7 +5,7 @@ Goal: any chip does its work on the running board, not only those with a program
 ## State
 - `cargo run --release -p ecad-bench --example known [LIBRARY]` counts how many of all chips do their work: with those of our own library 6,432 of 18,988. With a library it lists those that don't. Regulators 1,386, power modules 1,413, by tables 1,835, logic 852, amplifiers 432, chips on buses 229, with programs 127.
 - `crates/bench/src/live/wired.txt`: what moves levels. Drivers of motors and coils, RS-232, RS-485, CAN, LVDS, isolators, optocouplers, level converters, analog switches. `gains.txt`: what gives a voltage or current by a formula. Current meters and sensors, instrumentation amplifiers, thermometers, magnetometers, pressure sensors, reset chips. The heads of both files explain their words. `wired.rs` reads both, `formula.rs` the formulas, `build.rs` puts them into the circuit (`wire`, `formulas`).
-- `crates/bench/src/triangle.rs`: operational amplifiers and comparators by the names of their pins, so also those that no table knows. `live/amps.txt` has the speed and limits of about 170 types; others get usual ones, and that is said.
+- `crates/bench/src/triangle.rs`: operational amplifiers and comparators by the names of their pins, so also those that no table knows. `crates/roles/src/amps.txt` has the speed and limits of about 170 types; others get usual ones, and that is said.
 - `references.txt`: references of two and three pins, also the TL431.
 - `relays.txt` and `relay.rs`: which numbers are the coil and the contacts, what the coil takes, and whether the relay stays (one coil that turns, or two). The voltage comes from the name (`SRD-12VDC`, `JQC-3FF-005`, `RT314012`), else from the net at the coil, and then it is called a guess.
 

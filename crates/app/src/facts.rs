@@ -503,7 +503,8 @@ pub(crate) fn connected(net: &str) -> Cow<'_, str> {
     }
     let own = net.rsplit_once("Net-(").and_then(|(_, n)| n.strip_suffix(')'));
     let Some((part, pin)) = own.and_then(|n| n.split_once('-')) else {
-        return net.strip_prefix('/').unwrap_or(net).into();
+        let own = net.strip_prefix('/').unwrap_or(net);
+        return if own.contains('{') { ecad_schematic::unescape(own).into() } else { own.into() };
     };
     let pin = ecad_schematic::unescape(pin);
     let (name, pad) = match pin.rsplit_once("-Pad") {

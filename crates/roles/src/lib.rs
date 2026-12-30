@@ -4,7 +4,9 @@
 //! All of it is worked out from what KiCad keeps on the board: names, libraries, values, and the
 //! names and kinds of pins. Where the parts are drawn on the schematic is a further hint.
 
+pub mod amps;
 mod bond;
+pub mod names;
 mod net;
 mod part;
 mod pins;

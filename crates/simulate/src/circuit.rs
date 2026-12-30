@@ -10,10 +10,12 @@ use crate::legacy;
 use crate::library::Library;
 use crate::model::Model;
 use crate::nodes::{fill, node_name};
+use crate::run::Study;
 use crate::several::{shared_pins, wrap};
 use crate::sources::Sources;
+use crate::stand_in;
 use ecad_schematic::{
-    Design, DrawingKind, Item as OnNet, Nets, Simulated, natural_order, stacked_numbers, unescape,
+    Design, DrawingKind, Item as OnNet, Nets, PinKind, Simulated, natural_order, stacked_numbers, unescape,
 };
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -38,6 +40,15 @@ pub struct Item {
     pub definition: String,
 }
 
+/// A sine that is put in at a net to try the circuit out.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Drive {
+    pub net: String,
+    /// From the middle to the top.
+    pub volts: f64,
+    pub hertz: f64,
+}
+
 /// Something that is wrong with the simulation of a schematic.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
@@ -57,6 +68,8 @@ pub struct Circuit {
     /// Texts on the pages that are meant for SPICE.
     pub directives: Vec<String>,
     pub problems: Vec<Problem>,
+    /// The parts that got a usual model as they had none, and what it is in words.
+    pub usual: Vec<(usize, String)>,
     /// Libraries inside the schematic, which nobody else could open.
     embedded: Vec<(PathBuf, String)>,
 }
@@ -64,6 +77,15 @@ pub struct Circuit {
 impl Circuit {
     pub fn new(design: &Design, nets: &Nets, sources: &Sources) -> Circuit {
         let mut reader = Reader::new(design, nets, sources);
+        reader.read();
+        reader.out
+    }
+
+    /// The same, but common parts without a model get a usual one, which KiCad doesn't do. [`Circuit::usual`]
+    /// tells which.
+    pub fn with_usual(design: &Design, nets: &Nets, sources: &Sources) -> Circuit {
+        let mut reader = Reader::new(design, nets, sources);
+        reader.adds_usual = true;
         reader.read();
         reader.out
     }
@@ -80,6 +102,82 @@ impl Circuit {
     /// The item of a part.
     pub fn find(&self, reference: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.reference.eq_ignore_ascii_case(reference))
+    }
+
+    /// Gives supplies that no source feeds their voltage, as far as `volts` knows one from the name: a page
+    /// with a symbol `+5V` needs no battery to be tried out. Tells which.
+    pub fn feed(&mut self, nets: &Nets, volts: impl Fn(&str) -> Option<f64>) -> Vec<(String, f64)> {
+        let is_source = |i: &&Item| i.model.kind.family == Family::Source;
+        let mut fed: HashSet<String> =
+            self.items.iter().filter(is_source).flat_map(|i| &i.nodes).map(|(_, n)| n.clone()).collect();
+        // A regulator that is simulated makes its own, and so does a source that is written as a text.
+        let has = |reference: &str| self.items.iter().any(|i| i.reference == reference);
+        let makes = |n: &&ecad_schematic::Net| n.nodes.iter().any(|p| p.kind == PinKind::PowerOut && has(&p.reference));
+        fed.extend(nets.all.iter().filter(makes).map(|n| node_name(&n.name)));
+        let lines = self.directives.iter().flat_map(|t| t.lines()).filter(|l| l.trim().starts_with(['V', 'v', 'B', 'b', 'E', 'e', 'X', 'x']));
+        fed.extend(lines.flat_map(str::split_whitespace).map(str::to_owned));
+        let nets: BTreeSet<&str> = self.items.iter().flat_map(|i| &i.nodes).map(|(_, n)| &**n).collect();
+        let of = |n: &str| volts(n.rsplit('/').next().unwrap_or(n)).filter(|v| *v != 0.0).map(|v| (n.to_owned(), v));
+        // Nothing resists a steady current in a coil, so two sources at its ends would be a short.
+        let mut same: HashMap<&str, &str> = HashMap::new();
+        let end = |same: &HashMap<&str, &'_ str>, n: &str| -> String {
+            let mut n = n;
+            while let Some(next) = same.get(n) {
+                n = next;
+            }
+            n.to_owned()
+        };
+        for item in self.items.iter().filter(|i| i.model.kind.letter == "L") {
+            if let [(_, a), (_, b)] = &item.nodes[..] {
+                let [a, b] = [a, b].map(|n| nets.get(&*end(&same, n)).copied());
+                if let (Some(a), Some(b)) = (a, b) && a != b {
+                    same.insert(a, b);
+                }
+            }
+        }
+        let mut done: HashSet<String> = fed.iter().map(|n| end(&same, n)).collect();
+        let mut all: Vec<(String, f64)> = Vec::new();
+        for (net, volts) in nets.iter().filter(|n| !n.contains("Net-_")).filter_map(|n| of(n)) {
+            if done.insert(end(&same, &net)) {
+                all.push((net, volts));
+            }
+        }
+        for (i, (net, volts)) in all.iter().enumerate() {
+            self.directives.push(format!("Vfalkonda_supply{} {net} 0 {volts}", i + 1));
+        }
+        all
+    }
+
+    /// Feeds a net with a steady voltage, as a battery at a plug would. Comes before [`Circuit::feed`], which
+    /// leaves such nets alone.
+    pub fn supply(&mut self, net: &str, volts: f64) {
+        let count = self.directives.iter().filter(|t| t.starts_with("Vfalkonda_plug")).count();
+        self.directives.push(format!("Vfalkonda_plug{} {} 0 {volts}", count + 1, node_name(net)));
+    }
+
+    /// Nets whose parts are not simulated hang in the air, and nothing could be said about the whole circuit
+    /// then. If there are such, each net gets a way to ground that no real circuit feels. Tells whether it did.
+    pub fn ground_loose(&mut self, sources: &Sources) -> bool {
+        let fails = |c: &Circuit| {
+            let study = Study::new(c, sources, Some(".op")).ok()?;
+            study.run(".op", &[], &mut |_| true).err()
+        };
+        if !fails(self).is_some_and(|why| why.contains("no path to ground")) {
+            return false;
+        }
+        self.directives.push(".option rshunt=1e12".to_owned());
+        let is_better = fails(self).is_none();
+        if !is_better {
+            self.directives.pop();
+        }
+        is_better
+    }
+
+    /// Puts a signal in at a net, as a generator on the table would.
+    pub fn drive(&mut self, drive: &Drive) {
+        let Drive { net, volts, hertz } = drive;
+        let node = node_name(net);
+        self.directives.push(format!("Vfalkonda_signal {node} 0 dc 0 ac 1 sin(0 {volts} {hertz})"));
     }
 
     /// Writes the netlist.
@@ -125,6 +223,10 @@ struct Reader<'a> {
     more: BTreeSet<PathBuf>,
     /// The names in the netlist, in small letters.
     names: HashSet<String>,
+    /// Parts without a model get a usual one.
+    adds_usual: bool,
+    /// What the usual models of the parts are, in words.
+    says: HashMap<usize, String>,
     out: Circuit,
 }
 
@@ -169,6 +271,8 @@ impl<'a> Reader<'a> {
             libraries: BTreeMap::new(),
             more: BTreeSet::new(),
             names: HashSet::new(),
+            adds_usual: false,
+            says: HashMap::new(),
             out: Circuit::default(),
         }
     }
@@ -195,7 +299,10 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 match self.item(i, &mut free) {
-                    Ok(item) => self.out.items.push(item),
+                    Ok(item) => {
+                        self.out.usual.extend(self.says.remove(&i).map(|says| (i, says)));
+                        self.out.items.push(item);
+                    }
                     Err(text) => self.out.problems.push(Problem {
                         part: Some(i),
                         text: format!("{}: {text}", part.reference),
@@ -268,6 +375,11 @@ impl<'a> Reader<'a> {
         let mut fields = Fields(ours.map(|f| (f.name.clone(), shown(&f.value))).collect());
         if renewed.is_none() {
             fields.set("Value", unescape(&part.value));
+        }
+        let is_bare = [DEVICE, LIBRARY, PARAMS, PINS].iter().all(|name| fields.get(name).is_empty());
+        if self.adds_usual && is_bare && let Some(own) = stand_in::of(self.design, index) {
+            own.fields.into_iter().for_each(|(name, value)| fields.set(name, value));
+            self.says.insert(index, own.says);
         }
         fields
     }
@@ -412,7 +524,11 @@ impl<'a> Reader<'a> {
         own.sort();
         infer(fields, &prefix(&part.reference), &own);
 
-        let numbers = self.numbers(index);
+        let mut numbers = self.numbers(index);
+        if self.says.contains_key(&index) {
+            // Its pins are all named, and what else there is goes to nothing.
+            numbers.truncate(read_pins(fields.get(PINS))?.len());
+        }
         let kind = Kind::of_fields(fields.get(DEVICE), fields.get(SUBTYPE));
         let base_name = fields.get(NAME).to_owned();
         let library = fields.get(LIBRARY);

@@ -1027,6 +1027,7 @@ dependencies = [
  "ecad-shape",
  "ecad-shops",
  "ecad-signal",
+ "ecad-simulate",
  "ecad-space",
  "ecad-stackup",
  "ecad-step",
@@ -2220,10 +2221,12 @@ dependencies = [
  "dunce",
  "ecad-library",
  "ecad-project",
+ "ecad-roles",
  "ecad-schematic",
  "ecad-sim",
  "ecad-spice",
  "ecad-text",
+ "rayon",
  "serde_json",
 ]
 

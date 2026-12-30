@@ -193,6 +193,7 @@ const SIMULATE: &[Entry] = &[
         "Switch the board on and try it out",
         "Press its buttons, see its lights, measure its voltages",
     ),
+    run(Command::Plots, "The circuit, in plots", "Voltages and currents over time and frequency, from the schematic"),
     run(Command::Simulate, "Power and heat", "How warm it gets, and where voltage is lost"),
     run(Command::Analyzer, "Network analyzer", "Measures antennas, coils and fast lines"),
 ];
@@ -467,7 +468,7 @@ impl App {
         let mut there = own.filter(|s| s.state != State::Missing).peekable();
         if job.stages().is_empty() {
             let is_on = job == Job::Simulate
-                && (self.shows_live() || self.shows_power() || self.shows_analyzer());
+                && (self.shows_live() || self.shows_power() || self.shows_analyzer() || self.shows_plots());
             return shown(None, State::Ahead, if is_on { "on".to_owned() } else { String::new() });
         }
         // A project without a file for it has nothing to do there.

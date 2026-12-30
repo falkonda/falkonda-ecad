@@ -24,6 +24,8 @@ impl Unit {
     pub const AMPERE: Unit = Unit::Of(0, 1, 0);
     pub const WATT: Unit = Unit::Of(1, 1, 0);
     pub const OHM: Unit = Unit::Of(1, -1, 0);
+    pub const FARAD: Unit = Unit::Of(-1, 1, 1);
+    pub const HENRY: Unit = Unit::Of(1, -1, 1);
     pub const SECOND: Unit = Unit::Of(0, 0, 1);
     pub const HERTZ: Unit = Unit::Of(0, 0, -1);
 

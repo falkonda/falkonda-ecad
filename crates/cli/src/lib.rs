@@ -5,6 +5,7 @@ mod along;
 mod around;
 mod block;
 mod buy;
+mod cases;
 mod draw_pads;
 mod draw_part;
 mod instead;
@@ -123,6 +124,14 @@ ecad: tools for KiCad boards and schematics
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
       --show \"V(/out)\"         signals to show, such as I(R1), P(U1) or db(V(/out)/V(/in))
       --measure \"RMS V(/out)\"  also MIN, MAX, AVG, PP, INTEG, FIND, WHEN and TRIG
+      --step R1=1k,2k,5k       again with other values of a part, or temp=-40,25,85; 1k..10k*5 for five
+      --spread 200  --worst    so many times with each part somewhere within its tolerance: how far the
+                               numbers go, and which part it comes from; and the worst that can be
+      --tolerance R1=0.1%      or R=5% C=20%. Else the field Tolerance counts, or 1 % for resistors,
+                               10 % for capacitors and 20 % for coils
+      --input V1               for .ac: where a signal of 1 V comes in, if no source says it
+      --supply /VIN=12         feed a net with a steady voltage, as through a plug; repeat it for more
+      --signal /in=0.1,1k      put a sine in at a net: volts from the middle to the top, and hertz
       --table FILE.csv          save all values
       --signals                 list the signals that there are
       --netlist                 write the netlist for SPICE instead

@@ -23,6 +23,19 @@ pub struct Simulation<'a> {
     netlist: &'a Netlist,
     circuit: Circuit,
     options: Options,
+    changes: Vec<Change>,
+    celsius: f64,
+}
+
+/// Something that is another way in one run than in the netlist. Elements go by their place in
+/// [`Circuit::elements`].
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Change {
+    /// The value of a resistor, a capacitor or an inductor, or what a source has at rest.
+    Value(usize, f64),
+    /// The size of a source for small signals.
+    Small(usize, f64),
+    Celsius(f64),
 }
 
 /// A quantity to record.
@@ -81,9 +94,26 @@ impl Results {
 impl<'a> Simulation<'a> {
     /// Expands a netlist at the temperature it asks for.
     pub fn new(netlist: &'a Netlist) -> Result<Simulation<'a>, Error> {
-        let circuit = netlist.circuit(netlist.temperature())?;
+        let celsius = netlist.temperature();
+        let circuit = netlist.circuit(celsius)?;
         let options = Options::new(&circuit.options);
-        Ok(Simulation { netlist, circuit, options })
+        Ok(Simulation { netlist, circuit, options, changes: Vec::new(), celsius })
+    }
+
+    /// The same circuit with other values. The places of nodes and elements stay.
+    pub fn changed(&self, changes: &[Change]) -> Result<Simulation<'a>, Error> {
+        let hot = changes.iter().rev().find_map(|c| match c {
+            Change::Celsius(t) => Some(*t),
+            _ => None,
+        });
+        let celsius = hot.unwrap_or(self.celsius);
+        let changes: Vec<Change> = self.changes.iter().chain(changes).copied().collect();
+        let circuit = match celsius == self.celsius {
+            true => self.circuit.clone(),
+            false => self.netlist.circuit(celsius)?,
+        };
+        let circuit = with(circuit, &changes);
+        Ok(Simulation { circuit, options: self.options.clone(), changes, celsius, ..*self })
     }
 
     pub fn circuit(&self) -> &Circuit {
@@ -112,17 +142,17 @@ impl<'a> Simulation<'a> {
     }
 
     fn engine(&self, celsius: f64) -> Result<Engine, Error> {
-        if celsius == self.netlist.temperature() {
+        if celsius == self.celsius {
             return Engine::new(&self.circuit, self.options.clone(), celsius + ZERO_CELSIUS);
         }
-        let circuit = self.netlist.circuit(celsius)?;
+        let circuit = with(self.netlist.circuit(celsius)?, &self.changes);
         Engine::new(&circuit, self.options.clone(), celsius + ZERO_CELSIUS)
     }
 
     /// Starts the circuit with everything at zero volts, to run for as long as one likes with steps
     /// of at most `longest` seconds.
     pub fn live(self, longest: f64) -> Result<Live, Error> {
-        let engine = self.engine(self.netlist.temperature())?;
+        let engine = self.engine(self.celsius)?;
         Live::new(engine, self.circuit, longest)
     }
 
@@ -133,7 +163,7 @@ impl<'a> Simulation<'a> {
         probes: &[Probe],
         progress: Progress,
     ) -> Result<Results, Error> {
-        let mut engine = self.engine(self.netlist.temperature())?;
+        let mut engine = self.engine(self.celsius)?;
         let real = || Samples::Real(Vec::new());
         let mut results =
             Results { samples: probes.iter().map(|_| real()).collect(), ..Results::default() };
@@ -287,6 +317,30 @@ impl<'a> Simulation<'a> {
             }
         }
     }
+}
+
+fn with(mut circuit: Circuit, changes: &[Change]) -> Circuit {
+    for change in changes {
+        match *change {
+            Change::Value(place, value) => {
+                let element = &mut circuit.elements[place];
+                match &mut element.kind {
+                    Kind::Resistor => element.settings.set("r", value),
+                    Kind::Capacitor => element.settings.set("c", value),
+                    Kind::Inductor => element.settings.set("l", value),
+                    Kind::VoltageSource(source) | Kind::CurrentSource(source) => source.dc = Some(value),
+                    _ => {}
+                }
+            }
+            Change::Small(place, size) => {
+                if let Kind::VoltageSource(source) | Kind::CurrentSource(source) = &mut circuit.elements[place].kind {
+                    source.ac = (size != 0.0).then_some((size, 0.0));
+                }
+            }
+            Change::Celsius(_) => {}
+        }
+    }
+    circuit
 }
 
 /// The values of a sweep, with its end if the steps meet it.

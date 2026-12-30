@@ -2,7 +2,7 @@
 
 use super::brain::Brain;
 use super::build::Plan;
-use super::{Doing, analog};
+use super::Doing;
 use crate::Grade;
 use crate::checked::checked;
 use crate::known::{self, ChipKind, Way};
@@ -100,7 +100,7 @@ pub(super) fn marks(plan: &Plan) -> Vec<Mark> {
             Kind::Transistor => (Likeness::Near, stand.says.clone()),
             Kind::Chip if is_network => return None,
             Kind::Chip | Kind::Connector if has_current => match chip {
-                Some(ChipKind::Amplifiers(_)) if analog::is_known(&names) => {
+                Some(ChipKind::Amplifiers(_)) if ecad_roles::amps::find(&names).is_some() => {
                     (Likeness::Sheet, "speed and limits as usual for its type".to_owned())
                 }
                 Some(ChipKind::Amplifiers(_)) => {
