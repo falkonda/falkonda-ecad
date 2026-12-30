@@ -99,6 +99,14 @@ struct Counts {
     limit: Option<Arc<AtomicU64>>,
     /// The work that this is a part of. It stops with that.
     above: Option<Arc<Counts>>,
+    time: Mutex<Option<Time>>,
+}
+
+/// When a work has to end, and when it should begin to finish.
+#[derive(Clone, Copy, Debug)]
+struct Time {
+    late: Instant,
+    over: Instant,
 }
 
 impl Counts {
@@ -184,9 +192,27 @@ impl Watch {
         self.own.stopped.store(true, Relaxed);
     }
 
+    /// The work has so much time from now on. It should look for nothing new [some time before](Watch::is_late) that.
+    pub fn end_in(&self, most: Duration) {
+        /// This part of the time is for finishing.
+        const LAST: u32 = 10;
+        let now = Instant::now();
+        *self.own.time.lock().unwrap() = Some(Time { late: now + most - most / LAST, over: now + most });
+    }
+
     pub fn is_stopped(&self) -> bool {
-        let is_late = |c: &Counts| c.limit.as_ref().is_some_and(|l| c.steps.load(Relaxed) > l.load(Relaxed));
-        self.own.line().any(|c| c.stopped.load(Relaxed) || is_late(c))
+        self.is_over(|t| t.over)
+    }
+
+    /// Whether the time is nearly up, and the work should only finish what it has. Also if it is stopped.
+    pub fn is_late(&self) -> bool {
+        self.is_over(|t| t.late)
+    }
+
+    fn is_over(&self, end: impl Fn(&Time) -> Instant) -> bool {
+        let is_slow = |c: &Counts| c.limit.as_ref().is_some_and(|l| c.steps.load(Relaxed) > l.load(Relaxed));
+        let is_over = |c: &Counts| c.time.lock().unwrap().is_some_and(|t| Instant::now() >= end(&t));
+        self.own.line().any(|c| c.stopped.load(Relaxed) || is_slow(c) || is_over(c))
     }
 
     /// Whether this belongs to a [`Race`], where other works want the cores too.
@@ -318,6 +344,24 @@ mod tests {
         assert!(race.is_too_slow(slow.steps()) && !race.is_too_slow(quick.steps()));
         whole.stop();
         assert!(quick.is_stopped());
+    }
+
+    #[test]
+    fn some_time_is_left_to_finish() {
+        let whole = Watch::default();
+        let part = whole.part();
+        whole.end_in(Duration::from_secs(1000));
+        assert!(!part.is_late());
+        let mut time = whole.own.time.lock().unwrap().unwrap();
+        assert_eq!(time.over - time.late, Duration::from_secs(100));
+        time.late = Instant::now();
+        *whole.own.time.lock().unwrap() = Some(time);
+        assert_eq!((part.is_late(), part.is_stopped()), (true, false));
+        whole.stop();
+        assert!(part.is_stopped());
+        let short = Watch::default();
+        short.end_in(Duration::ZERO);
+        assert!(short.is_late() && short.is_stopped());
     }
 
     /// A bar stood at 100 % while the next try had long begun.
