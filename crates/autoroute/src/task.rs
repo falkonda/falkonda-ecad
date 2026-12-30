@@ -55,6 +55,8 @@ pub struct Class {
     /// The areas of the rules that it has to stay in, if it is not allowed all over: often only under a
     /// chip with fine pads.
     pub small_in: Vec<bool>,
+    /// The sizes of [`Task::shorts`] for it. They fit everywhere, so in all areas of the rules, too.
+    pub shorts: Vec<ViaSize>,
     /// For each area of the rules, the layers where it must have no tracks, and whether no vias.
     pub kept_out: Vec<(u32, bool)>,
     /// The layers where its tracks must stay in those areas, and whether its vias must.
@@ -367,6 +369,7 @@ pub struct Plane {
 pub struct Short {
     /// A bit for each layer that it joins.
     pub layers: u32,
+    /// The least that it may have. Rules may ask for more, see [`Class::shorts`].
     pub size: ViaSize,
     pub kind: ViaKind,
 }
@@ -428,6 +431,8 @@ struct Reader<'a> {
     areas: Vec<(&'a Zone, Pt)>,
     /// If rules ask for a distance along it.
     surface: Option<Surface>,
+    /// The vias that do not go through the board, with the least size that each needs anywhere.
+    shorts: Vec<Short>,
 }
 
 /// The areas with a name, if rules forbid anything.
@@ -529,7 +534,24 @@ impl<'a> Reader<'a> {
         // Forbidden in general, but not in some area.
         let outside = if kept_out.is_empty() { (0, false) } else { self.barred(net) };
         let kept_in = (outside.0 & kept_out.iter().fold(0, |m, k| m | !k.0), outside.1 && kept_out.iter().any(|k| !k.1));
-        Class { name: class.name.clone(), width, thinnest, widest, via, small_via, small_in, kept_out, kept_in }
+        let shorts = self.shorts.iter().map(|s| self.short_via(net, s)).collect();
+        Class { name: class.name.clone(), width, thinnest, widest, via, small_via, small_in, shorts, kept_out, kept_in }
+    }
+
+    /// How large a via that does not go through the board has to be for a net, wherever it is. Rules for vias are often meant for those
+    /// through the board, but they hold for all unless they say something else.
+    fn short_via(&self, net: NetId, short: &Short) -> ViaSize {
+        let places = self.areas.iter().map(|a| a.1).chain([Pt::default()]);
+        places.fold(short.size, |size, at| {
+            let mut via = planned_via(self.board, at, size, net);
+            let end = |l: u32| self.layers[l as usize];
+            (via.kind, via.top, via.bottom) = (short.kind, end(short.layers.trailing_zeros()), end(31 - short.layers.leading_zeros()));
+            let least = |kind| self.min(kind, Item::Via(&via), None, None);
+            let drill = size.drill.max(least(Kind::HoleSize));
+            // The copper around the hole stays as wide.
+            let width = (size.width - size.drill).max(2.0 * least(Kind::AnnularWidth)) + drill;
+            ViaSize { width: width.max(least(Kind::ViaDiameter)), drill }
+        })
     }
 
     /// A smaller via that the rules allow, and the areas that it has to stay in, if that is so.
@@ -725,7 +747,7 @@ impl Task {
         layers.sort_by_key(|l| l.copper_depth());
         let outlines = Outlines::new(board, rules);
         let checker = rules.on(board, places);
-        let mut r = Reader { board, checker, outlines: &outlines, layers, samples: Vec::new(), classes: Vec::new(), gaps: Vec::new(), areas: ruled_areas(board, rules, &outlines), surface: surface(board, rules) };
+        let mut r = Reader { board, checker, outlines: &outlines, layers, samples: Vec::new(), classes: Vec::new(), gaps: Vec::new(), areas: ruled_areas(board, rules, &outlines), surface: surface(board, rules), shorts: plan.shorts.kinds.clone() };
         let every = (1u32 << r.layers.len()) - 1;
 
         let mut nets = vec![Net::default(); board.nets.len().max(1)];
@@ -1136,7 +1158,7 @@ impl Task {
         match kind {
             0 => class.via,
             1 => class.small_via.unwrap_or(class.via),
-            k => self.shorts[k as usize - 2].size,
+            k => class.shorts[k as usize - 2],
         }
     }
 

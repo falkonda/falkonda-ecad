@@ -3,7 +3,7 @@
 use ecad_autoroute::{NewVia, Outcome, route_as_wished, short::{Allowed, Gain, told}, wishes::{ShortVias, Wishes}};
 use ecad_board::{Board, Layer, NetId, ViaKind};
 use ecad_compute::{Choice, Compute, Watch};
-use ecad_rules::Rules;
+use ecad_rules::{Rules, Settings};
 use ecad_shape::Places;
 
 /// A board with four layers and what lies between them.
@@ -46,15 +46,36 @@ fn shut_in() -> String {
 }
 
 fn routed(b: &Board, short: &str) -> Outcome {
+    routed_by(b, Rules::load(b, &Places::new(b)), short)
+}
+
+fn routed_by(b: &Board, rules: Rules, short: &str) -> Outcome {
     let (short_vias, wrong) = ShortVias::read(short);
     assert_eq!(wrong, Vec::<String>::new());
-    let rules = Rules::load(b, &Places::new(b));
     let wishes = Wishes { short_vias, ..Wishes::default() };
     route_as_wished(b, &rules, &wishes, &Compute::new(Choice::default()), &Watch::default())
 }
 
 fn short(found: &Outcome) -> Vec<&NewVia> {
     found.copper.vias.iter().filter(|v| v.short.is_some()).collect()
+}
+
+/// A rule for all vias in an area below a chip holds for these, too, though its author hardly thought of them.
+#[test]
+fn rules_for_vias_in_an_area_hold_for_laser_vias() {
+    let area = r#"(zone (name "chip") (layers "*.Cu") (uuid "k") (hatch edge 0.5)
+        (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+        (polygon (pts (xy 7 7) (xy 13 7) (xy 13 13) (xy 7 13))))"#;
+    let b = board("prepreg", 0.1, &(shut_in() + area));
+    let size = |rule: &str| {
+        let found = routed_by(&b, Rules::new(&b, Settings::of(&b), Some(&format!("(version 1) {rule}")), &Places::new(&b)), "");
+        assert_eq!(found.open, []);
+        short(&found).iter().map(|v| (v.width, v.drill)).collect::<Vec<_>>()
+    };
+    let usual = size("");
+    assert!(usual.len() == 1 && usual[0].0 < 400_000 && usual[0].1 < 200_000, "{usual:?}");
+    let ruled = r#"(rule "chip" (condition "A.intersectsArea('chip')") (constraint hole_size (min 0.2mm)) (constraint via_diameter (min 0.4mm)))"#;
+    assert_eq!(size(ruled), [(400_000, 200_000)]);
 }
 
 #[test]
