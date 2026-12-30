@@ -148,7 +148,9 @@ impl Alike {
             weight: (1.0 + 0.15 * t.channels[0].len() as f64) * if t.is_panel { PANEL } else { 1.0 },
         }).collect();
         let mut hands: BTreeMap<(&str, Option<u32>), Vec<u32>> = BTreeMap::new();
-        for (i, _) in parts.iter().enumerate().filter(|(_, p)| is_for_hands(p) && p.wish.is_none()) {
+        // Rows that hold a module stand where that wants them.
+        let is_alone = |p: &Part| p.wish.is_none() && p.ride.is_none() && p.shapes[0].over.is_none();
+        for (i, _) in parts.iter().enumerate().filter(|(_, p)| is_for_hands(p) && is_alone(p)) {
             let mate: Option<Mate> = mates[i];
             // The other channels look the same.
             if mate.is_none_or(|m| m.channel == 0) {

@@ -30,6 +30,21 @@ best new one has over yours, such as *8 % smaller, but 3 more vias*, or that you
 board too, with how many parts go there and what soldering both sides costs more. Plugs, buttons, lamps and large parts
 stay on top. *Top only* hides it.
 
+## A module on two rows of pins
+
+An ESP32 board, a Pico or a Nano often sits on two headers. Falkonda sees that from their names, such as `U1A` and
+`U1B`, or from the nets at their pins. It puts them as far apart as the module needs, keeps plugs, buttons and tall
+parts out from under it, and makes it one of the mistakes if a module does not fit.
+
+Boards called only "ESP32" are sold in several widths. Then the list of mistakes (`F7`) says *Size of a module is a
+guess* and draws a line where to measure. Measure your module from the middle of one row of pins to that of the other:
+
+- **It is right** if the number is the same.
+- **Other size** takes yours, such as `22.86 from U1A`. If tracks are there already, it looks for new layouts at once.
+- **No module** if the two headers have nothing to do with each other.
+
+As a command, before the board is made: `ecad fix my-board.kicad_sch U1B 25.4 from U1A`.
+
 ## Better pins for the processor
 
 Most jobs of a processor can be done by many of its pins. From the right ones, tracks are short and don't cross.

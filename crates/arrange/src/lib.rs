@@ -37,6 +37,7 @@ pub mod labels;
 mod loose;
 pub mod measure;
 pub mod moves;
+pub mod plugged;
 pub mod problem;
 pub mod proposal;
 pub mod random;

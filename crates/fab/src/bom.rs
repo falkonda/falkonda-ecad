@@ -7,8 +7,8 @@ use ecad_board::{Board, Footprint};
 use std::collections::BTreeSet;
 
 /// Fields that have a column of their own, or none.
-const KNOWN: [&str; 8] =
-    ["Reference", "Value", "Footprint", "Datasheet", "Description", "Sim.Enable", "KiLib_Generator", "Placement"];
+const KNOWN: [&str; 9] =
+    ["Reference", "Value", "Footprint", "Datasheet", "Description", "Sim.Enable", "KiLib_Generator", "Placement", "Rows apart"];
 
 /// One line of the list: parts that are the same.
 struct Line<'a> {

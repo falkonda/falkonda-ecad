@@ -276,7 +276,8 @@ ecad: tools for KiCad boards and schematics
   ecad fix FILE [PART WHERE...]  where you want a part, on every board made from this schematic, or on a BOARD:
                                 left, right, top or bottom edge, with the millimetres from its end if
                                 you like; middle; at X Y; front, back; turned ANGLE; or free
-                                (X Y from the upper left corner, y down, to the origin of the footprint)
+                                (X Y from the upper left corner, y down, to the origin of the footprint).
+                                For two rows of pins that hold one module: 25.4 from U1A, or alone
   ecad heights FILE [front MM] [back MM]
                                 how tall parts may be on a side, and how tall they are. A rule area
                                 named \"max 5 mm\" says it for a place
