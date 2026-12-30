@@ -11,6 +11,28 @@ is overridden: what can't be kept is an error in the check, with the reason.
 - Check: `broken(board)` in `ecad drc` (`misplaced` in JSON, counts as errors), and `About::Wishes` in `ecad_finish::doubts`.
 - Commands: `ecad fix FILE [PART WHERE...]` (`free` takes it back, without a part it lists all), `ecad heights FILE [front MM] [back MM]`.
 
+## Modules on rows of pins (`arrange/src/plugged.rs`, 2026-12-30)
+Rows that hold one plug-in module move as one part (`join_rows` in `problem.rs`, on top of `unit.rs`), and what lies under
+it is kept free (`Shape::over`). Before, a board for an ESP32 got its two headers 26.2 mm apart and turned against each
+other, with six plugs between them, and no mistake was found (issue 390).
+
+- **Which rows**, the first that says it counts: the field `Rows apart` naming the other row; letters behind one name
+  (`U1A` and `U1B`, `_L` and `_R`); the same name of a module as value; the pin order of an ESP32 at the nets. For J, P, CN and
+  the like, letters alone are no proof. Not if other parts have such letters too: then it is a copied circuit. Two equal rows of
+  7 pins or more, level and 10 to 60 mm apart on a finished board, stay together as well, but nothing is said about them.
+- **How far apart**: the field, else the name if all modules of that name are alike (`KNOWN`, from KiCad's footprints), else how
+  they stand if a module can fit there (a multiple of 1.27 mm, level), else a guess (`USUAL`). A guess is written into the field as
+  such (`25.4 mm from U1A, a guess`) and is asked about, as ESP32 boards are sold with 22.86 and 25.4 mm. Files for the factory wait for that.
+- **Which way round**: by the pins of an ESP32, else the first row on the left with pin 1 of both at the same end.
+- **Under it**: no plugs, switches, batteries, LEDs, test points or parts with wires. Flat parts only if the board is full. Who
+  gives a part a place there (`Placement`, or locked) is not contradicted.
+- Check: `misfits` (rows, guess, under), with the line to measure. In `broken`, `ecad judge` ("Modules go in") and the window's list.
+  In "Choose a layout" a guess is "One thing to measure" and no mistake.
+- Fields: `Rows apart` = `25.4 mm from U1A` or `alone`. Command: `ecad fix FILE U1B 25.4 from U1A`.
+- Checked: example `modules` on 468 boards of others finds 2 pairs by how they lie (the headers of a BeagleBone, and two equal plugs of vme-wren of which we don't know) and complains about none. Nine boards without modules come out
+  the same as before to the byte. The board of the issue: 82 × 37 mm, nothing open, no errors in KiCad 11.
+- Missing: rows on the two sides of a board, three rows and more on a new board, modules that stand on their edge, other pin orders than that of the ESP32.
+
 ## In the window (`crates/app/src/keep.rs`)
 - The row "Place" of a part, on the board and in the schematic: wherever it fits, here, an edge, the middle, a side, or typed as above. Several parts at once too.
 - Shift K or the pin in the panel keeps the selected parts where they are, and lets them go again. A pin stands at every part with a place of its own.
@@ -20,7 +42,7 @@ is overridden: what can't be kept is an error in the check, with the reason.
 - What the board says is written into the schematic too, and undone with it (`Noted`). Not for a sheet that is used several times, as its parts are at another place each time.
 - The same way (`tell_schematic`, `Said`) go the value, the name, "Fitted" and the footprint of a part if they are changed on the board. Otherwise the next update would take them back.
 - Heights stand under the size of the board (O). The project file keeps them, so there is no undo.
-- The list of mistakes has "Part is not where it is wanted" (put it there, or keep it here) and "Part is too tall".
+- The list of mistakes has "Part is not where it is wanted" (put it there, or keep it here) and "Part is too tall". Until 2026-12-30 the first two buttons did nothing, as a click on such a mistake did not select the part.
 
 ## Tried (KiCad 11: no errors, nothing open)
 - high-current-power, terminal at the top edge, LED `at 4 6`, coil on the back: 38 × 28 mm instead of 36 × 26 mm.

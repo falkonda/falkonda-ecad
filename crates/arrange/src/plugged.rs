@@ -166,7 +166,10 @@ fn row(board: &Board, roles: &Roles, i: usize) -> Option<Row> {
     let copper = f.pads.iter().zip(&roles.parts[i].pads).filter(|(p, _)| p.kind != PadKind::Mechanical && !p.number.is_empty());
     let pads: Vec<(Pt, &ecad_roles::Pad, NetId)> = copper.map(|(p, r)| (f.transform.invert(p.position), r, p.net)).collect();
     let all = Rect::of(pads.iter().map(|p| p.0));
-    if pads.len() < LEAST_PINS || f.lib_id.to_uppercase().contains("HORIZONTAL") {
+    let library = f.lib_id.to_uppercase();
+    // Resistors and chips come in rows of pins too.
+    let is_socket = roles.parts[i].kind == Kind::Connector || ["HEADER", "SOCKET", "CONN", "STRIP"].iter().any(|w| library.contains(w));
+    if pads.len() < LEAST_PINS || !is_socket || library.contains("HORIZONTAL") {
         return None;
     }
     let (w, h) = all.size();
@@ -387,6 +390,9 @@ fn called(f: &Footprint) -> String {
 /// What a module is called without the side that a row is on.
 fn module_of(f: &Footprint) -> Option<String> {
     let value = f.value().to_uppercase();
+    if ["BLADE", "FIT", "LOCK", "MATE", "MOLEX", "JST", "CLASP"].iter().any(|w| value.contains(w)) {
+        return None;
+    }
     let is_module = |w: &str| {
         let bare: String = w.chars().filter(char::is_ascii_alphanumeric).collect();
         KNOWN.iter().flat_map(|k| k.0).chain(USUAL.iter().map(|u| &u.0)).any(|k| bare.contains(k))
@@ -500,7 +506,10 @@ impl Finder<'_> {
         }
         let mut modules: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
         for &i in &left {
-            if let Some(name) = module_of(&parts[i]) {
+            // Plugs for cables have such names as well, such as PicoBlade and Nano-Fit.
+            let row = &self.rows[&i];
+            let is_long = row.count >= SEEN_PINS && row.pitch > 1.9;
+            if let Some(name) = module_of(&parts[i]).filter(|_| is_long) {
                 modules.entry((crate::unit::sheet(self.board, &parts[i]), name)).or_default().push(i);
             }
         }

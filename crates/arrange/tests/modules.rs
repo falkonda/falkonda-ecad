@@ -212,6 +212,16 @@ fn other_rows_hold_no_module() {
     // Letters behind the number of a plug say only that they belong together.
     let plugs = carrier([("J8A", "Conn"), ("J8B", "Conn")], None, ELSEWHERE);
     assert!(plugged(&plugs, &Roles::of(&plugs)).iter().all(|p| p.known == Known::Guess));
+    // Plugs for cables, and resistors in a row.
+    for (a, b, value, kind) in [
+        ("J8", "J9", "Pico-Lock 1x19", "Connector_Molex:Molex_Pico-Lock_1x19"), ("J8", "J9", "Nano-Fit", "Connector_Molex:Molex_Nano-Fit_1x19"),
+        ("RN1A", "RN1B", "10k", "Resistor_THT:R_Array_SIP19"),
+    ] {
+        let rows = [(a, &LEFT, 5.0), (b, &LEFT, 40.0)];
+        let text: String = rows.iter().map(|(name, nets, x)| part(&Part { name, value, kind, pitch: 2.54, nets: *nets, at: (*x, 5.0, 0.0) })).collect();
+        let board = Board::parse(format!(r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) {text})"#)).unwrap();
+        assert!(none(&board), "{value}");
+    }
     // Copies of one circuit, where every part has a letter.
     let mut text = String::new();
     for (i, side) in ["A", "B"].into_iter().enumerate() {

@@ -204,8 +204,13 @@ fn what_is_not_as_wanted_is_in_the_list() {
 
     // One finding goes when the part may stay, the other when it may be tall.
     p.presses(Key::Escape);
-    picks(&mut p, "R1");
-    assert!(p.app.set_place("here"));
+    p.app.run(Command::Check);
+    p.wait(0.5);
+    let all = p.app.checks.found().unwrap();
+    let i = all.iter().position(|f| f.kind.title() == "Part is not where it is wanted").unwrap();
+    p.app.show_finding(i);
+    p.wait(0.5);
+    p.clicks_button("Keep it here");
     found(&mut p, &["Part is too tall"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
