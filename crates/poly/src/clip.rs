@@ -21,6 +21,25 @@ pub enum Corners {
     RoundAcute,
     ChamferAll,
     RoundAll,
+    /// Round, and never further inside the circle than `max_error` and [`SPARE`]. With
+    /// [`Corners::RoundAll`] it can be more, as the number of sides is rounded.
+    RoundOutside,
+}
+
+/// What a round corner may lose beyond `max_error`: most of the 500 nm that KiCad adds around
+/// copper. The rest is for points that are rounded to whole nanometres.
+const SPARE: f64 = 490.0;
+
+/// How many sides a round corner gets, all the way round.
+fn sides(radius: Nm, corners: Corners, max_error: Nm) -> i32 {
+    let sides = segments_for(radius, max_error, 360.0).max(6);
+    let is_short = corners == Corners::RoundOutside && lost(radius, sides) > max_error as f64 + SPARE;
+    sides + i32::from(is_short)
+}
+
+/// How far the middle of a side is inside the circle.
+fn lost(radius: Nm, sides: i32) -> f64 {
+    radius as f64 * (1.0 - (PI / sides as f64).cos())
 }
 
 fn path(ring: &[Pt], clockwise: bool) -> Path64 {
@@ -137,15 +156,14 @@ impl PolySet {
             Corners::AllowAcute => (JoinType::Miter, 10.0),
             Corners::ChamferAcute | Corners::RoundAcute => (JoinType::Miter, 2.0),
             Corners::ChamferAll => (JoinType::Square, 2.0),
-            Corners::RoundAll => (JoinType::Round, 2.0),
+            Corners::RoundAll | Corners::RoundOutside => (JoinType::Round, 2.0),
         };
         let mut offset = ClipperOffset::new_default();
         for p in &self.polygons {
             offset.add_paths(&polygon_paths(p), join, EndType::Polygon);
         }
         let size = amount.saturating_abs();
-        let segments = segments_for(size, max_error, 360.0).max(6);
-        offset.set_arc_tolerance(size as f64 * (1.0 - (PI / segments as f64).cos()));
+        offset.set_arc_tolerance(lost(size, sides(size, corners, max_error)));
         offset.set_miter_limit(miter_limit);
         // Outlines run one way and holes the other, so nothing is ever inside a negative time.
         offset.set_non_negative_input(true);
@@ -157,5 +175,33 @@ impl PolySet {
         self.unfracture();
         self.inflate(amount, corners, max_error);
         self.fracture();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How near the grown outline of a triangle comes to it.
+    fn nearest(amount: Nm, corners: Corners, max_error: Nm) -> f64 {
+        let far = pt(3_000_000, 0);
+        let mut set = PolySet::from(vec![pt(0, 0), far, pt(3_000_000, 2_000_000)]);
+        set.inflate(amount, corners, max_error);
+        let ring = &set.polygons[0].outline;
+        let sides = ring.iter().zip(ring.iter().cycle().skip(1));
+        let middles = sides.map(|(a, b)| (*a + *b).vec().scaled(0.5) - far.vec());
+        middles.filter(|m| m.x >= 0.0 && m.y <= 0.0).map(|m| m.length()).fold(f64::MAX, f64::min)
+    }
+
+    #[test]
+    fn round_corners_keep_the_gap() {
+        // KiCad's number of sides is too low here, by 80 nm.
+        assert!(nearest(310_500, Corners::RoundAll, 10_000) < 299_930.0);
+        for max_error in [2_000, 5_000, 10_000, 25_000] {
+            for gap in (50_000..1_500_000).step_by(1_700) {
+                let near = nearest(gap + 500 + max_error, Corners::RoundOutside, max_error);
+                assert!(near >= gap as f64, "{near} instead of {gap}");
+            }
+        }
     }
 }

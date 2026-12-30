@@ -3,8 +3,9 @@
 use ecad_board::{Board, Layer, LayerSet, ZoneFill};
 use ecad_fill::refill;
 use ecad_geom::{MM, Pt, pt};
-use ecad_poly::ring_contains;
+use ecad_poly::{edges, ring_contains};
 use ecad_sexpr::Style;
+use ecad_shape::nearest_points;
 
 const SETTINGS: &str = "(thermal_gap 0.5) (thermal_bridge_width 0.5)";
 
@@ -176,4 +177,19 @@ fn holes_note_where_zones_join_them() {
     fill(&mut old);
     assert!(!old.doc.write(Style::Normal).contains("zone_layer_connections"));
     assert!(refill(old).is_empty());
+}
+
+#[test]
+fn round_corners_keep_the_clearance_too() {
+    // KiCad gives these corners 12 sides, and then the zones are only 0.29992 mm apart.
+    let gap = 0.3;
+    let zones = [solid("GND", (1.0, 19.0)), zone("A", (5.0, 10.0), &format!("(priority 1) (fill yes {SETTINGS})"))];
+    let zones = zones.concat().replace("(clearance 0.5)", &format!("(clearance {gap})"));
+    let mut b = board(&[zones, pad(7.0, 7.0, "A"), pad(15.0, 15.0, "GND")]);
+    b.set_beside("Curves", r#"{"board": {"design_settings": {"rules": {"max_error": 0.01}}}}"#.into());
+    let fills = fill(&mut b);
+    let (ground, other) = (fills[0][0].outline.flat(1.0), fills[1][0].outline.flat(1.0));
+    let pairs = edges(&ground).flat_map(|g| edges(&other).map(move |o| nearest_points(&g, &o).2));
+    let nearest = (pairs.min().unwrap() as f64).sqrt();
+    assert!(nearest >= gap * MM as f64, "{nearest}");
 }
