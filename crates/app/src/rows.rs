@@ -326,7 +326,7 @@ impl App {
         let mut heard = false;
         while let Some(r) = self.rows_mut() {
             match r.lane.hear(until) {
-                Ok(News::Now(found, _)) => r.found = Some(found).filter(|_| r.to.is_some()),
+                Ok(News::Now(found, _)) => r.found = r.to.is_some().then_some(found),
                 Ok(News::Done(..)) | Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => {
                     self.drop_tool();

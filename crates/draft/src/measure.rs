@@ -45,7 +45,7 @@ impl Look {
     pub fn for_board(board: &Board) -> Look {
         let (w, h) = board_edge(board).size();
         let tenth = 100_000;
-        let height = i64::from(w.max(h)) / 100 / tenth * tenth;
+        let height = w.max(h) / 100 / tenth * tenth;
         let is_there = |l: &Layer| board.layers.iter().any(|d| d.layer == *l);
         let usual = [Layer::DWGS, Layer::CMTS, Layer::F_FAB, Layer::F_SILK].into_iter().find(is_there);
         let layer = usual.unwrap_or(Layer::DWGS);

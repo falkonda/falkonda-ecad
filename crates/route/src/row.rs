@@ -204,7 +204,7 @@ impl Router<'_> {
                 let bounds = Rect::of(corners.iter().copied());
                 let (w, h) = bounds.size();
                 let count = |long: i64| ((long - i64::from(diameter)).max(0) / i64::from(apart)) as Nm;
-                let (nx, ny) = (count(i64::from(w)), count(i64::from(h)));
+                let (nx, ny) = (count(w), count(h));
                 let rest = |long: i64, n: Nm| ((long - i64::from(n) * i64::from(apart)) / 2) as Nm;
                 let from = bounds.min + pt(rest(w, nx), rest(h, ny));
                 for (x, y) in (0..=ny).flat_map(|y| (0..=nx).map(move |x| (x, y))) {
