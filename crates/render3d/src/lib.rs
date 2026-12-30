@@ -28,7 +28,7 @@ use glam::{Mat3, Mat4, Vec2, Vec3};
 use light::{LIGHTS, Light};
 use mesh::{Builder, Instance, Shape};
 use pipes::{Bar, Layouts, Pipes, SAMPLES};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 use wgpu::util::DeviceExt;
 
@@ -207,6 +207,8 @@ pub struct Renderer {
     instances: wgpu::Buffer,
     cube: Option<Shape>,
     targets: Option<Targets>,
+    /// See [`Renderer::leave_out`].
+    left_out: HashSet<(Layer, u32)>,
     /// At least one.
     members: Vec<Member>,
     last: Option<(Camera, (u32, u32), Show)>,
@@ -280,6 +282,7 @@ impl Renderer {
             has_shadows: false,
             instances,
             targets: None,
+            left_out: HashSet::new(),
             members: Vec::new(),
             last: None,
             round: 0,
@@ -413,6 +416,11 @@ impl Renderer {
         }
     }
 
+    /// Lines in the scenes that come next which are nothing on the board: the edges of areas that only forbid something.
+    pub fn leave_out(&mut self, lines: impl IntoIterator<Item = (Layer, u32)>) {
+        self.left_out = lines.into_iter().collect();
+    }
+
     /// What a layer of the scene shows, or only the items that `wanted` picks.
     fn sheet(
         &self,
@@ -433,7 +441,7 @@ impl Renderer {
         let bars: Vec<Bar> = s
             .bars
             .iter()
-            .filter(|b| is_wanted(b.item))
+            .filter(|b| is_wanted(b.item) && !self.left_out.contains(&(layer, b.item)))
             .map(|b| Bar {
                 center: at(b.center),
                 along: [mm(b.along[0]), -mm(b.along[1])],

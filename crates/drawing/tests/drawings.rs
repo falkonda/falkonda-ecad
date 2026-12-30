@@ -67,3 +67,39 @@ fn draws_a_board_that_is_not_done() {
     assert_eq!(all.len(), 1);
     assert!(has(&all[0], "The outline is not closed yet") && has(&all[0], "free to be chosen"));
 }
+
+/// Two rigid ends with a neck of film between them.
+fn neck() -> Board {
+    let text = "(kicad_pcb (version 20241229) (general (thickness 1.6)) (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) \
+        (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (stackup \
+        (layer \"F.Cu\" (type \"copper\") (thickness 0.035)) (layer \"dielectric 1\" (type \"prepreg\") (thickness 0.7) (material \"FR4\")) \
+        (layer \"In1.Cu\" (type \"copper\") (thickness 0.018)) (layer \"dielectric 2\" (type \"core\") (thickness 0.05) (material \"Polyimide\")) \
+        (layer \"In2.Cu\" (type \"copper\") (thickness 0.018)) (layer \"dielectric 3\" (type \"prepreg\") (thickness 0.7) (material \"FR4\")) \
+        (layer \"B.Cu\" (type \"copper\") (thickness 0.035)))) (net 0 \"\") \
+        (gr_rect (start 0 0) (end 60 20) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")))";
+    let mut board = Board::parse(text.to_owned()).unwrap();
+    let mm = |x: i32, y: i32| ecad_geom::pt(x * 1_000_000, y * 1_000_000);
+    let corners = [mm(20, 0), mm(40, 0), mm(40, 20), mm(20, 20)];
+    let mut take = |plan: Result<ecad_flex::Plan, String>, board: &mut Board| {
+        let plan = plan.unwrap();
+        board.edit(plan.label, |e| plan.apply(e)).unwrap();
+    };
+    let plan = ecad_flex::add_area(&board, &corners, &ecad_flex::usual_layers(&board));
+    take(plan, &mut board);
+    let way = ecad_flex::Way { angle: 90.0, radius: Some(3_000_000), moves: false };
+    let plan = ecad_flex::add_bend(&board, [mm(30, 0), mm(30, 20)], way);
+    take(plan, &mut board);
+    board
+}
+
+#[test]
+fn a_board_that_bends_has_a_sheet_for_that() {
+    let all = drawings(&neck(), "a", "2026-12-28");
+    assert_eq!(all.len(), 2);
+    let d = &all[1];
+    let wanted = ["Flex 1, from the front", "In1.Cu", "Polyimide", "Coverlay", "Bend 1", "90°", "front", "once", "30, 0", "30, 20", "2 / 2"];
+    let missing: Vec<&str> = wanted.into_iter().filter(|t| !has(d, t)).collect();
+    assert!(missing.is_empty(), "{missing:?} in {:?}", d.texts().collect::<Vec<_>>());
+    // What ends at the film is not among its layers.
+    assert!(!has(d, "FR4") && !has(d, "F.Cu"));
+}

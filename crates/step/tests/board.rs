@@ -120,3 +120,48 @@ fn several_boards_stand_in_one_file() {
     let (one, two) = (read(&written(&board(""), bare).0.text), read(&two.text));
     assert!((two - 2.0 * one).abs() < 1e-3 * one, "{one} {two}");
 }
+
+/// 60 × 10 mm of film that is bent by 90° in the middle.
+fn film() -> Board {
+    let text = "(kicad_pcb (version 20241229) (general (thickness 0.2)) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) \
+        (25 \"Edge.Cuts\" user)) (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.018)) \
+        (layer \"dielectric 1\" (type \"core\") (thickness 0.164) (material \"Polyimide\")) (layer \"B.Cu\" (type \"copper\") \
+        (thickness 0.018)))) (net 0 \"\") \
+        (gr_rect (start 0 0) (end 60 10) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\")))";
+    let mut board = Board::parse(text.to_owned()).unwrap();
+    let line = [ecad_geom::pt(30_000_000, 0), ecad_geom::pt(30_000_000, 10_000_000)];
+    let way = ecad_flex::Way { angle: 90.0, radius: Some(2_000_000), moves: false };
+    let plan = ecad_flex::add_bend(&board, line, way).unwrap();
+    board.edit(plan.label, |e| plan.apply(e)).unwrap();
+    board
+}
+
+#[test]
+fn a_bend_is_round_and_as_long_as_the_film() {
+    let board = film();
+    let fine = Fineness { distance: 0.0005, angle: 0.03 };
+    let folded = |fold: f64| {
+        let (w, _) = written(&board, Options { parts: false, fold, ..Options::default() });
+        let solid = ecad_solid::read("a.step", w.text.as_bytes(), fine).unwrap();
+        assert!(solid.warnings.is_empty(), "{:?}", solid.warnings);
+        (w, solid)
+    };
+    let (flat, flat_solid) = folded(0.0);
+    assert_eq!((flat.bends, count(&flat.text, "=CYLINDRICAL_SURFACE(")), (0, 0));
+    let (bent, solid) = folded(1.0);
+    // The inside and the outside.
+    assert_eq!((bent.bends, count(&bent.text, "=CYLINDRICAL_SURFACE(")), (1, 2));
+    // The film in the middle keeps its length, so there is as much of it as before.
+    let (a, b) = (volume(&flat_solid), volume(&solid));
+    assert!((a - b).abs() / a < 2e-3, "{a} {b}");
+    // One half lies, the other one stands.
+    let [min, max] = solid.bounds().unwrap();
+    let [low, high] = flat_solid.bounds().unwrap();
+    let thick = f64::from(high[2] - low[2]);
+    let round = 2.0 + thick / 2.0;
+    let up = 30.0 - round * std::f64::consts::FRAC_PI_4 + round + thick / 2.0;
+    assert!((f64::from(max[2] - min[2]) - up).abs() < 0.01, "{} {up}", max[2] - min[2]);
+    // Half way it is lower.
+    let (_, half) = folded(0.5);
+    assert!(half.bounds().unwrap()[1][2] < max[2] - 5.0);
+}

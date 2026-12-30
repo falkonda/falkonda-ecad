@@ -1,6 +1,6 @@
 //! What is on a board against what factories make.
 
-use ecad_board::{BLANK, Board};
+use ecad_board::{BLANK, Board, Layer};
 use ecad_finish::{Suits, suits};
 
 /// A board of 40 x `wide` mm with two pads joined by a track, and `more`.
@@ -95,4 +95,23 @@ fn parts_on_both_sides_and_vias_that_end_inside() {
     let all = suits(&Board::open(path.as_ref()).unwrap()).unwrap();
     assert!(words(&of("OSH Park", &all).no)[0].contains("only vias that go through"));
     assert!(words(&of("JLCPCB", &all).dearer)[0].starts_with("1 via ends inside the board"));
+}
+
+#[test]
+fn film_has_limits_of_its_own() {
+    let film = "(setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.012)) (layer \"dielectric 1\" (type \"core\") \
+        (thickness 0.025) (material \"Polyimide\")) (layer \"B.Cu\" (type \"copper\") (thickness 0.012)))";
+    let of = |b: &Board, name: &str| suits(b).unwrap().into_iter().find(|s| s.factory.name == name).unwrap();
+    // 0.08 mm is too thin for a rigid board, but not for film with copper of 12 µm.
+    assert!(!of(&board(20.0, 0.08, ""), "JLCPCB").can());
+    let text = board(20.0, 0.08, "").doc.write(ecad_sexpr::Style::Normal);
+    let mut b = Board::parse(text.replacen("(setup", film, 1)).unwrap();
+    assert!(of(&b, "JLCPCB").no.iter().all(|p| !p.text.contains("track")), "{:?}", of(&b, "JLCPCB").no);
+    assert!(of(&b, "AISLER").is_unknown);
+    let corners = [(2, 2), (6, 2), (6, 6), (2, 6)].map(|(x, y)| ecad_geom::pt(x * 1_000_000, y * 1_000_000));
+    let plan = ecad_flex::add_stiffener(&b, &corners, Layer::B_CU, ecad_flex::Material::Fr4, 500_000).unwrap();
+    b.edit(plan.label, |e| plan.apply(e)).unwrap();
+    let has = |name: &str, what: &str| of(&b, name).no.iter().any(|p| p.text.contains(what));
+    assert!(has("JLCPCB", "Stiffener 1 is 0.5 mm thick. Of FR4 it has 0.1, 0.2, 0.4"), "{:?}", of(&b, "JLCPCB").no);
+    assert!(has("OSH Park", "It glues on no plates") && !has("PCBWay", "Stiffener"));
 }

@@ -73,6 +73,8 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
     let unwanted = ecad_arrange::broken(&board);
     // What a rule area forbids is in the list above already.
     let bends: Vec<ecad_flex::Fault> = ecad_flex::check(&board).into_iter().filter(|f| !f.is_forbidden && (!errors_only || f.severity == Severity::Error)).collect();
+    let mut touching = crate::flex::touching(&board);
+    touching.retain(|t| !errors_only || t.0 == Severity::Error);
     if as_json {
         let report = json!({
             "findings": found.iter().map(to_json).collect::<Vec<_>>(),
@@ -80,7 +82,7 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
             "accepted": accepted,
             "printed": printed.iter().map(|t| json!({ "kind": t.key, "message": t.title, "details": t.says })).collect::<Vec<_>>(),
             "misplaced": unwanted.iter().map(|b| json!({ "message": b.text })).collect::<Vec<_>>(),
-            "bends": bends.iter().map(crate::flex::fault_json).collect::<Vec<_>>(),
+            "bends": bends.iter().map(crate::flex::fault_json).chain(touching.iter().map(crate::flex::touch_json)).collect::<Vec<_>>(),
             "hidden": checked.hidden.iter().map(|k| k.key()).collect::<Vec<_>>(),
             "rule_error": checked.rule_error.as_ref().map(ToString::to_string),
             "schematic": has_schematic.then(|| schematic.display().to_string()),
@@ -93,6 +95,7 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
         crate::names::tell(&printed.iter().filter(is_wanted).cloned().collect::<Vec<_>>());
         unwanted.iter().for_each(|b| println!("error: {}", b.text));
         bends.iter().for_each(|f| println!("{}: {} [{}]", f.severity.name(), f.text, f.kind.key()));
+        touching.iter().for_each(|t| println!("{}: {}", t.0.name(), t.1));
     }
     if let Some(e) = &checked.rule_error {
         eprintln!("The rule file has a mistake, so none of its rules were used: {e}");
@@ -127,10 +130,14 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
     if !bends.is_empty() {
         eprintln!("{torn} errors, {} others where the board bends. `ecad flex BOARD fix` puts some right", bends.len() - torn);
     }
+    let in_the_way = touching.iter().filter(|t| t.0 == Severity::Error).count();
+    if in_the_way > 0 {
+        eprintln!("{in_the_way} things are in the way when the board is folded");
+    }
     let done = Kind::ALL.len() - missing.len();
     let kinds = Kind::ALL.len();
     eprintln!("{errors} errors, {others} others, {accepted} accepted, in {done} of {kinds} kinds of checks");
-    let is_good = errors + misprints + unwanted.len() + torn == 0 && checked.left_out == 0 && checked.rule_error.is_none();
+    let is_good = errors + misprints + unwanted.len() + torn + in_the_way == 0 && checked.left_out == 0 && checked.rule_error.is_none();
     Ok(if is_good { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 

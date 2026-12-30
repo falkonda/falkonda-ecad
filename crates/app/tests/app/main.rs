@@ -7,6 +7,7 @@ mod around;
 mod arrival;
 mod asked;
 mod auto;
+mod bends;
 mod blocks;
 mod board;
 mod bring;

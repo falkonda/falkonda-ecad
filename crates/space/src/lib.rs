@@ -14,6 +14,8 @@ mod parts;
 mod place;
 mod shelf;
 mod stack;
+mod touch;
+pub mod vector;
 
 pub use body::{Body, Face, Hole, Mesh};
 pub use find::Finder;
@@ -24,6 +26,7 @@ pub use parts::{Part, Room, Source};
 pub use place::Place;
 pub use shelf::Shelf;
 pub use stack::Stack;
+pub use touch::{LITTLE, Thing, Touch, Which, clash, touching};
 
 use ecad_board::{Board, Layer};
 use ecad_geom::Pt;

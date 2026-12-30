@@ -42,6 +42,10 @@ pub struct Stand {
 }
 
 impl Plate {
+    pub fn home(&self) -> Home {
+        self.home
+    }
+
     /// Which of [`Fold::strips`] it is a slat of.
     pub fn strip(&self) -> Option<usize> {
         if let Home::Strip(i, _) = self.home { Some(i) } else { None }
@@ -252,16 +256,21 @@ impl Folded {
         self.plates.iter().map(one).collect()
     }
 
+    /// For each footprint what it goes along with, and from where it is on the flat board to where it is now.
+    pub fn seats<'a>(&'a self, how: How<'a>) -> impl Fn(usize) -> (Option<Home>, Place) + 'a {
+        let pieces = self.fold.stand(how);
+        move |footprint| {
+            let (home, lift) = self.homes.get(footprint).copied().unwrap_or_default();
+            let up = Motion { shift: [0.0, 0.0, lift], ..Motion::NONE };
+            (home, place(&home.map_or(Motion::NONE, |h| self.fold.motion(&pieces, how, h)).after(&up)))
+        }
+    }
+
     /// The parts of the flat board where they are now.
     pub fn parts(&self, flat: &[Part], how: How) -> Vec<Part> {
-        let pieces = self.fold.stand(how);
-        let of = |footprint: u32| {
-            let (home, lift) = self.homes.get(footprint as usize).copied().unwrap_or_default();
-            let up = Motion { shift: [0.0, 0.0, lift], ..Motion::NONE };
-            place(&home.map_or(Motion::NONE, |h| self.fold.motion(&pieces, how, h)).after(&up))
-        };
+        let seats = self.seats(how);
         let one = |p: &Part| {
-            let moved = of(p.footprint);
+            let moved = seats(p.footprint as usize).1;
             let mut p = p.clone();
             p.place = moved.after(&p.place);
             p.room.place = moved.after(&p.room.place);

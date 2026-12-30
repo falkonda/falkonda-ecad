@@ -3,9 +3,11 @@
 use crate::Outcome;
 use crate::track::{copper_layer, save, spot};
 use ecad_board::{Board, Layer};
+use ecad_compute::{Choice, Compute};
 use ecad_flex::{Bend, FILMS, Fault, Film, Flex, Material, Plan, STIFF, Severity, Way, across, check, repair};
 use ecad_geom::{Nm, Pt, format_mm, parse_mm};
 use ecad_sexpr::NodeId;
+use ecad_space::{Finder, Folded, Shelf, Space};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::ExitCode;
@@ -215,13 +217,45 @@ fn length(v: Nm) -> String {
     format_mm((v + 5_000) / 10_000 * 10_000)
 }
 
+/// What is in the way when the board is folded, with what helps. Reads the models of its parts.
+pub fn touching(board: &Board) -> Vec<(Severity, String, Pt)> {
+    let folder = board.path.parent().unwrap_or(Path::new("."));
+    let mut finder = Finder::new(ecad_library::Places::of_user(folder));
+    if Flex::of(board).bends.is_empty() {
+        return Vec::new();
+    }
+    let space = Space::new(board, &mut finder);
+    let Some(folded) = Folded::new(board, &space) else { return Vec::new() };
+    let mut shelf = Shelf::new(None, Compute::new(Choice::default()), || {});
+    shelf.fetch(board, &space);
+    shelf.finish();
+    let all = ecad_space::touching(board, &space.parts, &shelf, &folded);
+    let says = |t: &ecad_space::Touch| {
+        let severity = if t.is_guess { Severity::Warning } else { Severity::Error };
+        (severity, format!("{}. {}", t.title(board, &folded), t.help(&folded)), t.at)
+    };
+    all.iter().map(says).collect()
+}
+
+/// For programs.
+pub fn touch_json((severity, text, at): &(Severity, String, Pt)) -> Value {
+    json!({
+        "kind": "in_the_way_when_folded",
+        "severity": severity.name(),
+        "message": text,
+        "at": { "x": f64::from(at.x) * 1e-6, "y": f64::from(at.y) * 1e-6 },
+    })
+}
+
 /// Tells what is flexible and how it bends, and what is wrong with it.
 fn show(board: &Board, as_json: bool) -> Outcome {
     let flex = Flex::of(board);
     let found = check(board);
-    let code = if found.iter().any(|f| f.severity == Severity::Error) { ExitCode::FAILURE } else { ExitCode::SUCCESS };
+    let touching = touching(board);
+    let is_bad = found.iter().any(|f| f.severity == Severity::Error) || touching.iter().any(|t| t.0 == Severity::Error);
+    let code = if is_bad { ExitCode::FAILURE } else { ExitCode::SUCCESS };
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&to_json(&flex, &found))?);
+        println!("{}", serde_json::to_string_pretty(&to_json(&flex, &found, &touching))?);
         return Ok(code);
     }
     if flex.is_none() {
@@ -242,6 +276,7 @@ fn show(board: &Board, as_json: bool) -> Outcome {
         println!("{}\t{} {} mm on the {side}", s.name(), s.material.name(), format_mm(s.thickness));
     }
     tell(&found);
+    touching.iter().for_each(|t| println!("  {}: {}", t.0.name(), t.1));
     Ok(code)
 }
 
@@ -267,7 +302,7 @@ pub fn fault_json(f: &Fault) -> Value {
     })
 }
 
-fn to_json(flex: &Flex, found: &[Fault]) -> Value {
+fn to_json(flex: &Flex, found: &[Fault], touching: &[(Severity, String, Pt)]) -> Value {
     let mm = |v: Nm| f64::from(v) * 1e-6;
     let at = |p: Pt| json!({ "x": mm(p.x), "y": mm(p.y) });
     let side = |l: Layer| if l == Layer::B_CU { "back" } else { "front" };
@@ -296,5 +331,6 @@ fn to_json(flex: &Flex, found: &[Fault]) -> Value {
             "side": side(s.side),
         })).collect::<Vec<_>>(),
         "findings": found.iter().map(fault_json).collect::<Vec<_>>(),
+        "when_folded": touching.iter().map(touch_json).collect::<Vec<_>>(),
     })
 }

@@ -8,7 +8,7 @@ use crate::gpu::Stage;
 use crate::input::{Button, Cursor};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
-use ecad_board::Layer;
+use ecad_board::{Board, Layer};
 use ecad_geom::{Pt, Rect, pt, round};
 use ecad_library::Places;
 use ecad_render3d::glam::{Vec2, Vec3, vec2, vec3};
@@ -62,6 +62,8 @@ pub struct InSpace {
     /// How it is folded, if it bends.
     folding: Option<Folding>,
     pub(crate) fold: Fold,
+    /// What is in the way then, and whether that is only an estimate.
+    in_the_way: Option<Vec<(bool, String)>>,
     finder: Option<Finder>,
     shelf: Option<Shelf>,
     /// The board has changed since `space` was made.
@@ -96,6 +98,7 @@ impl Default for InSpace {
             space: None,
             folding: None,
             fold: Fold::default(),
+            in_the_way: None,
             finder: None,
             shelf: None,
             stale: true,
@@ -145,6 +148,20 @@ impl InSpace {
     /// Whether the board bends.
     pub fn bends(&self) -> bool {
         self.folding.is_some()
+    }
+
+    /// What touches when the board is folded, and whether that is only an estimate. `None` until all models are read.
+    pub(crate) fn in_the_way(&mut self, board: &Board) -> Option<&[(bool, String)]> {
+        let (space, shelf) = (self.space.as_ref()?, self.shelf.as_ref()?);
+        let folded = &self.folding.as_ref()?.folded;
+        if self.stale || shelf.waiting() > 0 {
+            return None;
+        }
+        let find = || {
+            let all = ecad_space::touching(board, &space.parts, shelf, folded);
+            all.iter().map(|t| (t.is_guess, format!("{}. {}.", t.title(board, folded), t.help(folded)))).collect()
+        };
+        Some(self.in_the_way.get_or_insert_with(find))
     }
 
     /// How far it is folded now, from 0 to 1.
@@ -571,13 +588,14 @@ impl App {
                 let [x, y] = new.at(old.origin);
                 s.camera.target += vec3(x, y, 0.0);
             }
+            s.in_the_way = None;
             s.folding = Folded::new(&doc.board, &new).map(|f| Folding::new(f, &new, s.fold.now()));
             s.space = Some(new);
             (s.board_is_new, s.parts_are_new, s.met) = (true, true, None);
         }
         let has_come = shelf.update();
         if has_come {
-            (s.parts_are_new, s.met) = (true, None);
+            (s.parts_are_new, s.met, s.in_the_way) = (true, None, None);
         }
         if std::mem::take(&mut s.is_new) {
             let whole = self.whole(angled(false));
@@ -750,6 +768,7 @@ impl App {
         let plates = s.folding.as_ref().map_or(&[][..], |f| &f.folded.plates);
         if board_is_new {
             renderer.set_count(1 + plates.len());
+            renderer.leave_out(crate::edges::drawn(&doc.board, &doc.scene));
             if plates.is_empty() {
                 renderer.set_board(&doc.scene, space);
             } else {

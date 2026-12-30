@@ -359,9 +359,9 @@ impl App {
         for a in known.flex.areas.iter().filter(|a| a.node.is_some()) {
             around(ui, &a.area, 1.5, paint(a.node));
             let b = a.area.bounds();
-            let [x, y] = on(b.min);
-            let right = on(b.max)[0];
-            name(ui, [(x + right) / 2.0, y - 12.0], &a.name(), paint(a.node));
+            let [low, high] = [on(b.min), on(b.max)];
+            // The names of its bends are below.
+            name(ui, [(low[0] + high[0]) / 2.0, low[1].min(high[1]) - 12.0], &a.name(), paint(a.node));
         }
         for s in &known.flex.stiffeners {
             around(ui, &s.area, 1.0, paint(Some(s.node)));
@@ -376,8 +376,14 @@ impl App {
                 let ends = line.map(|p| (p.vec() + aside.scaled(side)).round());
                 ui.line(on(ends[0]), on(ends[1]), 1.0, color);
             }
-            dashes(ui, on(line[0]), on(line[1]), color);
-            name(ui, on(line[1]), words, color);
+            let mut ends = line.map(on);
+            dashes(ui, ends[0], ends[1], color);
+            // Beyond the lower end, or the one on the right.
+            let is_level = (ends[1][0] - ends[0][0]).abs() > 2.0 * (ends[1][1] - ends[0][1]).abs();
+            ends.sort_by(|a, b| if is_level { a[0].total_cmp(&b[0]) } else { a[1].total_cmp(&b[1]) });
+            let [x, y] = ends[1];
+            let at = if is_level { [x + ui.width(words, text(theme::SMALL, color)) / 2.0 + 11.0, y] } else { [x, y + 13.0] };
+            name(ui, at, words, color);
         };
         for b in &known.flex.bends {
             bend(ui, b.line, b.width, &format!("{} {}", b.name(), turn(&b.way)), paint(Some(b.node)));
@@ -416,14 +422,17 @@ impl App {
         self.dock(area);
         let Some(known) = self.know_bends() else { return };
         let chosen = self.chosen_node();
+        let fold = self.in_space().then(|| self.depth.fold.goal());
         let pressed = {
             let Some(doc) = &self.doc else { return };
+            let in_the_way = if fold.is_some() { self.depth.in_the_way(&doc.board) } else { None };
             let mut page = Page {
                 doc,
                 known: &known,
                 chosen,
                 pen: self.drawing.as_ref().and_then(|d| d.flexing.as_ref()).map(|f| f.pen),
-                fold: self.in_space().then(|| self.depth.fold.goal()),
+                fold,
+                in_the_way,
                 unit: self.unit,
                 typing: self.bends.typing.take(),
                 pressed: None,
@@ -510,6 +519,8 @@ struct Page<'a> {
     pen: Option<Pen>,
     /// How far the board is folded, if it is seen in 3D.
     fold: Option<f64>,
+    /// See [`crate::space::InSpace::in_the_way`].
+    in_the_way: Option<&'a [(bool, String)]>,
     unit: Unit,
     typing: Option<(What, Line)>,
     pressed: Option<Pressed>,
@@ -572,7 +583,6 @@ impl Page<'_> {
         if !self.known.flex.is_none() {
             self.foot(ui, rest.cut_bottom(theme::BUTTON + 20.0).inset(theme::PADDING, 10.0));
         }
-        let mut pages = None;
         ui.scrolled("flexible parts", rest, |ui, at| {
             let mut flow = Flow { ui, rest: Area { h: f32::MAX, ..at } };
             flow.gap(8.0);
@@ -582,7 +592,6 @@ impl Page<'_> {
                 self.parts(&mut flow);
             }
             flow.gap(8.0);
-            pages = Some(flow.rest.y - at.y);
             flow.rest.y - at.y
         });
     }
@@ -826,8 +835,16 @@ impl Page<'_> {
         if all.len() > FAULTS && flow.button("more mistakes", &format!("{} more", all.len() - FAULTS)) {
             self.press(Pressed::Mistakes);
         }
+        for (is_guess, says) in self.in_the_way.iter().copied().flatten().take(FAULTS) {
+            flow.words(says, theme::SMALL, if *is_guess { theme::WARNING } else { theme::ERROR });
+            flow.gap(4.0);
+        }
         if all.is_empty() && !self.known.flex.bends.is_empty() && self.pen.is_none() {
-            flow.quiet("It bends like this, and can be made.");
+            match self.in_the_way {
+                None => flow.quiet("It bends like this, and can be made."),
+                Some([]) => flow.quiet("It bends like this, can be made, and nothing is in the way when it is folded."),
+                Some(_) => {}
+            }
         }
     }
 

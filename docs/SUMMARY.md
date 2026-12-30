@@ -16,6 +16,7 @@
 - [Check and repair](guide/check.md)
 - [Run your board](guide/run.md)
 - [Files for the factory](guide/make.md)
+- [Boards that bend](guide/flexible-boards.md)
 - [Several boards in one product](guide/several-boards.md)
 - [Compare two versions](guide/compare.md)
 

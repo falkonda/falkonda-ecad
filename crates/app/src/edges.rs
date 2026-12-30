@@ -56,7 +56,9 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
                 let bars = lines.filter_map(|(a, b)| bar(a, b, *item));
                 sheet.bars.extend(bars);
                 // One's own are told from other lines by ticks inside.
-                if zone.keepout.is_some() && !of_part {
+                // Those of a part that bends are many and lie in each other, and have names on their own page.
+                let is_flexible = ecad_flex::explain(&zone.name).is_some();
+                if zone.keepout.is_some() && !of_part && !is_flexible {
                     sheet.bars.extend(ticks(&points).into_iter().filter_map(|(a, b)| bar(a, b, *item)));
                 }
             }
@@ -68,6 +70,22 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
             sheet.bars.sort_by_key(|b| b.item);
         }
     }
+}
+
+/// The lines that [`add`] has drawn, as the layer and the item in the scene. They are no copper.
+pub(crate) fn drawn(board: &Board, scene: &Scene) -> Vec<(Layer, u32)> {
+    let mut out = Vec::new();
+    for (i, item) in (0..).zip(&scene.items) {
+        let zone = match item.source {
+            Source::Zone(z) => &board.zones[z as usize],
+            Source::FootprintZone { footprint, zone } => &board.footprints[footprint as usize].zones[zone as usize],
+            _ => continue,
+        };
+        if is_bare(zone) {
+            out.extend(zone.layers.iter().filter(|l| zone.fills.iter().all(|f| f.layer != *l)).map(|l| (l, i)));
+        }
+    }
+    out
 }
 
 /// Whether hardly anything of an area is in the box.

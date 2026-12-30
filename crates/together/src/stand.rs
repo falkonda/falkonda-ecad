@@ -3,7 +3,7 @@
 
 use crate::body::Body;
 use crate::plug::{Mouth, mouth};
-use crate::vector::{NOWHERE, Room, V, add, both, depth, dot, length, moved, mul, sub};
+use ecad_space::vector::{NOWHERE, Room, V, add, both, depth, dot, length, moved, mul, sub};
 use ecad_product::family::{Half, family};
 use ecad_product::meet::Fit;
 use ecad_product::{By, Finding, Level, Place as Spotted, Spot, Whole};

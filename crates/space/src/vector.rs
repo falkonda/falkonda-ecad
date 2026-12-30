@@ -1,6 +1,6 @@
 //! A little arithmetic with places.
 
-use ecad_space::Place;
+use crate::Place;
 
 pub type V = [f32; 3];
 

@@ -1,6 +1,6 @@
 //! A board with its parts as bodies.
 
-use crate::vector::{NOWHERE, Room, both, moved};
+use ecad_space::vector::{NOWHERE, Room, both, moved};
 use ecad_board::{Board, Footprint, Layer};
 use ecad_compute::Compute;
 use ecad_library::Places;

@@ -123,6 +123,7 @@ ecad: tools for KiCad boards and schematics
   ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
       --no-parts  --vias        the bare board; also the holes of vias
       --all-parts               also parts that are not fitted
+      --flat  --fold 50         a board with bends flat, or half folded, instead of folded as its bends say
   ecad netlist SCHEMATIC        what connects to what, under KiCad's net names
   ecad simulate SCHEMATIC       simulate what the schematic or its workbook asks for
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
@@ -560,7 +561,8 @@ ecad: tools for KiCad boards and schematics
       --no tracks,vias,copper   what is forbidden there: these three if left out; also pads, parts
       --layer F.Cu,B.Cu         only on these layers, all copper layers if left out
       --name NAME  -o FILE  --try
-  ecad flex BOARD               what of the board bends and how, and what would break or can't be made. Or:
+  ecad flex BOARD               what of the board bends and how, what would break or can't be made, and what is in
+                                the way when it is folded. Or:
       whole                     the whole board becomes flexible; --thickness 0.11|0.12|0.2
       area X,Y X,Y [X,Y...]     a flexible area in a rigid board: two corners across, or all of them
            [--layers In1.Cu,In2.Cu]   the copper layers that go on through it, the two in the middle if left out

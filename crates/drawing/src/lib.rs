@@ -3,6 +3,7 @@
 //!
 //! Sheets, lines, letters and scales follow ISO 5457, 128, 3098 and 5455, the title block ISO 7200.
 
+mod bends;
 mod facts;
 mod parts;
 mod plate;
@@ -29,10 +30,13 @@ pub struct Drawing {
 pub fn drawings(board: &Board, name: &str, date: &str) -> Vec<Drawing> {
     let sides = [Layer::F_CU, Layer::B_CU].into_iter().filter(|s| parts::has_parts(board, *s));
     let sides: Vec<Layer> = sides.collect();
-    let count = 1 + sides.len();
     let about = facts::About::new(board, name, date);
+    // How a board that bends is made comes before where its parts go.
+    let own = if ecad_flex::Flex::of(board).is_none() { 1 } else { 2 };
+    let count = own + sides.len();
     let mut out = vec![plate::draw(board, &about, count)];
-    out.extend(sides.iter().enumerate().map(|(i, s)| parts::draw(board, *s, &about, [i + 2, count])));
+    out.extend(bends::draw(board, &about, [2, count]));
+    out.extend(sides.iter().enumerate().map(|(i, s)| parts::draw(board, *s, &about, [i + 1 + own, count])));
     out.into_iter().map(finished).collect()
 }
 

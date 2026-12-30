@@ -243,6 +243,26 @@ impl Fold {
         out
     }
 
+    /// The strips on the way from one thing to another. When both move, only these change how they stand to each other.
+    pub fn between(&self, a: Home, b: Home) -> Vec<usize> {
+        let up = |home: Home| {
+            let (mut out, mut at) = match home {
+                Home::Strip(i, _) => (vec![i], self.strips[i].from.map(|f| f.0)),
+                Home::Piece(i) => (Vec::new(), Some(i)),
+            };
+            while let Some(&(_, strip, is_behind)) = at.and_then(|p| self.order.iter().find(|o| o.0 == p)) {
+                if is_behind {
+                    out.push(strip);
+                }
+                at = self.strips[strip].from.map(|f| f.0);
+            }
+            out
+        };
+        let (a, b) = (up(a), up(b));
+        let only = |of: &[usize], other: &[usize]| of.iter().copied().filter(|s| !other.contains(s)).collect::<Vec<_>>();
+        [only(&a, &b), only(&b, &a)].concat()
+    }
+
     /// What goes along with something that sits on the board at a point. `None` if there is no board.
     pub fn home(&self, p: Pt) -> Option<Home> {
         if let Some(i) = self.pieces.iter().position(|q| q.area.contains(p)) {

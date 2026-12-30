@@ -127,7 +127,35 @@ pub fn draw(board: &Board, about: &About, count: usize) -> Sheet {
         tables.push(Table { title, head: vec!["Name", "X", "Y", "Diameter"], rows });
     }
     let notes = Notes(facts::notes(board, (!edge.is_empty()).then_some(real), is_chosen));
+    let (mut s, v) = laid("Board, seen from the front", about, bounds, &tables, &notes, [1, count]);
+    for line in &edge {
+        s.canvas.line(&v.all(line), THICK);
+    }
+    holes(&mut s, board, &v);
+    for hole in &screws {
+        let at = v.at(hole.at.vec());
+        let r = of(hole.diameter) * v.scale / 2.0;
+        s.canvas.text(&hole.name, [at[0] + r + 1.2, at[1] - r - 0.6], Stand::left(LETTER));
+    }
+    if !edge.is_empty() {
+        sizes(&mut s, &v, bounds);
+    }
+    s
+}
 
+/// How large the board is, and where its lower left corner is.
+pub fn sizes(s: &mut Sheet, v: &View, bounds: Rect) {
+    let real = size(bounds);
+    let (a, b) = (v.at(bounds.min.vec()), v.at(bounds.max.vec()));
+    s.measure([a[0], b[1]], b, AROUND * 0.6, &mm(real[0]));
+    s.measure(a, [a[0], b[1]], AROUND * 0.6, &mm(real[1]));
+    s.canvas.circle([a[0], b[1]], 1.2, THIN);
+    s.canvas.text("0", [a[0] - 3.4, b[1] + 3.2], Stand::left(LETTER));
+}
+
+/// A sheet with its tables and notes on the right and room for the board on the left.
+pub fn laid(title: &str, about: &About, bounds: Rect, tables: &[Table], notes: &Notes, number: [usize; 2]) -> (Sheet, View) {
+    let real = size(bounds);
     // The smallest paper on which the board is not smaller than in life, and all else has room.
     let width = tables.iter().map(|t| t.size()[0]).fold(COLUMN, f64::max);
     let fit = |paper: P2, columns: usize| {
@@ -136,7 +164,7 @@ pub fn draw(board: &Board, about: &About, count: usize) -> Sheet {
         let mut strips: Vec<Area> = (0..columns).map(|_| left.cut_right(width)).collect();
         strips.reverse();
         let [w, h] = left.size();
-        let places = places(&tables, &notes, &strips, width)?;
+        let places = places(tables, notes, &strips, width)?;
         (w > 60.0 && h > 40.0).then_some((left, places))
     };
     let view = |left: Area| [left.size()[0] - 2.0 * AROUND, left.size()[1] - 2.0 * AROUND];
@@ -162,32 +190,16 @@ pub fn draw(board: &Board, about: &About, count: usize) -> Sheet {
             (PAPERS[4], left, Vec::new(), Scale::fitting(real, view(left), 5.0))
         });
 
-    let mut s = Sheet::new(paper, "Board, seen from the front", about, scale, [1, count]);
+    let mut s = Sheet::new(paper, title, about, scale, number);
     let middle = left.middle();
     let v = View::new(bounds, scale, [middle[0] + AROUND / 4.0, middle[1] - AROUND / 4.0], false);
-    for line in &edge {
-        s.canvas.line(&v.all(line), THICK);
-    }
-    holes(&mut s, board, &v);
-    for hole in &screws {
-        let at = v.at(hole.at.vec());
-        let r = of(hole.diameter) * v.scale / 2.0;
-        s.canvas.text(&hole.name, [at[0] + r + 1.2, at[1] - r - 0.6], Stand::left(LETTER));
-    }
-    if !edge.is_empty() {
-        let (a, b) = (v.at(bounds.min.vec()), v.at(bounds.max.vec()));
-        s.measure([a[0], b[1]], b, AROUND * 0.6, &mm(real[0]));
-        s.measure(a, [a[0], b[1]], AROUND * 0.6, &mm(real[1]));
-        s.canvas.circle([a[0], b[1]], 1.2, THIN);
-        s.canvas.text("0", [a[0] - 3.4, b[1] + 3.2], Stand::left(LETTER));
-    }
     for (i, at) in places.iter().enumerate() {
         match tables.get(i) {
             Some(t) => t.draw(&mut s, *at),
             None => notes.draw(&mut s, *at, width),
         }
     }
-    s
+    (s, v)
 }
 
 /// Upper left corners of the tables and then of the notes, from the top of each strip.
