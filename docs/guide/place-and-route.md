@@ -124,8 +124,10 @@ more. The page with the files for the board house says how often the board has t
 nobody could make.
 
 The autorouter takes such vias by itself, but only for connections that have no room for one through the whole board, or
-for all if a dense board is too full without them. It then says how many there are, for which connections, and what the
-board house has to do for them. *What I want of the tracks* has the choice: never, at most so many, only at some parts, or only in an area.
+for all if a dense board is too full without them. It then says how many there are, for which connections, what the
+board house has to do for them and roughly what that costs. **The same with normal vias** lays them all once more
+without; `Ctrl Z` goes back to the first. *What I want of the tracks* has the choice: never, at most so
+many, only at some parts, or only in an area.
 
 Around the pads and tracks of a supply it lays an area of copper on the outer layers where there is room for one. That
 carries more current and stays cooler. It goes away with the tracks, and *Areas of copper for supplies* switches it off.

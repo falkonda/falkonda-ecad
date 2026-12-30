@@ -600,13 +600,19 @@ impl Sum {
     pub fn costs(&self, without: &Sum) -> String {
         let mut out = Vec::new();
         if self.open > without.open {
-            out.push(format!("{} connections more stay open", self.open - without.open));
+            out.push(match self.open - without.open {
+                1 => "one more connection stays open".to_owned(),
+                n => format!("{n} more connections stay open"),
+            });
         }
         if self.length > 1.01 * without.length {
             out.push(format!("tracks are {:.0} mm longer in all", self.length - without.length));
         }
         if self.vias > without.vias {
-            out.push(format!("there are {} vias more", self.vias - without.vias));
+            out.push(match self.vias - without.vias {
+                1 => "there is one more via".to_owned(),
+                n => format!("there are {n} more vias"),
+            });
         }
         if out.is_empty() { "The wishes cost nothing".to_owned() } else { format!("The wishes cost something: {}", out.join(", ")) }
     }
