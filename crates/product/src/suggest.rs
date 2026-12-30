@@ -85,6 +85,56 @@ fn rate(a: &Net, b: &Net) -> (f64, bool) {
     }
 }
 
+/// How well all wires between two plugs go together.
+struct Rated {
+    score: f64,
+    agree: usize,
+    named: usize,
+    /// Signals that agree, and all that agree for sure.
+    signals: usize,
+    plain: usize,
+}
+
+fn rated(whole: &Whole, seen: &Seen) -> Rated {
+    let mut out = Rated { score: 0.0, agree: 0, named: 0, signals: 0, plain: 0 };
+    for wire in &seen.wires {
+        let [Some(x), Some(y)] = whole.nets_of(seen, wire).map(|n| n.and_then(|n| whole.net(n))) else { continue };
+        let (one, is_known) = rate(x, y);
+        out.score += one;
+        out.named += usize::from(is_known);
+        out.agree += usize::from(is_known && one > 0.0);
+        out.signals += usize::from(one >= 2.0);
+        out.plain += usize::from(one >= 1.0);
+    }
+    out
+}
+
+/// All free plugs of the other boards for one of them, those that fit best first.
+pub fn partners(whole: &Whole, end: &End) -> Vec<Suggestion> {
+    let Some((own, part)) = whole.plug(end).ok().and_then(|p| Some((p.0, whole.part(p)?))) else { return Vec::new() };
+    let mut out: Vec<Suggestion> = Vec::new();
+    for b in (0..whole.members.len()).filter(|b| *b != own) {
+        for other in whole.member(b).into_iter().flat_map(Member::plugs).filter(|p| !whole.is_joined(b, &p.reference)) {
+            let ends = [end.clone(), End::new(whole.name(b), &other.reference)];
+            let known = way(whole, ends.clone(), [part, other]);
+            let is_made_for_it = known.is_some();
+            let (link, seen) = known.unwrap_or_else(|| {
+                let [x, y] = ends;
+                let link = Link::new(x, y, By::Cable(Cable::default()));
+                let seen = whole.see(&link);
+                (link, seen)
+            });
+            let r = rated(whole, &seen);
+            // Plugs of one kind with as many pins go together, in whatever order their pins are: a cable can cross them.
+            let is_like = is_made_for_it && family(part).is_some() && family(part).map(|f| f.name) == family(other).map(|f| f.name);
+            let score = r.score.max(-1.0) + if is_like { 20.0 } else if is_made_for_it { 5.0 } else { 0.0 };
+            out.push(Suggestion { link, agree: r.agree, named: r.named, is_sure: false, score });
+        }
+    }
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    out
+}
+
 /// The best first. No plug is in two of them.
 pub fn suggest(whole: &Whole) -> Vec<Suggestion> {
     let free = |board: usize| {
@@ -97,16 +147,7 @@ pub fn suggest(whole: &Whole) -> Vec<Suggestion> {
             for (p, q) in free(a).flat_map(|p| free(b).map(move |q| (p, q))) {
                 let ends = [End::new(whole.name(a), &p.reference), End::new(whole.name(b), &q.reference)];
                 let Some((link, seen)) = way(whole, ends, [p, q]) else { continue };
-                let (mut score, mut agree, mut named, mut signals, mut plain) = (0.0, 0, 0, 0, 0);
-                for wire in &seen.wires {
-                    let [Some(x), Some(y)] = whole.nets_of(&seen, wire).map(|n| n.and_then(|n| whole.net(n))) else { continue };
-                    let (one, is_known) = rate(x, y);
-                    score += one;
-                    named += usize::from(is_known);
-                    agree += usize::from(is_known && one > 0.0);
-                    signals += usize::from(one >= 2.0);
-                    plain += usize::from(one >= 1.0);
-                }
+                let Rated { score, agree, named, signals, plain } = rated(whole, &seen);
                 // Ground on ground alone says nothing.
                 let is_enough = signals > 0 || plain >= 2 && seen.wires.len() <= 4;
                 if agree >= 2 && 2 * agree > named && is_enough && score > 0.0 {

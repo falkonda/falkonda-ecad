@@ -94,7 +94,9 @@ impl<'a> Whole<'a> {
         let touching = fit.as_ref().and_then(Fit::meeting).map(|m| m.pairs.clone());
         let pairs = link.pins.clone().or(touching).unwrap_or_else(|| by_number(a, b));
         let wires = pairs.into_iter().map(|numbers| Wire { pins: [a.pin(&numbers[0]), b.pin(&numbers[1])], numbers });
-        Seen { ends: Some(ends), wires: wires.collect(), fit, trouble: None }
+        let mut wires: Vec<Wire> = wires.collect();
+        wires.sort_by(|a, b| ecad_schematic::natural_order(&a.numbers[0], &b.numbers[0]));
+        Seen { ends: Some(ends), wires, fit, trouble: None }
     }
 
     /// The nets at both ends of a wire. A net that leads to nothing but the plug counts, too.

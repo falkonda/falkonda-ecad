@@ -87,6 +87,7 @@ impl App {
             || self.pad_desk.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
@@ -176,6 +177,7 @@ impl App {
         self.show_pad_desk(window);
         self.show_making(window);
         self.show_many(window);
+        self.show_joined(window);
         self.show_pins(window);
         self.show_printing(window);
         self.show_arrival(window);

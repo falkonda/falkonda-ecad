@@ -56,6 +56,7 @@ ecad-poly.workspace = true
 ecad-project.workspace = true
 ecad-package.workspace = true
 ecad-panel.workspace = true
+ecad-product.workspace = true
 ecad-pins.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true

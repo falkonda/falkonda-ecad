@@ -354,6 +354,51 @@ pub fn product_of(design: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Where the file of a product of these projects belongs: in the folder that has them all, if that is close to
+/// each, or else beside the first.
+pub fn place_for(projects: &[&Path]) -> PathBuf {
+    let full = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_owned());
+    let Some(first) = projects.first().map(|p| full(p)) else { return PathBuf::new() };
+    let all: Vec<PathBuf> = projects.iter().map(|p| full(p)).collect();
+    let has_all = |folder: &&Path| all.iter().all(|p| p.ancestors().skip(1).take(1 + UP).any(|f| f == *folder));
+    let folder = first.ancestors().skip(1).find(has_all).or(first.parent()).unwrap_or(Path::new(""));
+    // Not at the root of a disk or of somebody's home, where nobody looks for it.
+    let is_bare = folder.components().count() < 4;
+    let folder = if is_bare { first.parent().unwrap_or(folder) } else { folder };
+    let own = || first.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let name = if Some(folder) == first.parent() { own() } else { folder.file_name().map_or_else(own, |n| n.to_string_lossy().into_owned()) };
+    folder.join(format!("{name}.{ENDING}"))
+}
+
+/// Projects in the same folder as this one and in those beside it, at most so many.
+pub fn nearby(project: &Path, most: usize) -> Vec<PathBuf> {
+    let project = std::path::absolute(project).unwrap_or_else(|_| project.to_owned()).with_extension("kicad_pro");
+    let mut out: Vec<PathBuf> = Vec::new();
+    let look = |folder: &Path, out: &mut Vec<PathBuf>| {
+        let mut all: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        all.sort();
+        let is_new = |p: &PathBuf| p.extension().is_some_and(|e| e == "kicad_pro") && *p != project;
+        for p in all.iter().filter(|p| is_new(p)) {
+            if out.len() < most && !out.contains(p) {
+                out.push(p.clone());
+            }
+        }
+        all.into_iter().filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).take(200).collect::<Vec<_>>()
+    };
+    let Some(own) = project.parent() else { return out };
+    for folder in look(own, &mut out) {
+        look(&folder, &mut out);
+    }
+    if let Some(above) = own.parent().filter(|a| a.components().count() >= 3) {
+        for folder in look(above, &mut out) {
+            if folder != own {
+                look(&folder, &mut out);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +441,12 @@ mod tests {
         std::fs::write(folder.join("a/deep/motor.kicad_pro"), "{}").unwrap();
         assert_eq!(product_of(&folder.join("a/deep/motor.kicad_sch")).unwrap().file_name(), file.file_name());
         assert_eq!(product_of(&folder.join("a/deep/fan.kicad_sch")), None);
+        std::fs::create_dir_all(folder.join("a/eye")).unwrap();
+        std::fs::write(folder.join("a/eye/eye.kicad_pro"), "{}").unwrap();
+        let (motor, eye) = (folder.join("a/deep/motor.kicad_pro"), folder.join("a/eye/eye.kicad_pro"));
+        assert_eq!(nearby(&motor, 9), [eye.clone()]);
+        assert_eq!(place_for(&[&motor, &eye]).file_name().unwrap(), "a.ecad_product");
+        assert_eq!(place_for(&[&motor]).file_name().unwrap(), "motor.ecad_product");
         p.remove("Camera");
         assert!(p.links.is_empty() && p.boards.len() == 2);
         std::fs::remove_dir_all(&folder).unwrap();

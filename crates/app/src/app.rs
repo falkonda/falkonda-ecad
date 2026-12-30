@@ -107,6 +107,8 @@ fn watched(choice: Choice, wake: &Wake) -> Compute {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Request {
     ChooseFile,
+    /// Wants another board for a product, as `Event::File`. Starts in this folder.
+    ChooseBoard(Option<PathBuf>),
     /// Wants a name and a place for a new project, as `Event::Create`.
     NameProject,
     Title(String),
@@ -308,6 +310,7 @@ commands! {
     Fill "Fill all copper areas again" "B",
     Make "Make the files for the board house" "Ctrl M",
     Many "Several boards on one sheet (panel)" "",
+    Product "Several boards in one product" "",
     Pins "Choose better pins for the processor" "",
     NextLoose "Go to the next open connection" "J",
     Loose "Hide or show open connections" "K",
@@ -383,7 +386,7 @@ impl Command {
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Differs | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Aide | Check)
-                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
+                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Product | Pins | Simulate)
                 || matches!(self, Live | FirstOn | Analyzer | Signals | Plots);
         !looks
     }
@@ -422,6 +425,7 @@ impl Command {
                     | Print
                     | ForCase
                     | Many
+                    | Product
             )
     }
 
@@ -562,6 +566,9 @@ pub struct App {
     pub review: Option<Review>,
     pub(crate) making: Option<Making>,
     pub(crate) many: Option<crate::many::Many>,
+    pub(crate) joined: Option<crate::product::Joined>,
+    /// Where to go on a board once it is open.
+    pub(crate) wanted_places: Option<(PathBuf, Vec<ecad_product::Place>)>,
     pub(crate) pins: Option<crate::pins::Pins>,
     pub(crate) printing: Option<Printing>,
     /// The board as a STEP file, while it is written.
@@ -746,6 +753,8 @@ impl App {
             review: None,
             making: None,
             many: None,
+            joined: None,
+            wanted_places: None,
             pins: None,
             printing: None,
             case_file: None,
@@ -875,6 +884,9 @@ impl App {
         if path.is_dir() {
             return self.bring(path);
         }
+        if ecad_product::is_product(&path) {
+            return self.open_product_file(&path);
+        }
         let mut path = file_of(path);
         // Alone, a sheet lacks all that it is connected with.
         let mut sheet = None;
@@ -933,6 +945,7 @@ impl App {
                         "From an old KiCad. Ctrl S writes it as new files, the old ones stay";
                     self.tell(text.to_owned(), false);
                 }
+                self.go_to_wanted_places();
                 if let Some(new) = imported {
                     self.arrive(new);
                 }
@@ -1362,6 +1375,7 @@ impl App {
             Command::Compare => self.compare(),
             Command::Make => self.make_files(),
             Command::Many => self.open_many(),
+            Command::Product => self.open_product(),
             Command::Pins => self.open_pins(),
             Command::Print => self.print(),
             Command::ForCase => self.save_for_case(),
@@ -1744,6 +1758,13 @@ impl App {
                 if self.take_table(&path) || self.take_other(&path) || self.take_shop_list(&path) {
                     return;
                 }
+                if self.take_board(&path) {
+                    return;
+                }
+                // It lies over what is open, so nothing has to be left for it.
+                if ecad_product::is_product(&path) {
+                    return self.open_product_file(&path);
+                }
                 if ecad_bench::is_program(&path) {
                     return self.take_program(path);
                 }
@@ -1798,6 +1819,7 @@ impl App {
             || self.review.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
@@ -1898,6 +1920,7 @@ impl App {
             || self.review.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some();
         let is_window = self.prefs_open
@@ -1944,6 +1967,7 @@ impl App {
             || self.review.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some();
         let clipboard = matches!(key, Key::Letter('c' | 'v' | 'x'));

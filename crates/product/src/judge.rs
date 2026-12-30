@@ -646,6 +646,10 @@ impl<'a> Judge<'a, '_> {
             }
         }
         for ((a, b), i) in signals {
+            // The ground is there, only at another pin, and that is told already.
+            if self.found.iter().any(|f| f.link == Some(i) && f.level == Level::Wrong && matches!(f.fix, Some(Fix::Pins(_)))) {
+                continue;
+            }
             let says = format!("{} and {} have no common ground.", whole.name(a), whole.name(b));
             self.add(Level::Wrong, "no-ground", Some(i), says, "Every current needs a way back. Add a ground pin to both plugs, or join GND in the cable. Leave it so only if the boards are isolated on purpose.");
         }

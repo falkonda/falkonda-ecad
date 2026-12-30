@@ -151,7 +151,8 @@ pub fn by_name(whole: &Whole, seen: &Seen) -> Option<Vec<[String; 2]>> {
             take(&mut right, i, &|o| may(o));
         }
     }
-    let pairs: Vec<[String; 2]> = left.iter().zip(found).filter_map(|((n, _), f)| Some([(*n).to_owned(), f?])).collect();
+    let mut pairs: Vec<[String; 2]> = left.iter().zip(found).filter_map(|((n, _), f)| Some([(*n).to_owned(), f?])).collect();
+    pairs.sort_by(|a, b| ecad_schematic::natural_order(&a[0], &b[0]));
     let now: Vec<[String; 2]> = seen.wires.iter().map(|w| w.numbers.clone()).collect();
     (pairs != now && !pairs.is_empty()).then_some(pairs)
 }

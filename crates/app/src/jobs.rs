@@ -189,6 +189,11 @@ const CHECK: &[Entry] = &[
         "Several boards on one sheet",
         "A panel, with strips and marks for the machine, to break apart later",
     ),
+    run(
+        Command::Product,
+        "Several boards in one product",
+        "Which plug goes to which, over which cable, and whether they fit together",
+    ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
 ];
 

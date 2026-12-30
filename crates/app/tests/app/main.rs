@@ -52,6 +52,7 @@ mod parts;
 mod person;
 mod pins;
 mod plots;
+mod product;
 mod power;
 mod prefs;
 mod print;
