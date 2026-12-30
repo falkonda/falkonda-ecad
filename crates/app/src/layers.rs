@@ -312,6 +312,19 @@ impl App {
         }
     }
 
+    /// Gives a board so many copper layers at once, for a tool that needs them.
+    pub(crate) fn give_layers(&mut self, n: usize) {
+        if self.refuses() {
+            return;
+        }
+        let Some(board) = self.doc.as_ref().map(|d| d.board.clone()) else { return };
+        let choice = match &self.layers.offer {
+            Some(all) => all.with(n),
+            None => offer(&board, &Roles::of(&board)).with(n),
+        };
+        self.lay_layers(&choice);
+    }
+
     fn lay_layers(&mut self, choice: &Choice) {
         self.cancel_move();
         self.drop_tool();

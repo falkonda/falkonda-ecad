@@ -989,6 +989,7 @@ dependencies = [
  "ecad-fill",
  "ecad-finding",
  "ecad-finish",
+ "ecad-flex",
  "ecad-formats",
  "ecad-geom",
  "ecad-guide",

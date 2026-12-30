@@ -11,7 +11,7 @@ fn ecad(words: &[&str]) -> (bool, String) {
 /// Two ends of 20 × 20 mm with a neck of 20 × 10 mm between, and a plug on each.
 fn board(path: &Path, inner: &str) {
     let part = |name: &str, x: u32| {
-        let pad = |n: u32| {
+        let pad = |n: i32| {
             format!("(pad \"{n}\" smd rect (at 0 {}) (size 1.5 0.6) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\") (net {n} \"N{n}\"))", n * 2 - 5)
         };
         let pads: String = (1..=4).map(pad).collect();
@@ -56,7 +56,7 @@ fn a_rigid_board_gets_a_neck_that_bends() {
     let (is_fine, says) = flex(&["--json"]);
     assert!(is_fine && says.contains("\"good_radius\": 1.5") && says.contains("\"findings\": []"), "{says}");
     // The autorouter goes through on the layers that are there, and keeps its vias away.
-    let (_, says) = ecad(&["autoroute", &file]);
+    let (_, says) = ecad(&["route", &file]);
     let (is_fine, all) = ecad(&["drc", &file, "--no-schematic", "--errors"]);
     assert!(is_fine, "{says}{all}");
     assert!(flex(&[]).0);

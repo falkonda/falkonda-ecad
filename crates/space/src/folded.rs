@@ -226,6 +226,11 @@ impl Folded {
         true
     }
 
+    /// How the board around a point is turned and shifted.
+    pub fn place_at(&self, at: Pt, how: How) -> Place {
+        place(&self.fold.motion_at(&self.fold.stand(how), how, at))
+    }
+
     /// Where each plate is.
     pub fn stand(&self, how: How) -> Vec<Stand> {
         let pieces = self.fold.stand(how);

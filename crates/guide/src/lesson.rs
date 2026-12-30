@@ -33,7 +33,7 @@ macro_rules! texts {
 /// In the order in which one would read them.
 const TEXTS: &[(&str, &str)] = texts! {
     "schematic" "net" "open-pin" "reference" "value" "led" "power" "ground" "outputs"
-    "footprint" "update" "edge" "layers" "placement" "courtyard"
+    "footprint" "update" "edge" "layers" "flexible" "placement" "courtyard"
     "tracks" "current" "via" "ground-plane" "heat" "decoupling" "crystal" "return-path" "impedance" "pairs" "fly-by" "noise"
     "mask" "silkscreen" "checks" "files"
 };

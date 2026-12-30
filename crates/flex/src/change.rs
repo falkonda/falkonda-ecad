@@ -1,6 +1,6 @@
 //! Changes what a board says about its flexible parts.
 
-use crate::flex::{Area, Bend, ERROR, Flex, NOTHING, copper, cut, less, size, strip};
+use crate::flex::{Area, Bend, ERROR, Flex, NOTHING, Stiffener, copper, cut, less, size, strip};
 use crate::limits::{FROM_EDGE_COPPER, FROM_EDGE_HOLES};
 use crate::names::{Free, Material, Meaning, Way, write};
 use crate::stacks::{Film, STIFF, all_film, part_film};
@@ -34,6 +34,7 @@ pub(crate) enum Step {
     Add(KeepOut),
     Name(NodeId, String),
     Shape(NodeId, Ring),
+    Layers(NodeId, Vec<Layer>),
 }
 
 impl Step {
@@ -44,6 +45,7 @@ impl Step {
                 let text = area.text(|l| e.layer_name(l));
                 return e.add(&text).map(Some);
             }
+            Step::Layers(node, layers) => e.set_layers(*node, layers)?,
             Step::Name(node, name) => e.change(*node, |doc| {
                 match doc.find(*node, "name").and_then(|n| doc.arg(n, 0)) {
                     Some(old) => doc.set_str(old, name),
@@ -276,6 +278,22 @@ pub fn add_area(board: &Board, corners: &[Pt], kept: &[Layer]) -> Result<Plan, S
     Ok(Plan { label: "Flexible area", stack, steps: vec![Step::Add(area)] })
 }
 
+/// Lets other copper layers go on through a flexible area.
+pub fn set_area(board: &Board, flex: &Flex, area: &Area, kept: &[Layer]) -> Result<Plan, String> {
+    let node = area.node.ok_or("The whole board is flexible, with all its layers")?;
+    let on: LayerSet = kept.iter().copied().collect();
+    if on.is_empty() {
+        return Err("At least one copper layer has to go on".to_owned());
+    }
+    let ends: Vec<Layer> = copper(board).into_iter().filter(|l| !on.contains(*l)).collect();
+    if ends.is_empty() {
+        return Err("At least one copper layer has to end there, or the board stays as thick as it is".to_owned());
+    }
+    let is_film = flex.is_whole || crate::Layup::new(&flex.sheets, board.thickness, kept).is_some_and(|l| l.is_film);
+    let stack = if is_film || on.len() == 1 { None } else { Some(part_film(board, on)?) };
+    Ok(Plan { label: "Layers of a flexible part", stack, steps: vec![Step::Layers(node, ends)] })
+}
+
 /// Makes the whole board flexible.
 pub fn make_whole(board: &Board, film: Film) -> Plan {
     Plan { label: "Flexible board", stack: Some(all_film(board, film)), steps: Vec::new() }
@@ -385,9 +403,13 @@ pub fn add_stiffener(board: &Board, corners: &[Pt], side: Layer, material: Mater
     Ok(Plan { label: "Stiffener", stack: None, steps: vec![Step::Add(area)] })
 }
 
-pub fn set_stiffener(node: NodeId, number: u32, material: Material, thickness: Nm) -> Plan {
-    let name = write(number, &Meaning::Stiffener(material, thickness));
-    Plan { label: "Change a stiffener", stack: None, steps: vec![Step::Name(node, name)] }
+/// Changes what a stiffener is made of, and the side that it is on.
+pub fn set_stiffener(s: &Stiffener, side: Layer, material: Material, thickness: Nm) -> Plan {
+    let mut steps = vec![Step::Name(s.node, write(s.number, &Meaning::Stiffener(material, thickness)))];
+    if side != s.side {
+        steps.push(Step::Layers(s.node, vec![side]));
+    }
+    Plan { label: "Change a stiffener", stack: None, steps }
 }
 
 /// The corners of a part with some room around it, turned as the part is.

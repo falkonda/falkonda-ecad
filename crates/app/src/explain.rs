@@ -189,6 +189,9 @@ impl Circuit<'_> {
             }
             Source::Zone(i) => {
                 let z = &board.zones[i as usize];
+                if let Some((title, says)) = ecad_flex::explain(&z.name).filter(|_| z.keepout.is_some()) {
+                    return Some(Explained { title, says: vec![says.into()], lesson: Some("flexible") });
+                }
                 if z.keepout.is_some() {
                     return Some(Explained {
                         title: "Keep-out area".into(),

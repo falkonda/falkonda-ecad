@@ -116,7 +116,7 @@ pub fn run(file: &str, words: &[&str]) -> Outcome {
                 }
             }
         }
-        ["change", ref name @ ..] => change(&flex, &name.join(" "), &options)?,
+        ["change", ref name @ ..] => change(&board, &flex, &name.join(" "), &options)?,
         ["remove", ref names @ ..] if !names.is_empty() => {
             let nodes = names_in(names).iter().map(|n| named(&flex, n).map(|i| i.node())).collect::<Result<Vec<_>, _>>()?;
             ecad_flex::remove(&nodes)
@@ -125,9 +125,8 @@ pub fn run(file: &str, words: &[&str]) -> Outcome {
         _ => return Err(format!("ecad flex can't do: {}. See ecad help", words.join(" ")).into()),
     };
     board.edit(plan.label, |e| plan.apply(e))?;
-    save(&mut board, options.out.unwrap_or(file))?;
-    show(&board, false)?;
-    Ok(ExitCode::SUCCESS)
+    let _ = save(&mut board, options.out.unwrap_or(file))?;
+    show(&board, false).map(|_| ExitCode::SUCCESS)
 }
 
 fn middle(a: Pt, b: Pt) -> Pt {
@@ -136,7 +135,7 @@ fn middle(a: Pt, b: Pt) -> Pt {
 
 /// Something that has a name.
 enum Item<'a> {
-    Area(NodeId),
+    Area(&'a ecad_flex::Area, NodeId),
     Bend(&'a Bend),
     Stiffener(&'a ecad_flex::Stiffener),
 }
@@ -144,7 +143,7 @@ enum Item<'a> {
 impl Item<'_> {
     fn node(&self) -> NodeId {
         match self {
-            Item::Area(node) => *node,
+            Item::Area(_, node) => *node,
             Item::Bend(b) => b.node,
             Item::Stiffener(s) => s.node,
         }
@@ -160,18 +159,20 @@ fn names_in(words: &[&str]) -> Vec<String> {
 
 fn named<'a>(flex: &'a Flex, name: &str) -> Result<Item<'a>, String> {
     let is_it = |n: String| n.eq_ignore_ascii_case(name.trim());
-    let area = flex.areas.iter().find(|a| is_it(a.name())).and_then(|a| a.node).map(Item::Area);
+    let area = flex.areas.iter().find(|a| is_it(a.name())).and_then(|a| Some(Item::Area(a, a.node?)));
     let bend = || flex.bends.iter().find(|b| is_it(b.name())).map(Item::Bend);
     let plate = || flex.stiffeners.iter().find(|s| is_it(s.name())).map(Item::Stiffener);
     area.or_else(bend).or_else(plate).ok_or(format!("there is no {name} on this board"))
 }
 
-fn change(flex: &Flex, name: &str, o: &Options) -> Result<Plan, String> {
+fn change(board: &Board, flex: &Flex, name: &str, o: &Options) -> Result<Plan, String> {
     match named(flex, name)? {
-        Item::Area(_) => Err(format!("take {name} out and add it again with other layers")),
+        Item::Area(..) if o.layers.is_empty() => Err(format!("say which layers go on through {name}, as in --layers In1.Cu,In2.Cu")),
+        Item::Area(area, _) => ecad_flex::set_area(board, flex, area, &o.layers),
         Item::Bend(b) => Ok(ecad_flex::set_bend(flex, b, o.way(b.way))),
         Item::Stiffener(s) => {
-            Ok(ecad_flex::set_stiffener(s.node, s.number, o.material.unwrap_or(s.material), o.thickness.unwrap_or(s.thickness)))
+            let (material, thickness) = (o.material.unwrap_or(s.material), o.thickness.unwrap_or(s.thickness));
+            Ok(ecad_flex::set_stiffener(s, o.side.unwrap_or(s.side), material, thickness))
         }
     }
 }
@@ -206,7 +207,7 @@ fn fix(board: &mut Board, numbers: &[&str], out: &str) -> Outcome {
         println!("nothing to put right");
         return Ok(ExitCode::SUCCESS);
     }
-    save(board, out)?;
+    let _ = save(board, out)?;
     show(board, false)
 }
 

@@ -248,9 +248,9 @@ impl InCase {
             let (Ok(body), Some(place)) = (body, place) else { continue };
             let Some(back) = place.back() else { continue };
             let own = Ray { from: Vec3::from_array(back.point(ray.from.to_array())), way: Vec3::from_array(back.direction(ray.way.to_array())) };
-            let picker = Picker { space: &body.space, shelf: &body.shelf };
+            let picker = Picker { space: &body.space, shelf: &body.shelf, bent: None };
             let (part, at) = match picker.hit(&own, true, true) {
-                Some(Hit::Part { footprint, at }) => (Some(footprint), at),
+                Some(Hit::Part { footprint, at, .. }) => (Some(footprint), at),
                 Some(Hit::Board { at, .. }) => (None, at),
                 None => continue,
             };

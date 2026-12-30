@@ -259,7 +259,7 @@ impl Flex {
     }
 
     /// The radius of a bend in an area, and how much of the board it takes.
-    pub(crate) fn sizes(&self, area: Option<usize>, way: &Way) -> (Nm, Nm) {
+    pub fn sizes(&self, area: Option<usize>, way: &Way) -> (Nm, Nm) {
         let area = area.map(|a| &self.areas[a]);
         let good = area.and_then(|a| a.limits(way.moves)).map(|l| l.round());
         let radius = way.radius.or(good).unwrap_or(1_000_000);

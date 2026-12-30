@@ -116,6 +116,30 @@ pub(crate) fn read(name: &str) -> Option<(u32, Meaning)> {
     }))
 }
 
+/// What a rule area of this name is, and what it does. `None` for any other.
+pub fn explain(name: &str) -> Option<(String, &'static str)> {
+    let (number, meaning) = read(name)?;
+    Some(match meaning {
+        Meaning::Area => (
+            format!("Flexible part {number}"),
+            "Only film and the copper layers that go on are here, so the board bends. The layers named here end at its edge.",
+        ),
+        Meaning::Bend(way) => (format!("Bend {number}: {way}"), "The board is folded here. Tracks go straight over it, and holes and parts stay away."),
+        Meaning::Stiffener(material, thickness) => (
+            format!("Stiffener {number}: {} {} mm", material.name(), format_mm(thickness)),
+            "A plate that is glued to the film, so that it does not bend where parts are soldered.",
+        ),
+        Meaning::Edge(Free::Vias) => (
+            "Edge of a flexible part".to_owned(),
+            "Holes this near to where the rigid board ends crack when it is bent.",
+        ),
+        Meaning::Edge(Free::Copper) => (
+            "Edge of a flexible part".to_owned(),
+            "The layers that end here have to keep their copper back a little.",
+        ),
+    })
+}
+
 fn way<'a>(words: impl Iterator<Item = &'a str>) -> Way {
     let mut out = Way::default();
     let (mut is_down, mut is_radius) = (false, false);
