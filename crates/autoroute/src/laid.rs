@@ -186,7 +186,7 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
         if router.missing_of(net) > 0 {
             // Tracks that are not of pairs are only planned here, so they make room.
             let loose: Vec<u32> = router.nets().into_iter().filter(|n| !fixed.contains(n)).collect();
-            router.make_room(&loose, &[net], 0, true);
+            router.make_room(&loose, &[net], 0, crate::route::GivesUp::InVain);
         }
         let is_good = |router: &mut Router<'_>, l: &Link| router.missing_of(l.net) == 0 && !router.has_detour(l.net) && make_longer(router, l);
         if is_good(router, &m.link) {
@@ -205,7 +205,7 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
             }
             let loose: Vec<u32> = router.nets().into_iter().filter(|n| !fixed.contains(n)).collect();
             let nets: Vec<u32> = links.iter().map(|l| l.net).collect();
-            router.make_room(&loose, &nets, 0, true);
+            router.make_room(&loose, &nets, 0, crate::route::GivesUp::InVain);
             if links.iter().all(|l| is_good(router, l)) {
                 router.say(|| format!("{} pairs move together", links.len()));
                 for (&k, l) in others.iter().chain([&i]).zip(links) {

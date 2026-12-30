@@ -81,7 +81,7 @@ impl Router<'_> {
             if ways[k].is_some() {
                 continue;
             }
-            if self.watch.is_stopped() || lost.contains(&(k, k + 1)) {
+            if self.is_stopped() || lost.contains(&(k, k + 1)) {
                 missing += 1;
                 continue;
             }
