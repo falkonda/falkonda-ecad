@@ -28,10 +28,10 @@ fn hertz(hertz: f64) -> String {
     }
 }
 
-/// A power of ten below a plot. Only the last one has the unit.
+/// A power of ten below a plot, where every other one has room. Only the last one has the unit.
 fn tick(power: f64, last: f64) -> String {
     let words = hertz(10f64.powf(power));
-    if power + 1.0 > last + 1e-6 { words } else { words.replace("Hz", "").replace(' ', "") }
+    if power + 2.0 > last + 1e-6 { words } else { words.replace("Hz", "").replace(' ', "") }
 }
 
 /// The supply that a net belongs to, or that a chip on that net lives from.
@@ -80,7 +80,7 @@ fn impedance(ui: &mut Ui, area: Area, y: &mut f32, noise: &Noise, chip: &Quiet, 
         words: &words,
         along,
         up,
-        ticks: decades(along).map(|d| (d, tick(d, along[1]))).collect(),
+        ticks: decades(along).filter(|d| d % 2.0 == 0.0).map(|d| (d, tick(d, along[1]))).collect(),
         levels,
         limit: Some((
             format!("{} at most", ohms(chip.wanted)),
