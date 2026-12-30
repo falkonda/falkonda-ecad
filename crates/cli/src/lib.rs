@@ -383,6 +383,10 @@ ecad: tools for KiCad boards and schematics
       follow NET                where a net goes on over all boards
       fix [N...]                puts right what a cable can, all or by the numbers of the findings
       accept N...               says that findings are fine; --not that they are not after all
+      together                  where each board stands in the case, and what is in the way of something else
+      step OUT.step             all boards as they stand, with their parts and cables, for whoever draws the case
+      gap Main.J3 MM|usual      how far apart two boards are that are plugged together
+      put BOARD X,Y,Z [--turn DEGREES] [--over]    puts a board somewhere, or with free where its plugs want it
       make FOLDER               files for the factory of each board, one parts list, and tables of the cables
       --json                    for programs
   ecad line-up BOARD|SCHEMATIC HOW PART...

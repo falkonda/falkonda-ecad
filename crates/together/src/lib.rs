@@ -12,8 +12,8 @@ mod plug;
 mod stand;
 mod vector;
 
-pub use body::{Body, bodies};
+pub use body::{Body, Known, bodies, open};
 pub use cable::cables;
 pub use clash::clashes;
 pub use plug::{Mouth, mouth};
-pub use stand::{Joint, Stood, stand};
+pub use stand::{Joint, Stood, spot_of, stand};

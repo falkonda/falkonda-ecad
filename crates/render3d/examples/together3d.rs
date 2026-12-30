@@ -28,7 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     step("read the boards");
     let compute = Compute::new(Choice::default());
     let folder = std::env::var_os("ECAD_MODELS").map(Into::into);
-    let all: Vec<_> = bodies(&product, path, folder, &compute).into_iter().map(|b| b.map_err(|e| println!("{e}")).ok()).collect();
+    let all: Vec<_> = bodies(&product, path, &mut Vec::new(), ecad_together::open, folder, &compute).into_iter().map(|b| b.map_err(|e| println!("{e}")).ok()).collect();
     step("models");
     let stood = stand(&whole, &all);
     step("places");
@@ -51,7 +51,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         renderer.set_parts_of(i, &b.space, &b.shelf);
         renderer.set_place(i, place);
     }
-    renderer.set_loose(all.len(), &cables(&whole, &stood));
+    let wires = cables(&whole, &stood).into_iter().flat_map(|c| c.1.pieces).collect();
+    renderer.set_loose(all.len(), &ecad_solid::Solid { pieces: wires, ..Default::default() });
     step(&format!("upload to {name}"));
     let (w, h) = value("size").unwrap_or("1600x1000").split_once('x').ok_or("size=1600x1000")?;
     let size = (w.parse::<u32>()?, h.parse::<u32>()?);

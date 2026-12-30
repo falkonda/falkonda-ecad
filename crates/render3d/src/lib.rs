@@ -579,6 +579,14 @@ impl Renderer {
         }
     }
 
+    /// Lights up one footprint of a board a little.
+    pub fn point_at(&mut self, member: usize, pointed: Option<u32>) {
+        if self.members[member].pointed != pointed {
+            self.members[member].pointed = pointed;
+            self.round = 0;
+        }
+    }
+
     /// The copper of what is chosen.
     fn light_up(&mut self, member: usize, scene: &Scene, space: &Space) {
         let chosen = &self.members[member].chosen;

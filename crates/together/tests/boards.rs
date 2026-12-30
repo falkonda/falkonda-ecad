@@ -164,10 +164,10 @@ fn boards_on_a_cable_lie_beside_each_other() {
     let b = stood.places[1].unwrap();
     assert!(b.origin[0] > 60.0 && b.origin[2] == 0.0, "{b:?}");
     let whole = Whole::new(&case.product, case.members.clone());
-    let wires = cables(&whole, &stood);
+    let wires = cables(&whole, &stood).remove(0).1;
     assert_eq!(wires.pieces.len(), 6);
     let long = |p: &ecad_solid::Piece| {
-        let ring = p.points.len() / 41;
+        let ring = p.points.len() / 43;
         let at = |i: usize| -> [f32; 3] { std::array::from_fn(|k| p.points[i * ring..(i + 1) * ring].iter().map(|p| p[k]).sum::<f32>() / ring as f32) };
         (1..41).map(|i| (0..3).map(|k| (at(i)[k] - at(i - 1)[k]).powi(2)).sum::<f32>().sqrt()).sum::<f32>()
     };
@@ -176,4 +176,14 @@ fn boards_on_a_cable_lie_beside_each_other() {
     case.product.boards[0].spot = Some(Spot::default());
     case.product.boards[1].spot = Some(Spot { at: [10.0, 0.0, 0.5], turn: 0.0, is_over: false });
     assert!(case.look().1.iter().any(|f| f.kind == "clash"));
+}
+
+#[test]
+fn a_place_is_told_as_somebody_would_say_it() {
+    let small = || board([30.0, 20.0], &[]);
+    for spot in [Spot { at: [1.0, 2.0, 3.0], turn: 30.0, is_over: false }, Spot { at: [0.0, -2.5, 0.0], turn: 270.0, is_over: true }] {
+        let mut case = Case::new(vec![small()], vec![]);
+        case.product.boards[0].spot = Some(spot);
+        assert_eq!(ecad_together::spot_of(&case.look().0.places[0].unwrap()), Some(spot));
+    }
 }

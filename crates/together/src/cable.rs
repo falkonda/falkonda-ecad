@@ -63,14 +63,29 @@ fn tube(points: &[V], radius: f32, color: [f32; 3]) -> Piece {
             }
         }
     }
+    // Both ends are closed, so that it is a body.
+    for (i, sign) in [(0, -1.0), (points.len() - 1, 1.0)] {
+        let first = out.points.len() as u32;
+        let ring = i * SIDES;
+        for k in ring..ring + SIDES {
+            let p = out.points[k];
+            out.points.push(p);
+            out.normals.push(mul(along(i), sign));
+        }
+        for k in 1..SIDES as u32 - 1 {
+            let t = [first, first + k, first + k + 1];
+            out.triangles.push(if sign > 0.0 { t } else { [t[0], t[2], t[1]] });
+        }
+    }
     out
 }
 
-/// All cables of a product as they hang between the boards.
-pub fn cables(whole: &Whole, stood: &Stood) -> Solid {
-    let mut out = Solid::default();
+/// All cables of a product as they hang between the boards, with their names.
+pub fn cables(whole: &Whole, stood: &Stood) -> Vec<(String, Solid)> {
+    let mut all = Vec::new();
     for (i, link) in whole.product.links.iter().enumerate() {
         let (Some(cable), Some(mouths)) = (link.cable(), stood.mouths.get(i).and_then(Option::as_ref)) else { continue };
+        let mut out = Solid::default();
         let seen = &whole.links[i];
         let pitch = |m: &Mouth| {
             let at: Vec<[f32; 2]> = m.pins.iter().map(|p| p.1).collect();
@@ -98,6 +113,7 @@ pub fn cables(whole: &Whole, stood: &Stood) -> Solid {
             let outs = [mouths[0].axes[2], mouths[1].axes[2]];
             out.pieces.push(tube(&way([a, b], outs, cable.length_mm as f32), radius, color));
         }
+        all.push((format!("Cable {}", link.title()), out));
     }
-    out
+    all
 }

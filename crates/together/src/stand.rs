@@ -92,6 +92,19 @@ fn spotted(spot: &Spot) -> Place {
     Place::shift(spot.at.map(|v| v as f32)).after(&turn)
 }
 
+/// The other way round: what somebody would have said for this place. `None` if the board stands on its edge.
+pub fn spot_of(place: &Place) -> Option<Spot> {
+    let [x, _, z] = place.axes;
+    if z[2].abs() < 0.999 {
+        return None;
+    }
+    let is_over = z[2] < 0.0;
+    let way = if is_over { [-x[0], -x[1]] } else { [x[0], x[1]] };
+    let near = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
+    let turn = (f64::from(way[1].atan2(way[0]).to_degrees()) * 10.0).round() / 10.0;
+    Some(Spot { at: place.origin.map(near), turn: turn.rem_euclid(360.0), is_over })
+}
+
 struct Stand<'a, 'b> {
     whole: &'b Whole<'a>,
     bodies: &'b [Option<Arc<Body>>],
@@ -228,7 +241,9 @@ impl Stand<'_, '_> {
         left.sort_by(|a, b| size(self.around(*b)).total_cmp(&size(self.around(*a))));
         let has_spot = |g: &usize| (0..self.bodies.len()).any(|b| self.out.groups[b] == *g && self.whole.product.boards[b].spot.is_some());
         let mut there: Vec<usize> = left.extract_if(.., |g| has_spot(g)).collect();
-        if there.is_empty() && !left.is_empty() {
+        // The largest lies at zero, also if somebody has put only the others somewhere.
+        let is_first = |g: &usize| there.iter().all(|t| size(self.around(*t)) < size(self.around(*g)));
+        if left.first().is_some_and(is_first) {
             there.push(left.remove(0));
         }
         while !left.is_empty() {

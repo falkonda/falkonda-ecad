@@ -4,7 +4,7 @@ use crate::vector::{NOWHERE, Room, both, moved};
 use ecad_board::{Board, Footprint, Layer};
 use ecad_compute::Compute;
 use ecad_library::Places;
-use ecad_product::Product;
+use ecad_product::{Product, Used};
 use ecad_space::{Finder, Shelf, Space};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -75,23 +75,37 @@ impl Body {
     }
 }
 
+/// Reads a board, for [`bodies`].
+pub fn open(path: &Path) -> Result<Arc<Board>, String> {
+    Board::open(path).map(Arc::new).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The bodies of the boards of a product, each with what the product calls its project.
+pub type Known = Vec<(String, Arc<Body>)>;
+
 /// The boards of a product that lies at `file`, those that several of its boards share only once. An error for one
-/// that is no board yet.
-pub fn bodies(product: &Product, file: &Path, folder: Option<PathBuf>, compute: &Compute) -> Vec<Result<Arc<Body>, String>> {
-    let mut known: Vec<(&str, Result<Arc<Body>, String>)> = Vec::new();
-    for used in &product.boards {
-        if known.iter().any(|k| k.0 == used.project) {
-            continue;
+/// that is no board yet. What is in `known` is not made again, and `open` gives a board by its file.
+///
+/// It waits for work on the threads of `compute`, so it must not run on one of them.
+pub fn bodies(
+    product: &Product,
+    file: &Path,
+    known: &mut Known,
+    open: impl Fn(&Path) -> Result<Arc<Board>, String>,
+    folder: Option<PathBuf>,
+    compute: &Compute,
+) -> Vec<Result<Arc<Body>, String>> {
+    let mut one = |used: &Used| {
+        if let Some((_, body)) = known.iter().find(|k| k.0 == used.project) {
+            return Ok(body.clone());
         }
         let path = Product::project_of(file, used).with_extension("kicad_pcb");
-        let body = if path.is_file() {
-            let board = Board::open(&path).map_err(|e| format!("{}: {e}", path.display()));
-            board.map(|b| Arc::new(Body::new(Arc::new(b), folder.clone(), compute)))
-        } else {
-            Err(format!("{} has no board yet", used.name))
-        };
-        known.push((&used.project, body));
-    }
-    let found = |p: &str| known.iter().find(|k| k.0 == p).map_or(Err(String::new()), |k| k.1.clone());
-    product.boards.iter().map(|b| found(&b.project)).collect()
+        if !path.is_file() {
+            return Err(format!("{} has no board yet", used.name));
+        }
+        let body = Arc::new(Body::new(open(&path)?, folder.clone(), compute));
+        known.push((used.project.clone(), body.clone()));
+        Ok(body)
+    };
+    product.boards.iter().map(&mut one).collect()
 }

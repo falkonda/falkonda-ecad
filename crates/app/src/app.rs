@@ -2675,6 +2675,17 @@ impl App {
         // The interface was laid out for 3D, so it needs another frame if that failed.
         let has_left = was_in_space && !self.in_space();
         let goes_on = has_left || space.as_ref().is_some_and(|s| s.1);
+        let (now, scale) = (self.now, self.ui.scale);
+        let inset = match self.joined.as_mut().map(|p| p.case.draw(stage, now, scale)) {
+            Some(Err(why)) => {
+                eprintln!("3D view: {why}");
+                self.tell("The graphics card cannot show these boards in 3D".to_owned(), true);
+                None
+            }
+            Some(Ok(inset)) => inset,
+            None => None,
+        };
+        let goes_on = goes_on || inset.as_ref().is_some_and(|i| i.2);
         if space.is_some() {
             parts = Default::default();
         }
@@ -2691,6 +2702,7 @@ impl App {
         });
         let frame = Frame {
             sample,
+            inset: inset.map(|(view, corner, _)| (view, corner)),
             view: View { thinnest, ..self.camera.view() },
             back: match (self.is_at_start(), self.over()) {
                 (true, _) => theme::GROUND.rgba(),
@@ -2727,6 +2739,7 @@ impl App {
         let own = own.chain(self.time_to_make()).chain(self.time_to_compare());
         let own = own.chain(self.time_to_film()).chain(self.time_to_analyze()).chain(self.time_to_plot());
         let own = own.chain(self.time_to_read_packs()).chain(self.time_to_aide());
+        let own = own.chain(self.joined.as_ref().and_then(|p| p.case.time_to_refine(self.now)));
         notice.into_iter().chain(own).chain(self.time_to_follow()).reduce(f64::min)
     }
 }
