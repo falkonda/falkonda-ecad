@@ -9,7 +9,7 @@ use ecad_app::settings::Setting;
 use ecad_outline::{Kind, find};
 use std::path::Path;
 
-const SMALL: &str = r#"(footprint "Small" (version 20240108) (generator "test") (layer "F.Cu")
+pub const SMALL: &str = r#"(footprint "Small" (version 20240108) (generator "test") (layer "F.Cu")
   (property "Reference" "REF**" (at 0 -2 0) (layer "F.SilkS") (effects (font (size 1 1))))
   (property "Value" "Small" (at 0 2 0) (layer "F.Fab") (effects (font (size 1 1))))
   (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste"))

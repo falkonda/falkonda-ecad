@@ -15,6 +15,7 @@ mod checks;
 mod clashes;
 mod clip;
 mod colors;
+mod draw_footprint;
 mod draw_part;
 mod drawing;
 mod elsewhere;

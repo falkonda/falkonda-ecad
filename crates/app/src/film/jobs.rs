@@ -68,6 +68,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Signal => (3.6, "Lights the way of a signal, through all it passes.", signal),
         Command::MakePart => (4.0, "Drop the PDF, and the pins are read from it.", make_part),
         Command::DrawSymbol => (3.8, "Pins, box and lines, drawn by hand.", draw_symbol),
+        Command::DrawFootprint => (3.8, "Pads, holes and print, drawn by hand.", draw_footprint),
         Command::AddParts => (3.6, "Choose the files, or drop them on the window.", add_parts),
         Command::Buy => (4.2, "Each part with its price, from the shop that has it.", buy),
         Command::Give => (3.8, "Your part goes into the collection, and all can find it.", packs),
@@ -911,6 +912,21 @@ fn draw_symbol(s: &mut Stage) {
     s.pin([106.0, 36.0], -16.0);
     let [x, y] = on_way(&way, s.t);
     if x > 68.0 { s.pin([x - 6.0, y], -16.0) } else { s.pin([x + 6.0, y], 16.0) }
+    s.hand(&way, &[1.0]);
+}
+
+fn draw_footprint(s: &mut Stage) {
+    // A row of pads grows on the right, like the one on the left.
+    let way = [(0.5, [112.0, 26.0]), (1.2, [112.0, 26.0]), (2.6, [112.0, 74.0])];
+    s.ring(&[[44.0, 12.0], [92.0, 12.0], [92.0, 86.0], [44.0, 86.0]], 1.4, theme::QUIET);
+    let copper = front();
+    for (i, y) in [26.0_f32, 42.0, 58.0, 74.0].into_iter().enumerate() {
+        s.field([20.0, y - 5.0], [36.0, y + 5.0], 1.0, copper);
+        let new = s.since(1.0 + 0.45 * i as f32, 0.25);
+        if new > 0.0 {
+            s.field([100.0, y - 5.0], [100.0 + 16.0 * new, y + 5.0], 1.0, copper);
+        }
+    }
     s.hand(&way, &[1.0]);
 }
 
