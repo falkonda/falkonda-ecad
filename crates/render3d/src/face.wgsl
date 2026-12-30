@@ -45,7 +45,8 @@ fn fragment(in: Face) -> @location(0) vec4<f32> {
     let steep = length(slope);
     slope *= min(1.0, 0.7 / max(steep, 1e-6));
     let up = vec3(0.0, 0.0, frame.side);
-    let n = normalize(up - vec3(slope, 0.0));
+    let bent = bend(in.at.xy) * frame.side;
+    let n = normalize(bent - vec3(slope, 0.0));
 
     // Bare board or bare copper, or what the mask lets through of them.
     let bare = mix(frame.body.rgb, frame.finish.rgb, c.r);
@@ -73,6 +74,16 @@ fn fragment(in: Face) -> @location(0) vec4<f32> {
     }
     // Holes take away as many of the pixel's samples as they cover.
     return vec4(develop(light), 1.0 - open);
+}
+
+// What looks straight up from the front. A bend is made of flat pieces, and this makes it look round.
+fn bend(at: vec2<f32>) -> vec3<f32> {
+    let steep = length(frame.curve.xy);
+    if steep == 0.0 {
+        return vec3(0.0, 0.0, 1.0);
+    }
+    let turn = dot(frame.curve.xy, at) + frame.curve.z;
+    return vec3(-frame.curve.xy / steep * sin(turn), cos(turn));
 }
 
 fn height(at: vec2<i32>, has_mask: bool) -> f32 {

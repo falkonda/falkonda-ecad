@@ -64,9 +64,23 @@ pub struct Fold {
     pub(crate) stuck: Vec<Stuck>,
 }
 
+/// What something on the board goes along with.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Home {
+    /// One of [`Fold::pieces`].
+    Piece(usize),
+    /// One of [`Fold::strips`], so many millimetres from the side where it begins.
+    Strip(usize, f64),
+}
+
+fn flat(p: Pt, origin: Pt) -> [f64; 2] {
+    let far = p.vec() - origin.vec();
+    [far.x * 1e-6, -far.y * 1e-6]
+}
+
 impl Strip {
     /// The middle of the side where it begins, and the way from there.
-    fn begin(&self) -> ([f64; 2], [f64; 2]) {
+    pub fn begin(&self) -> ([f64; 2], [f64; 2]) {
         let is_turned = self.from.is_some_and(|f| f.1 == 1);
         let way = if is_turned { self.way.map(|v| -v) } else { self.way };
         (std::array::from_fn(|i| self.center[i] - way[i] * self.length / 2.0), way)
@@ -76,6 +90,49 @@ impl Strip {
     pub fn along(&self, p: [f64; 2]) -> f64 {
         let (start, way) = self.begin();
         (p[0] - start[0]) * way[0] + (p[1] - start[1]) * way[1]
+    }
+
+    /// What of it lies between two distances from the side where it begins, in millimetres, as it lies in the file.
+    pub fn band(&self, origin: Pt, from: f64, to: f64) -> PolySet {
+        let (start, way) = self.begin();
+        let aside = [-way[1], way[0]];
+        let far = self.area.rings().flatten().map(|p| {
+            let p = flat(*p, origin);
+            ((p[0] - start[0]) * aside[0] + (p[1] - start[1]) * aside[1]).abs()
+        });
+        let far = far.fold(0.0, f64::max) + 1.0;
+        let corner = |(along, off): (f64, f64)| {
+            let at = |i: usize| start[i] + way[i] * along + aside[i] * off;
+            Pt { x: origin.x + ecad_geom::round(at(0) * 1e6), y: origin.y - ecad_geom::round(at(1) * 1e6) }
+        };
+        let ring: Vec<Pt> = [(from, -far), (from, far), (to, far), (to, -far)].map(corner).to_vec();
+        cut(&self.area, &PolySet::from(ring))
+    }
+
+    /// From where to where it goes along its bend, in millimetres to the left of the way across, if it is a plain
+    /// strip that is as wide everywhere. Corners may be off by `near`.
+    pub fn span(&self, origin: Pt, near: f64) -> Option<[f64; 2]> {
+        let (start, way) = self.begin();
+        let mut rings = self.area.rings();
+        let (ring, None) = (rings.next()?, rings.next()) else { return None };
+        let points: Vec<[f64; 2]> = ring
+            .iter()
+            .map(|p| {
+                let p = flat(*p, origin);
+                let far = [p[0] - start[0], p[1] - start[1]];
+                [far[0] * way[0] + far[1] * way[1], far[1] * way[0] - far[0] * way[1]]
+            })
+            .collect();
+        let side = |of: fn(f64, f64) -> f64, first: f64| points.iter().map(|p| p[1]).fold(first, of);
+        let (low, high) = (side(f64::min, f64::INFINITY), side(f64::max, f64::NEG_INFINITY));
+        let is_at = |a: f64, b: f64| (a - b).abs() <= near;
+        // Every corner lies on the edge of the strip, and none is missing.
+        let on_edge = |p: &[f64; 2]| is_at(p[1], low) || is_at(p[1], high) || is_at(p[0], 0.0) || is_at(p[0], self.length);
+        let has = |x: f64, y: f64| points.iter().any(|p| is_at(p[0], x) && is_at(p[1], y));
+        let is_whole = [0.0, self.length].iter().all(|x| has(*x, low) && has(*x, high));
+        let full = (high - low) * self.length;
+        let is_full = (self.area.area().abs() * 1e-12 - full).abs() <= near * (high - low + self.length) * 2.0;
+        (points.iter().all(on_edge) && is_whole && is_full).then_some([low, high])
     }
 
     /// Where what lies so far from its beginning ends up, seen from the piece that it hangs on. `how` is 0 for flat
@@ -172,8 +229,7 @@ impl Fold {
 
     /// A point of the board in the plane of the picture, in millimetres.
     pub fn at(&self, p: Pt) -> [f64; 2] {
-        let far = p.vec() - self.origin.vec();
-        [far.x * 1e-6, -far.y * 1e-6]
+        flat(p, self.origin)
     }
 
     /// Where each piece ends up. `how` tells of each of [`Flex::bends`] how far it is folded, from 0 to 1.
@@ -187,20 +243,34 @@ impl Fold {
         out
     }
 
-    /// Where something ends up that sits on the board at a point, given where the pieces are. What is on a bend goes
-    /// with the middle of it.
-    pub fn motion_at(&self, pieces: &[Motion], how: &dyn Fn(usize) -> f64, p: Pt) -> Motion {
+    /// What goes along with something that sits on the board at a point. `None` if there is no board.
+    pub fn home(&self, p: Pt) -> Option<Home> {
         if let Some(i) = self.pieces.iter().position(|q| q.area.contains(p)) {
-            return pieces[i];
+            return Some(Home::Piece(i));
         }
-        if let Some(s) = self.strips.iter().find(|s| s.area.contains(p)) {
-            let base = s.from.map_or(Motion::NONE, |f| pieces[f.0]);
-            return base.after(&s.curl(how(s.bend), s.along(self.at(p)).clamp(0.0, s.length)));
+        if let Some((i, s)) = self.strips.iter().enumerate().find(|(_, s)| s.area.contains(p)) {
+            return Some(Home::Strip(i, s.along(self.at(p)).clamp(0.0, s.length)));
         }
         // Beside the board, such as a plug that reaches over the edge: it belongs to what is nearest.
         let far = |a: &PolySet| a.distance_sq(&ecad_poly::Segment { a: p, b: p });
-        let nearest = (0..self.pieces.len()).min_by_key(|&i| far(&self.pieces[i].area));
-        nearest.map_or(Motion::NONE, |i| pieces[i])
+        (0..self.pieces.len()).min_by_key(|&i| far(&self.pieces[i].area)).map(Home::Piece)
+    }
+
+    /// Where that ends up, given where the pieces are.
+    pub fn motion(&self, pieces: &[Motion], how: &dyn Fn(usize) -> f64, home: Home) -> Motion {
+        match home {
+            Home::Piece(i) => pieces.get(i).copied().unwrap_or(Motion::NONE),
+            Home::Strip(i, along) => {
+                let s = &self.strips[i];
+                let base = s.from.map_or(Motion::NONE, |f| pieces[f.0]);
+                base.after(&s.curl(how(s.bend), along))
+            }
+        }
+    }
+
+    /// Both in one.
+    pub fn motion_at(&self, pieces: &[Motion], how: &dyn Fn(usize) -> f64, p: Pt) -> Motion {
+        self.home(p).map_or(Motion::NONE, |h| self.motion(pieces, how, h))
     }
 }
 

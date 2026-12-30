@@ -12,6 +12,7 @@ earcut = "0.4"
 ecad-board.workspace = true
 ecad-casing.workspace = true
 ecad-compute.workspace = true
+ecad-flex.workspace = true
 ecad-geom.workspace = true
 ecad-library.workspace = true
 ecad-models.workspace = true

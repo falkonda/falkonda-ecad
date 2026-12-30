@@ -2344,6 +2344,7 @@ dependencies = [
  "ecad-board",
  "ecad-casing",
  "ecad-compute",
+ "ecad-flex",
  "ecad-geom",
  "ecad-library",
  "ecad-models",
@@ -2380,6 +2381,7 @@ version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-compute",
+ "ecad-flex",
  "ecad-geom",
  "ecad-library",
  "ecad-models",

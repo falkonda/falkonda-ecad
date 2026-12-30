@@ -569,8 +569,8 @@ ecad: tools for KiCad boards and schematics
                                 again and again, and not only once when it is put together
       stiffener J1              a plate under a part, or X,Y X,Y [X,Y...] with --side front|back
            --of fr4|polyimide|steel|aluminium  --thickness MM
-      change "Bend 1" ...       with the options above
-      remove "Bend 1" ...       take out areas, bends and stiffeners
+      change 'Bend 1' ...       with the options above
+      remove 'Bend 1' ...       take out areas, bends and stiffeners
       fix [NUMBER...]           put right what the list says can be put right
       -o FILE  --json
   ecad vias BOARD beside NET... rows of vias on both sides of tracks, or: edge  inside the edge of the board;

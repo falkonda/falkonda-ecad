@@ -37,6 +37,30 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// What is wrong, as the head of a list.
+    pub fn title(self) -> &'static str {
+        match self {
+            Kind::Unsettled => "Flexible part is out of date",
+            Kind::Layers => "Flexible part without layers",
+            Kind::Stack => "Rigid material where the board bends",
+            Kind::CutOff => "Copper where its layer ends",
+            Kind::Rigid => "Bend in a rigid part",
+            Kind::NotAcross => "Bend does not go all the way across",
+            Kind::Ring => "Bends that do not fit together",
+            Kind::Overlap => "Bends overlap",
+            Kind::Radius => "Bend is too sharp",
+            Kind::TooStiff => "Too many layers to bend often",
+            Kind::HoleAtBend => "Hole near a bend",
+            Kind::HoleAtEdge => "Hole near a flexible part",
+            Kind::Slant => "Track at a slant over a bend",
+            Kind::Stacked => "Tracks above each other in a bend",
+            Kind::Solid => "Solid copper in a bend that moves",
+            Kind::Bare => "Part without a stiffener",
+            Kind::Stiffener => "Stiffener in the wrong place",
+            Kind::Corner => "Sharp inside corner in film",
+        }
+    }
+
     /// Short, for lists that programs read.
     pub fn key(self) -> &'static str {
         match self {
@@ -77,6 +101,12 @@ pub enum Repair {
 }
 
 impl Repair {
+    /// One of the titles.
+    pub fn named(title: &str) -> Option<&'static str> {
+        let all = [Repair::Settle, Repair::Film(0), Repair::Radius(0), Repair::Across(0), Repair::Stiffen(Vec::new())];
+        all.iter().map(Repair::title).find(|t| *t == title)
+    }
+
     /// What a button says.
     pub fn title(&self) -> &'static str {
         match self {

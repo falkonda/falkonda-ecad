@@ -68,7 +68,26 @@ pub fn usual_masks() -> impl Iterator<Item = (&'static str, [f32; 4])> {
     usual.into_iter().filter_map(|u| MASKS.iter().find(|m| m.0 == u).copied())
 }
 
+/// Film over copper. It lets more of what is under it through than mask does.
+const COVER: [f32; 4] = rgb(196, 122, 12, 0.72);
+
 impl Look {
+    /// The same with film in place of the mask, on the front and on the back.
+    pub(crate) fn film(mut self, covered: [bool; 2]) -> Look {
+        for side in (0..2).filter(|s| covered[*s]) {
+            self.mask[side] = COVER;
+            self.has_mask[side] = true;
+        }
+        self.body = BODIES[2].1;
+        self
+    }
+
+    /// One colour all over.
+    pub(crate) fn plain([r, g, b]: [u8; 3]) -> Look {
+        let color = rgb(r, g, b, 1.0);
+        Look { mask: [color; 2], silk: [color; 2], finish: color, copper: color, paste: color, body: color, has_mask: [false; 2] }
+    }
+
     pub fn new(board: &Board) -> Look {
         let doc = &board.doc;
         let setup = doc.find(doc.root(), "setup");

@@ -27,7 +27,7 @@ mod stacks;
 pub use change::{Plan, across, add_area, add_bend, add_stiffener, is_unsettled, make_whole, remove, set_bend, set_stiffener, settle, stiffen, usual_layers};
 pub use check::{Fault, Kind, Repair, Severity, check, repair};
 pub use flex::{Area, Bend, Edge, Flex, Stiffener};
-pub use fold::{Fold, Piece, Strip};
+pub use fold::{Fold, Home, Piece, Strip};
 pub use limits::{Limits, limits};
 pub use motion::Motion;
 pub use names::{Free, MOST_ANGLE, Material, Way};
