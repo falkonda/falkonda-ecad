@@ -53,6 +53,8 @@ room on the other layers and make a board dearer.
 - `Outcome::short_vias` has the vias and won connections of each net, `short::told` makes a line of it, for the command and the window. A finished
   board only has `told_of`.
 - Trap: a project that KiCad made says "core" for the outer sheets if nobody chose a stack. Then no laser gets through, and none are used.
+- The window keeps the board that the tracks were laid on (`Short` in `auto.rs`), so *The same with normal vias* begins there and not with the
+  finished board. One undo leads back to the board with short vias. The wishes of the project stay as they are.
 
 ## Checked
 The drill files of a board with a via from layer 1 to 2 are the same as those of KiCad 11.0.0-rc1, line by line (2026-12-28).
@@ -60,6 +62,5 @@ The drill files of a board with a via from layer 1 to 2 are the same as those of
 ## Next
 - Fewer of them on full boards: 2,103 vias on the Rex, people have 1,886. Buried ones are as wide there as the rules ask of vias through the board.
 - `LAYS_SHORT_VIAS` in `wishes.rs` is on. The questions of the window belong into the guide.
-- The result beside the same board with normal vias, one click apart.
 - Laser vias on top of each other or on buried ones, or through two sheets at once; choosing the kind of a via that is there.
 - Boards made from a schematic: a build with thin sheets where that saves layers.

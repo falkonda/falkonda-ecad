@@ -535,6 +535,29 @@ impl Edit<'_> {
         Err(EditError::Unsupported(node, "this item is not on one layer"))
     }
 
+    /// The layers of an area. Copper that was poured on a layer it leaves goes with it.
+    pub fn set_layers(&mut self, node: NodeId, layers: &[Layer]) -> Result<(), EditError> {
+        self.touch(node)?;
+        let names: Vec<String> = layers.iter().map(|l| self.layer_name(*l)).collect();
+        let doc = &mut self.board.doc;
+        if doc.head(node) != Some("zone") || names.is_empty() {
+            return Err(EditError::Unsupported(node, "this item needs a layer"));
+        }
+        if let Some(one) = doc.find(node, "layer") {
+            let new = doc.new_from_text("(layers)")?;
+            doc.insert_after(one, new);
+            doc.remove(node, one);
+        }
+        let all: Vec<String> = names.iter().map(|n| quoted(n)).collect();
+        set_value(doc, node, "layers", &all.join(" "))?;
+        doc.remove_where(node, |doc, n| {
+            let of = doc.find(n, "layer").and_then(|l| doc.arg(l, 0));
+            matches!(doc.head(n), Some("filled_polygon" | "fill_segments"))
+                && of.is_none_or(|l| !names.iter().any(|n| *n == doc.text(l)))
+        });
+        Ok(())
+    }
+
     pub fn set_locked(&mut self, node: NodeId, locked: bool) -> Result<(), EditError> {
         self.touch(node)?;
         let doc = &mut self.board.doc;
@@ -773,6 +796,10 @@ impl Edit<'_> {
         if let Some(&item) = self.known.items.get(&node) {
             self.changed.insert(item);
             return Ok(());
+        }
+        // The words of a size are a text inside of it.
+        if let Some(d) = self.board.dimensions.iter().find(|d| d.text.node == node && d.node != node) {
+            return self.touch(d.node);
         }
         self.known.searches += 1;
         if self.known.searches == FEW_SEARCHES {

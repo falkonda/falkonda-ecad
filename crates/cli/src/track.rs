@@ -179,6 +179,11 @@ fn stop<'a>(board: &Board, word: &'a str) -> Result<Stop<'a>, String> {
     Ok(Stop { word, pads: pads.into_iter().map(|p| p.0).collect(), at, via: None })
 }
 
+/// A place on the board: a pad such as `U1.3`, or a point.
+pub fn spot(board: &Board, word: &str) -> Result<Pt, String> {
+    stop(board, word).map(|s| s.at)
+}
+
 fn pad_of(board: &Board, place: Place) -> Option<&ecad_board::Pad> {
     let Place::Pad(f, i) = place else { return None };
     board.footprints.get(f as usize)?.pads.get(i as usize)

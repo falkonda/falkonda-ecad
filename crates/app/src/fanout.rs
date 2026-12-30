@@ -632,31 +632,42 @@ impl View<'_> {
 
     /// A size with buttons for less and more, and one to go back to what fits.
     fn size(&mut self, label: &str, is_chosen: bool, value: &str) -> Option<Option<bool>> {
-        let mut row = self.rest.cut_top(theme::BUTTON).inset(theme::PADDING, 1.0);
-        let more = row.cut_right(24.0);
-        let mut place = row;
-        let used = self.ui.text(place, Side::Left, label, text(theme::BODY, theme::QUIET));
-        place.cut_left(used + 10.0);
-        let mut out = None;
-        let style = text(theme::BODY, theme::TEXT);
-        let w = self.ui.width(value, style) + 8.0;
-        let value_at = place.cut_right(w);
-        let less = place.cut_right(24.0);
-        if is_chosen {
-            let auto = place.cut_right(40.0);
-            if self.ui.button(&format!("{label} way auto"), auto, "Auto", false) {
-                out = Some(None);
-            }
-        }
-        self.ui.text(value_at, Side::Center, value, style);
-        if self.ui.button(&format!("{label} way less"), less, "−", false) {
-            out = Some(Some(false));
-        }
-        if self.ui.button(&format!("{label} way more"), more, "+", false) {
-            out = Some(Some(true));
-        }
-        out
+        let row = self.rest.cut_top(theme::BUTTON).inset(theme::PADDING, 1.0);
+        size_row(self.ui, row, label, is_chosen, value)
     }
+}
+
+/// The same in the panels of other tools.
+pub(crate) fn size_row(
+    ui: &mut Ui,
+    mut row: Area,
+    label: &str,
+    is_chosen: bool,
+    value: &str,
+) -> Option<Option<bool>> {
+    let more = row.cut_right(24.0);
+    let mut place = row;
+    let used = ui.text(place, Side::Left, label, text(theme::BODY, theme::QUIET));
+    place.cut_left(used + 10.0);
+    let mut out = None;
+    let style = text(theme::BODY, theme::TEXT);
+    let w = ui.width(value, style) + 8.0;
+    let value_at = place.cut_right(w);
+    let less = place.cut_right(24.0);
+    if is_chosen {
+        let auto = place.cut_right(40.0);
+        if ui.button(&format!("{label} way auto"), auto, "Auto", false) {
+            out = Some(None);
+        }
+    }
+    ui.text(value_at, Side::Center, value, style);
+    if ui.button(&format!("{label} way less"), less, "−", false) {
+        out = Some(Some(false));
+    }
+    if ui.button(&format!("{label} way more"), more, "+", false) {
+        out = Some(Some(true));
+    }
+    out
 }
 
 /// For those who test it.

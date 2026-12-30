@@ -351,7 +351,7 @@ fn about(command: Command) -> Option<&'static str> {
         Value => "value",
         Footprint | Usual => "footprint",
         Update | Switch => "update",
-        Track | Pair | Stroke | Fanout | Route | NextLoose | Loose => "tracks",
+        Track | Pair | Stroke | Fanout | Rows | Route | NextLoose | Loose => "tracks",
         Lengths => "pairs",
         Zone | Fill => "ground-plane",
         Outline => "edge",

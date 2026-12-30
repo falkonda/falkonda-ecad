@@ -78,6 +78,7 @@ pub mod exchange;
 mod explain;
 pub mod facts;
 mod fanout;
+mod rows;
 mod stroke;
 mod filling;
 pub mod film;
