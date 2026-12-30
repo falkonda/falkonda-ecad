@@ -128,6 +128,8 @@ pub struct Router<'a> {
     first_ones: u32,
     /// How many points were looked at for each net the last time.
     work: Vec<u64>,
+    /// The history when the last plan was done.
+    learned: Vec<f32>,
     /// How many were looked at in all, how many of those in rescues, and since the last one that
     /// helped.
     looked: u64,
@@ -287,6 +289,7 @@ impl<'a> Router<'a> {
             wanted: 0,
             first_ones: 0,
             work: vec![0; task.nets.len()],
+            learned: Vec::new(),
             looked: 0,
             in_rescues: 0,
             in_vain: 0,
@@ -311,7 +314,7 @@ impl<'a> Router<'a> {
     /// Tells what is going on, with the seconds since the start.
     pub fn say(&self, what: impl Fn() -> String) {
         if self.log {
-            eprintln!("{:6.2} {}", self.started.elapsed().as_secs_f64(), what());
+            eprintln!("{:6.2} {} [{:.1} GB]", self.started.elapsed().as_secs_f64(), what(), memory());
         }
     }
 
@@ -463,12 +466,15 @@ impl<'a> Router<'a> {
         self.is_planning = true;
         let kept = self.kept_of(old, &old.ways());
         if self.maps.grid.is_same(&old.maps.grid) && std::env::var_os("NOHIST").is_none() {
-            // What was learned about places still holds.
-            self.maps.set_history(&old.maps.history);
+            // What was learned about places still holds, and what is left has to find its way between all others.
+            self.maps.set_history(&old.learned);
+            self.margin = old.margin;
+            self.costs.conflict = 20.0;
+        } else {
+            self.costs.conflict = 2.0;
         }
         self.route(&kept);
         let nets = self.nets();
-        self.costs.conflict = 2.0;
         self.negotiate(&nets, 30);
         self.settle_plan(&nets, links);
     }
@@ -1828,11 +1834,13 @@ impl<'a> Router<'a> {
         let mut saw_all = false;
         // Before it looks at more of the board, it makes sure that neither side is shut in. Other
         // nets that must not be crossed can do that, too, and then the room may be larger.
-        let more = if self.costs.conflict.is_finite() { 0 } else { 500_000 };
+        // Without such a limit, a look at a whole large board goes on for a minute where there is no way.
+        let more = if self.costs.conflict.is_finite() { 3_000_000 } else { 500_000 };
         // The next piece of a plane is mostly right there, however far away its first pin is.
         const RIGHT_THERE: f64 = 5.0 * MM;
         let at_start = ecad_geom::Rect::of([at[0].round()]);
         let first = query.planes.is_some_and(|p| p.ends.contains(&true)).then_some((0.0, 0));
+        let before = scratch.visited;
         for (wider, few) in first.into_iter().chain([(1.0, 20_000), (4.0, more), (1e9, 0)]) {
             let margin = ((3.0 * MM + 0.3 * far) + self.margin as f64 * grid.step) * wider;
             let [x0, y0, x1, y1] = if wider == 0.0 { grid.around(&at_start, RIGHT_THERE + self.margin as f64 * grid.step) } else { grid.around(&near, margin) };
@@ -1866,6 +1874,11 @@ impl<'a> Router<'a> {
                 saw_all = true;
                 break;
             }
+        }
+        const LONG: u64 = 10_000_000;
+        let looked = scratch.visited - before;
+        if looked > LONG {
+            self.say(|| format!("net {} looked at {} million points for a way from ({:.2}, {:.2}) to ({:.2}, {:.2}): {}", query.net, looked / 1_000_000, at[0].x / MM, at[0].y / MM, at[1].x / MM, at[1].y / MM, way.is_some()));
         }
         (way, saw_all)
     }
@@ -2001,6 +2014,7 @@ impl<'a> Router<'a> {
             }
         }
         self.costs.conflict = f32::INFINITY;
+        self.learned.clone_from(&self.maps.history);
         // From now on, nets that are routed at the same time may not take the same place either.
         self.round = self.round.max(1);
         self.maps.set_history(&self.bias);
@@ -2459,4 +2473,10 @@ fn entry(task: &Task, maps: &Maps, world: &World<'_>, leads: &Leads, pin: usize)
     }
     let (ports, landings) = ports.into_iter().unzip();
     Entry { ports, landings }
+}
+
+/// How much memory is in use, in gigabytes, where the system says so.
+fn memory() -> f64 {
+    let pages = std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split(' ').nth(1)?.parse::<f64>().ok());
+    pages.unwrap_or(0.0) * 4096e-9
 }
