@@ -19,6 +19,8 @@ Falkonda's own.
 | `Ctrl Z`, `Ctrl Shift Z` | undo, redo |
 | `Ctrl D` | duplicate |
 | `Ctrl A` | select everything |
+| `Ctrl Shift A` | select all that are like the selected one |
+| `Ctrl H` | find and replace |
 | `E`, `V` | edit, set the value |
 | `U` | millimetres, mils or inches |
 | `H` | hide or show the panels |

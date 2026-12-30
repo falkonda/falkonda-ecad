@@ -42,6 +42,8 @@ pub struct Prefs {
     pub route_minutes: Option<u32>,
     /// New versions of the app are looked for and fetched by itself.
     pub renew: bool,
+    /// AI programs on this computer may ask to work on a design that is open.
+    pub lets_ai_in: bool,
 }
 
 impl Default for Prefs {
@@ -59,6 +61,7 @@ impl Default for Prefs {
             volume: 80,
             route_minutes: None,
             renew: true,
+            lets_ai_in: false,
         }
     }
 }
@@ -95,6 +98,7 @@ impl Prefs {
                 "design" => p.paints = Paints::read(value),
                 "volume" => p.volume = value.parse().ok().filter(|v| *v <= 100).unwrap_or(p.volume),
                 "parts" => p.keep_parts = value != "elsewhere",
+                "ai" => p.lets_ai_in = value == "may ask",
                 "collection" => p.new_parts = value != "off",
                 "versions" => p.renew = value != "by hand",
                 _ => {}
@@ -113,8 +117,9 @@ impl Prefs {
         let collection = if self.new_parts { "" } else { "collection off\n" };
         let volume = self.volume;
         let renew = if self.renew { "" } else { "versions by hand\n" };
+        let ai = if self.lets_ai_in { "ai may ask\n" } else { "" };
         let minutes = self.route_minutes.map_or(String::new(), |m| format!("route_minutes {m}\n"));
-        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{minutes}{films}{parts}{collection}{renew}{colors}")
+        format!("{keys}unit {unit}\nsize {size}\ncores {cores}\nvolume {volume}\n{minutes}{films}{parts}{collection}{renew}{ai}{colors}")
     }
 }
 
@@ -345,6 +350,7 @@ mod tests {
                 volume: 0,
                 route_minutes: Some(5),
                 renew: false,
+                lets_ai_in: true,
             },
             Prefs {
                 shade: Shade::Strong,

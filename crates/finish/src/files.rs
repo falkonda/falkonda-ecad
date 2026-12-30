@@ -2,6 +2,7 @@
 
 use ecad_board::Board;
 use ecad_fab::{ExcellonOptions, GerberOptions, Job, Stamp};
+use ecad_geom::Pt;
 use ecad_panel::Panel;
 use ecad_sexpr::Style;
 
@@ -14,6 +15,23 @@ pub struct Output {
     pub bytes: Vec<u8>,
 }
 
+/// The layers and holes that make the board, in the one archive that board houses take.
+pub fn archive(job: &Job, origin: Pt) -> Output {
+    // Factories look for the grooves of a panel on the layer of the edge.
+    let milled = ecad_panel::for_the_mill(job.board);
+    let plotted = Job { board: milled.as_ref().unwrap_or(job.board), ..*job };
+    let (plots, holes) = rayon::join(
+        || ecad_fab::gerbers(&plotted, &GerberOptions { origin, ..GerberOptions::to_make() }),
+        || ecad_fab::excellon(job, &ExcellonOptions { origin, ..ExcellonOptions::default() }),
+    );
+    let all: Vec<_> = plots.into_iter().chain(holes).collect();
+    Output {
+        name: format!("{}-gerber.zip", job.name),
+        about: "The board itself. Upload this one to a board house",
+        bytes: ecad_fab::zip(&all, job.stamp),
+    }
+}
+
 /// One archive with all layers and holes, and for each variant the places and the list of parts.
 pub fn files(board: &Board, name: &str) -> Vec<Output> {
     // A track that lies on a pad belongs to the net of that pad, whatever it was drawn for.
@@ -22,19 +40,7 @@ pub fn files(board: &Board, name: &str) -> Vec<Output> {
     let board = &board;
     let stamp = &Stamp::now();
     let job = Job { board, name, stamp };
-    // Factories look for the grooves of a panel on the layer of the edge.
-    let milled = ecad_panel::for_the_mill(board);
-    let plotted = Job { board: milled.as_ref().unwrap_or(board), ..job };
-    let (plots, holes) = rayon::join(
-        || ecad_fab::gerbers(&plotted, &GerberOptions::to_make()),
-        || ecad_fab::excellon(&job, &ExcellonOptions::default()),
-    );
-    let archive: Vec<_> = plots.into_iter().chain(holes).collect();
-    let mut files = vec![Output {
-        name: format!("{name}-gerber.zip"),
-        about: "The board itself. Upload this one to a board house",
-        bytes: ecad_fab::zip(&archive, stamp),
-    }];
+    let mut files = vec![archive(&job, Pt::default())];
     if let Some(bytes) = ecad_paper::drill_map(board, name) {
         let about = "Where the holes are, and how many of each size";
         files.push(Output { name: format!("{name}-drill-map.pdf"), about, bytes });

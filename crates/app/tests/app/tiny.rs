@@ -238,6 +238,9 @@ fn names_stay_on_their_pads_when_the_window_changes() {
     let mut p = crate::fit_case::hand();
     p.does(Event::Resize([1600, 1000]));
     p.wait(1.0);
+    // Or its answers come in between, and the next step with them.
+    p.waits_until("the board is looked through", |p| !p.app.is_looking_for_loose() && !p.app.guide.is_asking());
+    p.wait(1.0);
     p.app.update([Event::Resize([1000, 700])], p.now + 0.01);
     let first = p.app.ui.quads.len();
     let places = |p: &Person| p.app.ui.quads.iter().map(|q| q.area).collect::<Vec<_>>();
