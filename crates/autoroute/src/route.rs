@@ -817,15 +817,16 @@ impl<'a> Router<'a> {
             let mut queue: VecDeque<u32> = nets.iter().copied().filter(|&n| self.is_open(n)).collect();
             let mut in_vain = 0;
             let mut last: VecDeque<u32> = VecDeque::new();
-            while let Some(net) = queue.pop_front() {
+            while !queue.is_empty() {
+                let some = self.next_of(&mut queue);
                 let enough = if self.effort.is_short { SOON } else if self.has_tried_enough() || (i > 0 && is_repeated) { IN_VAIN.0 } else { IN_VAIN.0.max(IN_VAIN.1 / best.0.max(1) as usize) };
                 if in_vain > enough || self.watch.is_stopped() {
                     break;
                 }
-                in_vain += 1;
-                last.push_back(net);
+                in_vain += some.len();
+                last.extend(&some);
                 if last.len() > CORE.1 {
-                    last.pop_front();
+                    last.drain(..last.len() - CORE.1);
                     if gives_up && last.iter().collect::<HashSet<_>>().len() <= CORE.0 {
                         // This shows where it is really too tight, unlike what was open at first.
                         if lacking(self) <= best.0 {
@@ -836,10 +837,10 @@ impl<'a> Router<'a> {
                 }
                 let looked = self.looked;
                 self.costs.conflict = price;
-                self.route(&[(net, self.routes[net as usize].wires.clone())]);
-                // It comes last itself: it only has to go again where it crosses the lines between a
+                self.route(&some.iter().map(|&n| (n, self.routes[n as usize].wires.clone())).collect::<Vec<_>>());
+                // They come last themselves: one only has to go again where it crosses another of them, or the lines between a
                 // pair and its pads, which cannot move.
-                for other in nets.iter().copied().filter(|&n| n != net).chain([net]) {
+                for other in self.fighting(nets, &some) {
                     if self.clear_fights(other) && !queue.contains(&other) {
                         queue.push_back(other);
                     }
@@ -888,12 +889,16 @@ impl<'a> Router<'a> {
                 let before = lacking(self);
                 let mut changed: HashMap<u32, NetRoute> = HashMap::new();
                 let mut queue = VecDeque::from([net]);
-                for _ in 0..STEPS {
-                    let Some(net) = queue.pop_front().filter(|_| !self.watch.is_stopped()) else { break };
-                    changed.entry(net).or_insert_with(|| self.routes[net as usize].clone());
+                let mut steps = 0;
+                while steps < STEPS && !queue.is_empty() && !self.watch.is_stopped() {
+                    let some = self.next_of(&mut queue);
+                    steps += some.len();
+                    for &n in &some {
+                        changed.entry(n).or_insert_with(|| self.routes[n as usize].clone());
+                    }
                     self.costs.conflict = price;
-                    self.route(&[(net, self.routes[net as usize].wires.clone())]);
-                    for other in nets.iter().copied().filter(|&n| n != net).chain([net]) {
+                    self.route(&some.iter().map(|&n| (n, self.routes[n as usize].wires.clone())).collect::<Vec<_>>());
+                    for other in self.fighting(nets, &some) {
                         if self.fights(other).iter().any(|&b| b > 0) {
                             changed.entry(other).or_insert_with(|| self.routes[other as usize].clone());
                             self.clear_fights(other);
@@ -922,6 +927,22 @@ impl<'a> Router<'a> {
             self.restore(old);
         }
         self.maps.set_history(&self.bias);
+    }
+
+    /// The nets that look for a way next. On large boards some go at the same time, as each search takes long there. How many must
+    /// not depend on the number of cores.
+    fn next_of(&self, queue: &mut VecDeque<u32>) -> Vec<u32> {
+        const TOGETHER: usize = 4;
+        let most = if self.wanted > crate::laid::LARGE { TOGETHER } else { 1 };
+        queue.drain(..most.min(queue.len())).collect()
+    }
+
+    /// The nets that are in the way of others, those in `last` at the end.
+    fn fighting(&self, nets: &[u32], last: &[u32]) -> Vec<u32> {
+        let mut found: Vec<u32> = nets.par_iter().copied().filter(|&n| self.fights(n).iter().any(|&f| f > 0)).collect();
+        // `false` comes first, and the order stays otherwise.
+        found.sort_by_key(|n| last.iter().position(|l| l == n).map_or(0, |i| i + 1));
+        found
     }
 
     /// Tries what is still open once more, now also with vias that do not go through the board.
