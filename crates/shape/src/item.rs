@@ -502,7 +502,7 @@ impl<'a> Outlines<'a> {
                 let mut copper = poured(z, layer);
                 if grow > 0 {
                     let extra = if fit == Fit::Outside { max_error } else { 0 };
-                    copper.inflate_fractured(grow + extra, Corners::RoundAll, max_error);
+                    copper.inflate_fractured(grow + extra, Corners::RoundOutside, max_error);
                 }
                 copper
             }

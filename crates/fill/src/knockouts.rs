@@ -470,7 +470,7 @@ impl<'a> Site<'a> {
             && let Some(copper) = fills.get(&(other, layer))
         {
             let mut copper = copper.clone();
-            copper.inflate_fractured(gap + EXTRA_CLEARANCE + self.max_error, Corners::RoundAll, self.max_error);
+            copper.inflate_fractured(gap + EXTRA_CLEARANCE + self.max_error, Corners::RoundOutside, self.max_error);
             cuts.append(copper);
         }
     }

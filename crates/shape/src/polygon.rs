@@ -36,7 +36,7 @@ impl Curves {
         let mut out = PolySet::from(ring);
         if width > 0 {
             let extra = if self.fit == Fit::Outside { self.max_error } else { 0 };
-            out.inflate(width / 2 + extra, Corners::RoundAll, self.max_error);
+            out.inflate(width / 2 + extra, Corners::RoundOutside, self.max_error);
         }
         out
     }
@@ -154,7 +154,7 @@ impl Curves {
                 out.map(|p1| rotated(p1, p.angle.0) + center);
                 let extra = if fit == Fit::Outside { max_error } else { 0 };
                 if grow > 0 || fit == Fit::Outside {
-                    out.inflate(grow + extra, Corners::RoundAll, max_error);
+                    out.inflate(grow + extra, Corners::RoundOutside, max_error);
                     out.fracture();
                 } else if grow < 0 {
                     out.inflate(grow, Corners::AllowAcute, max_error);
