@@ -2067,10 +2067,12 @@ dependencies = [
  "ecad-compute",
  "ecad-geom",
  "ecad-library",
+ "ecad-product",
  "ecad-render",
  "ecad-scene",
  "ecad-solid",
  "ecad-space",
+ "ecad-together",
  "glam",
  "png",
  "pollster 0.4.0",
@@ -2374,6 +2376,19 @@ version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "memchr",
+]
+
+[[package]]
+name = "ecad-together"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-compute",
+ "ecad-library",
+ "ecad-product",
+ "ecad-roles",
+ "ecad-solid",
+ "ecad-space",
 ]
 
 [[package]]

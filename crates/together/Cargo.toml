@@ -1,0 +1,19 @@
+[package]
+name = "ecad-together"
+description = "The boards of a product as they stand in their case: one plug in the other, cables between them, and what is in the way"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ecad-board.workspace = true
+ecad-compute.workspace = true
+ecad-library.workspace = true
+ecad-product.workspace = true
+ecad-roles.workspace = true
+ecad-solid.workspace = true
+ecad-space.workspace = true
+
+[lints]
+workspace = true

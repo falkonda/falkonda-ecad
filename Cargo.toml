@@ -49,6 +49,7 @@ ecad-repeat = { path = "crates/repeat" }
 ecad-exchange = { path = "crates/exchange" }
 ecad-panel = { path = "crates/panel" }
 ecad-product = { path = "crates/product" }
+ecad-together = { path = "crates/together" }
 ecad-pins = { path = "crates/pins" }
 ecad-render3d = { path = "crates/render3d" }
 ecad-compute = { path = "crates/compute" }
