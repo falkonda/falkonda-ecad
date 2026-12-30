@@ -56,6 +56,17 @@ pub fn is_bare(name: &str) -> bool {
     words(name).count() == 1
 }
 
+/// What a line is called on the board that it goes to. `TX` of one is `RX` of the other; a name that says whose line it
+/// is stays.
+pub fn at_other_end(name: &str) -> String {
+    let (from, to) = match job(&name.to_uppercase()) {
+        Some(Job::Tx) if is_bare(name) => ("TX", "RX"),
+        Some(Job::Rx) if is_bare(name) => ("RX", "TX"),
+        _ => return name.to_owned(),
+    };
+    name.replace(from, to).replace(&from.to_lowercase(), &to.to_lowercase())
+}
+
 /// Letters and digits only, and `3V3` for all ways to write it: `+3.3V` and `3V3` are the same.
 pub fn plain(name: &str) -> String {
     let sign = |c: char| match c {
@@ -85,6 +96,7 @@ mod tests {
         ] {
             assert_eq!(job(name), want, "{name}");
         }
+        assert_eq!([at_other_end("TX1"), at_other_end("GPS_TX"), at_other_end("rxd")], ["RX1", "GPS_TX", "txd"]);
         assert!(is_bare("TX1") && !is_bare("GPS_TX"));
         assert_ne!(plain("D+"), plain("D-"));
         assert_eq!(plain("SPI_CLK"), plain("SPI-CLK"));

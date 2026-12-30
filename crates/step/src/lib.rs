@@ -94,18 +94,73 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
         let mm = |i| ecad_geom::parse_mm(doc.raw(doc.arg(n, i)?));
         Some(ecad_geom::pt(mm(0)?, mm(1)?))
     });
-    let mut out = Written {
-        has_outline: space.body.has_outline,
-        from_origin: own_origin.is_some(),
-        ..Written::default()
-    };
+    let mut out = Written { has_outline: true, from_origin: own_origin.is_some(), ..Written::default() };
     let shift = own_origin.map_or([0.0; 2], |p| space.at(p)).map(|v| -v);
     let shift = Place::shift([shift[0], shift[1], 0.0]);
 
     let mut f = File::new();
     let zero = f.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    one(&mut f, zero, board, space, shelf, shift, name, o, &mut out);
+    out.text = f.finish(name, date);
+    out
+}
+
+/// A board among others.
+pub struct Member<'a> {
+    pub name: &'a str,
+    pub board: &'a Board,
+    pub space: &'a Space,
+    pub shelf: &'a Shelf,
+    /// Only turned and shifted.
+    pub place: Place,
+}
+
+/// Writes several boards as one, each as a group of its own. `loose` are bodies with names that belong to no board,
+/// such as cables.
+pub fn write_all(members: &[Member], loose: &[(String, Solid)], name: &str, date: &str, o: Options) -> Written {
+    let mut out = Written { has_outline: true, ..Written::default() };
+    let mut f = File::new();
+    let zero = f.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let mut inner: Vec<(&str, Product, Id)> = Vec::new();
+    for m in members {
+        let mut own = Written { has_outline: true, ..Written::default() };
+        let product = one(&mut f, zero, m.board, m.space, m.shelf, Place::default(), m.name, o, &mut own);
+        let place = axes(&mut f, &m.place);
+        inner.push((m.name, product, place));
+        out.parts += own.parts;
+        out.exact += own.exact;
+        out.has_outline &= own.has_outline;
+        let named = |all: Vec<String>| all.into_iter().map(|p| format!("{p} of {}", m.name));
+        out.missing.extend(named(own.missing));
+        out.guessed.extend(named(own.guessed));
+    }
+    for (name, solid) in loose {
+        if let Some(shown) = meshed(&mut f, solid, None, name, zero) {
+            let place = f.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+            inner.push((name, shown.product, place));
+        }
+    }
+    let places: Vec<Id> = std::iter::once(zero).chain(inner.iter().map(|i| i.2)).collect();
+    let whole = f.product(name, "SHAPE_REPRESENTATION", &places);
+    for (name, product, place) in inner {
+        f.put(name, product, whole, [zero, place]);
+    }
+    out.text = f.finish(name, date);
+    out
+}
+
+fn axes(f: &mut File, place: &Place) -> Id {
+    let [x, _, z] = place.axes.map(|a| a.map(f64::from));
+    f.axes(place.origin.map(f64::from), file::unit(z), file::unit(x))
+}
+
+/// Puts in one board with its parts, moved by `shift`.
+#[allow(clippy::too_many_arguments)]
+fn one(f: &mut File, zero: Id, board: &Board, space: &Space, shelf: &Shelf, shift: Place, name: &str, o: Options, out: &mut Written) -> Product {
+    let doc = &board.doc;
+    out.has_outline &= space.body.has_outline;
     let mut items = vec![zero];
-    let plates = plate::solids(&mut f, board, space, o.vias);
+    let plates = plate::solids(f, board, space, o.vias);
     let look = &space.look;
     let [r, g, b, _] = if look.has_mask[0] { look.mask[0] } else { look.body };
     plates.iter().for_each(|p| f.paint(*p, [r, g, b], 1.0));
@@ -115,14 +170,10 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
     // Where everything stands is said in the shapes of the whole.
     let wanted = |p: &&Part| o.parts && (o.left_out || !p.is_left_out);
     let parts: Vec<&Part> = space.parts.iter().filter(wanted).collect();
-    let axes = |f: &mut File, place: &Place| {
-        let [x, _, z] = place.axes.map(|a| a.map(f64::from));
-        f.axes(place.origin.map(f64::from), file::unit(z), file::unit(x))
-    };
-    let mut places = vec![axes(&mut f, &shift)];
+    let mut places = vec![axes(f, &shift)];
     places.extend(parts.iter().map(|p| {
         let place = if is_rigid(&p.place) { p.place } else { Place::default() };
-        axes(&mut f, &shift.after(&place))
+        axes(f, &shift.after(&place))
     }));
     let whole = f.product(name, "SHAPE_REPRESENTATION", &[&[zero], places.as_slice()].concat());
     f.put("Board", plate, whole, [zero, places[0]]);
@@ -156,10 +207,10 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
             };
             let mesh = shelf.get(source).flatten();
             let shown = match (exact, mesh) {
-                (Some(exact), _) => taken(&mut f, &exact),
+                (Some(exact), _) => taken(f, &exact),
                 (None, Some(solid)) => {
                     let place = stretched.map(|_| &p.place);
-                    meshed(&mut f, solid, place, &title(source, board), zero).into_iter().collect()
+                    meshed(f, solid, place, &title(source, board), zero).into_iter().collect()
                 }
                 (None, None) => Vec::new(),
             };
@@ -188,8 +239,7 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
     let all: BTreeSet<usize> = names.iter().map(|n| n.0).collect();
     out.parts = all.len();
     out.exact = all.iter().filter(|i| !names.contains(&(**i, false))).count();
-    out.text = f.finish(name, date);
-    out
+    whole
 }
 
 fn path(source: &Source) -> Option<String> {

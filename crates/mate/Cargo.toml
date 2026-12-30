@@ -1,0 +1,29 @@
+[package]
+name = "ecad-mate"
+description = "A new board from the plugs of another one: the plugs that go into them, with the same nets and at the right places"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ecad-blocks.workspace = true
+ecad-board.workspace = true
+ecad-edit.workspace = true
+ecad-finish.workspace = true
+ecad-geom.workspace = true
+ecad-library.workspace = true
+ecad-outline.workspace = true
+ecad-product.workspace = true
+ecad-project.workspace = true
+ecad-roles.workspace = true
+ecad-scene.workspace = true
+ecad-schematic.workspace = true
+ecad-sexpr.workspace = true
+ecad-shape.workspace = true
+ecad-poly.workspace = true
+ecad-update.workspace = true
+serde_json = "1"
+
+[lints]
+workspace = true

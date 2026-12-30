@@ -69,8 +69,24 @@ fn from_two_boards_to_a_cable() {
     for made in ["out/parts.csv", "out/cables.csv", "out/cable-parts.csv", "out/main", "out/Fan"] {
         assert!(folder.join(made).exists(), "{made}");
     }
+    // All of them in space: beside each other by themselves, and in each other if somebody says so.
+    let (is_fine, says) = ecad(&[&file, "together"]);
+    assert!(is_fine && says.contains("nothing is in the way"), "{says}");
+    assert!(ecad(&[&file, "put", "main", "0,0,0"]).0 && ecad(&[&file, "put", "Fan", "5,0,1", "--turn", "90"]).0);
+    let (is_fine, says) = ecad(&[&file, "together"]);
+    assert!(!is_fine && says.contains("in the same place"), "{says}");
+    assert!(ecad(&[&file, "put", "Fan", "free"]).0 && !ecad(&[&file, "put", "Fan", "5,0"]).0);
+    let (_, says) = ecad(&[&file, "step", &at("robot.step")]);
+    assert!(says.contains("3 boards") && says.contains("1 cables"), "{says}");
+    assert!(folder.join("robot.step").exists());
     assert!(!ecad(&[&file, "join", "main.J9", "Fan.J1"]).0);
     assert!(!ecad(&[&at("main.kicad_pcb")]).0);
+    // A new board for the plug that is free now.
+    assert!(!ecad(&[&file, "begin", "tail", "main.J1"]).0, "it is joined already");
+    let (is_fine, says) = ecad(&[&file, "begin", "tail", "eye.J1"]);
+    assert!(is_fine && folder.join("tail/tail.kicad_sch").exists(), "{says}");
+    let (_, says) = ecad(&[&file, "pins", "tail.J1"]);
+    assert!(says.contains("SDA"), "{says}");
     assert!(ecad(&[&file, "cut", "Fan.J1"]).0 && ecad(&[&file, "remove", "Fan"]).0);
     std::fs::remove_dir_all(&folder).unwrap();
 }

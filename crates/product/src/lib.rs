@@ -16,10 +16,11 @@ mod suggest;
 mod whole;
 pub mod wires;
 
-pub use file::{By, Cable, ENDING, End, Link, Product, USUAL_LENGTH, Used, is_product, nearby, place_for, product_of};
+pub use file::{By, Cable, ENDING, End, Link, Product, Spot, USUAL_LENGTH, Used, is_product, nearby, place_for, product_of};
 pub use judge::{Finding, Fix, Level, Place, judge};
+pub use names::at_other_end;
 pub use make::{Folder, make};
-pub use member::{Member, Net, Pad, Part, Pin, Sort, Stands};
+pub use member::{Member, Net, Pad, Part, Pin, Sort, Stands, is_contact};
 pub use suggest::{Suggestion, how, join_sure, partners, suggest};
 pub use whole::{At, Seen, Whole, Wire};
 
