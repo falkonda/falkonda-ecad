@@ -47,6 +47,26 @@ impl Change {
         }
     }
 
+    /// The value to write in place of the one that is there, of which a voltage and such stays.
+    pub fn value(&self, now: &str) -> String {
+        let (Change::Value { farads, .. } | Change::Beside { farads, .. }) = *self;
+        let now = now.trim();
+        let end = now.find([' ', '/', ',', ';', '_', '-']).unwrap_or(now.len());
+        let (first, rest) = now.split_at(end);
+        let is_value = first.starts_with(|c: char| c.is_ascii_digit() || c == '.');
+        let (first, rest) = if is_value { (first, rest) } else { ("", "") };
+        // A unit of its own, as in "100 nF", goes with the number.
+        let bare = first.ends_with(|c: char| c.is_ascii_digit());
+        let unit = rest.trim_start().split([' ', '/', ',', ';', '_', '-']).next().unwrap_or("");
+        let is_unit = |u: &str| matches!(u.trim_end_matches(['F', 'f']), "p" | "n" | "u" | "µ" | "μ" | "m");
+        let rest = if bare && is_unit(unit) { &rest[rest.find(unit).unwrap_or(0) + unit.len()..] } else { rest };
+        let mut new = amps(farads * 1.000001).replace('A', "F").replace('µ', "u").replace(' ', "");
+        if !first.is_empty() && !first.ends_with(['F', 'f']) && !bare {
+            new.pop();
+        }
+        new + rest
+    }
+
     pub fn part(&self) -> u32 {
         match *self {
             Change::Value { part, .. } | Change::Beside { part, .. } => part,
@@ -215,7 +235,6 @@ pub(crate) fn cure(web: &Web, hertz: &[f64], chips: &[Wants], tries: &[Try]) -> 
     let mut tries = tries.to_vec();
     let mut done: Vec<Try> = Vec::new();
     let mut now = left(&all, None);
-    let whole = now;
     while now > 0.0 && done.len() < MOST {
         let gains = tries.par_iter().enumerate().map(|(i, t)| {
             let cost = if t.old.is_some() { 1.0 } else { NEW };
@@ -223,7 +242,7 @@ pub(crate) fn cure(web: &Web, hertz: &[f64], chips: &[Wants], tries: &[Try]) -> 
             (i, gain, gain / cost)
         });
         let best = gains.max_by(|a, b| a.2.total_cmp(&b.2).then(b.0.cmp(&a.0)));
-        let Some((i, gain, _)) = best.filter(|b| b.1 > WORTH * now && b.1 > 0.3 * WORTH * whole) else {
+        let Some((i, gain, _)) = best.filter(|b| b.1 > WORTH * now) else {
             break;
         };
         let one = tries[i].clone();
@@ -244,15 +263,17 @@ pub(crate) fn cure(web: &Web, hertz: &[f64], chips: &[Wants], tries: &[Try]) -> 
         }
         done.push(one);
     }
-    // The first ones may not be needed any more.
+    // The first ones may not be needed any more. Where all of them together aren't enough, those that
+    // bring next to nothing go too.
     let fits = |done: &[Try]| worst(&with(web, done), hertz, chips);
     let mut after = fits(&done);
+    let loses = if after > CLOSE { WORTH * before } else { 0.0 };
     let mut i = 0;
     while done.len() > 1 && i < done.len() {
         let mut fewer = done.clone();
         fewer.remove(i);
         let own = fits(&fewer);
-        if own <= after.max(1.0) {
+        if own <= (after + loses).max(CLOSE) {
             (done, after) = (fewer, own);
         } else {
             i += 1;
@@ -360,6 +381,22 @@ mod tests {
             .sum();
         // 1 uH that rings five times as high as one step makes it needs 25 uF for one ohm.
         assert!((3..=6).contains(&count), "{cure:?}");
+    }
+
+    #[test]
+    fn values_keep_what_else_they_say() {
+        let change = Change::Value { part: 0, farads: 2.2e-7 };
+        let all = [
+            ("100nF", "220nF"),
+            ("100n", "220n"),
+            ("0.1uF/16V", "220nF/16V"),
+            ("100 nF 16V X7R", "220nF 16V X7R"),
+            ("C", "220nF"),
+            ("", "220nF"),
+        ];
+        for (now, new) in all {
+            assert_eq!(change.value(now), new, "{now}");
+        }
     }
 
     /// One of three equal capacitors can go, but not all.

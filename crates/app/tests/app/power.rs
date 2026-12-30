@@ -212,3 +212,26 @@ fn a_supply_shows_how_quiet_it_is() {
     p.wait(0.5);
     assert_eq!(p.app.power.watched(p.doc()).as_deref(), Some("+5V"));
 }
+
+/// A chip that wants more than its capacitor has: the list says so, and a button changes the value.
+#[test]
+fn a_supply_that_is_not_quiet_is_repaired() {
+    let text = quiet_board().doc.write(Default::default()).replace("\"1uF\"", "\"100nF 16V\"");
+    let mut p = Person::at(Document::new("a.kicad_pcb".into(), Board::parse(text).unwrap()));
+    p.presses(Key::F(10));
+    p.waits_for_power();
+    p.wait(1.0);
+    let own = &p.app.power.report().unwrap().noise.supplies[0];
+    assert!(own.chips[0].is_over(), "{own:?}");
+    let cure = own.cure.clone().expect("another capacitor helps");
+    let before = cure.before;
+    let place = p.app.place_of_button("change values").expect("values can be changed");
+    p.presses_at(place);
+    p.waits_for_power();
+    p.wait(1.0);
+    let value = p.doc().board.footprints[1].value();
+    assert!(value.ends_with("uF 16V"), "{value}");
+    let own = &p.app.power.report().unwrap().noise.supplies[0];
+    let now = own.chips[0].worst.1 / own.chips[0].wanted;
+    assert!(now < before, "{now} after {before}");
+}

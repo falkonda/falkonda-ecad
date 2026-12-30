@@ -71,6 +71,8 @@ pub struct Quiet {
     pub net: NetId,
     /// How much its current changes at once, in amperes.
     pub step: f64,
+    /// Whether nobody told that.
+    pub is_guess: bool,
     /// The impedance of the supply at its pins, in ohms, for each of [`Noise::hertz`]. It is that for
     /// a current that goes up and down some times in a row, as sharp peaks take many turns to build up.
     pub ohms: Vec<f32>,
@@ -570,6 +572,7 @@ impl Bench<'_> {
                 part,
                 net,
                 step,
+                is_guess: self.steps.iter().all(|s| s.0 != part),
                 ohms: own.iter().map(|z| *z as f32).collect(),
                 measured: solved.iter().map(|s| s[i][i]).collect(),
                 worst,

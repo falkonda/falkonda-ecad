@@ -3,7 +3,7 @@
 mod common;
 
 use common::{board, part};
-use ecad_bench::{Bench, Noise, Settings, Work};
+use ecad_bench::{Bench, Change, Noise, Settings, Work};
 use ecad_board::{Board, NetId};
 use ecad_intent::Intent;
 use ecad_roles::Roles;
@@ -236,4 +236,27 @@ fn capacitors_and_coils() {
     let track = 20.0 * ecad_signal::current::loop_over_plane(0.3, 1.51);
     assert!((more / track - 1.0).abs() < 0.1, "{more} nH for {track}");
     assert!(near.has_plane);
+}
+
+/// What a chip should have follows from its step and the voltage, what is too high is told with its cause,
+/// and the change that is named repairs it.
+#[test]
+fn what_is_missing_is_found() {
+    let poor = chip_and_capacitor("10nF", 3.0);
+    let supply = &poor.supplies[0];
+    let chip = &supply.chips[0];
+    assert!((chip.wanted * chip.step / (0.05 * supply.volts) - 1.0).abs() < 1e-9);
+    assert!(chip.is_guess && chip.is_over(), "{chip:?}");
+    let sum: f64 = chip.causes.iter().map(|c| c.1).sum();
+    assert!((sum - 1.0).abs() < 0.01, "{:?}", chip.causes);
+    let cure = supply.cure.as_ref().expect("a larger capacitor helps");
+    assert!(cure.is_enough() && cure.before > 1.05, "{cure:?}");
+    // The same board with that change is good.
+    if let [Change::Value { farads, .. }] = cure.changes[..] {
+        let good = chip_and_capacitor(&format!("{}nF", farads * 1e9), 3.0);
+        assert!(!good.supplies[0].chips[0].is_over(), "{cure:?}");
+        assert!(good.supplies[0].cure.is_none());
+    } else {
+        panic!("one value is enough: {cure:?}");
+    }
 }

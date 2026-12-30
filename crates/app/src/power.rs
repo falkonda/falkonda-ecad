@@ -4,14 +4,15 @@
 use crate::app::{App, Command};
 use crate::course;
 use crate::document::{Document, Target};
-use crate::hum;
+use crate::hum::{self, Asked};
 use crate::icons::Icon;
 use crate::input::Key;
 use crate::line::Line;
 use crate::plot::{seconds, volts};
+use crate::settings::Setting;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, Ui, id, text};
-use ecad_bench::{Course, During, Fed, Hot, Note, Rail, Report, Settings, Spread, Story, Strain, amps, three};
+use ecad_bench::{Change, Course, During, Fed, Hot, Note, Rail, Report, Settings, Spread, Story, Strain, amps, three};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Pt, pt};
 use ecad_project::Picture;
@@ -50,6 +51,10 @@ enum Spot {
     Volts(String),
     Around,
     Wind,
+    /// How much the current of a part changes at once, by its name.
+    Step(String),
+    /// By how many percent a supply may shake.
+    Allowed,
 }
 
 /// What the person said about where the board is used.
@@ -58,12 +63,20 @@ struct Conditions {
     volts: Vec<(String, f64)>,
     around: f64,
     wind: f64,
+    steps: Vec<(String, f64)>,
+    allowed: f64,
 }
 
 impl Default for Conditions {
     fn default() -> Conditions {
         let usual = Settings::default();
-        Conditions { volts: Vec::new(), around: usual.around, wind: usual.wind }
+        Conditions {
+            volts: Vec::new(),
+            around: usual.around,
+            wind: usual.wind,
+            steps: Vec::new(),
+            allowed: usual.allowed,
+        }
     }
 }
 
@@ -110,8 +123,19 @@ pub struct Power {
 
 /// What a click in the list asks for.
 enum Goal {
+    /// Other values for capacitors.
+    Values(Vec<Change>),
     Part(u32),
     Net(NetId),
+}
+
+impl From<Asked> for Goal {
+    fn from(asked: Asked) -> Goal {
+        match asked {
+            Asked::Part(part) => Goal::Part(part),
+            Asked::Values(all) => Goal::Values(all),
+        }
+    }
 }
 
 impl Power {
@@ -152,7 +176,11 @@ impl Power {
         let now = &self.conditions;
         let known = now.volts.iter().filter_map(|(net, v)| Some((doc.net_named(net)?, *v)));
         let volts = known.collect();
-        Settings { around: now.around, wind: now.wind, volts, ..Settings::default() }
+        let part = |name: &str| doc.board.footprints.iter().position(|f| f.reference() == name);
+        let steps = now.steps.iter().filter_map(|(name, amps)| Some((part(name)? as u32, *amps)));
+        let steps = steps.collect();
+        let allowed = now.allowed;
+        Settings { around: now.around, wind: now.wind, volts, steps, allowed, ..Settings::default() }
     }
 
     pub(crate) fn is_typing(&self) -> bool {
@@ -164,6 +192,12 @@ impl Power {
         let words = line.text().trim().replace(',', ".");
         let bare = words.trim_end_matches(|c: char| !c.is_ascii_digit());
         let before = self.conditions.clone();
+        // Amperes, unless it says something else.
+        let unit = match words.trim_end_matches(['A', 'a']).chars().last() {
+            Some('m') => 1e-3,
+            Some('u' | 'µ' | 'μ') => 1e-6,
+            _ => 1.0,
+        };
         let now = &mut self.conditions;
         match (spot, bare.parse::<f64>()) {
             (Spot::Volts(net), value) => {
@@ -174,6 +208,12 @@ impl Power {
             (Spot::Around, Ok(celsius)) => now.around = celsius.clamp(-60.0, 200.0),
             (Spot::Wind, Ok(speed)) => now.wind = speed.clamp(0.0, 50.0),
             (Spot::Wind, Err(_)) => now.wind = 0.0,
+            (Spot::Step(part), value) => {
+                now.steps.retain(|s| s.0 != part);
+                now.steps.extend(value.ok().filter(|v| *v > 0.0).map(|v| (part, v * unit)));
+            }
+            (Spot::Allowed, Ok(percent)) if percent > 0.0 => now.allowed = percent.min(50.0) / 100.0,
+            (Spot::Allowed, _) => now.allowed = Settings::default().allowed,
             (Spot::Around, Err(_)) => {}
         }
         if self.conditions != before {
@@ -454,9 +494,27 @@ impl App {
         }
         match goal {
             Some(Goal::Part(part)) => self.go_to_warm(Target::Part(part)),
+            Some(Goal::Values(all)) => self.change_values(&all),
             Some(Goal::Net(net)) => self.select(vec![Target::Net(net)]),
             None => {}
         }
+    }
+
+    /// Gives capacitors other values, on the board and in the schematic.
+    fn change_values(&mut self, all: &[Change]) {
+        let mut done = Vec::new();
+        for change in all {
+            let Some(f) = self.doc.as_ref().and_then(|d| d.board.footprints.get(change.part() as usize)) else {
+                continue;
+            };
+            let (name, new) = (f.reference().to_owned(), change.value(f.value()));
+            self.select(vec![Target::Part(change.part())]);
+            if !self.set(&Setting::Value, &new) {
+                return;
+            }
+            done.push(format!("{name} is {new} now"));
+        }
+        self.tell(done.join(", "), false);
     }
 
     pub(crate) fn go_to_warm(&mut self, target: Target) {
@@ -570,7 +628,10 @@ impl Power {
                 for (i, note) in report.notes[..few].iter().enumerate() {
                     let was_clicked = self.note(ui, at, &mut y, i, note);
                     if self.picked == Some(i) {
-                        self.drawing(ui, at.inset(14.0, 0.0), &mut y, report, note, label);
+                        let asked = self.drawing(ui, at.inset(14.0, 0.0), &mut y, report, note, label);
+                        if let Some(asked) = asked {
+                            goal = Some(asked.into());
+                        }
                     }
                     if was_clicked {
                         goal = match (note.part, note.net) {
@@ -627,6 +688,8 @@ impl Power {
                     Some(None) => words.push("Doesn't come up".to_owned()),
                     None => {}
                 }
+                let loud = hum.and_then(hum::worst).filter(|c| c.is_over() && is_there(c.part));
+                words.extend(loud.map(|c| format!("Not quiet enough for {}", name(c.part))));
                 words.extend(lost.map(|(v, part)| format!("{} less at {}", volts(v), name(part))));
                 let h = theme::ROW + if words.is_empty() { 0.0 } else { STEP - 3.0 };
                 let (mut inner, clicked) = row(ui, at, &mut y, h, ("rail", r.net.0));
@@ -654,7 +717,7 @@ impl Power {
                 ui.text(line, Side::Left, &doc.net_shown(r.net), body);
                 if !words.is_empty() {
                     let line = Area { y: inner.y - 4.0, h: STEP, ..inner };
-                    ui.text(line, Side::Left, &words.join(", "), small);
+                    ui.text(line, Side::Left, &words.join(". "), small);
                 }
                 if !is_watched {
                     continue;
@@ -678,8 +741,14 @@ impl Power {
                         _ => None,
                     });
                     let mut parts = parts.filter(|p| hum.chips.iter().any(|c| c.part == *p));
-                    let hum = (&report.noise, hum);
-                    hum::show(ui, place, &mut y, hum, None, parts.next(), label);
+                    let part = parts.next();
+                    let asked = hum::show(ui, place, &mut y, (&report.noise, hum), None, part, label);
+                    if let Some(asked) = asked {
+                            goal = Some(asked.into());
+                        }
+                    if let Some(part) = part.or(hum::worst(hum).map(|c| c.part)).filter(|p| is_there(*p)) {
+                        self.steps(ui, at, &mut y, report, part, name(part));
+                    }
                 }
             }
             self.rest(ui, at, &mut y, List::Rails, rails.len());
@@ -748,7 +817,9 @@ impl Power {
         ui.text(inner, Side::Right, value, style);
         if r.clicked {
             self.settle();
-            let bare = value.trim_end_matches(|c: char| !c.is_ascii_digit());
+            // Currents are of any size, so their unit stays.
+            let has_unit = matches!(spot, Spot::Step(_));
+            let bare = if has_unit { value } else { value.trim_end_matches(|c: char| !c.is_ascii_digit()) };
             self.typing = Some((spot, Line::new(bare.to_owned())));
         }
     }
@@ -835,20 +906,39 @@ impl Power {
         report: &Report,
         note: &Note,
         name: impl Fn(u32) -> String,
-    ) {
-        let (Some(net), Some(during)) = (note.net, note.during) else { return };
+    ) -> Option<Asked> {
+        let (net, during) = (note.net?, note.during?);
         match during {
             During::Start | During::Burst => {
-                let Some(course) = course_of(report, net) else { return };
+                let course = course_of(report, net)?;
                 *y += 4.0;
                 course::show(ui, area, y, course, Some(during), name);
+                None
             }
             During::Steps | During::Switching => {
-                let Some(hum) = hum::of(&report.noise, net) else { return };
+                let hum = hum::of(&report.noise, net)?;
                 *y += 4.0;
-                hum::show(ui, area, y, (&report.noise, hum), Some(during), note.part, name);
+                hum::show(ui, area, y, (&report.noise, hum), Some(during), note.part, name)
             }
         }
+    }
+
+    /// How much a chip asks of its supply, which one may know better.
+    fn steps(&mut self, ui: &mut Ui, at: Area, y: &mut f32, report: &Report, part: u32, name: &str) {
+        let known = self.conditions.steps.iter().find(|s| s.0 == name).map(|s| s.1);
+        let all = report.noise.supplies.iter().flat_map(|s| &s.chips).filter(|c| c.part == part);
+        let step = known.unwrap_or_else(|| all.map(|c| c.step).sum());
+        let rows = [
+            (Spot::Step(name.to_owned()), format!("Steps of the current of {name}"), amps(step)),
+            (Spot::Allowed, "May shake by".to_owned(), format!("{} %", three(100.0 * self.conditions.allowed))),
+        ];
+        for (spot, words, value) in rows {
+            let mut line = Area::new(at.x, *y, at.w, theme::BUTTON + 4.0).inset(14.0, 2.0);
+            *y += theme::BUTTON + 4.0;
+            self.field(ui, line.cut_right(FIELD), spot, &value);
+            ui.text(line, Side::Left, &words, text(theme::BODY, theme::TEXT));
+        }
+        *y += GAP;
     }
 
     /// What parts have to bear, and which voltage to buy where the drawing tells none.

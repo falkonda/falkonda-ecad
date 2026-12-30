@@ -331,7 +331,8 @@ impl Cause {
         }
         let mut told: Vec<String> = Vec::new();
         for (cause, share) in causes.iter().filter(|c| c.1 > SEEN).take(3) {
-            told.push(format!("{} ({:.0} %)", cause.says(name), 100.0 * share.min(1.0)));
+            let part = format!(" ({:.0} %)", 100.0 * share.min(1.0));
+            told.push(cause.says(name) + if *share > 0.95 { "" } else { &part });
         }
         match told.is_empty() {
             true => "many things together".to_owned(),
