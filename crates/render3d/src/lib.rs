@@ -16,19 +16,19 @@ mod shot;
 
 pub use camera::{Camera, Ray};
 pub use glam;
-pub use pick::{Hit, Picker};
+pub use pick::{Bent, Hit, Picker};
 pub use pipes::COLOR as FORMAT;
 
 use bytemuck::{Pod, Zeroable};
 use ecad_board::Layer;
 use ecad_scene::{Scene, Source as Shown, Surface};
 use ecad_solid::Material;
-use ecad_space::{Place, Shelf, Source, Space};
+use ecad_space::{Part, Place, Shelf, Source, Space, Stand as Stood};
 use glam::{Mat3, Mat4, Vec2, Vec3};
 use light::{LIGHTS, Light};
 use mesh::{Builder, Instance, Shape};
 use pipes::{Bar, Layouts, Pipes, SAMPLES};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 use wgpu::util::DeviceExt;
 
@@ -103,6 +103,7 @@ struct Frame {
     /// The last number is the size of a pixel at a distance of 1.
     low: [f32; 4],
     high: [f32; 4],
+    curve: [f32; 4],
     lights: [GpuLight; LIGHTS],
 }
 
@@ -168,6 +169,8 @@ struct Targets {
 struct Member {
     /// From them to those of all boards. Only turned and shifted.
     place: Mat4,
+    /// See [`Stood::curve`].
+    curve: [f32; 3],
     frame: wgpu::Buffer,
     frame_bind: wgpu::BindGroup,
     lights: wgpu::Buffer,
@@ -204,6 +207,8 @@ pub struct Renderer {
     instances: wgpu::Buffer,
     cube: Option<Shape>,
     targets: Option<Targets>,
+    /// See [`Renderer::leave_out`].
+    left_out: HashSet<(Layer, u32)>,
     /// At least one.
     members: Vec<Member>,
     last: Option<(Camera, (u32, u32), Show)>,
@@ -277,6 +282,7 @@ impl Renderer {
             has_shadows: false,
             instances,
             targets: None,
+            left_out: HashSet::new(),
             members: Vec::new(),
             last: None,
             round: 0,
@@ -324,6 +330,7 @@ impl Renderer {
         });
         Member {
             place: Mat4::IDENTITY,
+            curve: [0.0; 3],
             frame_bind: bind(&self.layouts.frame, &[frame.as_entire_binding()]),
             lights_bind: bind(&self.layouts.light, &[wgpu::BindingResource::Buffer(one)]),
             scenes,
@@ -363,6 +370,22 @@ impl Renderer {
         }
     }
 
+    /// Puts a plate of a folded board where it is now.
+    pub fn set_stand(&mut self, member: usize, stand: &Stood) {
+        self.set_place(member, &stand.place);
+        if self.members[member].curve != stand.curve {
+            self.members[member].curve = stand.curve;
+            self.renew();
+        }
+    }
+
+    /// Takes a board away. Its parts stay.
+    pub fn clear_board(&mut self, member: usize) {
+        if self.members[member].board.take().is_some() {
+            self.renew();
+        }
+    }
+
     /// Bodies that are no part of a board, such as cables.
     pub fn set_loose(&mut self, member: usize, solid: &ecad_solid::Solid) {
         self.members[member].loose = Builder::solid(solid).finish(&self.device);
@@ -393,6 +416,11 @@ impl Renderer {
         }
     }
 
+    /// Lines in the scenes that come next which are nothing on the board: the edges of areas that only forbid something.
+    pub fn leave_out(&mut self, lines: impl IntoIterator<Item = (Layer, u32)>) {
+        self.left_out = lines.into_iter().collect();
+    }
+
     /// What a layer of the scene shows, or only the items that `wanted` picks.
     fn sheet(
         &self,
@@ -405,17 +433,26 @@ impl Renderer {
         let is_wanted = |item: u32| wanted.is_none_or(|w| w(item));
         let at = |[x, y]: [i32; 2]| space.at(ecad_geom::Pt { x, y });
         let mm = |v: f32| v * 1e-6;
+        // A plate has only what is on it, or each of the many plates would draw the whole board.
+        let bounds = space.body.bounds;
+        let is_near = |min: [f32; 2], max: [f32; 2]| {
+            !space.is_plate || (0..2).all(|i| min[i] <= bounds[1][i] && max[i] >= bounds[0][i])
+        };
         let bars: Vec<Bar> = s
             .bars
             .iter()
-            .filter(|b| is_wanted(b.item))
+            .filter(|b| is_wanted(b.item) && !self.left_out.contains(&(layer, b.item)))
             .map(|b| Bar {
                 center: at(b.center),
                 along: [mm(b.along[0]), -mm(b.along[1])],
                 across_radius: [mm(b.across), mm(b.radius)],
             })
+            .filter(|b| {
+                let far = b.along[0].hypot(b.along[1]) + b.across_radius[0].max(b.across_radius[1]);
+                is_near(b.center.map(|v| v - far), b.center.map(|v| v + far))
+            })
             .collect();
-        if wanted.is_none() {
+        if wanted.is_none() && !space.is_plate {
             let points: Vec<_> = s.vertices.iter().map(|v| at(v.at)).collect();
             return self.flat(&bars, &points, &s.indices);
         }
@@ -425,6 +462,11 @@ impl Renderer {
             .0
             .iter()
             .filter(|t| is_wanted(s.vertices[t[0] as usize].item))
+            .filter(|t| {
+                let [a, b, c] = t.map(|i| at(s.vertices[i as usize].at));
+                let end = |of: fn(f32, f32) -> f32| [of(of(a[0], b[0]), c[0]), of(of(a[1], b[1]), c[1])];
+                is_near(end(f32::min), end(f32::max))
+            })
             .flatten()
             .copied()
             .collect();
@@ -445,18 +487,14 @@ impl Renderer {
             along: h.along,
             across_radius: [h.radius; 2],
         };
-        let sides = [
-            (0, [Layer::F_CU, Layer::F_MASK, Layer::F_SILK, Layer::F_PASTE]),
-            (1, [Layer::B_CU, Layer::B_MASK, Layer::B_SILK, Layer::B_PASTE]),
-        ];
-        let sides = sides.map(|(side, layers)| {
+        let sides = [0, 1].map(|side| {
             let holes = |plated: bool| {
                 let picked =
                     space.body.holes.iter().filter(|h| h.opens[side] && h.plated == plated);
                 self.flat(&picked.map(hole).collect::<Vec<_>>(), &[], &[])
             };
             Side {
-                layers: layers.map(|l| self.sheet(scene, space, l, None)),
+                layers: space.layers[side].map(|l| l.map_or_else(Flat::default, |l| self.sheet(scene, space, l, None))),
                 holes: [holes(true), holes(false), Flat::default(), Flat::default()],
             }
         });
@@ -503,6 +541,11 @@ impl Renderer {
 
     /// The same for one of several boards. Its shelf must hold only its own models.
     pub fn set_parts_of(&mut self, member: usize, space: &Space, shelf: &Shelf) {
+        self.set_parts_from(member, &space.parts, shelf);
+    }
+
+    /// The same for parts that stand elsewhere than on the flat board.
+    pub fn set_parts_from(&mut self, member: usize, parts: &[Part], shelf: &Shelf) {
         let device = &self.device;
         let m = &mut self.members[member];
         m.groups.clear();
@@ -511,7 +554,7 @@ impl Renderer {
         // A footprint with several models needs a box only if none of them is there.
         let mut boxed: Vec<&ecad_space::Part> = Vec::new();
         let mut full: Vec<bool> = Vec::new();
-        for p in &space.parts {
+        for p in parts {
             if full.len() <= p.footprint as usize {
                 full.resize(p.footprint as usize + 1, false);
             }
@@ -594,12 +637,9 @@ impl Renderer {
             Some(Shown::Pad { footprint, .. }) => chosen.contains(&footprint),
             _ => false,
         };
-        let lit = [Layer::F_CU, Layer::B_CU].map(|l| {
-            if chosen.is_empty() {
-                Flat::default()
-            } else {
-                self.sheet(scene, space, l, Some(&wanted))
-            }
+        let lit = [0, 1].map(|side| match space.layers[side][0] {
+            Some(l) if !chosen.is_empty() => self.sheet(scene, space, l, Some(&wanted)),
+            _ => Flat::default(),
         });
         if let Some(b) = &mut self.members[member].board {
             for (side, lit) in b.sides.iter_mut().zip(lit) {
@@ -865,6 +905,7 @@ impl Renderer {
         // These two stay as they are on screen.
         (out.high, out.low) = (color(show.background[0]), color(show.background[1]));
         out.low[3] = camera.pixel(size);
+        out.curve[..3].copy_from_slice(&m.curve);
         let mut matrices = vec![0u8; LIGHT_STEP as usize * LIGHTS];
         for i in 0..LIGHTS {
             let (l, place) = (&lights[i], places[i].0 * m.place);
@@ -944,7 +985,9 @@ fn around(place: &Mat4, b: [Vec3; 2]) -> [Vec3; 2] {
 impl Member {
     /// Around the board and its parts, in its own coordinates.
     fn bounds(&self) -> Option<[Vec3; 2]> {
-        let mut out = self.board.as_ref().map(|b| b.bounds).or(self.loose.as_ref().map(|l| l.bounds))?;
+        let bare = self.board.as_ref().map(|b| b.bounds).or(self.loose.as_ref().map(|l| l.bounds));
+        // The parts of a folded board have no board of their own.
+        let mut out = bare.unwrap_or([Vec3::INFINITY, Vec3::NEG_INFINITY]);
         for g in &self.groups {
             let Some(Some(shape)) = self.shapes.get(&g.source) else { continue };
             for s in &g.places {
@@ -956,7 +999,7 @@ impl Member {
                 }
             }
         }
-        Some(out)
+        (out[0].x <= out[1].x).then_some(out)
     }
 
     fn glow(&self, footprint: u32) -> f32 {

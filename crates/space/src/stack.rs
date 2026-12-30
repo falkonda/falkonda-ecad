@@ -39,6 +39,11 @@ impl Stack {
         Stack { thickness, heights }
     }
 
+    /// A sheet of which nobody needs to know the layers.
+    pub(crate) fn plain(thickness: f32) -> Stack {
+        Stack { thickness, heights: Vec::new() }
+    }
+
     /// Above the middle of the board.
     pub fn height(&self, layer: Layer) -> Option<f32> {
         self.heights.iter().find(|h| h.0 == layer).map(|h| h.1)

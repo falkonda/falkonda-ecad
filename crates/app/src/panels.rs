@@ -142,6 +142,7 @@ impl App {
             self.show_wanted(rooms.checks);
             self.show_aide(rooms.checks);
             self.show_ruled(rooms.checks);
+            self.show_bends(rooms.checks);
             self.show_differs(rooms.checks);
         }
         if !self.is_at_start() {

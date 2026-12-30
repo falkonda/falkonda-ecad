@@ -230,7 +230,7 @@ impl App {
         }).filter(|(_, net)| *net != rows.wish.net)
     }
 
-    fn row_point(&self, p: Point) -> Pt {
+    pub(crate) fn row_point(&self, p: Point) -> Pt {
         let at = self.board_point(p);
         if self.ui.input.mods.alt {
             return at;

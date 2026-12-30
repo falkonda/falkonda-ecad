@@ -193,7 +193,7 @@ pub fn solids(f: &mut File, board: &Board, space: &Space, with_vias: bool) -> Ve
         });
         rings.extend(inside.map(|h| hole(h)));
         if !rings.is_empty() {
-            out.push(solid(f, &rings, half));
+            out.push(solid(f, &rings, half, "Board"));
         }
     }
     out
@@ -204,7 +204,8 @@ fn area(ring: &[P2]) -> f64 {
     ring.iter().zip(next).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() / 2.0
 }
 
-fn solid(f: &mut File, rings: &[Vec<Piece>], half: f64) -> Id {
+/// Goes straight up from `-half` to `half` over an area.
+pub fn solid(f: &mut File, rings: &[Vec<Piece>], half: f64, name: &str) -> Id {
     let mut faces = Vec::new();
     let mut caps: [Vec<Id>; 2] = Default::default();
     for ring in rings {
@@ -246,7 +247,7 @@ fn solid(f: &mut File, rings: &[Vec<Piece>], half: f64) -> Id {
     faces.push(f.flat([0.0, 0.0, -half], [0.0, 0.0, -1.0], &caps[0]));
     faces.push(f.flat([0.0, 0.0, half], [0.0, 0.0, 1.0], &caps[1]));
     let shell = f.add(&format!("CLOSED_SHELL('',({}))", crate::file::refs(faces)));
-    f.add(&format!("MANIFOLD_SOLID_BREP('Board',#{shell})"))
+    f.add(&format!("MANIFOLD_SOLID_BREP('{name}',#{shell})"))
 }
 
 #[cfg(test)]

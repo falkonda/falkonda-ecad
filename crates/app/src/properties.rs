@@ -424,6 +424,10 @@ impl App {
         if fans {
             wanted += theme::BUTTON + 8.0;
         }
+        let bends = !looks_only && self.has_bend();
+        if bends {
+            wanted += theme::BUTTON + 8.0;
+        }
         let swaps = if looks_only { None } else { self.exchangeable() };
         if swaps.is_some() {
             wanted += theme::BUTTON + 8.0;
@@ -490,6 +494,11 @@ impl App {
             let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
             rest.cut_top(8.0);
             self.offer_fanout(row);
+        }
+        if bends {
+            let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
+            rest.cut_top(8.0);
+            self.offer_bends(row);
         }
         // Names stand in one column, and what they say in another.
         let quiet = text(theme::BODY, theme::QUIET);

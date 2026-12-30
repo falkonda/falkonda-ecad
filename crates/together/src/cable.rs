@@ -2,7 +2,7 @@
 
 use crate::plug::Mouth;
 use crate::stand::Stood;
-use crate::vector::{V, add, cross, length, mul, normal, sub};
+use ecad_space::vector::{V, add, cross, length, mul, normal, sub};
 use ecad_product::{Whole, family};
 use ecad_roles::NetKind;
 use ecad_solid::{Material, Piece, Solid};

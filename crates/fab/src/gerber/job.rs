@@ -122,8 +122,8 @@ struct Material {
     notes: Option<String>,
 }
 
-/// Lists `files`, one for each layer.
-pub fn job_file(job: &Job, files: &[(Layer, &str)]) -> File {
+/// Lists `files`, one for each layer, and those that are none of KiCad's layers.
+pub(super) fn job_file(job: &Job, files: &[(Layer, &str)], extra: &[super::flex::Extra]) -> File {
     let board = job.board;
     let stackup = Stackup::new(board);
     let mut files = files.to_vec();
@@ -142,6 +142,11 @@ pub fn job_file(job: &Job, files: &[(Layer, &str)]) -> File {
         files_attributes: files
             .iter()
             .filter_map(|(l, name)| attributes(board, *l, name))
+            .chain(extra.iter().map(|e| Attributes {
+                path: e.file.name.clone(),
+                file_function: e.function.clone(),
+                file_polarity: "Positive",
+            }))
             .collect(),
         material_stackup: materials(board, &stackup),
     };

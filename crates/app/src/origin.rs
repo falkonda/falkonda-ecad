@@ -242,6 +242,13 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::KeepOut, &[Eagle], &["tRestrict", "bRestrict", "vRestrict"]),
     (Command::KeepOut, &[EasyEda], &["Prohibited Region"]),
     (Command::KeepOut, &[OrCad], &["Route Keepout", "Via Keepout"]),
+    (
+        Command::Flex,
+        &[],
+        &["Rigid-flex", "Flex PCB", "Flexible circuit", "FPC", "Bend line", "Stiffener", "Coverlay", "Fold the board"],
+    ),
+    (Command::Flex, &[Altium], &["Board Planning Mode", "Bending Line", "Board Regions"]),
+    (Command::Flex, &[OrCad], &["Rigid-flex zones", "Bend area"]),
     (Command::Outline, &[], &["Board size", "Board edge", "Height limit"]),
     (Command::Outline, &[KiCad], &["Edge.Cuts"]),
     (Command::Outline, &[Altium], &["Board Shape", "Keepout outline"]),

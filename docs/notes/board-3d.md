@@ -10,13 +10,15 @@ On falkonda main since 2026-12-25: `ecad-solid` (PR 19), `ecad-space` (PR 22), `
 - Pads for springs or clips have no body: all pads lie on the board, `exclude_from_bom` is set, and there is no paste or the name says so (`is_bare` in `made.rs`).
 - `Part::is_guess` says whether a body is an estimate; the window counts only those.
 - A footprint with only pads of the kind `connect` and no paste is copper of the board itself (a plug cut out of the board, a solder bridge) and gets no body (`is_bare` in `made.rs`).
-- Several boards in one picture: [products](products.md).
+- Several boards in one picture: [products](products.md). Boards that bend: [rigid-flex](rigid-flex.md).
 - `render3d`: wgpu. The board's face is put together per pixel from coverage, so it is sharp at any zoom. 24 pictures are averaged while nothing moves.
 - App: `App::in_space()` says whether 3D is shown, the state is in `App.depth`. The selection is the shared `doc.selection`. A new command that only makes sense on the flat board goes into `Command::is_flat`, and then leaves 3D first. Code that flies the flat camera or draws marks must call `leave_space()` first.
 - PR 61: works with OpenGL too (check with `WGPU_BACKEND=gl`). Do not use `sample_mask` in shaders, it is not valid there. If drawing fails, the app returns to the flat board with a message.
 
 - The colour of the solder mask comes from the board's stackup (`space/src/look.rs`), green if it says nothing. A black one looked like bare copper until 2026-12-26. The named colours follow a photo of real boards, not KiCad's viewer. A new choice of layers keeps the colours and the finish.
 - The dots under "Solder mask" in the 3D panel, or `ecad mask BOARD COLOR [-o FILE]`, set it (`Edit::set_mask_color` in `board/src/stackup.rs`). KiCad 11 writes that colour into the gerber job file. A list of layers that has only colours is no choice of layers (`has_chosen_stack`).
+
+- A board that bends is folded in 3D (`App.depth.fold`), and leaving 3D flattens it first, so the flat picture fits.
 
 - `step` (from 2026-12-28) writes the board as a STEP file (AP214), text only and without the kernel. The board is exact: circles are
   found again in its outline (`plate.rs`), as the outline comes as straight pieces. A part's own STEP file is copied record by record

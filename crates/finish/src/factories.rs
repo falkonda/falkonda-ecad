@@ -2,6 +2,8 @@
 //! `docs/notes/design-rules.md`. They change, so each page has the day on which it was read.
 
 use crate::sizes::{Limit, Sizes};
+use ecad_board::{Board, Layer};
+use ecad_flex::Flex;
 
 /// A board house.
 #[derive(Clone, Copy, Debug)]
@@ -11,12 +13,54 @@ pub struct Factory {
     pub page: &'static str,
     /// The day on which they were read there.
     pub read: &'static str,
-    /// By the number of copper layers.
-    pub(crate) can: fn(usize) -> Option<Can>,
-    /// The largest board, the longer side first, by the number of copper layers.
-    pub(crate) largest: fn(usize) -> Option<[f64; 2]>,
+    pub(crate) can: fn(Sort) -> Option<Can>,
+    /// The largest board, the longer side first.
+    pub(crate) largest: fn(Sort) -> Option<[f64; 2]>,
+    /// What it says that it does not make at all.
+    pub(crate) refuses: fn(Sort) -> Option<&'static str>,
     /// Whether it makes vias that end inside the board. Not said by all.
     pub(crate) short_vias: Option<bool>,
+}
+
+/// What of a board can be bent.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Film {
+    None,
+    Some,
+    All,
+}
+
+/// What kind of board it is, as far as factories have other limits for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Sort {
+    pub layers: usize,
+    pub film: Film,
+    /// The thickest copper, in micrometres.
+    pub copper: i32,
+}
+
+/// A rigid board with so many layers of usual copper.
+impl From<usize> for Sort {
+    fn from(layers: usize) -> Sort {
+        Sort { layers, film: Film::None, copper: 35 }
+    }
+}
+
+impl Sort {
+    pub fn of(board: &Board) -> Sort {
+        Sort::with(board, &Flex::of(board))
+    }
+
+    pub(crate) fn with(board: &Board, flex: &Flex) -> Sort {
+        let layers = board.layers.iter().filter(|l| l.layer.is_copper()).count();
+        let film = match () {
+            () if flex.is_whole => Film::All,
+            () if flex.areas.is_empty() => Film::None,
+            () => Film::Some,
+        };
+        let copper = flex.sheets.iter().filter(|s| s.layer.is_some_and(Layer::is_copper)).map(|s| s.thickness / 1_000);
+        Sort { layers, film, copper: copper.max().unwrap_or(35) }
+    }
 }
 
 /// The least that a board house makes, in millimetres.
@@ -54,7 +98,7 @@ pub enum Verdict {
     Limits(String),
     /// It can't make this.
     No(String),
-    /// Its page says nothing about boards with so many layers.
+    /// Its page says nothing about such boards.
     Unknown,
 }
 
@@ -66,11 +110,13 @@ pub const FACTORIES: [Factory; 4] = [
         page: "jlcpcb.com/capabilities/Capabilities",
         read: READ,
         can: jlcpcb,
-        largest: |layers| Some(match layers {
+        largest: |s| Some(match s.layers {
+            _ if s.film == Film::All => [490.0, 234.0],
             0..=2 => [670.0, 600.0],
             3..=5 => [663.0, 593.0],
             _ => [656.0, 586.0],
         }),
+        refuses: |s| (s.film == Film::Some).then_some("It makes boards of film, but none that are flexible in some parts only"),
         short_vias: Some(true),
     },
     Factory {
@@ -78,7 +124,13 @@ pub const FACTORIES: [Factory; 4] = [
         page: "www.pcbway.com/capabilities.html",
         read: READ,
         can: pcbway,
-        largest: |layers| Some(if layers > 2 { [1150.0, 560.0] } else { [1200.0, 600.0] }),
+        largest: |s| Some(match s.film {
+            Film::All => [698.0, 220.0],
+            Film::Some => [620.0, 500.0],
+            Film::None if s.layers > 2 => [1150.0, 560.0],
+            Film::None => [1200.0, 600.0],
+        }),
+        refuses: |_| None,
         short_vias: Some(true),
     },
     Factory {
@@ -86,7 +138,8 @@ pub const FACTORIES: [Factory; 4] = [
         page: "docs.oshpark.com/services",
         read: READ,
         can: osh_park,
-        largest: |_| None,
+        largest: |s| (s.film == Film::All).then_some([406.0, 254.0]),
+        refuses: |_| None,
         short_vias: Some(false),
     },
     Factory {
@@ -95,11 +148,33 @@ pub const FACTORIES: [Factory; 4] = [
         read: READ,
         can: aisler,
         largest: |_| None,
+        refuses: |_| None,
         short_vias: None,
     },
 ];
 
-fn jlcpcb(layers: usize) -> Option<Can> {
+/// Of film, as jlcpcb.com/capabilities/flex-pcb-capabilities had it on 2026-12-30. It says nothing about how near
+/// two holes may be.
+fn jlcpcb_film(s: Sort) -> Option<Can> {
+    let hole = match s.layers {
+        0..=2 => 0.1,
+        4 => 0.15,
+        _ => return None,
+    };
+    let least = match s.copper {
+        ..=12 => 0.0762,
+        13..=18 => 0.0889,
+        _ => 0.1016,
+    };
+    let cheap = Cheap { track: least, gap: least, hole: 0.3, ring: 0.125, small: None };
+    Some(Can { track: least, gap: least, hole, ring: 0.1, edge: 0.3, between_holes: 0.0, hole_to_copper: None, cheap })
+}
+
+fn jlcpcb(s: Sort) -> Option<Can> {
+    if s.film != Film::None {
+        return jlcpcb_film(s);
+    }
+    let layers = s.layers;
     let least = if layers > 2 { 0.09 } else { 0.1 };
     let cheap = Cheap { track: least, gap: least, hole: 0.2, ring: 0.05, small: Some((0.3, 0.45)) };
     Some(Can {
@@ -114,7 +189,20 @@ fn jlcpcb(layers: usize) -> Option<Can> {
     })
 }
 
-fn pcbway(layers: usize) -> Option<Can> {
+/// Of film or partly of film, as www.pcbway.com/fpc-rigid-flex-pcb.html had it on 2026-12-30. It says nothing about
+/// how near copper may be to the edge, or two holes to each other.
+fn pcbway_film(s: Sort) -> Option<Can> {
+    let (most, least) = if s.film == Film::All { (12, 0.0508) } else { (26, 0.065) };
+    let cheap = Cheap { track: 0.0762, gap: 0.0762, hole: 0.15, ring: 0.1524, small: None };
+    let can = Can { track: least, gap: least, hole: 0.1, ring: 0.125, edge: 0.0, between_holes: 0.0, hole_to_copper: None, cheap };
+    (s.layers <= most).then_some(can)
+}
+
+fn pcbway(s: Sort) -> Option<Can> {
+    if s.film != Film::None {
+        return pcbway_film(s);
+    }
+    let layers = s.layers;
     let hole_to_copper = match layers {
         0..=2 => None,
         3..=4 => Some(0.178),
@@ -135,8 +223,11 @@ fn pcbway(layers: usize) -> Option<Can> {
     })
 }
 
-fn osh_park(layers: usize) -> Option<Can> {
-    let (track, hole, ring) = match layers {
+/// Its limits for film are from docs.oshpark.com/services/flex, on 2026-12-30: like its two layers, but copper may be
+/// nearer to the edge.
+fn osh_park(s: Sort) -> Option<Can> {
+    let (track, hole, ring) = match s.layers {
+        _ if s.film == Film::Some || (s.film == Film::All && s.layers > 2) => return None,
         0..=2 => (0.1524, 0.254, 0.127),
         3..=4 => (0.127, 0.254, 0.1016),
         5..=6 => (0.127, 0.2032, 0.1016),
@@ -148,14 +239,16 @@ fn osh_park(layers: usize) -> Option<Can> {
         gap: track,
         hole,
         ring,
-        edge: 0.381,
+        edge: if s.film == Film::All { 0.1524 } else { 0.381 },
         between_holes: 0.127,
         hole_to_copper: None,
         cheap,
     })
 }
 
-fn aisler(layers: usize) -> Option<Can> {
+fn aisler(s: Sort) -> Option<Can> {
+    // Nothing on its pages is about film.
+    let layers = if s.film == Film::None { s.layers } else { return None };
     let fine = Cheap { track: 0.125, gap: 0.125, hole: 0.25, ring: 0.1, small: None };
     // Its simple service for two layers has limits of its own.
     let cheap = match layers {
@@ -189,8 +282,12 @@ pub(crate) struct Used {
 
 impl Factory {
     /// Whether it can make a board with these sizes, and whether that costs more.
-    pub fn judge(&self, sizes: &Sizes, layers: usize) -> Verdict {
-        let Some(can) = (self.can)(layers) else { return Verdict::Unknown };
+    pub fn judge(&self, sizes: &Sizes, sort: impl Into<Sort>) -> Verdict {
+        let sort = sort.into();
+        if let Some(why) = (self.refuses)(sort) {
+            return Verdict::No(why.to_owned());
+        }
+        let Some(can) = (self.can)(sort) else { return Verdict::Unknown };
         let used = sizes.used();
         let too_small = |list: &[(&str, f64, f64)]| {
             let small = list.iter().filter(|(_, is, least)| is_less(*is, *least));
@@ -236,9 +333,10 @@ impl Factory {
     }
 
     /// Makes its limits those of the board. Sizes that it can't make grow to what it can, all others stay.
-    /// `None` if it says nothing about so many layers.
-    pub fn apply(&self, sizes: &mut Sizes, layers: usize) -> Option<()> {
-        let can = (self.can)(layers)?;
+    /// `None` if it says nothing about such boards.
+    pub fn apply(&self, sizes: &mut Sizes, sort: impl Into<Sort>) -> Option<()> {
+        let sort = sort.into();
+        let can = (self.can)(sort).filter(|_| (self.refuses)(sort).is_none())?;
         sizes.grow(can.track, can.gap, can.hole, can.ring);
         let used = sizes.used();
         // What costs more is a limit only if the board does without it already.
@@ -262,9 +360,9 @@ impl Factory {
     }
 
     /// Whether the limits of the board are those of this one.
-    pub fn is_chosen(&self, sizes: &Sizes, layers: usize) -> bool {
+    pub fn is_chosen(&self, sizes: &Sizes, sort: impl Into<Sort>) -> bool {
         let mut same = sizes.clone();
-        self.apply(&mut same, layers).is_some() && same == *sizes
+        self.apply(&mut same, sort).is_some() && same == *sizes
     }
 }
 

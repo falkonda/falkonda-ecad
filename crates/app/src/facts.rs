@@ -346,9 +346,13 @@ impl Document {
             }
             Source::Zone(i) if board.zones[i as usize].keepout.is_some() => {
                 let z = &board.zones[i as usize];
+                let (kind, title) = ecad_flex::heading(&z.name).unwrap_or_else(|| {
+                    const OTHER: &str = "Keep-out area";
+                    (OTHER, if z.name.is_empty() { OTHER.to_owned() } else { z.name.clone() })
+                });
                 Facts {
-                    kind: "Keep-out area".to_owned(),
-                    title: if z.name.is_empty() { "Keep-out area".to_owned() } else { z.name.clone() },
+                    kind: kind.to_owned(),
+                    title,
                     fields: self.ticks_of(Target::Item(item), unit),
                     ..Facts::default()
                 }

@@ -989,6 +989,7 @@ dependencies = [
  "ecad-fill",
  "ecad-finding",
  "ecad-finish",
+ "ecad-flex",
  "ecad-formats",
  "ecad-geom",
  "ecad-guide",
@@ -1262,6 +1263,7 @@ dependencies = [
  "ecad-fab",
  "ecad-fill",
  "ecad-finish",
+ "ecad-flex",
  "ecad-formats",
  "ecad-geom",
  "ecad-guide",
@@ -1446,8 +1448,10 @@ version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-fab",
+ "ecad-flex",
  "ecad-geom",
  "ecad-paper",
+ "ecad-poly",
  "ecad-scene",
  "ecad-shape",
  "ecad-stackup",
@@ -1552,6 +1556,7 @@ dependencies = [
  "ecad-board",
  "ecad-connect",
  "ecad-fab",
+ "ecad-flex",
  "ecad-geom",
  "ecad-poly",
  "ecad-scene",
@@ -1568,6 +1573,7 @@ dependencies = [
  "ecad-barcode",
  "ecad-board",
  "ecad-connect",
+ "ecad-flex",
  "ecad-geom",
  "ecad-poly",
  "ecad-project",
@@ -1633,6 +1639,7 @@ dependencies = [
  "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
+ "ecad-flex",
  "ecad-geom",
  "ecad-guide",
  "ecad-heat",
@@ -1654,6 +1661,20 @@ dependencies = [
  "ecad-update",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-flex"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-draft",
+ "ecad-edit",
+ "ecad-finding",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-sexpr",
+ "ecad-shape",
 ]
 
 [[package]]
@@ -2329,6 +2350,7 @@ dependencies = [
  "ecad-board",
  "ecad-casing",
  "ecad-compute",
+ "ecad-flex",
  "ecad-geom",
  "ecad-library",
  "ecad-models",
@@ -2365,6 +2387,7 @@ version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-compute",
+ "ecad-flex",
  "ecad-geom",
  "ecad-library",
  "ecad-models",

@@ -1,7 +1,7 @@
 //! Which way a plug opens, and where its pins are as one sees them who looks into it.
 
 use crate::body::Body;
-use crate::vector::{V, add, cross, dot, middle, mul, sub};
+use ecad_space::vector::{V, add, cross, dot, middle, mul, sub};
 use ecad_product::family::{Half, family, half, pitch};
 use ecad_product::{Part, is_contact};
 use ecad_space::Place;
@@ -43,7 +43,7 @@ fn is_sideways(body: &Body, footprint: usize, pads: V, room: V) -> bool {
     let [min, max] = body.space.body.bounds;
     let Some(own) = body.room(footprint) else { return false };
     let place = footprint_place(body, footprint);
-    let [a, b] = crate::vector::moved(&place, own);
+    let [a, b] = ecad_space::vector::moved(&place, own);
     let (x, y) = (way[0], way[1]);
     let (axis, step) = if x.abs() > y.abs() { (0, x) } else { (1, y) };
     let is_beside = step.abs() > 0.15 * (b[axis] - a[axis]);
@@ -87,7 +87,7 @@ pub fn mouth(body: &Body, part: &Part, is_behind: bool) -> Option<Mouth> {
     let room = body.room(footprint);
     let place = footprint_place(body, footprint);
     // The middle between the outermost ones, also where a row is not full.
-    let around = pads.iter().fold(crate::vector::NOWHERE, |r, p| crate::vector::with(r, p.1));
+    let around = pads.iter().fold(ecad_space::vector::NOWHERE, |r, p| ecad_space::vector::with(r, p.1));
     let at = mul(add(around[0], around[1]), 0.5);
     let half = half(part);
     let stacks = family(part).is_some_and(|f| f.stacks);
@@ -108,7 +108,7 @@ pub fn mouth(body: &Body, part: &Part, is_behind: bool) -> Option<Mouth> {
     let ways = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0]].map(|w| place.direction(w));
     let out = ways.into_iter().max_by(|a, b| dot(*a, way).total_cmp(&dot(*b, way)))?;
     let axes = [cross(up, out), up, out];
-    let own = crate::vector::moved(&place, room?);
+    let own = ecad_space::vector::moved(&place, room?);
     let far = (0..8).map(|i| dot(sub(std::array::from_fn(|k| own[i >> k & 1][k]), at), out));
     let reach = far.fold(0.0, f32::max);
     let depth = if stacks && half == Half::Pins { (reach - PINS).max(0.5) } else { reach };

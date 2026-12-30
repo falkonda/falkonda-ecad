@@ -25,7 +25,7 @@ mod trim;
 pub use build::{Built, How, Wish, build, build_with, complete};
 pub use create::{create, home};
 pub use doubts::{About, Doubt, count_open, doubts, left_out};
-pub use factories::{FACTORIES, Factory, Verdict};
+pub use factories::{FACTORIES, Factory, Film, Sort, Verdict};
 pub use facts::{Facts, Warmth};
 pub use files::{Output, archive, files, panel_files};
 pub use ground::add_ground;

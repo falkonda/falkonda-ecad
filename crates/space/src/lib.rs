@@ -6,6 +6,7 @@
 
 mod body;
 mod find;
+mod folded;
 mod heights;
 mod look;
 mod made;
@@ -13,17 +14,21 @@ mod parts;
 mod place;
 mod shelf;
 mod stack;
+mod touch;
+pub mod vector;
 
 pub use body::{Body, Face, Hole, Mesh};
 pub use find::Finder;
+pub use folded::{Folded, How, Plate, Stand};
 pub use heights::{Height, heights};
 pub use look::{Look, usual_masks};
 pub use parts::{Part, Room, Source};
 pub use place::Place;
 pub use shelf::Shelf;
 pub use stack::Stack;
+pub use touch::{LITTLE, Thing, Touch, Which, clash, touching};
 
-use ecad_board::Board;
+use ecad_board::{Board, Layer};
 use ecad_geom::Pt;
 
 #[derive(Clone, Debug)]
@@ -33,6 +38,10 @@ pub struct Space {
     pub stack: Stack,
     pub body: Body,
     pub look: Look,
+    /// What is seen of the front and of the back: copper, openings in the mask, print and paste.
+    pub layers: [[Option<Layer>; 4]; 2],
+    /// It is only a part of the board, see [`Folded`].
+    pub is_plate: bool,
     pub parts: Vec<Part>,
     /// What the board calls the models that were not found.
     pub missing: Vec<String>,
@@ -51,7 +60,11 @@ impl Space {
         let stack = Stack::new(board);
         let body = Body::new(board, &outline, origin, &stack);
         let (parts, missing) = parts::parts(board, origin, stack.thickness, finder);
-        Space { origin, stack, body, look: Look::new(board), parts, missing }
+        let layers = [
+            [Layer::F_CU, Layer::F_MASK, Layer::F_SILK, Layer::F_PASTE].map(Some),
+            [Layer::B_CU, Layer::B_MASK, Layer::B_SILK, Layer::B_PASTE].map(Some),
+        ];
+        Space { origin, stack, body, look: Look::new(board), layers, is_plate: false, parts, missing }
     }
 
     /// Where a point of the board lies, seen from the front.

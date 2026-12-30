@@ -42,7 +42,8 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `script` | Scripts that read and change boards and schematics, in [PartScript](https://github.com/falkonda/PartScript). The guides for [boards](../crates/script/GUIDE.md) and [schematics](../crates/script/SHEET_GUIDE.md) are also for language models. In the app, F9 opens a panel to write and run them |
 | `casing` | True bodies of parts, drawn from the dimensions in their data sheets |
 | `datasheet` | Reads pins and package sizes out of data sheets (PDF), each in two ways, and makes the part |
-| `space` | The board as a body in space, and where the models of its parts stand |
+| `flex` | Boards that bend: flexible parts, bends and stiffeners, what would break, and how the board is folded |
+| `space` | The board as a body in space, folded if it bends, where the models of its parts stand, and what is in the way |
 | `step` | Writes the board with its parts as a STEP file |
 | `drawing` | Drawings of a board for the board house and for assembly, as a PDF |
 | `exchange` | The whole board in one file for a factory: IPC-2581 and ODB++ |

@@ -64,7 +64,7 @@ impl App {
         let is_beside = self.shows_checks() || self.shows_power() || self.shows_switch_on() || self.shows_signals();
         let is_beside =
             is_beside || self.shows_live() || self.shows_analyzer() || self.shows_wanted();
-        let is_beside = is_beside || self.shows_ruled() || self.shows_aide() || self.shows_differs();
+        let is_beside = is_beside || self.shows_ruled() || self.shows_bends() || self.shows_aide() || self.shows_differs();
         if self.panels {
             side = rest.cut_right(SIDE);
             rest.cut_right(SEAM);

@@ -3,13 +3,14 @@
 //!
 //! `size=1600x1000`, `turn=30` and `tilt=50` in degrees, `zoom=2`, `at=10,-5` in millimetres from
 //! the middle, `fast` for one picture without refining, `flat` without perspective, `bare`
-//! without parts, `choose=U1`.
+//! without parts, `choose=U1`, `fold=0.5` to fold a board that bends only half, and `hold=10,-5` for the point of
+//! it that stays where it is.
 
 use ecad_compute::{Choice, Compute};
 use ecad_library::Places;
 use ecad_render3d::glam::Vec2;
 use ecad_render3d::{Camera, Renderer, Show};
-use ecad_space::{Finder, Shelf, Space};
+use ecad_space::{Finder, Folded, Shelf, Space};
 use std::error::Error;
 use std::path::Path;
 use std::time::Instant;
@@ -46,9 +47,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     step("models");
     let (mut renderer, name) = Renderer::headless()?;
     step(&format!("graphics card: {name}"));
-    renderer.set_board(&scene, &space);
-    renderer.set_parts(&space, &shelf);
-    step("upload");
+    let mut folded = Folded::new(&board, &space);
+    if let Some(f) = &mut folded {
+        if let Some((x, y)) = value("hold").as_deref().and_then(|v| v.split_once(',')) {
+            let nm = |v: &str| v.parse::<f64>().map(|v| (v * 1e6) as i32);
+            f.hold(ecad_geom::pt(space.origin.x + nm(x)?, space.origin.y - nm(y)?));
+        }
+        let much = f64::from(number("fold").unwrap_or(1.0));
+        let how = |_: usize| much;
+        renderer.set_count(1 + f.plates.len());
+        for (i, (plate, stand)) in f.plates.iter().zip(f.stand(&how)).enumerate() {
+            renderer.set_board_of(1 + i, &scene, &plate.space);
+            renderer.set_stand(1 + i, &stand);
+        }
+        renderer.set_parts_from(0, &f.parts(&space.parts, &how), &shelf);
+        step(&format!("folded, {} plates", f.plates.len()));
+    } else {
+        renderer.set_board(&scene, &space);
+        renderer.set_parts(&space, &shelf);
+        step("upload");
+    }
 
     let size = value("size").unwrap_or("1600x1000".to_owned());
     let (w, h) = size.split_once('x').ok_or("size=1600x1000")?;
@@ -67,7 +85,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if let Some(name) = value("choose") {
         let i = board.footprints.iter().position(|f| f.reference() == name);
-        renderer.choose(&scene, &space, &[i.ok_or("no such part")? as u32], None);
+        let chosen = [i.ok_or("no such part")? as u32];
+        renderer.choose(&scene, &space, &chosen, None);
+        for (i, plate) in folded.iter().flat_map(|f| &f.plates).enumerate() {
+            renderer.choose_of(1 + i, &scene, &plate.space, &chosen, None);
+        }
     }
     let show = Show { refine: !has("fast"), parts: !has("bare"), ..Show::default() };
     let pixels = renderer.image(&camera, size, &show)?;
