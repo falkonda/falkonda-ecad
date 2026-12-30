@@ -390,6 +390,8 @@ ecad: tools for KiCad boards and schematics
                                 between them. FILE ends in .ecad_product; each board stays a project of its own
       new PROJECT...            makes FILE of these boards and joins the plugs that clearly belong together
       add PROJECT... [--name NAME]    remove BOARD    rename BOARD NAME
+      begin NAME Main.J3...     makes a new board that goes onto these plugs, or to them with a cable: with the
+                                plugs that fit, their nets, and at the right places  [--same-size] [--small]
       join Main.J3 Eye.J1       joins two plugs. How is chosen, or say --plugged or --cable MM
           --wire MM2  --pins 1=2,2=1  --by-name    copper of a wire, which pins, or the pins by their names
       cut Main.J3               takes a connection out
@@ -398,6 +400,10 @@ ecad: tools for KiCad boards and schematics
       follow NET                where a net goes on over all boards
       fix [N...]                puts right what a cable can, all or by the numbers of the findings
       accept N...               says that findings are fine; --not that they are not after all
+      together                  where each board stands in the case, and what is in the way of something else
+      step OUT.step             all boards as they stand, with their parts and cables, for whoever draws the case
+      gap Main.J3 MM|usual      how far apart two boards are that are plugged together
+      put BOARD X,Y,Z [--turn DEGREES] [--over]    puts a board somewhere, or with free where its plugs want it
       make FOLDER               files for the factory of each board, one parts list, and tables of the cables
       --json                    for programs
   ecad line-up BOARD|SCHEMATIC HOW PART...

@@ -93,6 +93,7 @@ mod hand;
 mod hum;
 pub mod icons;
 pub mod index;
+mod in_case;
 pub mod input;
 pub mod install;
 pub mod jobs;

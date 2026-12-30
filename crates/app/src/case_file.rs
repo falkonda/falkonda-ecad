@@ -15,7 +15,7 @@ const OURS: &str = "'Falkonda','Falkonda'";
 pub(crate) type Saving = Receiver<std::io::Result<(PathBuf, Written)>>;
 
 /// Next to the board. A file of that name that somebody else made stays.
-fn free(board: &Path) -> PathBuf {
+pub(crate) fn free(board: &Path) -> PathBuf {
     let name = board.file_stem().unwrap_or_default().to_string_lossy();
     let is_ours = |p: &Path| {
         use std::io::Read;

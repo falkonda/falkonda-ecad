@@ -21,6 +21,8 @@ wgpu = "31"
 [dev-dependencies]
 ecad-compute.workspace = true
 ecad-library.workspace = true
+ecad-product.workspace = true
+ecad-together.workspace = true
 png = "0.18"
 
 [lints]

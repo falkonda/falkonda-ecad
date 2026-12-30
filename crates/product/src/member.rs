@@ -171,7 +171,7 @@ impl Part {
     }
 }
 
-pub(crate) fn is_contact(number: &str) -> bool {
+pub fn is_contact(number: &str) -> bool {
     let upper = number.to_uppercase();
     !number.is_empty() && !["MP", "SH", "MT", "SHIELD", "PAD", "EP"].iter().any(|t| upper.starts_with(t))
 }

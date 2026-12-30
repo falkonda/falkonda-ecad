@@ -7,7 +7,7 @@ use ecad_compute::Compute;
 use ecad_solid::{Error, Fineness, Material, Piece, Solid};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::SystemTime;
 
@@ -27,7 +27,8 @@ pub struct Shelf {
     queue: VecDeque<(Source, Option<Vec<u8>>)>,
     folder: Option<PathBuf>,
     sender: Sender<(Source, Result<Solid, Error>)>,
-    done: Receiver<(Source, Result<Solid, Error>)>,
+    /// Locked only so that a shelf can be looked at from several threads.
+    done: Mutex<Receiver<(Source, Result<Solid, Error>)>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     waiting: usize,
     /// Models that could not be read, or not entirely, and why.
@@ -52,7 +53,7 @@ impl Shelf {
             queue: VecDeque::new(),
             folder,
             sender,
-            done,
+            done: Mutex::new(done),
             wake: Arc::new(wake),
             waiting: 0,
             problems: Vec::new(),
@@ -109,7 +110,7 @@ impl Shelf {
     /// Takes in what has been read since the last time. Tells whether there was anything.
     pub fn update(&mut self) -> bool {
         let mut any = false;
-        while let Ok(done) = self.done.try_recv() {
+        while let Ok(done) = self.done.get_mut().unwrap_or_else(|e| e.into_inner()).try_recv() {
             self.take(done);
             any = true;
         }
@@ -120,7 +121,7 @@ impl Shelf {
     /// Waits until everything has been read.
     pub fn finish(&mut self) {
         while self.waiting > 0 {
-            let Ok(done) = self.done.recv() else { return };
+            let Ok(done) = self.done.get_mut().unwrap_or_else(|e| e.into_inner()).recv() else { return };
             self.take(done);
             self.go_on();
         }

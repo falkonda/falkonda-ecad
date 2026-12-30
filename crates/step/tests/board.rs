@@ -97,3 +97,26 @@ fn parts_stand_where_they_belong() {
     assert!((x0 + x1 - 50.0).abs() < 0.1 && (y0 + y1 - 30.0).abs() < 0.1, "{x0} {x1} {y0} {y1}");
     assert!(y1 - y0 > 1.8 && x1 - x0 < 1.6 && max[2] < 0.8 + space.stack.thickness);
 }
+
+/// Two boards over each other, and a body that belongs to none.
+#[test]
+fn several_boards_stand_in_one_file() {
+    let b = board("");
+    let space = Space::new(&b, &mut Finder::new(Places::default()));
+    let mut shelf = Shelf::new(None, ecad_compute::Compute::new(Default::default()), || {});
+    shelf.fetch(&b, &space);
+    shelf.finish();
+    let member = |name, z| ecad_step::Member { name, board: &b, space: &space, shelf: &shelf, place: ecad_space::Place::shift([0.0, 0.0, z]) };
+    let alone = ecad_solid::read("a.step", written(&b, Options::default()).0.text.as_bytes(), Fineness::default()).unwrap();
+    let out = ecad_step::write_all(&[member("low", 0.0), member("high", 12.0)], &[], "both", "2026-12-28T10:00:00", Options::default());
+    assert_eq!(out.parts, 4);
+    let both = ecad_solid::read("a.step", out.text.as_bytes(), Fineness::default()).unwrap();
+    let ([a, b], [c, d]) = (alone.bounds().unwrap(), both.bounds().unwrap());
+    assert!((a[2] - c[2]).abs() < 0.01 && (b[2] + 12.0 - d[2]).abs() < 0.01, "{:?} {:?}", [a, b], [c, d]);
+    // Only of the boards, as the bodies that are made for parts are open below.
+    let bare = Options { parts: false, ..Options::default() };
+    let read = |text: &str| volume(&ecad_solid::read("a.step", text.as_bytes(), Fineness::default()).unwrap());
+    let two = ecad_step::write_all(&[member("low", 0.0), member("high", 12.0)], &[], "both", "2026-12-28T10:00:00", bare);
+    let (one, two) = (read(&written(&board(""), bare).0.text), read(&two.text));
+    assert!((two - 2.0 * one).abs() < 1e-3 * one, "{one} {two}");
+}

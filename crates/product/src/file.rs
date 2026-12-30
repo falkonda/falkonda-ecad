@@ -31,7 +31,20 @@ pub struct Used {
     pub name: String,
     /// The project file, from the folder of the product on, with `/` between folders.
     pub project: String,
+    /// Where it is in the case, if somebody has said so. Else a good place is found for it.
+    pub spot: Option<Spot>,
     rest: Rest,
+}
+
+/// Where the middle of a board is in the product, and how the board is turned.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Spot {
+    /// Millimetres to the right, to the back and up.
+    pub at: [f64; 3],
+    /// Degrees to the left, seen from above.
+    pub turn: f64,
+    /// Its back is on top.
+    pub is_over: bool,
 }
 
 /// A plug of one of the boards.
@@ -50,6 +63,8 @@ pub struct Link {
     pub by: By,
     /// Which pin goes to which, if not each to the one with its number.
     pub pins: Option<Vec<[String; 2]>>,
+    /// Millimetres between the two boards if one plug sits in the other. Worked out from the plugs if left open.
+    pub gap_mm: Option<f64>,
     rest: Rest,
 }
 
@@ -77,6 +92,14 @@ impl Default for Cable {
     }
 }
 
+impl Spot {
+    fn read(value: &Value) -> Option<Spot> {
+        let at = |i: usize| value["at"][i].as_f64().filter(|v| v.is_finite());
+        let turn = value["turn"].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0);
+        Some(Spot { at: [at(0)?, at(1)?, at(2)?], turn, is_over: value["over"].as_bool().unwrap_or(false) })
+    }
+}
+
 impl End {
     pub fn new(board: impl Into<String>, plug: impl Into<String>) -> End {
         End { board: board.into(), plug: plug.into() }
@@ -97,7 +120,7 @@ impl fmt::Display for End {
 
 impl Link {
     pub fn new(a: End, b: End, by: By) -> Link {
-        Link { ends: [a, b], by, pins: None, rest: Rest::new() }
+        Link { ends: [a, b], by, pins: None, gap_mm: None, rest: Rest::new() }
     }
 
     pub fn cable(&self) -> Option<&Cable> {
@@ -156,7 +179,11 @@ impl Product {
             if out.board(&name).is_some() {
                 return Err(format!("two boards in it are called {name}"));
             }
-            out.boards.push(Used { name, project, rest: b });
+            let spot = b.get("spot").and_then(Spot::read);
+            if spot.is_some() {
+                b.remove("spot");
+            }
+            out.boards.push(Used { name, project, spot, rest: b });
         }
         for mut l in take_objects(&mut rest, "links") {
             let mut end = |key: &str| {
@@ -176,7 +203,11 @@ impl Product {
                 Some([text(0)?, text(1)?])
             };
             let pins = l.remove("pins").and_then(|p| p.as_array().map(|a| a.iter().filter_map(pair).collect()));
-            out.links.push(Link { ends, by, pins, rest: l });
+            let gap_mm = l.get("gap_mm").and_then(Value::as_f64).filter(|v| *v >= 0.0 && v.is_finite());
+            if gap_mm.is_some() {
+                l.remove("gap_mm");
+            }
+            out.links.push(Link { ends, by, pins, gap_mm, rest: l });
         }
         if let Some(Value::Array(all)) = rest.remove("accepted") {
             out.accepted = all.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
@@ -190,6 +221,9 @@ impl Product {
             let mut o = Rest::new();
             o.insert("name".to_owned(), json!(b.name));
             o.insert("project".to_owned(), json!(b.project));
+            if let Some(spot) = &b.spot {
+                o.insert("spot".to_owned(), json!({ "at": spot.at, "turn": spot.turn, "over": spot.is_over }));
+            }
             o.extend(b.rest.clone());
             Value::Object(o)
         });
@@ -206,6 +240,9 @@ impl Product {
             }
             if let Some(pins) = &l.pins {
                 o.insert("pins".to_owned(), json!(pins));
+            }
+            if let Some(gap) = l.gap_mm {
+                o.insert("gap_mm".to_owned(), json!(gap));
             }
             o.extend(l.rest.clone());
             Value::Object(o)
@@ -257,7 +294,7 @@ impl Product {
         let project = project.with_extension("kicad_pro");
         let own = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let name = self.free_name(name.unwrap_or(&own));
-        self.boards.push(Used { name: name.clone(), project: relative(file, &project), rest: Rest::new() });
+        self.boards.push(Used { name: name.clone(), project: relative(file, &project), spot: None, rest: Rest::new() });
         name
     }
 
@@ -405,6 +442,13 @@ mod tests {
 
     #[test]
     fn keeps_what_it_does_not_know() {
+        let mut p = Product::new("Robot");
+        p.add("/x/a.ecad_product".as_ref(), "/x/m.kicad_pro".as_ref(), None);
+        p.boards[0].spot = Some(Spot { at: [1.0, -2.5, 3.0], turn: 90.0, is_over: true });
+        let mut link = Link::new(End::new("m", "J1"), End::new("n", "J1"), By::Plugged);
+        link.gap_mm = Some(8.0);
+        p.join(link);
+        assert_eq!(Product::parse(&p.write()).unwrap(), p);
         let text = r#"{ "ecad_product": 1, "name": "Robot", "colour": "red",
             "boards": [ { "name": "Main", "project": "main/main.kicad_pro", "side": 3 }, { "name": "Eye v1.2", "project": "eye/eye.kicad_pro" } ],
             "links": [ { "from": "Main.J3", "to": "Eye v1.2.J1", "cable": { "length_mm": 300 }, "pins": [["1", "2"], ["2", "1"]], "maker": "me" } ] }"#;

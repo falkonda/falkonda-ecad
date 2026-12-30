@@ -78,6 +78,8 @@ pub struct Frame<'a> {
     /// How far the selection is from its place on the board.
     pub moved: Pt,
     pub sample: Option<Sample>,
+    /// A picture that is ready, at a place on screen in pixels. It lies where a sample would.
+    pub inset: Option<(wgpu::TextureView, [f32; 2])>,
     pub quads: &'a [Quad],
     /// So many of them lie below the sample, and the others on it.
     pub below: usize,
@@ -128,6 +130,8 @@ pub struct Stage {
     grid_bind: wgpu::BindGroup,
     /// For a picture that lies where it is.
     whole: wgpu::Buffer,
+    /// For [`Frame::inset`].
+    inset: wgpu::Buffer,
     quads: wgpu::RenderPipeline,
     window: wgpu::Buffer,
     letters: wgpu::Texture,
@@ -195,6 +199,7 @@ impl Stage {
         let grid = buffer("grid", 32, wgpu::BufferUsages::UNIFORM);
         let window = buffer("window", 16, wgpu::BufferUsages::UNIFORM);
         let whole = buffer("whole", 16, wgpu::BufferUsages::UNIFORM);
+        let inset = buffer("inset", 16, wgpu::BufferUsages::UNIFORM);
         let place = PlaceUniform { offset: [0.0; 2], scale: 1.0, opacity: 1.0 };
         queue.write_buffer(&whole, 0, bytemuck::bytes_of(&place));
         let letters = device.create_texture(&wgpu::TextureDescriptor {
@@ -305,6 +310,7 @@ impl Stage {
             grid,
             grid_bind,
             whole,
+            inset,
             quads,
             window,
             letters,
@@ -380,6 +386,11 @@ impl Stage {
         }
         self.upload(&frame);
         let space = frame.space.as_ref().map(|view| self.bind_picture(view, &self.whole));
+        let inset = frame.inset.as_ref().map(|(view, corner)| {
+            let place = PlaceUniform { offset: corner.map(|v| -v), scale: 1.0, opacity: 1.0 };
+            self.queue().write_buffer(&self.inset, 0, bytemuck::bytes_of(&place));
+            self.bind_picture(view, &self.inset)
+        });
 
         let mut encoder = self.device().create_command_encoder(&Default::default());
         {
@@ -431,6 +442,12 @@ impl Stage {
                 pass.set_pipeline(&self.lay);
                 pass.set_bind_group(0, &self.grid_bind, &[]);
                 pass.set_bind_group(1, &drawn.bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            if let Some(inset) = &inset {
+                pass.set_pipeline(&self.lay);
+                pass.set_bind_group(0, &self.grid_bind, &[]);
+                pass.set_bind_group(1, inset, &[]);
                 pass.draw(0..3, 0..1);
             }
             quads(&mut pass, below..all);

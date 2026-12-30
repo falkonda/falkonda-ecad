@@ -1,5 +1,7 @@
 use crate::Outcome;
-use ecad_product::{By, Cable, End, Finding, Fix, Level, Link, Member, Place, Product, Whole, cables, family, how, join_sure, judge, make, members, suggest, wires};
+use ecad_compute::{Choice, Compute};
+use ecad_product::{By, Cable, End, Finding, Fix, Level, Link, Member, Place, Product, Spot, Whole, cables, family, how, join_sure, judge, make, members, suggest, wires};
+use ecad_together::{Body, bodies, clashes, stand};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -32,6 +34,10 @@ pub fn run(file: &str, words: &[&str]) -> Outcome {
             add(&mut product, path, projects, name)?;
             let boards = boards(&product);
             joined(&join_sure(&mut product, &boards));
+        }
+        ["begin", ref rest @ ..] => {
+            let boards = boards(&product);
+            begin(&mut product, path, boards, rest)?;
         }
         ["remove", board] => {
             product.board(board).ok_or_else(|| no_board(&product, board))?;
@@ -74,6 +80,20 @@ pub fn run(file: &str, words: &[&str]) -> Outcome {
             let boards = boards(&product);
             fix(&mut product, boards, numbers)?;
         }
+        ["together"] => return together(&product, boards(&product), path, None),
+        ["step", out] => return together(&product, boards(&product), path, Some(Path::new(out))),
+        ["gap", plug, gap] => {
+            let link = product.link_of(&end(plug)?).filter(|l| product.links[*l].by == By::Plugged);
+            let link = link.ok_or(format!("{plug} does not sit in another plug"))?;
+            product.links[link].gap_mm = match gap {
+                "usual" => None,
+                _ => Some(gap.parse().ok().filter(|g: &f64| *g >= 0.0 && g.is_finite()).ok_or(format!("{gap} is no distance in mm"))?),
+            };
+        }
+        ["put", board, ref place @ ..] => {
+            let at = product.place_of(board).ok_or_else(|| no_board(&product, board))?;
+            product.boards[at].spot = spot(place)?;
+        }
         ["accept", ref numbers @ ..] => {
             let boards = boards(&product);
             accept(&mut product, boards, numbers)?;
@@ -90,6 +110,74 @@ pub fn run(file: &str, words: &[&str]) -> Outcome {
     }
     product.save(path)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// `X,Y,Z [--turn DEGREES] [--over]`, or `free`.
+fn spot(words: &[&str]) -> Result<Option<Spot>, String> {
+    let [at, options @ ..] = words else { return Err("where to? X,Y,Z in mm, or free".to_owned()) };
+    if *at == "free" {
+        return Ok(None);
+    }
+    let numbers: Vec<f64> = at.split(',').filter_map(|n| n.trim().parse().ok()).filter(|n: &f64| n.is_finite()).collect();
+    let at: [f64; 3] = numbers.try_into().map_err(|_| format!("{at} is no place such as 10,0,25"))?;
+    let mut out = Spot { at, ..Spot::default() };
+    let mut options = options.iter();
+    while let Some(o) = options.next() {
+        match *o {
+            "--over" => out.is_over = true,
+            "--turn" => out.turn = options.next().and_then(|n| n.parse().ok()).filter(|n: &f64| n.is_finite()).ok_or("--turn needs degrees")?,
+            _ => return Err(format!("unknown option {o}")),
+        }
+    }
+    Ok(Some(out))
+}
+
+/// Puts the boards into each other and tells what is in the way, or writes them all into one STEP file.
+fn together(product: &Product, boards: Boards, path: &Path, step: Option<&Path>) -> Outcome {
+    if let Some(out) = step
+        && !out.extension().is_some_and(|e| e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp"))
+    {
+        return Err("the file to write has to end in .step or .stp".into());
+    }
+    let whole = Whole::new(product, boards);
+    let read = bodies(product, path, &mut Vec::new(), ecad_together::open, None, &Compute::new(Choice::default()));
+    let all: Vec<Option<Arc<Body>>> = read.into_iter().map(|b| b.map_err(|e| eprintln!("{e}")).ok()).collect();
+    let stood = stand(&whole, &all);
+    if let Some(out) = step {
+        let there = product.boards.iter().zip(&all).zip(&stood.places);
+        let members: Vec<ecad_step::Member> = there
+            .filter_map(|((b, body), place)| {
+                let body = body.as_deref()?;
+                Some(ecad_step::Member { name: &b.name, board: &body.board, space: &body.space, shelf: &body.shelf, place: (*place)? })
+            })
+            .collect();
+        let cables = ecad_together::cables(&whole, &stood);
+        let done = ecad_step::write_all(&members, &cables, &product.name, &ecad_fab::Stamp::now().time, ecad_step::Options::default());
+        std::fs::write(out, &done.text)?;
+        println!("wrote {}: {} boards with {} parts, {} cables", out.display(), members.len(), done.parts, cables.len());
+        done.says().iter().for_each(|l| println!("  {l}"));
+        return Ok(ExitCode::SUCCESS);
+    }
+    for (b, place) in product.boards.iter().zip(&stood.places) {
+        let Some(p) = place else { continue };
+        let [x, y, z] = p.origin;
+        println!("{:<20} {x:8.1} {y:8.1} {z:8.1} mm{}", b.name, if b.spot.is_some() { "" } else { "  (found by itself)" });
+    }
+    for (l, joint) in product.links.iter().zip(&stood.joints) {
+        if let Some(gap) = joint.and_then(|j| j.gap) {
+            println!("{}  {gap:.1} mm between the boards{}", l.title(), if joint.is_some_and(|j| j.is_guess) { ", by usual sizes" } else { "" });
+        }
+    }
+    println!();
+    let mut found = stood.findings.clone();
+    found.extend(clashes(&whole, &all, &stood));
+    found.sort_by_key(|f| f.level);
+    found.iter().filter(|f| !f.is_accepted).for_each(|f| println!("{}", line(f)));
+    if found.is_empty() {
+        println!("nothing is in the way");
+    }
+    let is_wrong = all.iter().any(Option::is_none) || found.iter().any(|f| f.level == Level::Wrong && !f.is_accepted);
+    Ok(if is_wrong { ExitCode::FAILURE } else { ExitCode::SUCCESS })
 }
 
 fn no_board(product: &Product, name: &str) -> String {
@@ -334,5 +422,35 @@ fn accept(product: &mut Product, boards: Boards, numbers: &[&str]) -> Result<(),
         }
         println!("{}: {}", if is_not { "not fine" } else { "fine" }, f.says);
     }
+    Ok(())
+}
+
+/// `begin NAME Main.J3 Main.J4 [--same-size|--small]`
+fn begin(product: &mut Product, path: &Path, boards: Boards, words: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    use ecad_mate::Size;
+    let mut size = Size::default();
+    let (mut name, mut plugs): (Option<&str>, Vec<End>) = (None, Vec::new());
+    for word in words {
+        match *word {
+            "--same-size" => size = Size::Same,
+            "--small" => size = Size::Around,
+            other if other.starts_with("--") => return Err(format!("unknown option {other}").into()),
+            other if name.is_none() => name = Some(other),
+            other => plugs.push(end(other)?),
+        }
+    }
+    let (Some(name), Some(first)) = (name, plugs.first()) else { return Err("say what to call the new board, and a plug that it goes to: begin top Main.J3".into()) };
+    if plugs.iter().any(|p| p.board != first.board) {
+        return Err("all these plugs have to be on one board".into());
+    }
+    let place = product.place_of(&first.board).ok_or_else(|| no_board(product, &first.board))?;
+    let member = boards.get(place).and_then(Option::clone).ok_or(format!("{} could not be read", first.board))?;
+    let own: Vec<&str> = plugs.iter().map(|p| &*p.plug).collect();
+    let from = ecad_mate::From { board: &first.board, member: &member, other: None };
+    let done = ecad_mate::begin(product, path, from, &own, name, size)?;
+    println!("made {}", done.project.display());
+    done.notes.iter().for_each(|n| println!("{n}"));
+    done.doubts.iter().for_each(|n| println!("look at this: {n}"));
+    joined(&product.links[product.links.len() - own.len()..].to_vec());
     Ok(())
 }
