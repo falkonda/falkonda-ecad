@@ -1063,6 +1063,7 @@ dependencies = [
  "ecad-intent",
  "ecad-poly",
  "ecad-project",
+ "ecad-repeat",
  "ecad-roles",
  "ecad-rules",
  "ecad-schematic",
@@ -1276,6 +1277,7 @@ dependencies = [
  "ecad-project",
  "ecad-render",
  "ecad-renew",
+ "ecad-repeat",
  "ecad-replace",
  "ecad-roles",
  "ecad-route",
@@ -2057,6 +2059,24 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "ureq",
+]
+
+[[package]]
+name = "ecad-repeat"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-connect",
+ "ecad-drc",
+ "ecad-edit",
+ "ecad-fill",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-roles",
+ "ecad-rules",
+ "ecad-sexpr",
+ "ecad-shape",
+ "rayon",
 ]
 
 [[package]]

@@ -601,6 +601,33 @@ impl Edit<'_> {
         }
     }
 
+    /// Puts a field of a footprint where one of another footprint is, seen from the two footprints, with the
+    /// same letters. Both boards have to have the same version.
+    pub fn look_like(&mut self, text: NodeId, from: &Board, like: NodeId) -> Result<(), EditError> {
+        self.touch(text)?;
+        if from.version != self.board.version {
+            return Err(EditError::Unsupported(text, "the other board has another version"));
+        }
+        let doc = &mut self.board.doc;
+        if !matches!(doc.head(text), Some("property" | "fp_text")) || doc.head(text) != from.doc.head(like) {
+            return Err(EditError::Unsupported(text, "this is not a field like the other"));
+        }
+        // Old files have single words here.
+        let is_look = |doc: &Doc, n: NodeId| match doc.kind(n) {
+            Kind::Atom => matches!(doc.raw(n), "hide" | "unlocked"),
+            _ => matches!(doc.head(n), Some("at" | "layer" | "hide" | "unlocked" | "effects" | "knockout")),
+        };
+        doc.remove_where(text, |doc, n| is_look(doc, n) || doc.head(n) == Some("render_cache"));
+        // The words come first, then the looks in the order of the other one.
+        let mut last = doc.args(text).take(2).last().ok_or(EditError::NotAnItem(text))?;
+        for n in from.doc.args(like).skip(2).filter(|&n| is_look(&from.doc, n)) {
+            let copy = doc.import(&from.doc, n);
+            doc.insert_after(last, copy);
+            last = copy;
+        }
+        Ok(())
+    }
+
     /// Connects a track, via, zone, pad or drawing to a net. An empty name connects it to none.
     pub fn set_net(&mut self, node: NodeId, net: &str) -> Result<(), EditError> {
         self.touch(node)?;

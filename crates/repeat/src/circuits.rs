@@ -1,9 +1,7 @@
 //! Finds circuits that repeat although the schematic draws each of them anew, such as the four ports
-//! of a hub on one page. They are laid out alike, like sheets that are used several times.
+//! of a hub on one page.
 
-use crate::alike::Team;
-use crate::problem::Part;
-use ecad_board::{Board, NetId};
+use ecad_board::NetId;
 use ecad_roles::{Kind, NetKind, PadRef, Roles};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,9 +15,12 @@ const MANY_COPIES: usize = 4;
 /// How a part hangs on another one: by which pin and why, what it is, and by which pin of its own.
 type Link<'a> = (&'a str, u8, &'a str, &'a str);
 
+/// What a part is: its footprint, the side that it stands on, and how many pads it has. Parts of the same look
+/// can stand for each other. `None` for one that belongs to no circuit.
+pub type Look<'a> = Option<(&'a str, usize, usize)>;
+
 struct Finder<'a> {
-    /// What each part is. Parts of the same look can stand for each other.
-    look: Vec<Option<(&'a str, usize, usize)>>,
+    look: Vec<Look<'a>>,
     /// The value and the reference, to pair those that hang on the same pins.
     order: Vec<(String, u32)>,
     links: Vec<Vec<(Link<'a>, u32)>>,
@@ -31,17 +32,11 @@ fn number(reference: &str) -> u32 {
 }
 
 impl<'a> Finder<'a> {
-    fn new(board: &'a Board, roles: &'a Roles, parts: &[Part], is_taken: &[bool]) -> Finder<'a> {
-        let is_carrier: BTreeSet<u32> = parts.iter().filter_map(|p| p.ride.map(|r| r.on)).collect();
-        let look: Vec<_> = parts.iter().enumerate().map(|(i, p)| {
-            let is_free = !p.is_fixed && p.is_free() && !is_taken[i] && p.ride.is_none() && !is_carrier.contains(&(i as u32));
-            let is_circuit = p.kind != Kind::MountingHole && !p.pads.is_empty();
-            (is_free && is_circuit).then(|| (board.footprints[i].lib_id.as_str(), p.stands_on(), p.pads.len()))
-        }).collect();
+    fn new(roles: &'a Roles, look: Vec<Look<'a>>) -> Finder<'a> {
         let order = roles.parts.iter().map(|p| {
             (p.value.map_or(String::new(), |v| format!("{v:e}")), number(&p.reference))
         }).collect();
-        let mut links = vec![BTreeSet::new(); parts.len()];
+        let mut links = vec![BTreeSet::new(); look.len()];
         let mut join = |a: PadRef, b: PadRef, why: u8| {
             let Some((lib, ..)) = look[b.part as usize] else { return };
             if a.part != b.part {
@@ -109,9 +104,11 @@ impl<'a> Finder<'a> {
     }
 }
 
-/// Circuits that repeat, among the parts that are not taken yet.
-pub(crate) fn repeated(board: &Board, roles: &Roles, parts: &[Part], mut is_taken: Vec<bool>) -> Vec<Team> {
-    let finder = Finder::new(board, roles, parts, &is_taken);
+/// Circuits that repeat, among the parts with a look. For each of them, its copies with their parts in the same
+/// order, as places in [`Roles::parts`].
+pub fn repeated(roles: &Roles, looks: Vec<Look<'_>>) -> Vec<Vec<Vec<u32>>> {
+    let mut is_taken: Vec<bool> = looks.iter().map(Option::is_none).collect();
+    let finder = Finder::new(roles, looks);
     let mut kinds: BTreeMap<_, Vec<u32>> = BTreeMap::new();
     for (i, look) in finder.look.iter().enumerate() {
         // Resistors and capacitors are everywhere. A circuit has something else in it.
@@ -148,7 +145,7 @@ pub(crate) fn repeated(board: &Board, roles: &Roles, parts: &[Part], mut is_take
                 continue;
             }
             channels.iter().flatten().for_each(|&p| is_taken[p as usize] = true);
-            teams.push(Team { channels, is_panel: false });
+            teams.push(channels);
         }
     }
     teams

@@ -1,0 +1,592 @@
+//! Where copies of a circuit go: where they stand already if that does, else in line with the finished one, else
+//! where there is room and the way to the rest of the board is short.
+
+use crate::bits::{Bits, CELL, GROWTH, squares};
+use crate::lay::Motion;
+use crate::take::{Layout, MAX_ERROR, room};
+use crate::wiring::{Circuit, Wiring};
+use ecad_board::{Board, Footprint, Layer, NetId};
+use ecad_geom::{Angle, MM, Nm, Pt, Rect, pt};
+use ecad_poly::{Corners, PolySet};
+use ecad_roles::{Kind, NetKind};
+use ecad_rules::Item;
+use ecad_shape::closed::board_area;
+use ecad_shape::item::{Outlines, pad_copper, ring_of};
+use rayon::prelude::*;
+use std::collections::{BTreeMap, HashSet};
+
+/// Where copies are wanted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Wish {
+    /// Where they stand if they fit there, else where it is best.
+    #[default]
+    Best,
+    /// Beside the finished one.
+    Row,
+    /// Below or above it.
+    Column,
+    /// Where their main part stands now, whatever is there.
+    Here,
+}
+
+/// Why a copy went where it is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Place {
+    /// Its main part stayed.
+    Here,
+    /// That is so many millimetres from where it stood.
+    Near(f64),
+    /// In line with the others.
+    InLine,
+    /// Where there was room.
+    Free,
+    /// There is no room on the board, so it is beside it.
+    Beside,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Spot {
+    pub motion: Motion,
+    pub place: Place,
+}
+
+/// How far a copy may be moved from where a person put it, in squares.
+const NEAR: i32 = 10 * MM / CELL;
+/// Tracks need this much between them.
+const CLEARANCE: Nm = 200_000;
+/// A connector this near to the edge belongs there.
+const AT_EDGE: Nm = MM;
+/// How far from the board something goes that has no room on it.
+const BESIDE: Nm = 10 * MM;
+/// What a track of others costs that has to go, for each square of it, in millimetres.
+const IN_THE_WAY: f64 = 0.5;
+/// What it costs that a copy lies another way than the others, by quarters.
+const TURNED: [f64; 4] = [0.0, 25.0, 15.0, 25.0];
+/// And that it is not in line with any other.
+const AWRY: f64 = 10.0;
+
+fn grown(area: &PolySet, by: Nm) -> PolySet {
+    let mut out = area.clone();
+    out.inflate(by, Corners::RoundAll, MAX_ERROR);
+    out
+}
+
+fn moved(area: &PolySet, m: &Motion) -> PolySet {
+    let mut out = area.clone();
+    out.map(|p| m.point(p));
+    out
+}
+
+fn bits(areas: &[PolySet]) -> Bits {
+    let mut out = Bits::new(areas.iter().fold(Rect::EMPTY, |r, a| r.union(a.bounds())));
+    areas.iter().for_each(|a| out.add(a));
+    out
+}
+
+/// The room of a part on the front and the back. Pins that go through take some on both.
+fn sides(f: &Footprint) -> [PolySet; 2] {
+    let mut out = room(f);
+    let other = usize::from(f.side != Layer::B_CU);
+    let layer = [Layer::F_CU, Layer::B_CU][other];
+    for p in f.pads.iter().filter(|p| p.drill.is_some() || p.layers.contains(layer)) {
+        for s in pad_copper(p, p.stack.on(layer), MAX_ERROR) {
+            out[other].append(crate::take::rectangle(s.bounds()));
+        }
+    }
+    out
+}
+
+/// What is on the board already.
+struct Floor {
+    /// Room that parts take, on the front and the back.
+    parts: [Bits; 2],
+    /// Everything but the board.
+    outside: Option<Bits>,
+    /// Where no copper of others may be, and where there are tracks that could go.
+    copper: BTreeMap<Layer, (Bits, Bits)>,
+    area: PolySet,
+    bounds: Rect,
+}
+
+impl Floor {
+    fn new(board: &Board, stays: &HashSet<usize>, margin: Nm) -> Floor {
+        let closed = board_area(board, MAX_ERROR);
+        let area = if closed.is_good { closed.area } else { PolySet::default() };
+        let parts = board.footprints.iter().enumerate().filter(|(i, _)| stays.contains(i)).map(|(_, f)| f);
+        let rooms: Vec<[PolySet; 2]> = parts.clone().map(sides).collect();
+        let all = rooms.iter().flatten().fold(area.bounds(), |r, a| r.union(a.bounds()));
+        let bounds = if area.is_empty() { all.grown(margin) } else { all.union(area.bounds()).grown(10 * CELL) };
+        let mut taken = [Bits::new(bounds), Bits::new(bounds)];
+        for r in &rooms {
+            for (side, a) in r.iter().enumerate().filter(|(_, a)| !a.is_empty()) {
+                taken[side].add(&grown(a, GROWTH));
+            }
+        }
+        let outside = (!area.is_empty()).then(|| {
+            let mut inside = Bits::new(bounds);
+            inside.add(&area);
+            inside.invert();
+            inside
+        });
+        let mut copper: BTreeMap<Layer, (Bits, Bits)> = BTreeMap::new();
+        let outlines = Outlines::without_rules(board, MAX_ERROR);
+        let stays: HashSet<_> = parts.map(|f| f.node).collect();
+        for layer in board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()) {
+            let (mut hard, mut soft) = (Bits::new(bounds), Bits::new(bounds));
+            for item in outlines.on(layer) {
+                let to = match item {
+                    Item::Pad(f, _) if stays.contains(&f.node) => &mut hard,
+                    Item::Track(t) => if t.locked { &mut hard } else { &mut soft },
+                    Item::Via(v) => if v.locked { &mut hard } else { &mut soft },
+                    _ => continue,
+                };
+                to.add(&outlines.polygons(item, layer, GROWTH, ecad_poly::Fit::Outside));
+            }
+            copper.insert(layer, (hard, soft));
+        }
+        for z in &board.zones {
+            let (Some(keepout), Some(ring)) = (z.keepout, z.outline.first().map(ring_of)) else { continue };
+            for l in z.layers.iter() {
+                if let Some((hard, _)) = copper.get_mut(&l).filter(|_| keepout.tracks || keepout.vias) {
+                    hard.add_rings(&[&ring]);
+                }
+                if keepout.footprints && (l == Layer::F_CU || l == Layer::B_CU) {
+                    taken[usize::from(l == Layer::B_CU)].add_rings(&[&ring]);
+                }
+            }
+        }
+        Floor { parts: taken, outside, copper, area, bounds }
+    }
+
+    /// Nothing else may be where a copy is now.
+    fn put(&mut self, stamp: &Stamp, dx: i32, dy: i32) {
+        for (own, new) in self.parts.iter_mut().zip(&stamp.parts) {
+            own.join(new, dx, dy);
+        }
+        for (layer, new) in &stamp.copper {
+            if let Some((hard, _)) = self.copper.get_mut(layer) {
+                hard.join(new, dx, dy);
+            }
+        }
+    }
+}
+
+/// The circuit as it lies after a motion.
+struct Stamp {
+    motion: Motion,
+    parts: [Bits; 2],
+    /// What has to be on the board.
+    inside: Bits,
+    /// Connectors at the edge: how much of them and what is around them lies outside.
+    edge: Vec<(Bits, u32)>,
+    copper: BTreeMap<Layer, Bits>,
+}
+
+/// The shapes of a circuit where it is finished.
+struct Shapes {
+    parts: Vec<[PolySet; 2]>,
+    /// For each part, whether it belongs to the edge, and how many squares of it are outside there.
+    at_edge: Vec<Option<u32>>,
+    copper: Vec<(Layer, PolySet)>,
+}
+
+impl Shapes {
+    fn new(from: &Wiring, layout: &Layout) -> Shapes {
+        let board = from.board;
+        let closed = board_area(board, MAX_ERROR);
+        let outside = (closed.is_good && !closed.area.is_empty()).then(|| {
+            let mut inside = Bits::new(closed.area.bounds().grown(20 * MM));
+            inside.add(&closed.area);
+            inside.invert();
+            inside
+        });
+        let parts: Vec<[PolySet; 2]> = layout.parts.iter().map(|&p| sides(&board.footprints[p])).collect();
+        let at_edge = layout.parts.iter().zip(&parts).map(|(&p, r)| {
+            let is_edgy = matches!(from.roles.parts[p].kind, Kind::Connector | Kind::Switch | Kind::Led);
+            let around = bits(&r.clone().map(|a| grown(&a, AT_EDGE)));
+            let out = outside.as_ref().map_or(0, |o| o.shared(&around, 0, 0));
+            (is_edgy && out > 0).then_some(out)
+        }).collect();
+        let outlines = Outlines::without_rules(board, MAX_ERROR);
+        let wanted: HashSet<_> = layout.runs.iter().flat_map(|r| &r.copper).map(|c| c.node).collect();
+        let mut copper = Vec::new();
+        for item in board.tracks.iter().map(Item::Track).chain(board.vias.iter().map(Item::Via)) {
+            if item.node().is_some_and(|n| wanted.contains(&n)) {
+                for l in item.layers(board).iter().filter(|l| l.is_copper()) {
+                    copper.push((l, outlines.polygons(item, l, CLEARANCE, ecad_poly::Fit::Outside)));
+                }
+            }
+        }
+        for &p in &layout.parts {
+            for pad in &board.footprints[p].pads {
+                for l in pad.layers.iter().filter(|l| l.is_copper()) {
+                    copper.push((l, outlines.polygons(Item::Pad(&board.footprints[p], pad), l, CLEARANCE, ecad_poly::Fit::Outside)));
+                }
+            }
+        }
+        Shapes { parts, at_edge, copper }
+    }
+
+    fn stamp(&self, to: &Board, motion: Motion) -> Stamp {
+        let mut parts: [Vec<PolySet>; 2] = Default::default();
+        let (mut inside, mut edge) = (Vec::new(), Vec::new());
+        for (rooms, at_edge) in self.parts.iter().zip(&self.at_edge) {
+            for (side, area) in rooms.iter().enumerate().filter(|(_, a)| !a.is_empty()) {
+                parts[side ^ usize::from(motion.is_flipped)].push(moved(&grown(area, GROWTH), &motion));
+            }
+            let all = rooms.clone().map(|a| moved(&a, &motion));
+            match at_edge {
+                Some(out) => edge.push((bits(&all.map(|a| grown(&a, AT_EDGE))), *out)),
+                None => inside.extend(all),
+            }
+        }
+        let mut copper: BTreeMap<Layer, Vec<PolySet>> = BTreeMap::new();
+        for (layer, area) in &self.copper {
+            let layer = if motion.is_flipped { to.opposite(*layer) } else { *layer };
+            copper.entry(layer).or_default().push(moved(area, &motion));
+        }
+        Stamp {
+            motion,
+            parts: parts.map(|p| bits(&p)),
+            inside: bits(&inside),
+            edge,
+            copper: copper.into_iter().map(|(l, a)| (l, bits(&a))).collect(),
+        }
+    }
+}
+
+impl Stamp {
+    /// What tracks have to go if it is laid here, or `None` if it does not fit.
+    fn fits(&self, floor: &Floor, dx: i32, dy: i32) -> Option<f64> {
+        if self.parts.iter().zip(&floor.parts).any(|(own, taken)| taken.meets(own, dx, dy)) {
+            return None;
+        }
+        if let Some(outside) = &floor.outside {
+            let is_at_edge = |(area, out): &(Bits, u32)| outside.shared(area, dx, dy).abs_diff(*out) <= 4 + out / 7;
+            if outside.meets(&self.inside, dx, dy) || self.is_off(floor, dx, dy) || !self.edge.iter().all(is_at_edge) {
+                return None;
+            }
+        }
+        let mut gone = 0;
+        for (layer, own) in &self.copper {
+            let Some((hard, soft)) = floor.copper.get(layer) else { continue };
+            if hard.meets(own, dx, dy) {
+                return None;
+            }
+            gone += soft.shared(own, dx, dy);
+        }
+        Some(f64::from(gone) * IN_THE_WAY)
+    }
+
+    /// Whether some of it is not even near the board.
+    fn is_off(&self, floor: &Floor, dx: i32, dy: i32) -> bool {
+        let b = &self.inside;
+        let (x, y) = (b.x + dx, b.y + dy);
+        let (min, _) = (squares(floor.bounds.min), ());
+        let max = squares(floor.bounds.max);
+        b.width > 0 && (x < min.0 || y < min.1 || x + b.width as i32 > max.0 || y + b.height as i32 > max.1)
+    }
+
+    /// The way that is so many squares further.
+    fn at(&self, dx: i32, dy: i32) -> Motion {
+        Motion { to: self.motion.to + pt(dx * CELL, dy * CELL), ..self.motion }
+    }
+}
+
+/// The wires that lead out of a copy: a pad where the circuit is finished, and where that net is outside.
+struct Wires(Vec<(Pt, Vec<Pt>)>);
+
+impl Wires {
+    fn of(from: &Wiring, layout: &Layout, to: &Wiring, copy: &Circuit, stays: &HashSet<usize>) -> Wires {
+        let mut nets: BTreeMap<NetId, (Vec<Pt>, Vec<Pt>)> = BTreeMap::new();
+        for (&p, t) in layout.parts.iter().zip(&copy.parts) {
+            let Some(t) = *t else { continue };
+            for (k, pad) in to.roles.parts[t].pads.iter().enumerate() {
+                if to.roles.kind(pad.net) != NetKind::Signal || pad.net == NetId::NONE {
+                    continue;
+                }
+                let all = &to.roles.nets[pad.net.0 as usize].pads;
+                let there: Vec<Pt> = all.iter().filter(|r| stays.contains(&(r.part as usize)))
+                    .map(|r| to.board.footprints[r.part as usize].pads[r.pad as usize].position).collect();
+                // The same pad of the finished one, which lies the same way.
+                let f = &from.board.footprints[p];
+                let own = f.pads.iter().filter(|o| o.number == pad.number).nth(0).or_else(|| f.pads.get(k));
+                if let Some(own) = own.filter(|_| !there.is_empty()) {
+                    let net = nets.entry(pad.net).or_insert_with(|| (Vec::new(), there));
+                    net.0.push(own.position);
+                }
+            }
+        }
+        // One way for each net: from its first pad.
+        Wires(nets.into_values().map(|(own, there)| (own[0], there)).collect())
+    }
+
+    fn cost(&self, m: &Motion) -> f64 {
+        let far = |(own, there): &(Pt, Vec<Pt>)| {
+            let own = m.point(*own);
+            there.iter().map(|&p| own.distance(p)).fold(f64::INFINITY, f64::min)
+        };
+        self.0.iter().map(far).sum::<f64>() / f64::from(MM)
+    }
+}
+
+/// The part of a circuit that the others follow: a locked one, or that with the most pads.
+fn main_slot(to: &Board, copy: &Circuit) -> Option<usize> {
+    let slots = copy.parts.iter().enumerate().filter_map(|(s, t)| Some((s, &to.footprints[(*t)?])));
+    slots.max_by_key(|(s, f)| (f.locked, f.pads.len(), std::cmp::Reverse(*s))).map(|(s, _)| s)
+}
+
+/// Whether the parts of a copy lie to each other as those of the finished circuit do.
+pub fn is_alike(from: &Board, layout: &Layout, to: &Board, copy: &Circuit) -> bool {
+    let Some(main) = main_slot(to, copy) else { return false };
+    let pair = |s: usize| Some((&from.footprints[layout.parts[s]], &to.footprints[copy.parts[s]?]));
+    let Some((f, t)) = pair(main) else { return false };
+    let m = Motion::between(f, t);
+    (0..copy.parts.len()).filter_map(pair).all(|(f, t)| m.fits(f, t))
+}
+
+/// Finds a place for each of these copies, or says in words why a copy has none.
+pub fn spots(from: &Wiring, layout: &Layout, to: &Wiring, copies: &[&Circuit], wish: Wish) -> Vec<Result<Spot, String>> {
+    let is_same = std::ptr::eq(from.board, to.board);
+    let shapes = Shapes::new(from, layout);
+    let goes: HashSet<usize> = copies.iter().flat_map(|c| c.all()).collect();
+    let stays: HashSet<usize> = (0..to.board.footprints.len()).filter(|i| !goes.contains(i)).collect();
+    let anchor = main_slot(from.board, &Circuit { name: String::new(), parts: layout.parts.iter().map(|&p| Some(p)).collect(), is_sheet: false });
+    let anchor = from.board.footprints[layout.parts[anchor.unwrap_or(0)]].transform.translate;
+    let base = Motion { from: anchor, is_flipped: false, turn: Angle::ZERO, to: anchor };
+    let first = shapes.stamp(to.board, base);
+    let size = {
+        let all = first.parts.iter().filter(|b| b.width > 0).fold((0, 0), |s, b| (b.width.max(s.0), b.height.max(s.1)));
+        all.0.max(all.1) as Nm * CELL
+    };
+    let mut floor = Floor::new(to.board, &stays, size.saturating_mul(copies.len() as Nm + 1).min(400 * MM));
+    let mut out: Vec<Option<Result<Spot, String>>> = vec![None; copies.len()];
+
+    // First those that stay, as the others keep off them.
+    for (c, copy) in copies.iter().enumerate() {
+        let Some(main) = main_slot(to.board, copy) else {
+            out[c] = Some(Err("it has no parts here".into()));
+            continue;
+        };
+        let pair = |s: usize| Some((&from.board.footprints[layout.parts[s]], &to.board.footprints[copy.parts[s]?]));
+        let Some((f, t)) = pair(main) else { continue };
+        let motion = Motion::between(f, t);
+        let mut locked = (0..copy.parts.len()).filter_map(pair).filter(|(_, t)| t.locked);
+        if let Some((_, other)) = locked.clone().find(|(f, t)| !motion.fits(f, t)) {
+            out[c] = Some(Err(format!("{} and {} are locked where they do not fit together", t.reference(), other.reference())));
+            continue;
+        }
+        let is_held = locked.next().is_some();
+        let has_place = match floor.area.is_empty() {
+            false => floor.area.contains(t.transform.translate),
+            true => is_alike(from.board, layout, to.board, copy),
+        };
+        let stamp = shapes.stamp(to.board, motion);
+        if std::env::var("WHY").is_ok() {
+            let p: Vec<u32> = stamp.parts.iter().zip(&floor.parts).map(|(o, t)| t.shared(o, 0, 0)).collect();
+            let o = floor.outside.as_ref().map(|o| (o.shared(&stamp.inside, 0, 0), stamp.edge.iter().map(|e| (o.shared(&e.0, 0, 0), e.1)).collect::<Vec<_>>()));
+            let k: Vec<(u32, u32)> = stamp.copper.iter().filter_map(|(l, b)| floor.copper.get(l).map(|(h, s)| (h.shared(b, 0, 0), s.shared(b, 0, 0)))).collect();
+            eprintln!("{} {motion:?} parts {p:?} outside {o:?} off {} copper {k:?} has_place {has_place}", copy.name, stamp.is_off(&floor, 0, 0));
+        }
+        let spot = |place| Some(Ok(Spot { motion, place }));
+        if is_held || wish == Wish::Here || (wish == Wish::Best && has_place && stamp.fits(&floor, 0, 0).is_some()) {
+            floor.put(&stamp, 0, 0);
+            out[c] = spot(Place::Here);
+        } else if wish == Wish::Best && has_place {
+            let reach = (-NEAR..=NEAR).flat_map(|x| (-NEAR..=NEAR).map(move |y| (x, y)));
+            let mut reach: Vec<(i32, i32)> = reach.filter(|(x, y)| x * x + y * y <= NEAR * NEAR).collect();
+            reach.sort_unstable_by_key(|(x, y)| (x * x + y * y, *x, *y));
+            if let Some((x, y)) = reach.into_iter().find(|&(x, y)| stamp.fits(&floor, x, y).is_some()) {
+                floor.put(&stamp, x, y);
+                let far = f64::from(x * x + y * y).sqrt() * f64::from(CELL) / f64::from(MM);
+                out[c] = Some(Ok(Spot { motion: stamp.at(x, y), place: Place::Near(far) }));
+            }
+        }
+    }
+
+    let left: Vec<usize> = (0..copies.len()).filter(|&c| out[c].is_none()).collect();
+    if left.is_empty() {
+        return out.into_iter().flatten().collect();
+    }
+    let wires: Vec<Wires> = left.iter().map(|&c| Wires::of(from, layout, to, copies[c], &stays)).collect();
+    if is_same && let Some(found) = in_line(&first, &floor, &wires, wish) {
+        for (&c, (dx, dy)) in left.iter().zip(found) {
+            out[c] = Some(Ok(Spot { motion: first.at(dx, dy), place: Place::InLine }));
+        }
+        return out.into_iter().flatten().collect();
+    }
+    let stamps: Vec<Stamp> = [0.0, 90.0, 180.0, 270.0].map(|a| shapes.stamp(to.board, Motion { turn: Angle(a), ..base })).into();
+    let mut placed: Vec<Pt> = if is_same { vec![anchor] } else { Vec::new() };
+    let mut beside = Beside::new(to.board, &floor, &stays);
+    for (&c, wires) in left.iter().zip(&wires) {
+        let found = free(&stamps, &floor, wires, &placed);
+        let (stamp, dx, dy, place) = match found {
+            Some((q, dx, dy)) => (&stamps[q], dx, dy, Place::Free),
+            None => {
+                let (dx, dy) = beside.next(&first);
+                (&first, dx, dy, Place::Beside)
+            }
+        };
+        floor.put(stamp, dx, dy);
+        let motion = stamp.at(dx, dy);
+        placed.push(motion.to);
+        out[c] = Some(Ok(Spot { motion, place }));
+    }
+    out.into_iter().flatten().collect()
+}
+
+/// Copies in rows and columns with the finished one, all as far apart: the places in the order of the copies.
+fn in_line(stamp: &Stamp, floor: &Floor, wires: &[Wires], wish: Wish) -> Option<Vec<(i32, i32)>> {
+    let count = wires.len();
+    // Half a millimetre is a pitch that people take.
+    let step = MM / 2 / CELL;
+    let is_apart = |dx: i32, dy: i32| {
+        let alone = |a: &Bits| !a.meets(a, dx, dy);
+        stamp.parts.iter().all(alone) && stamp.copper.values().all(alone)
+    };
+    let widest = stamp.parts.iter().map(|b| b.width.max(b.height)).max().unwrap_or(0) as i32 + 2 * step;
+    let pitch = |along_x: bool| (1..=widest / step + 1).map(|k| k * step).find(|&d| if along_x { is_apart(d, 0) } else { is_apart(0, d) });
+    let (px, py) = (pitch(true)?, pitch(false)?);
+    // Copies further along the row of their neighbours below must not touch either, whatever their shape is.
+    let is_grid = |x: i32, y: i32| [(x, y), (x, -y)].iter().all(|&(x, y)| is_apart(x, y));
+    let mut forms: Vec<(i32, i32)> = Vec::new();
+    for rows in 1..=count as i32 + 1 {
+        let columns = (count as u32 + 1).div_ceil(rows as u32) as i32;
+        let is_wanted = match wish {
+            Wish::Row => rows == 1,
+            Wish::Column => columns == 1,
+            _ => true,
+        };
+        if is_wanted && !forms.iter().any(|f| f.0 == columns) {
+            forms.push((columns, rows));
+        }
+    }
+    let wider = if wish == Wish::Best { 24 } else { 60 };
+    let tries: Vec<(i32, i32, i32, i32)> = forms.iter().flat_map(|&(columns, rows)| {
+        let more = |n: i32| if n > 1 { wider } else { 0 };
+        (0..=more(columns)).flat_map(move |x| (0..=more(rows)).step_by(2).map(move |y| (columns, rows, px + x * step, py + y * step)))
+    }).collect();
+    let one = |&(columns, rows, px, py): &(i32, i32, i32, i32)| -> Option<(f64, Vec<(i32, i32)>)> {
+        if columns > 1 && rows > 1 && !is_grid(px, py) {
+            return None;
+        }
+        let mut costs: BTreeMap<(i32, i32), Option<f64>> = BTreeMap::new();
+        let mut best: Option<(f64, Vec<(i32, i32)>)> = None;
+        for left in 0..columns {
+            for above in 0..rows {
+                let all = (0..rows).flat_map(|r| (0..columns).map(move |c| ((c - left) * px, (r - above) * py)));
+                let mut places: Vec<(i32, i32)> = Vec::new();
+                let mut gone = 0.0;
+                for (dx, dy) in all.filter(|p| *p != (0, 0)) {
+                    let cost = *costs.entry((dx, dy)).or_insert_with(|| stamp.fits(floor, dx, dy));
+                    if let Some(cost) = cost {
+                        places.push((dx, dy));
+                        gone += cost;
+                    }
+                }
+                if places.len() < count {
+                    continue;
+                }
+                places.truncate(count);
+                let mut cost = assign(stamp, wires, &mut places) + gone;
+                // Wide gaps and long rows are for a reason only.
+                cost += 0.02 * f64::from((px * (columns - 1)).max(py * (rows - 1))) * f64::from(CELL) / f64::from(MM);
+                cost += 2.0 * (f64::from(left) + f64::from(above));
+                if best.as_ref().is_none_or(|b| cost < b.0) {
+                    best = Some((cost, places));
+                }
+            }
+        }
+        best
+    };
+    let found: Vec<(f64, Vec<(i32, i32)>)> = tries.par_iter().filter_map(one).collect();
+    found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
+}
+
+/// Gives each copy one of the places. They stay in their order unless another one saves much.
+fn assign(stamp: &Stamp, wires: &[Wires], places: &mut [(i32, i32)]) -> f64 {
+    /// So many millimetres have to be won for it.
+    const WORTH: f64 = 10.0;
+    let cost = |c: usize, p: (i32, i32)| wires[c].cost(&stamp.at(p.0, p.1));
+    let mut own: Vec<f64> = places.iter().enumerate().map(|(c, &p)| cost(c, p)).collect();
+    for _ in 0..4 {
+        let mut is_done = true;
+        for a in 0..places.len() {
+            for b in a + 1..places.len() {
+                let new = (cost(a, places[b]), cost(b, places[a]));
+                if new.0 + new.1 + WORTH < own[a] + own[b] {
+                    places.swap(a, b);
+                    (own[a], own[b]) = new;
+                    is_done = false;
+                }
+            }
+        }
+        if is_done {
+            break;
+        }
+    }
+    own.iter().sum()
+}
+
+/// The best place on the board for one copy: by how many quarters it is turned, and how many squares it moves.
+fn free(stamps: &[Stamp], floor: &Floor, wires: &Wires, placed: &[Pt]) -> Option<(usize, i32, i32)> {
+    let (min, max) = (squares(floor.bounds.min), squares(floor.bounds.max));
+    let mut best: Option<(f64, (usize, i32, i32))> = None;
+    for (q, stamp) in stamps.iter().enumerate() {
+        let all = stamp.parts.iter().filter(|b| b.width > 0);
+        let (x, y) = all.fold((i32::MAX, i32::MAX), |s, b| (s.0.min(b.x), s.1.min(b.y)));
+        let rows: Vec<i32> = (min.1 - y..=max.1 - y).step_by(2).collect();
+        let row = |dy: i32| {
+            let mut best: Option<(f64, (usize, i32, i32))> = None;
+            for dx in (min.0 - x..=max.0 - x).step_by(2) {
+                let Some(gone) = stamp.fits(floor, dx, dy) else { continue };
+                let m = stamp.at(dx, dy);
+                let is_in_line = placed.iter().any(|p| (p.x - m.to.x).abs() < CELL || (p.y - m.to.y).abs() < CELL);
+                let near = placed.first().map_or(0.0, |p| p.distance(m.to)) / f64::from(MM);
+                let cost = gone + wires.cost(&m) + TURNED[q] + if is_in_line || placed.is_empty() { 0.0 } else { AWRY } + 0.1 * near;
+                if best.is_none_or(|b| cost < b.0) {
+                    best = Some((cost, (q, dx, dy)));
+                }
+            }
+            best
+        };
+        let found: Vec<_> = rows.par_iter().filter_map(|&dy| row(dy)).collect();
+        best = found.into_iter().chain(best).min_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    best.map(|b| b.1)
+}
+
+/// Rows below the board.
+struct Beside {
+    left: Nm,
+    right: Nm,
+    x: Nm,
+    y: Nm,
+    row: Nm,
+}
+
+impl Beside {
+    fn new(board: &Board, floor: &Floor, stays: &HashSet<usize>) -> Beside {
+        let parts = stays.iter().flat_map(|&i| board.footprints[i].pads.iter().map(|p| p.position));
+        let all = Rect::of(parts).union(floor.area.bounds());
+        let own = if floor.area.is_empty() { all } else { floor.area.bounds() };
+        Beside { left: own.min.x, right: own.max.x, x: own.min.x, y: all.max.y + BESIDE, row: 0 }
+    }
+
+    fn next(&mut self, stamp: &Stamp) -> (i32, i32) {
+        let all = stamp.parts.iter().filter(|b| b.width > 0);
+        let (x, y, right, bottom) = all.fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), |s, b| {
+            (s.0.min(b.x), s.1.min(b.y), s.2.max(b.x + b.width as i32), s.3.max(b.y + b.height as i32))
+        });
+        let (w, h) = ((right - x) * CELL, (bottom - y) * CELL);
+        if self.x > self.left && self.x + w > self.right {
+            self.x = self.left;
+            self.y += self.row + 2 * MM;
+            self.row = 0;
+        }
+        let at = squares(pt(self.x, self.y));
+        self.x += w + 2 * MM;
+        self.row = self.row.max(h);
+        (at.0 - x, at.1 - y)
+    }
+}

@@ -25,7 +25,6 @@ pub mod alike;
 pub mod anneal;
 mod apart;
 pub mod art;
-mod circuits;
 pub mod cover;
 pub mod edge;
 pub mod fit;

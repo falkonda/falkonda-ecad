@@ -36,6 +36,7 @@ mod intent;
 mod make;
 mod mask;
 mod repair;
+mod repeat;
 mod names;
 mod print;
 mod join;
@@ -647,6 +648,7 @@ pub fn run() -> ExitCode {
         ["feed", schematic, "--add"] => feed::run(schematic, true),
         ["join", schematic, a, b, words @ ..] => join::run(schematic, a, b, words),
         ["block", words @ ..] => block::run(words),
+        ["repeat", file, options @ ..] => repeat::run(file, options),
         ["mistakes", schematic] => mistakes::run(schematic),
         ["trace", schematic, net, page] => trace::run(schematic, net, page),
         ["show", file] => serve::show(file),

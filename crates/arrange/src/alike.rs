@@ -1,14 +1,14 @@
 //! Circuits that repeat, such as the channels of a mixer, are laid out alike, and knobs, switches
 //! and connectors of one kind stand in rows. The wires alone would scatter them.
 
-use crate::circuits::repeated;
 use crate::moves::{on_grid, turned};
 use crate::problem::{Part, Place};
 use crate::random::Random;
 use ecad_board::Board;
 use ecad_geom::{Angle, Nm, Pt, Rect, pt};
+use ecad_repeat::{Look, repeated};
 use ecad_roles::{Kind, Roles};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Where a part goes when the same part of another channel moves by `by` to a pose. Its own channel is
 /// turned against that one by some quarters.
@@ -18,7 +18,7 @@ pub fn along(old: Place, by: Pt, pose: u8, quarters: u8) -> Place {
 }
 
 /// The same circuit several times, from a sheet that the schematic uses more than once, or found by
-/// `circuits.rs`.
+/// [`repeated`].
 #[derive(Clone, Debug)]
 pub struct Team {
     /// For each time, its parts. The same place in each list is the same part of the circuit.
@@ -129,7 +129,14 @@ impl Alike {
         let mut teams = teams(board, parts);
         let mut is_taken = vec![false; parts.len()];
         teams.iter().flat_map(|t| t.channels.iter().flatten()).for_each(|&p| is_taken[p as usize] = true);
-        teams.extend(repeated(board, roles, parts, is_taken));
+        let is_carrier: BTreeSet<u32> = parts.iter().filter_map(|p| p.ride.map(|r| r.on)).collect();
+        let look = |(i, p): (usize, &Part)| -> Look {
+            let is_free = !p.is_fixed && p.is_free() && !is_taken[i] && p.ride.is_none() && !is_carrier.contains(&(i as u32));
+            let is_circuit = p.kind != Kind::MountingHole && !p.pads.is_empty();
+            (is_free && is_circuit).then(|| (board.footprints[i].lib_id.as_str(), p.stands_on(), p.pads.len()))
+        };
+        let looks = parts.iter().enumerate().map(look).collect();
+        teams.extend(repeated(roles, looks).into_iter().map(|channels| Team { channels, is_panel: false }));
         for t in &mut teams {
             t.is_panel = t.channels[0].iter().map(|&i| &parts[i as usize]).any(|p| is_for_hands(p) && p.edge.as_ref().is_none_or(|e| !e.is_facing));
         }
