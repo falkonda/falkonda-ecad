@@ -165,6 +165,8 @@ pub struct Ui {
     pub blocked: bool,
     /// The pointer is over the interface, not the board.
     pub covered: bool,
+    /// How many quads there were when a picture of a design was to be drawn. What follows lies on it.
+    pub picture_at: Option<usize>,
     motions: HashMap<Id, (f32, u32)>,
     scrolls: HashMap<Id, f32>,
     pass: u32,
@@ -238,6 +240,7 @@ impl Ui {
             held: None,
             blocked: false,
             covered: false,
+            picture_at: None,
             motions: HashMap::new(),
             scrolls: HashMap::new(),
             pass: 0,
@@ -261,6 +264,7 @@ impl Ui {
         self.blocked = false;
         self.covered = false;
         self.moving = false;
+        self.picture_at = None;
         self.dt = dt;
         self.pass = self.pass.wrapping_add(1);
     }

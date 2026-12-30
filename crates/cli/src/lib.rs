@@ -5,6 +5,7 @@ mod along;
 mod around;
 mod block;
 mod buy;
+mod draw_pads;
 mod draw_part;
 mod instead;
 mod arrange;
@@ -227,6 +228,20 @@ ecad: tools for KiCad boards and schematics
               [--at X Y] [--length MM] [--hidden yes]
       --add-pin [the same]  --remove-pin 3  --swap 3 4  --arrange
       --field Datasheet https://…  --rename NAME  --try
+  ecad parts pads NAME          shows the pads of a footprint, and changes it; with --new it begins an empty
+                            one. One of another library is copied into your own parts first
+      --pad 3 [--size W H] [--at X Y] [--angle DEG] [--number 4] [--shape oval] [--round 25]
+              [--kind smd|through|hole|edge] [--hole D] [--slot W H] [--back yes] [--paste no]
+              [--open no] [--mask MM] [--paste-margin MM] [--clearance MM] [--join solid]
+      --add-pad [the same]  --remove-pad 3  --swap 3 4  --pad all changes every one
+      --copies 7 0 1.27 [--step 1]  copies what was named last, with numbers that go on
+      --count-around 1  --count-rows A1   numbers in the order of a chip, or row by row
+      --line LAYER X Y X Y  --box LAYER X Y X Y  --circle LAYER X Y R  --arc LAYER X Y X Y X Y
+      --area LAYER X Y X Y X Y...  --text LAYER X Y WORDS   layers: print, body, room, copper,
+              mask, paste, edge or a name such as B.SilkS; --pen MM before it sets the line
+      --room [MM]               draws the free room around it; --middle puts the origin in the middle
+      --mount surface|through|other  --description TEXT  --keywords WORDS  --model FILE
+      --rename NAME  --try
   ecad parts give NAME --maker WHO   checks an own part and packs it for everyone, for falkonda/parts
       [--datasheet ADDRESS] [--description TEXT] [--to FILE.zip]
   ecad parts follow             looks for new parts in that collection now

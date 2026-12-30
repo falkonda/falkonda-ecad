@@ -224,7 +224,7 @@ fn float(p: Pt) -> [f64; 2] {
 }
 
 /// The corners of what a shape looks like.
-fn outline(what: &str, points: &[Pt]) -> Vec<[f64; 2]> {
+pub(crate) fn outline(what: &str, points: &[Pt]) -> Vec<[f64; 2]> {
     match (what, points) {
         ("rectangle" | "text_box", &[a, b]) => {
             [a, pt(b.x, a.y), b, pt(a.x, b.y), a].map(float).to_vec()
@@ -1436,7 +1436,7 @@ fn reference(s: &ecad_schematic::Symbol) -> String {
     s.fields.iter().find(|f| f.name == "Reference").map_or_else(String::new, |f| f.value.clone())
 }
 
-fn few(all: &[String]) -> String {
+pub(crate) fn few(all: &[String]) -> String {
     let mut all = all.to_vec();
     all.sort();
     all.dedup();

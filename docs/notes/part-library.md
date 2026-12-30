@@ -75,6 +75,24 @@
 - `(pin_names (offset 0))` means: names over the pins, numbers below them.
 - Not there yet: second way to draw a gate (De Morgan), units added or taken away, more names for one pin.
 
+## Footprints by hand (`crates/draft/src/footprint.rs`, `ecad parts pads`, window `draw_footprint.rs`)
+- `FootprintDraft` changes the parsed file, as `SymbolDraft` does. y goes down, as in the file. Files from before
+  KiCad 8 are converted first, through a blank board and `Board::as_library`.
+- `Picture` puts the footprint on a blank board. Everything that is seen, clicked and checked comes from there, so
+  that it can't differ from a real board. The window draws it with `Part::Sample`; `Ui::picture_at` says which quads lie
+  below it, and the others lie on it.
+- What is dragged is tried (`FootprintDraft::trial`) and taken back in each frame, without losing what could be redone.
+- Checked with all 15,476 built-in footprints (`cargo test -p ecad-draft --test footprint -- --ignored`, 28 s): each is
+  read, written again the same, and the same after it was moved there and back. None has a mistake by our words, 448
+  have something to look at: 238 have no pads, 19 a gap in the courtyard, 12 none, about 47 openings in the mask that
+  meet, and 27 pads that touch on purpose, such as A9 and B4 of USB-C. So touching pads are never "wrong".
+- KiCad 11 reads what we write (`fp upgrade`), with the same number of pads.
+- The board's copy is opened if its pads differ from the library's. Its names (`U5`) are put back to `REF**` first.
+- Saved, `App::give_footprint` exchanges it in both halves of the design. Locked parts keep the old one and are named.
+- Escape never closes a changed footprint, also if it is pressed often.
+- Not there yet: pads of different size on each layer, chamfered corners, a picture of the datasheet below it, slanted
+  pads (kept, not drawn new).
+
 ## Buying (`crates/shops`, `ecad parts buy`, window `buy.rs`)
 
 The app comes without any price. It gets them in two ways, both started by the user:

@@ -428,6 +428,10 @@ impl App {
         if is_drawable {
             wanted += theme::BUTTON + 4.0;
         }
+        let has_pads = !looks_only && self.chosen_footprint().is_some();
+        if has_pads {
+            wanted += theme::BUTTON + 4.0;
+        }
         let area = Area { h: wanted.min(area.h), ..area };
         let mut rest = area;
         let head = rest.cut_top(head_height + extra).inset(theme::PADDING, 0.0);
@@ -602,6 +606,13 @@ impl App {
             let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
             if self.ui.side_button("change symbol", row, "Change its symbol") {
                 self.run(Command::DrawSymbol);
+            }
+        }
+        if has_pads && rest.h > theme::BUTTON {
+            rest.cut_top(4.0);
+            let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
+            if self.ui.side_button("change footprint", row, "Change its pads") {
+                self.run(Command::DrawFootprint);
             }
         }
         if !card.links.is_empty() {

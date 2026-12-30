@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::document::{Document, Target};
+use crate::draw_part::few;
 use crate::keep::Said;
 use crate::shelf::Fit;
 use ecad_board::Board;
@@ -83,6 +84,25 @@ impl Document {
         Ok(lost)
     }
 
+    /// The parts of a board with this footprint: those that may be changed, and the names of the locked.
+    fn with_footprint(&self, id: &str, is_one: impl Fn(&str) -> bool) -> (Vec<u32>, Vec<String>) {
+        let all = self.board.footprints.iter().zip(0..);
+        let all = all.filter(|(f, _)| f.lib_id == id && is_one(f.reference())).map(|(_, i)| i);
+        let (held, free): (Vec<u32>, Vec<u32>) = all.partition(|&p| self.is_locked(Target::Part(p)));
+        let name = |p: u32| self.board.footprints[p as usize].reference().to_owned();
+        (free, held.into_iter().map(name).collect())
+    }
+
+    /// The name of the one symbol that is chosen on a page.
+    pub(crate) fn chosen_name(&self) -> Option<String> {
+        let pages = self.pages.as_ref()?;
+        let [Target::Part(p)] = self.selection[..] else { return None };
+        let crate::pages::Owner::Symbol(s) = pages.owner(p) else { return None };
+        let page = &pages.design.pages[pages.design.sheets[pages.sheet].page].1;
+        let symbol = page.symbols.get(s as usize)?;
+        symbol.fields.iter().find(|f| f.name == "Reference").map(|f| f.value.clone())
+    }
+
     /// Writes into a schematic that these parts have this footprint.
     fn note_footprint(&mut self, parts: &HashSet<String>, id: &str) -> bool {
         let Some(pages) = &self.pages else { return false };
@@ -114,12 +134,30 @@ impl App {
         if parts.iter().any(|&p| doc.is_locked(Target::Part(p))) {
             return self.tell("This is locked. Press L to unlock it".to_owned(), true);
         }
-        let folder = doc.path.parent().unwrap_or(Path::new("")).to_owned();
-        let source = match crate::shelf::libraries(&folder, self.own_parts.as_deref()).footprint(id)
-        {
-            Ok(f) => f.doc,
-            Err(e) => return self.tell(format!("This footprint cannot be read: {e}"), true),
+        let (lost, noted) = match self.exchange_parts(&parts, id) {
+            Ok(done) => done,
+            Err(why) => return self.tell(why, true),
         };
+        let name = id.rsplit(':').next().unwrap_or(id);
+        let place = if noted { ", in the schematic too" } else { "" };
+        match lost.as_slice() {
+            [] => self.tell(format!("Now {name}{place}"), false),
+            all => {
+                let more = if all.len() > 4 { " and more" } else { "" };
+                let pads = all[..all.len().min(4)].join(", ");
+                let text = format!("{name} has no pad for {pads}{more}. Ctrl Z takes it back");
+                self.tell(text, true);
+            }
+        }
+    }
+
+    /// The same without words, for these parts. Gives the pads that are missing now, and whether the
+    /// schematic was told.
+    fn exchange_parts(&mut self, parts: &[u32], id: &str) -> Result<(Vec<String>, bool), String> {
+        let Some(doc) = &mut self.doc else { return Ok((Vec::new(), false)) };
+        let folder = doc.path.parent().unwrap_or(Path::new("")).to_owned();
+        let source = crate::shelf::libraries(&folder, self.own_parts.as_deref()).footprint(id);
+        let source = source.map_err(|e| format!("This footprint cannot be read: {e}"))?.doc;
         let names = |components: &[ecad_schematic::Component], board: &Board, parts: &[u32]| {
             let is_one = |n: NodeId| parts.iter().any(|&p| board.footprints[p as usize].node == n);
             let links = ecad_update::links(board, components).into_iter();
@@ -127,11 +165,8 @@ impl App {
             chosen.map(|l| components[l.component].reference.clone()).collect::<HashSet<_>>()
         };
         let half = self.other.as_mut().map(|o| &mut o.doc).filter(|d| d.is_schematic());
-        let known = half.as_ref().map(|h| names(&h.components(), &doc.board, &parts));
-        let lost = match doc.exchange(&parts, &source, id) {
-            Ok(lost) => lost,
-            Err(why) => return self.tell(why, true),
-        };
+        let known = half.as_ref().map(|h| names(&h.components(), &doc.board, parts));
+        let lost = doc.exchange(parts, &source, id)?;
         let label = if parts.len() == 1 { ONE } else { MANY };
         let all: Vec<_> = self.picked().into_iter().map(|n| (n, id.to_owned())).collect();
         let mut noted = self.tell_schematic(label, &Said::Field("Footprint"), &all);
@@ -150,16 +185,71 @@ impl App {
             self.behind |= ecad_update::links(&doc.board, &components).iter().any(differs);
         }
         self.after_change();
-        let name = id.rsplit(':').next().unwrap_or(id);
-        let place = if noted { ", in the schematic too" } else { "" };
-        match lost.as_slice() {
-            [] => self.tell(format!("Now {name}{place}"), false),
-            all => {
-                let more = if all.len() > 4 { " and more" } else { "" };
-                let pads = all[..all.len().min(4)].join(", ");
-                let text = format!("{name} has no pad for {pads}{more}. Ctrl Z takes it back");
-                self.tell(text, true);
+        Ok((lost, noted))
+    }
+
+    /// Gives a footprint that was just saved to the parts that had the old one: to all of them, or only
+    /// to the chosen one. Both halves of the design get it.
+    pub(crate) fn give_footprint(&mut self, old: &str, id: &str, for_all: bool) {
+        let mut words = format!("{id} is saved");
+        let (is_schematic, looks_only) = match &self.doc {
+            Some(doc) => (doc.is_schematic(), self.looks_only()),
+            None => return self.tell(words, false),
+        };
+        if looks_only {
+            return self.tell(words, false);
+        }
+        let mut lost = Vec::new();
+        let (mut new, mut locked): (Vec<String>, Vec<String>) = Default::default();
+        if is_schematic {
+            let Some(doc) = &mut self.doc else { return };
+            let chosen = (!for_all).then(|| doc.chosen_name()).flatten();
+            let is_one = |r: &str| chosen.as_deref().is_none_or(|c| c == r);
+            let had = doc.components().into_iter().filter(|c| c.footprint == old);
+            let parts: HashSet<String> = had.map(|c| c.reference).filter(|r| is_one(r)).collect();
+            if old != id && !parts.is_empty() && doc.note_footprint(&parts, id) {
+                self.after_change();
+            }
+            let folder = self.doc.as_ref().and_then(|d| d.path.parent()).unwrap_or(Path::new("")).to_owned();
+            let own = self.own_parts.clone();
+            let half = self.other.as_mut().map(|o| &mut o.doc).filter(|d| !d.is_schematic());
+            if let Some(board) = half {
+                let (free, held) = board.with_footprint(old, |r| parts.contains(r));
+                locked = held;
+                let source = crate::shelf::libraries(&folder, own.as_deref()).footprint(id);
+                if let (Ok(source), false) = (source, free.is_empty()) {
+                    match board.exchange(&free, &source.doc, id) {
+                        Ok(gone) => lost = gone,
+                        Err(why) => return self.tell(format!("{words}. {why}"), true),
+                    }
+                }
+            }
+            new = parts.into_iter().filter(|p| !locked.contains(p)).collect();
+        } else if let Some(doc) = &self.doc {
+            let chosen = doc.chosen_parts();
+            let is_one = |r: &str| {
+                for_all || chosen.iter().any(|&p| doc.board.footprints[p as usize].reference() == r)
+            };
+            let (free, held) = doc.with_footprint(old, is_one);
+            locked = held;
+            if !free.is_empty() {
+                new = free.iter().map(|&p| doc.board.footprints[p as usize].reference().to_owned()).collect();
+                match self.exchange_parts(&free, id) {
+                    Ok(done) => lost = done.0,
+                    Err(why) => return self.tell(format!("{words}. {why}"), true),
+                }
             }
         }
+        if !new.is_empty() {
+            words += &format!(". {} {} it now", few(&new), if new.len() == 1 { "has" } else { "have" });
+        }
+        if !locked.is_empty() {
+            let keep = if locked.len() == 1 { "is locked and keeps" } else { "are locked and keep" };
+            words += &format!(". {} {keep} the old one", few(&locked));
+        }
+        if !lost.is_empty() {
+            words += &format!(". No pad for {} any more. Ctrl Z takes it back", few(&lost));
+        }
+        self.tell(words, !lost.is_empty() || !locked.is_empty());
     }
 }

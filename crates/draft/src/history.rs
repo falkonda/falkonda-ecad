@@ -13,6 +13,13 @@ pub struct Draft {
     saved: Option<usize>,
 }
 
+/// Where a document was before something was tried.
+pub(crate) struct Trial {
+    depth: usize,
+    next: Vec<(String, Changes)>,
+    saved: Option<usize>,
+}
+
 impl Draft {
     pub fn new(doc: Doc) -> Draft {
         Draft { doc, past: Vec::new(), next: Vec::new(), saved: Some(0) }
@@ -73,6 +80,18 @@ impl Draft {
         if let (Some((_, last)), Some((_, before))) = (self.past.pop(), self.past.last_mut()) {
             before.then(last);
         }
+    }
+
+    /// Remembers where it is, for something that is only tried.
+    pub(crate) fn begin_trial(&mut self) -> Trial {
+        Trial { depth: self.past.len(), next: std::mem::take(&mut self.next), saved: self.saved }
+    }
+
+    pub(crate) fn end_trial(&mut self, trial: Trial) {
+        while self.past.len() > trial.depth {
+            self.undo();
+        }
+        (self.next, self.saved) = (trial.next, trial.saved);
     }
 
     /// Takes the last step back, and says which it was.

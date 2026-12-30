@@ -228,6 +228,7 @@ commands! {
     Packs "Your parts and packs" "",
     Give "Give a part to everyone…" "",
     DrawSymbol "Draw or change a symbol…" "",
+    DrawFootprint "Draw or change a footprint…" "",
     Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
@@ -534,6 +535,7 @@ pub struct App {
     pub(crate) buying: Option<crate::buy::Buying>,
     /// The window to draw a symbol.
     pub(crate) desk: Option<crate::draw_part::Desk>,
+    pub(crate) pad_desk: Option<crate::draw_footprint::PadDesk>,
     /// For how many boards one buys, and the offers that were chosen by hand.
     pub(crate) boards_to_buy: u64,
     pub(crate) picked_offers: ecad_shops::Picks,
@@ -718,6 +720,7 @@ impl App {
             packs: None,
             buying: None,
             desk: None,
+            pad_desk: None,
             boards_to_buy: 1,
             picked_offers: Default::default(),
             color_places: Default::default(),
@@ -970,6 +973,7 @@ impl App {
         self.doc = Some(doc);
         // They show parts of the design from before.
         (self.followed, self.buying, self.desk) = (None, None, None);
+        self.pad_desk = None;
         self.forget_checks();
         self.forget_power();
         self.forget_switch_on();
@@ -1376,6 +1380,7 @@ impl App {
             Command::Give => self.open_giving(),
             Command::Buy => self.open_buying(),
             Command::DrawSymbol => self.draw_symbol(),
+            Command::DrawFootprint => self.draw_footprint(),
             Command::Bring => self.requests.push(Request::ChooseFolder),
             Command::MakePart => self.make_part(),
             Command::Script => self.script_or_not(),
@@ -1780,6 +1785,7 @@ impl App {
             || self.packs.is_some()
             || self.buying.is_some()
             || self.desk.is_some()
+            || self.pad_desk.is_some()
             || self.followed.is_some()
             || self.blocks.is_some()
             || self.variants.is_some()
@@ -1805,6 +1811,7 @@ impl App {
             || self.packs.as_ref().is_some_and(|p| p.is_typing())
             || self.buying.as_ref().is_some_and(|b| b.is_typing())
             || self.desk.as_ref().is_some_and(|d| d.is_typing())
+            || self.pad_desk.as_ref().is_some_and(|d| d.is_typing())
             || self.live.is_typing()
             || self.types_length()
             || self.types_size()
@@ -1832,6 +1839,7 @@ impl App {
         let query = query.or(self.packs.as_mut().and_then(|p| p.line()));
         let query = query.or(self.buying.as_mut().and_then(|b| b.line()));
         let query = query.or(self.desk.as_mut().and_then(|d| d.line()));
+        let query = query.or(self.pad_desk.as_mut().and_then(|d| d.line()));
         let script = self.scripts.line();
         let Some(line) = query.or(typing).or(words).or(script) else {
             return;
@@ -1906,7 +1914,7 @@ impl App {
             || self.pins.is_some()
             || self.printing.is_some();
         let clipboard = matches!(key, Key::Letter('c' | 'v' | 'x'));
-        if (self.packs.is_some() || self.buying.is_some() || self.desk.is_some()) && self.takes_text() && mods.command && clipboard {
+        if (self.packs.is_some() || self.buying.is_some() || self.desk.is_some() || self.pad_desk.is_some()) && self.takes_text() && mods.command && clipboard {
             return self.use_clipboard(key);
         }
         if asks
@@ -1924,6 +1932,7 @@ impl App {
             || self.packs.is_some()
             || self.buying.is_some()
             || self.desk.is_some()
+            || self.pad_desk.is_some()
         {
             self.ui.input.keys.push(key);
             return;
@@ -2467,6 +2476,9 @@ impl App {
         if self.new_part.open && std::mem::take(&mut self.new_part.fresh) {
             stage.set(Part::Sample, self.new_part.sample().map(|s| &s.scene));
         }
+        if let Some(scene) = self.pad_desk.as_mut().and_then(|d| d.new_scene()) {
+            stage.set(Part::Sample, Some(scene));
+        }
         if let Some(scene) = self.new_map() {
             stage.set(Part::Map, Some(scene));
         }
@@ -2600,6 +2612,7 @@ impl App {
         // The lines of a schematic would fade away from afar.
         let thinnest = if self.on_schematic() { self.ui.scale } else { 0.0 };
         let followed = self.followed.as_ref().and_then(|f| f.sample(self.ui.scale));
+        let followed = followed.or(self.pad_desk.as_ref().and_then(|d| d.sample(self.ui.scale)));
         let sample = followed.or_else(|| {
             let (view, corner) = self.sample_view()?;
             // They were made on another thread, which knows no theme.
@@ -2620,6 +2633,7 @@ impl App {
             parts,
             moved: self.moving.as_ref().map_or(pt(0, 0), Moving::offset),
             quads: &self.ui.quads,
+            below: self.ui.picture_at.unwrap_or(self.ui.quads.len()),
             patches: std::mem::take(&mut self.ui.letters.patches),
         };
         let blurred = stage.draw(output, frame);

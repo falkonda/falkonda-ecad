@@ -455,6 +455,8 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Buy, &[Altium], &["ActiveBOM"]),
     (Command::Packs, &[], &["My parts", "Share my parts", "Work offline", "Component library"]),
     (Command::DrawSymbol, &[], &["Symbol editor", "Edit symbol", "Edit pins", "New symbol", "Schematic library editor"]),
+    (Command::DrawFootprint, &[], &["Footprint editor", "Edit footprint", "Edit pads", "New footprint", "Land pattern", "PCB library editor"]),
+    (Command::DrawFootprint, &[Pads], &["Decal editor", "PCB Decal"]),
     (Command::Give, &[], &["Contribute a part", "Publish a part", "Upload a component", "Share a part with the community"]),
     (Command::Packs, &[KiCad], &["Plugin and Content Manager", "Manage Symbol Libraries"]),
     (Command::Colors, &[], &["Theme", "Dark mode", "Light mode", "Appearance"]),
