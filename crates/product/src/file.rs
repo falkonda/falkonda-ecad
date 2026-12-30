@@ -363,7 +363,7 @@ pub fn place_for(projects: &[&Path]) -> PathBuf {
     let has_all = |folder: &&Path| all.iter().all(|p| p.ancestors().skip(1).take(1 + UP).any(|f| f == *folder));
     let folder = first.ancestors().skip(1).find(has_all).or(first.parent()).unwrap_or(Path::new(""));
     // Not at the root of a disk or of somebody's home, where nobody looks for it.
-    let is_bare = folder.components().count() < 4;
+    let is_bare = folder.parent().is_none() || std::env::home_dir().is_some_and(|home| home.starts_with(folder));
     let folder = if is_bare { first.parent().unwrap_or(folder) } else { folder };
     let own = || first.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let name = if Some(folder) == first.parent() { own() } else { folder.file_name().map_or_else(own, |n| n.to_string_lossy().into_owned()) };

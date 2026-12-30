@@ -48,6 +48,8 @@ pub struct Joined {
     product: Product,
     /// Before each change.
     before: Vec<Product>,
+    /// Boards that have just come. Their plugs are joined once it is sure where they go.
+    fresh: Vec<String>,
     read: Vec<Read>,
     reading: Option<Receiver<Vec<Read>>>,
     near: Vec<PathBuf>,
@@ -175,6 +177,7 @@ impl App {
             is_kept,
             product,
             before: Vec::new(),
+            fresh: Vec::new(),
             read: Vec::new(),
             reading: None,
             near,
@@ -270,13 +273,16 @@ impl App {
             Some(Some(read)) => {
                 page.reading = None;
                 page.read.extend(read);
-                self.join_what_is_sure(&mut page);
+                page.follow();
             }
             Some(None) => return self.tell(format!("The boards could not be read: {FAULT}"), true),
             None => {}
         }
         if page.reading.is_none() {
             self.read_boards(&mut page);
+        }
+        if page.reading.is_none() && !page.fresh.is_empty() {
+            self.join_what_is_sure(&mut page);
         }
         if let Some(done) = page.making.as_ref().and_then(answered) {
             page.making = None;
@@ -383,12 +389,12 @@ impl App {
         }
     }
 
-    /// Joins plugs that clearly belong together once a board has come, and only then: what somebody took out stays out.
+    /// Joins the plugs of a new board that clearly belong to others, and only then: what somebody took apart stays so.
     fn join_what_is_sure(&mut self, page: &mut Joined) {
-        page.follow();
-        let known: Vec<Link> = page.now.offers.iter().filter(|o| o.is_sure).map(|o| o.link.clone()).collect();
-        // A product that was opened says itself how it is joined.
-        if known.is_empty() || page.before.is_empty() {
+        let fresh = std::mem::take(&mut page.fresh);
+        let is_new = |o: &&Suggestion| o.is_sure && o.link.ends.iter().any(|e| fresh.contains(&e.board));
+        let known: Vec<Link> = page.now.offers.iter().filter(is_new).map(|o| o.link.clone()).collect();
+        if known.is_empty() {
             return;
         }
         page.change(|p| {
@@ -513,7 +519,9 @@ fn add(page: &mut Joined, project: &Path) {
         }
     }
     let file = page.file.clone();
-    page.change(|p| drop(p.add(&file, &project, None)));
+    let mut name = String::new();
+    page.change(|p| name = p.add(&file, &project, None));
+    page.fresh.push(name);
 }
 
 /// How bad the worst is that is still to be looked at.

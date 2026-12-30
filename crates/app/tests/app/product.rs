@@ -33,13 +33,12 @@ fn waits(p: &mut Person, until: impl Fn(&App) -> bool) {
         std::thread::sleep(Duration::from_millis(1));
         p.wait(0.01);
     }
-    panic!("it takes too long");
+    panic!("it takes too long: {:#?}", p.app.shown_product());
 }
 
 fn clicks(p: &mut Person, button: &str) {
     p.wait(0.5);
-    let at = p.app.place_of_button(button).unwrap_or_else(|| panic!("there is no button {button}"));
-    p.clicks(at[0], at[1]);
+    p.clicks_button(button);
     p.wait(0.5);
 }
 
