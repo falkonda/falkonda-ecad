@@ -385,7 +385,7 @@ impl Splitter<'_> {
                 } else if self.pair.wide_in & (self.task.areas_of(a) | self.task.areas_of(b)) != 0 {
                     self.pair.wide
                 } else {
-                    self.pair.clearance
+                    self.pair.clearance[(a.layers & b.layers).trailing_zeros() as usize]
                 };
                 let gap = side_to_side(a.a, a.b, b.a, b.b) - a.half - b.half;
                 if gap < need - SLACK - 1.0 {
@@ -443,7 +443,7 @@ impl Splitter<'_> {
                 for a in &ways[0] {
                     for b in &ways[1] {
                         let cost = a.0 + b.0 + 0.5 * (length(&a.1) - length(&b.1)).abs();
-                        let need = 2.0 * half + self.pair.clearance - 1.0;
+                        let need = 2.0 * half + self.pair.clearance[layer] - 1.0;
                         let is_clear = || a.1.windows(2).all(|s| b.1.windows(2).all(|t| side_to_side(s[0], s[1], t[0], t[1]) >= need));
                         if found.as_ref().is_none_or(|f| cost < f.0) && is_clear() {
                             *found = Some((cost, [a.1.clone(), b.1.clone()]));

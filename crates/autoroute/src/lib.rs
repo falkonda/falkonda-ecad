@@ -17,11 +17,12 @@
 //! ```
 
 mod areas;
-mod balls;
+pub mod balls;
 pub mod grid;
 pub mod bridge;
 pub mod chain;
 pub mod current;
+mod cut;
 pub mod cuts;
 pub mod exits;
 pub mod guide;
@@ -244,6 +245,7 @@ fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool
     }
     best.is_cut_short = is_short && !is_done;
     find_reasons(&task, &mut best.open, watch);
+    cut::at_areas(&task, board, rules, &mut best.copper);
     best
 }
 

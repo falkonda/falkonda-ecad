@@ -154,7 +154,7 @@ impl<'a> World<'a> {
         for h in ys.flat_map(|y| xs.clone().flat_map(move |x| &self.squares[y * self.columns + x])) {
             let Some(o) = self.pieces[*h as usize].as_ref().filter(|o| o.net != p.net && self.meet(p, o)) else { continue };
             let gap = self.gap_to(class, p, own_areas, o, *h);
-            let mut need = p.half + o.half + if o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track, own_areas | self.in_areas[*h as usize]) };
+            let mut need = p.half + o.half + if o.drill > 0.0 { gap.via } else { self.partly_to(p, o, gap.track, own_areas | self.in_areas[*h as usize]) };
             if o.drill > 0.0 {
                 need = need.max(o.drill / 2.0 + task.hole_to_copper + p.half);
             }
@@ -173,7 +173,7 @@ impl<'a> World<'a> {
     /// How close a track may come to copper of its partner, if that is what it is.
     fn partly(&self, net: u32, t: &crate::task::Thing) -> f64 {
         let is_one_layer = t.is_copper && t.layers.is_power_of_two();
-        self.task.nets[net as usize].partner.filter(|p| p.net == t.net && is_one_layer).map_or(f64::INFINITY, |p| p.pad)
+        self.task.nets[net as usize].partner.as_ref().filter(|p| p.net == t.net && is_one_layer).map_or(f64::INFINITY, |p| p.pad)
     }
 
     /// Whether two pieces of different nets have to keep their distance.
@@ -204,8 +204,14 @@ impl<'a> World<'a> {
     }
 
     /// How far a track must be from that of another net, which may be its partner, with one of them in some areas.
-    fn partly_to(&self, net: u32, other: u32, usual: f64, areas: u64) -> f64 {
-        self.task.nets[net as usize].partner.filter(|p| p.net == other).map_or(usual, |p| if p.wide_in & areas != 0 { p.wide } else { p.track.min(usual) })
+    fn partly_to(&self, p: &Piece, o: &Piece, usual: f64, areas: u64) -> f64 {
+        let Some(partner) = self.task.nets[p.net as usize].partner.as_ref().filter(|p| p.net == o.net) else { return usual };
+        let own = partner.tracks[(p.layers & o.layers).trailing_zeros() as usize];
+        match areas {
+            0 => own,
+            _ if partner.wide_in & areas != 0 => partner.wide,
+            _ => own.min(usual),
+        }
     }
 
     /// How many nanometres are missing to the clearance of what is closest. 0 or less if all is
@@ -297,7 +303,7 @@ impl<'a> World<'a> {
                     } else if !self.meet(p, o) {
                         continue;
                     } else {
-                        let mut need = p.half + o.half + if is_via && o.drill > 0.0 { gap.vias } else if is_via || o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track, own_areas | self.in_areas[h as usize]) };
+                        let mut need = p.half + o.half + if is_via && o.drill > 0.0 { gap.vias } else if is_via || o.drill > 0.0 { gap.via } else { self.partly_to(p, o, gap.track, own_areas | self.in_areas[h as usize]) };
                         if is_via {
                             need = need.max(p.drill / 2.0 + task.hole_to_copper + o.half);
                         }

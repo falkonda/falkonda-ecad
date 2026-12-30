@@ -41,8 +41,8 @@ impl Task {
         }
         // Lines that belong together may be close to each other at the same end.
         for (net, parts) in &made {
-            let Some(partner) = self.nets[*net as usize].partner else { continue };
-            let others = made.iter().find(|m| m.0 == partner.net).map_or(&[][..], |m| &m.1);
+            let Some(partner) = self.nets[*net as usize].partner.as_ref().map(|p| p.net) else { continue };
+            let others = made.iter().find(|m| m.0 == partner).map_or(&[][..], |m| &m.1);
             for (at, part) in parts {
                 let near = others.iter().min_by(|a, b| (a.0 - *at).length().total_cmp(&(b.0 - *at).length()));
                 if let (Some((_, other)), Some(p)) = (near, self.nets[*part as usize].partner.as_mut()) {

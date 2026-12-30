@@ -351,7 +351,10 @@ fn between_pairs(task: &Task) -> Vec<Between> {
     let of_net = |n: u32| task.nets[n as usize].pins.iter().map(|&p| &task.pins[p as usize]).filter(is_small);
     let mut lines: Vec<(u32, Vec2, f64)> = Vec::new();
     for pair in task.pairs.iter().filter(|p| p.is_fast) {
-        let far = |p: &Pin| pair.width[p.layers().trailing_zeros() as usize].min(p.width) / 2.0 + pair.clearance;
+        let far = |p: &Pin| {
+            let layer = p.layers().trailing_zeros() as usize;
+            pair.width[layer].min(p.width) / 2.0 + pair.clearance[layer]
+        };
         lines.extend(pair.nets.iter().flat_map(|&n| of_net(n)).map(|p| (p.layers(), p.center, far(p))));
     }
     lines.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));

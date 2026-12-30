@@ -28,7 +28,7 @@ use std::sync::Arc;
 /// KiCad lets things be this much closer than the rules say, so rounding does not matter.
 pub const SLACK: f64 = 300.0;
 /// The least distance, for boards whose rules ask for none. Touching is not allowed there either.
-const LEAST_GAP: f64 = 1_000.0;
+pub(crate) const LEAST_GAP: f64 = 1_000.0;
 /// No track is made thinner than this, even if the board's rules know no limit, unless its class asks for it.
 const THINNEST: Nm = 100_000;
 /// How much worse a thin track is that has no current to carry.
@@ -101,7 +101,7 @@ pub struct Net {
     /// The layers where a fast signal would have no plane beside it, though it has on others.
     pub alone: u32,
     /// Whether it starts below a chip with so many balls that each should have a via of its own.
-    pub goes_down: bool,
+    pub goes_down: crate::balls::Down,
     /// The width that a person wants or had, on all layers.
     pub wished: Option<Wide>,
     pub is_ground: bool,
@@ -296,10 +296,11 @@ impl Gap {
 }
 
 /// The other net of a pair, and how far tracks have to stay away from its tracks and pads.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Partner {
     pub net: u32,
-    pub track: f64,
+    /// By layers.
+    pub tracks: Arc<[f64]>,
     pub pad: f64,
     /// See [`Pair::wide_in`].
     pub wide_in: u64,
@@ -578,7 +579,11 @@ impl<'a> Reader<'a> {
         let tracks: Vec<Track> = self.layers.iter().map(|&layer| planned_track(board, Pt::default(), own, layer, net)).collect();
         let limits: Vec<Option<Limit>> = tracks.iter().map(|t| self.checker.eval(Kind::TrackWidth, Item::Track(t), None, Some(t.layer))).collect();
         // Who wants thin tracks somewhere has a factory that makes them.
-        let wishes = limits.iter().flatten().filter_map(|l| l.range.opt).filter(|_| is_ruled);
+        let in_areas = self.areas.iter().filter(|_| is_ruled).filter_map(|a| {
+            let track = planned_track(board, a.1, own, self.layers[0], net);
+            self.checker.eval(Kind::TrackWidth, Item::Track(&track), None, Some(track.layer)).and_then(|l| l.range.opt)
+        });
+        let wishes = limits.iter().flatten().filter_map(|l| l.range.opt).filter(|_| is_ruled).chain(in_areas);
         let floor = wishes.fold(THINNEST.min(own), Nm::min);
         for limit in limits {
             let least = limit.as_ref().map_or(0, Limit::min).max(floor);
@@ -1024,7 +1029,7 @@ impl Task {
         let with_planes = task.planes.iter().fold(task.plane_layers, |l, p| l | p.layers);
         task.pairs = pairs::find(board, &intent, &r.checker, &task.layers, stack, with_planes);
         for p in &mut task.pairs {
-            let gap = p.gap.iter().copied().fold(p.clearance, f64::max);
+            let gap = p.gap.iter().chain(&p.clearance).copied().fold(0.0, f64::max);
             let [a, b] = p.nets.map(NetId);
             for (i, s) in r.spaces.iter().enumerate().filter(|_| !task.areas.is_empty()) {
                 for l in (0..task.layers.len()).filter(|l| s.layers >> l & 1 == 1) {
@@ -1038,7 +1043,7 @@ impl Task {
         }
         for p in &task.pairs {
             for (a, b) in [(0, 1), (1, 0)] {
-                task.nets[p.nets[a] as usize].partner = Some(Partner { net: p.nets[b], track: p.clearance, pad: p.pad_clearance, wide_in: p.wide_in, wide: p.wide });
+                task.nets[p.nets[a] as usize].partner = Some(Partner { net: p.nets[b], tracks: p.clearance.as_slice().into(), pad: p.pad_clearance, wide_in: p.wide_in, wide: p.wide });
             }
         }
         task.prices = crate::layers::prices(&task, &roles);
@@ -1051,6 +1056,7 @@ impl Task {
         let alone = crate::layers::alone(&task, &roles);
         task.nets.iter_mut().filter(|n| n.edge.is_some()).for_each(|n| n.alone = alone);
         crate::balls::mark(board, &mut task);
+        task.find_ways_out();
         task.find_chains(board, &intent);
         task.quiet = Quiet::find(board, &task, &roles, &intent);
         task.find_widths();
@@ -1311,6 +1317,70 @@ impl Task {
 
     pub fn class(&self, net: usize) -> &Class {
         &self.classes[self.nets[net].class]
+    }
+
+    /// How wide a track can be that goes between the pads around a pin, where these are on all sides. If not, it has any width.
+    fn way_out(&self, tree: &ecad_shape::Tree, pin: &Pin, net: u32, layers: u32) -> f64 {
+        /// Pads further away are not around it, in nanometres.
+        const NEAR: f64 = 1_500_000.0;
+        /// With nothing on this part of a full turn, it is at the rim.
+        const RIM: f64 = 0.36;
+        let middle = |t: &Thing| (t.solid.bounds.min.vec() + t.solid.bounds.max.vec()).scaled(0.5);
+        let class = self.nets[net as usize].class;
+        let mut all: Vec<(f64, f64, usize)> = Vec::new();
+        tree.visit(&Rect::of([pin.center.round()]).grown(NEAR as Nm), |i| {
+            let t = &self.things[i];
+            if t.is_copper && !t.is_area && t.net != net && t.layers & layers != 0 {
+                let d = middle(t) - pin.center;
+                if d.length() < NEAR {
+                    all.push((d.length(), d.y.atan2(d.x), i));
+                }
+            }
+            true
+        });
+        let Some(nearest) = all.iter().map(|a| a.0).min_by(f64::total_cmp) else { return f64::INFINITY };
+        // Next to it, straight and across.
+        all.retain(|a| a.0 < 1.5 * nearest);
+        all.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut widest: f64 = 0.0;
+        for (k, a) in all.iter().enumerate() {
+            let b = &all[(k + 1) % all.len()];
+            if (b.1 - a.1).rem_euclid(std::f64::consts::TAU) > RIM * std::f64::consts::TAU || all.len() < 3 {
+                return f64::INFINITY;
+            }
+            let [s, t] = [a, b].map(|x| &self.things[x.2]);
+            let (width, height) = t.solid.bounds.size();
+            let apart = s.solid.distance(middle(t), 2.0 * NEAR) - width.min(height) as f64 / 2.0;
+            widest = widest.max(apart - self.gap(s, class).track - self.gap(t, class).track);
+        }
+        widest
+    }
+
+    /// Lets tracks get so thin that they fit between the balls around a pin. Otherwise those of all rows but the outermost could only
+    /// go down, and soon there is no room for so many vias.
+    fn find_ways_out(&mut self) {
+        /// To have a bit of room, if it is there. Few different widths need fewer maps.
+        const EASE: f64 = 10_000.0;
+        const STEP: f64 = 5_000.0;
+        let boxes: Vec<Rect> = self.things.iter().map(|t| t.solid.bounds).collect();
+        let tree = ecad_shape::Tree::new(&boxes);
+        for n in 0..self.nets.len() {
+            let net = &self.nets[n];
+            let Some(class) = self.classes.get(net.class) else { continue };
+            // Supplies have areas and need more than such a track.
+            if net.power.is_some() || !net.planes.is_empty() {
+                continue;
+            }
+            let mut neck = net.neck.clone();
+            for pin in net.pins.iter().map(|&p| &self.pins[p as usize]).filter(|p| p.is_pad) {
+                let layers = pin.layers();
+                let room = self.way_out(&tree, pin, n as u32, layers);
+                for l in (0..neck.len()).filter(|l| layers >> l & 1 == 1 && room >= class.thinnest[*l]) {
+                    neck[l] = neck[l].min((((room - EASE) / STEP).floor() * STEP).max(class.thinnest[l]));
+                }
+            }
+            self.nets[n].neck = neck;
+        }
     }
 
     /// Finds how thin tracks have to be to leave the pins of each net.

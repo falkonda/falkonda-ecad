@@ -47,8 +47,8 @@ pub struct Pair {
     pub nets: [u32; 2],
     pub width: Vec<f64>,
     pub gap: Vec<f64>,
-    /// How far apart its tracks have to be at least.
-    pub clearance: f64,
+    /// How far apart its tracks have to be at least on each layer.
+    pub clearance: Vec<f64>,
     /// The same between a track and a pad of the other line.
     pub pad_clearance: f64,
     /// Whether its impedance and equal lengths matter. Other pairs should only lie together.
@@ -170,7 +170,7 @@ pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Lay
         let is_fast = net.ohms.is_some() || net.bus.is_fast();
         // What KiCad gives to all classes is not anyone's choice.
         let is_chosen = (class.get(Size::PairWidth), class.get(Size::PairGap)) != (Some(200_000), Some(250_000));
-        let mut pair = Pair { nets: [p.0, n.0], width: Vec::new(), gap: Vec::new(), clearance: 0.0, pad_clearance: 0.0, is_fast, narrow: Vec::new(), is_apart: false, wide_in: 0, wide: 0.0 };
+        let mut pair = Pair { nets: [p.0, n.0], width: Vec::new(), gap: Vec::new(), clearance: Vec::new(), pad_clearance: 0.0, is_fast, narrow: Vec::new(), is_apart: false, wide_in: 0, wide: 0.0 };
         let pads: Vec<Item<'_>> = Item::all(board).filter(|i| matches!(i, Item::Pad(..)) && (i.net() == Some(p) || i.net() == Some(n))).collect();
         for (l, &layer) in layers.iter().enumerate() {
             let track = |net: NetId| Track {
@@ -212,7 +212,7 @@ pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Lay
             let usual = own.into_iter().chain(class.get(Size::TrackWidth)).min().unwrap_or(best.0);
             let slim = usual.min(best.0).clamp(least, most);
             pair.narrow.push((slim as f64, limit(own_gap.min(best.1)) as f64));
-            pair.clearance = pair.clearance.max(clearance as f64);
+            pair.clearance.push(clearance as f64);
             for &item in &pads {
                 let other = if item.net() == Some(p) { &b } else { &a };
                 let gap = checker.eval(Kind::Clearance, Item::Track(other), Some(item), Some(layer)).map_or(0, |l| l.min());
@@ -733,7 +733,7 @@ impl GateLook<'_> {
                 world.fits(&Piece { net: pair.nets[k], layers, a: w[0], b: w[1], half, drill: 0.0 })
             }))
         };
-        let half = self.halves().into_iter().find(|&h| apart - 2.0 * h >= pair.clearance - 1.0 && fits(h))?;
+        let half = self.halves().into_iter().find(|&h| apart - 2.0 * h >= pair.clearance[layer] - 1.0 && fits(h))?;
         let fans = fans.map(crate::route::straightened);
         let outside = [0, 1].map(|k| {
             let pad = self.pins[k].on(layer);

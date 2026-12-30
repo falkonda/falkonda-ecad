@@ -505,7 +505,22 @@ impl<'a> Router<'a> {
         self.settle_plan(&nets, links);
     }
 
+    /// DIAG
+    fn show_plan(&self) {
+        let Some(path) = std::env::var_os("SHOWPLAN") else { return };
+        let mut out = String::new();
+        for (net, r) in self.routes.iter().enumerate() {
+            let bad = self.fights(net as u32);
+            for (w, b) in r.wires.iter().zip(bad.iter().chain(std::iter::repeat(&0))) {
+                let at: Vec<String> = w.nodes.iter().map(|&n| { let p = self.maps.grid.point(n as usize % self.maps.grid.sheet); format!("{} {:.4} {:.4}", self.layer(n), p.x / MM, p.y / MM) }).collect();
+                out += &format!("{} {} {}\n", self.task.on_board(net as u32), b, at.join(" "));
+            }
+        }
+        let _ = std::fs::write(path, out);
+    }
+
     fn settle_plan(&mut self, nets: &[u32], links: &[u32]) {
+        self.show_plan();
         self.settle_fights(nets);
         self.price_planes();
         self.price_again();
@@ -605,7 +620,7 @@ impl<'a> Router<'a> {
     /// On boards with such chips there is little room on any layer, so all vias are cheap while nets still look
     /// for it. Later on those that save nothing go again.
     fn ease_vias(&mut self) {
-        if self.task.nets.iter().any(|n| n.goes_down) {
+        if self.task.nets.iter().any(|n| n.goes_down.is_on(self.costs.short < f32::INFINITY)) {
             self.costs.via = self.costs.via.min((crate::balls::PRICE * MM / self.maps.grid.step) as f32);
         }
     }
@@ -783,7 +798,7 @@ impl<'a> Router<'a> {
         let alone = self.task.nets[net as usize].alone;
         let times = |l: usize| dear.get(l).copied().unwrap_or(if alone >> l & 1 == 1 { ALONE } else { 1.0 });
         let layers = self.costs.layers.iter().enumerate().map(|(l, costs)| costs.map(|c| c * times(l))).collect();
-        let goes_down = self.task.nets[net as usize].goes_down;
+        let goes_down = self.task.nets[net as usize].goes_down.is_on(self.costs.short < f32::INFINITY);
         let via = if goes_down { self.costs.via.min((crate::balls::PRICE * MM / self.maps.grid.step) as f32) } else { self.costs.via };
         (!dear.is_empty() || alone != 0 || goes_down).then(|| Costs { via, layers, ..self.costs })
     }
@@ -1119,6 +1134,7 @@ impl<'a> Router<'a> {
         }
         self.say(|| format!("{bad} wires have no room, so vias need not go through the whole board any more"));
         self.costs.short = SHORT_VIA_IF_FULL;
+        self.ease_vias();
         self.price_again();
         // What nothing could join before may be joined now.
         self.routes.iter_mut().filter(|r| r.missing > 0).for_each(|r| r.regions.clear());
