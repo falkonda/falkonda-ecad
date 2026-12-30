@@ -157,7 +157,8 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 
 - **Windows** was only tried on test machines so far, not on a real PC. **macOS** has never been tried.
 - **Very large boards:** on a 12-layer board with 5,028 connections, with the parts where people placed them, the router
-  leaves 35 open after 42 minutes. From the schematic alone, with parts that Falkonda placed itself, 624 are open. That is far from done.
+  leaves 35 open after 42 minutes. From the schematic alone, with parts that Falkonda placed itself, 624 are open. On a
+  dense Linux module with 12 layers, 45 of 1,641 stay open after 30 minutes. That is far from done.
 - **Processors:** STM32F4 and nRF52 don't run their programs yet; chips we don't know only draw current.
 - **Blind, buried and laser vias:** the autorouter takes them where a connection has no room otherwise. It doesn't use them
   yet to make a board smaller or to save layers, and pairs of fast lines stay without.

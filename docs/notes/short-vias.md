@@ -48,6 +48,9 @@ room on the other layers and make a board dearer.
 The drill files of a board with a via from layer 1 to 2 are the same as those of KiCad 11.0.0-rc1, line by line (2026-12-28).
 
 ## Next
+- **They come too late on dense boards.** On the Rex with the sizes of its engineers (`autorouter-tests.md`) the time is over before their turn comes, and
+  45 of 1,641 stay open. 498 wires still fight after 8 rounds of the plan and 329 after 26: that says early enough that vias through the board have no
+  room, so the plan itself should get short ones then.
 - `LAYS_SHORT_VIAS` in `wishes.rs` is on. The questions of the window belong into the guide.
 - The result beside the same board with normal vias, one click apart.
 - Laser vias on top of each other or on buried ones, through more than one sheet; choosing the kind of a via that is there.
