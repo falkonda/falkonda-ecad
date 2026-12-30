@@ -393,8 +393,8 @@ impl<'a> Router<'a> {
 
     fn improve_all(&mut self, nets: &[u32]) {
         // What all tries did not find is not found after this either, but with another order it often is.
-        if self.effort.is_repeated.load(Relaxed) && self.missing() > self.hopeless() {
-            self.say(|| format!("{} are still missing, so it begins anew", self.missing() - self.hopeless()));
+        if self.effort.is_repeated.load(Relaxed) && self.missing() > 0 {
+            self.say(|| format!("{} are still missing, so it begins anew", self.missing()));
             return;
         }
         self.price_again();
@@ -693,6 +693,9 @@ impl<'a> Router<'a> {
 
     /// Finds what the wires cost with the current costs.
     fn price_again(&mut self) {
+        /// A via that no other wire may take any more goes for nearly any way without it. A sum that is infinite could not tell
+        /// whether the rest got better.
+        const NOT_WANTED: f32 = 100.0;
         for net in self.nets() {
             let own_costs = self.own_costs(net);
             let costs = own_costs.as_ref().unwrap_or(&self.costs);
@@ -703,7 +706,7 @@ impl<'a> Router<'a> {
                     let ((ax, ay), (bx, by)) = (self.place(s[0]), self.place(s[1]));
                     if layer != l {
                         let in_pad = if thin < 2 && self.maps.is_in_pad(s[0] as usize % self.maps.grid.sheet) { crate::search::VIA_IN_PAD } else { 1.0 };
-                        return in_pad * costs.via * costs.of_kind(thin as usize) * (1.0 + self.maps.history[self.maps.history_at(self.maps.grid.layers, ax, ay)]);
+                        return in_pad * costs.via * costs.of_kind(thin as usize).min(NOT_WANTED) * (1.0 + self.maps.history[self.maps.history_at(self.maps.grid.layers, ax, ay)]);
                     }
                     let long = (ax as f32 - bx as f32).hypot(ay as f32 - by as f32);
                     long * costs.layers[layer][0] * if thin > 0 { self.maps.narrow[net as usize] } else { 1.0 } * (1.0 + self.maps.history[self.maps.history_at(layer, bx, by)])
@@ -974,8 +977,8 @@ impl<'a> Router<'a> {
     }
 
     /// Lets all nets take vias that do not go through the board if so many wires have no room that a few of them would
-    /// not help. Says whether it did.
-    fn fills_up(&mut self, bad: usize) -> bool {
+    /// not help. Also if they are fewer but hardly get less (`is_slow`). Says whether it did.
+    fn fills_up(&mut self, bad: usize, is_slow: bool) -> bool {
         /// So many of all wires. Boards that came to an end without such vias had at most 15 percent after 8 rounds, and
         /// one that did not had 30.
         const MANY: f64 = 0.25;
@@ -983,7 +986,7 @@ impl<'a> Router<'a> {
         const LEAST: usize = 50;
         let bad = bad + self.hopeless() as usize;
         let may = !self.task.shorts.is_empty() && self.task.plan.shorts.most.is_none() && !self.is_full();
-        if !may || bad < LEAST || (bad as f64) < MANY * f64::from(self.wanted) {
+        if !may || bad < LEAST || !is_slow && (bad as f64) < MANY * f64::from(self.wanted) {
             return false;
         }
         self.say(|| format!("{bad} wires have no room, so vias need not go through the whole board any more"));
@@ -1107,10 +1110,12 @@ impl<'a> Router<'a> {
         const FEW: f64 = 0.3;
         /// If nets still fight after so many rounds, there is little room, and supplies need no more be wide.
         const WAITS: usize = 8;
+        /// A large board where so many rounds later still more than this share of them fights would do so to the end, which takes long.
+        const SLOW: (usize, f64) = (4, 0.7);
         // So many rounds without getting better are enough. Pairs are few and matter most.
         let patience = if self.is_planning { 14 } else { 6 };
         let mut best = (usize::MAX, 0);
-        let mut most = 0;
+        let (mut most, mut waited) = (0, 0);
         for round in 1..=rounds {
             self.round = round;
             if round > WAITS {
@@ -1140,7 +1145,11 @@ impl<'a> Router<'a> {
                 break;
             }
             self.is_stuck = round > best.1 + 2;
-            if (round == WAITS || fights == 0) && self.fills_up(bad) {
+            if round == WAITS {
+                waited = bad;
+            }
+            let is_slow = round == WAITS + SLOW.0 && self.wanted > crate::laid::LARGE && bad as f64 > SLOW.1 * waited as f64;
+            if (round == WAITS || fights == 0 || is_slow) && self.fills_up(bad, is_slow) {
                 again.extend(nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())));
                 again.sort_by_key(|a| a.0);
                 again.dedup_by_key(|a| a.0);
