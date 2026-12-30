@@ -45,6 +45,8 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 - On a board with parts of a person, new small parts follow the others of their side (`habit`), and a name that was hidden before stays hidden. `complete` in `ecad-finish` does this for new boards and new parts.
 - What a person says: for the board the text variable `PRINTED_NAMES` of the project (`all`, `larger`, `none`; not there means automatic), for a part the field `Print name` (`always`, `never`), on the board and in the schematic. An update from the schematic obeys the field (`obey`). A name that somebody asked for is printed even where nothing is free, and the window says so.
 - Names keep off vias (`vias`), as the letters break up at the holes. Words at connectors only rather do (`rather_off_vias`): one with a hole in it is better than none.
+- Names keep off lines and text that are drawn on the board itself, not only off those of parts (frames around a circuit).
+- A part that prints its own value (`USB5` in the silkscreen of its footprint) does not get the same word again from `signs`.
 - Names that are fine stay where they are (`homeless`). Hidden names stay in the file, and the drawing for assembly (`ecad drawing`) shows them all.
 - The tip `no-name` leaves out parts whose name is missing on purpose.
 - The name of the board and its revision are printed on new boards (`title.rs`), as `${TITLE}  Rev ${REVISION}`, so a later revision does not carry an old number. A new board takes the title block of its schematic (`ecad_finish::titled`).
@@ -58,6 +60,7 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 
 ## How to check
 - `cargo run --release -p ecad-arrange --example print_names -- [auto|all|larger|none] [--write FOLDER] BOARDS` chooses the names anew and compares that with what people printed.
+- With `kicad-cli pcb drc` before and after `print_names -- auto --write` on 34 boards: 1,198 warnings about the silkscreen became 1,096, though more names are printed. Two boards got one more each: RoyalBlue54L (its text is in a font that KiCad draws wider) and tinytapeout (at the edge of the board).
 - `cargo run --release -p ecad-arrange --example name_places -- BOARDS` measures how far names are from their parts (`KEEP=1` as they are, `TELL=1` lists the bad ones, `ANY=1` counts parts with other letters too).
 - `cargo run --release -p ecad-arrange --example signs -- [--print FOLDER] BOARDS` lists the words and compares them with what people printed. On 104 boards 2,099 words, 1,280 of them have room (most of the others are test points and LEDs on full boards), and no plus or minus without a place.
 - `cargo run --release -p ecad-advice --example names -- [--fix] BOARDS`. On 81 finished boards: 3 marks at the wrong end, all in KiCad's demos and true (sonde xilinx D1 and D2, video D6), 15 boards with names beside others, 17 with missing names, 3 with names twice, no wrong name. No word at a wrong pin on 104 boards.

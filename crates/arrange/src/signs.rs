@@ -418,6 +418,12 @@ pub fn signs(board: &Board, roles: &Roles) -> Vec<Sign> {
     let mut out: Vec<Sign> = all.filter_map(|(i, _)| sign(board, &reader, i)).collect();
     check::without_marked(board, &mut out);
     tell_apart(board, &mut out);
+    // The part may print its own value, such as "USB5", and once is enough.
+    let says = |s: &Sign| {
+        let own = board.footprints.iter().find(|f| f.node == s.part).into_iter().flat_map(crate::labels::names_of);
+        s.title.as_ref().is_some_and(|t| own.map(|n| n.text.trim()).any(|n| n.eq_ignore_ascii_case(t)))
+    };
+    out.iter_mut().filter(|s| says(s)).for_each(|s| s.title = None);
     out.retain(|s| s.title.is_some() || !s.pins.is_empty());
     out
 }

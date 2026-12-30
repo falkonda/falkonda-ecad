@@ -1461,6 +1461,19 @@ fn nothing_is_printed_where_the_schematic_says_nothing() {
 }
 
 #[test]
+fn a_plug_that_prints_its_own_value_is_not_labelled_again() {
+    let title = |layer: &str| {
+        let plug = format!(r#"(footprint "Connector_JST:JST_SH" (layer "F.Cu") (at 10 17) (property "Reference" "J9" (at 0 -5 0) (layer "F.Fab")) (property "Value" "USB5" (at 0 3 0) (layer "{layer}"))
+            (pad "1" smd circle (at -1 0) (size 1.2 1.2) (layers "F.Cu") (net "Net-(J9-Pin_1)")) (pad "2" smd circle (at 1 0) (size 1.2 1.2) (layers "F.Cu") (net "Net-(J9-Pin_2)")))"#);
+        let board = sockets(&plug);
+        let j9 = node(&board, "J9");
+        signs::signs(&board, &Roles::of(&board)).into_iter().find(|s| s.part == j9).and_then(|s| s.title)
+    };
+    assert_eq!(title("F.Fab").as_deref(), Some("USB5"));
+    assert_eq!(title("F.SilkS"), None);
+}
+
+#[test]
 fn pins_on_the_other_side_of_the_board_are_not_meant() {
     let below = r#"(footprint "Connector:Card" (layer "B.Cu") (at 9 14.5) (property "Reference" "J7" (at 0 0 0) (layer "B.Fab")) (property "Value" "X" (at 0 0 0) (layer "B.Fab"))
         (pad "1" smd rect (at 0 0) (size 1 1) (layers "B.Cu") (net "GND")) (pad "2" smd rect (at 9 0) (size 1 1) (layers "B.Cu") (net "BAT_N")))"#;

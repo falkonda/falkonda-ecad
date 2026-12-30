@@ -156,3 +156,19 @@ fn other_words_stay_where_a_person_put_them() {
     b.edit("Names", |e| print_names(e, &new, Which::Auto, Some(&new))).unwrap();
     assert_ne!(place(&b), before);
 }
+
+#[test]
+fn names_keep_off_what_is_drawn_on_the_board() {
+    // A frame close around the chip, whose name has to go outside or into the corner.
+    let part = part("U1", (20.0, 15.0), 2.0, "", NAME);
+    let frame = r#"(gr_rect (start 17.2 12.2) (end 22.8 17.8) (stroke (width 0.2) (type solid)) (fill no) (layer "F.SilkS"))"#;
+    let mut b = parse(&(part + frame), "");
+    choose(&mut b, Which::Auto);
+    let t = b.footprints[0].texts.iter().find(|t| t.field.as_deref() == Some("Reference")).unwrap();
+    let room = item::text(t, &t.text, 10_000).bounds();
+    assert!(t.visible);
+    let is_apart = |lo: i32, hi: i32, at: i32| hi < at - 100_000 || lo > at + 100_000;
+    let (x, y) = ([17_200_000, 22_800_000], [12_200_000, 17_800_000]);
+    let is_beside = room.max.y < y[0] || room.min.y > y[1] || room.max.x < x[0] || room.min.x > x[1];
+    assert!(is_beside || x.iter().all(|&x| is_apart(room.min.x, room.max.x, x)) && y.iter().all(|&y| is_apart(room.min.y, room.max.y, y)));
+}

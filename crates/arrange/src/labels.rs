@@ -338,6 +338,13 @@ pub(crate) fn places_for(board: &Board, texts: &HashSet<NodeId>, taken: &[(usize
         }
     }
 
+    // Frames and logos on the board itself.
+    for s in &board.shapes {
+        for (side, _) in [Layer::F_SILK, Layer::B_SILK].into_iter().enumerate().filter(|(_, l)| s.layers.contains(*l)) {
+            let pieces = drawing(&s.geometry, s.width, false, MAX_ERROR);
+            things[side].extend(pieces.iter().map(|piece| (s.node, piece.bounds().grown(GAP / 2), ON_LINE)));
+        }
+    }
     for (side, room) in vias(board) {
         things[side].push((board.doc.root(), room, ON_VIA));
     }
