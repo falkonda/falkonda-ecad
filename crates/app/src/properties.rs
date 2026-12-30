@@ -409,6 +409,10 @@ impl App {
         if has_alike {
             wanted += theme::BUTTON + 8.0;
         }
+        let repeats = if looks_only { None } else { self.offers_repeat() };
+        if repeats.is_some() {
+            wanted += theme::BUTTON + 8.0;
+        }
         let is_edge = !looks_only && self.has_edge();
         if is_edge {
             wanted += theme::BUTTON + 8.0;
@@ -589,6 +593,11 @@ impl App {
             if self.ui.side_button("alike", row, "Select all that are alike") {
                 self.offer_alike(Some(row));
             }
+        }
+        if let Some(words) = repeats.as_ref().filter(|_| rest.h > theme::BUTTON) {
+            rest.cut_top(4.0);
+            let row = rest.cut_top(theme::BUTTON).inset(theme::PADDING, 0.0);
+            self.offer_repeat(row, words);
         }
         if is_edge && rest.h > theme::BUTTON {
             rest.cut_top(4.0);

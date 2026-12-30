@@ -1,5 +1,6 @@
 use crate::Outcome;
 use crate::around::texts;
+use ecad_board::Board;
 use ecad_blocks::ready::{self, Ready, Supply, UsbC};
 use ecad_blocks::{Shelf, make, put};
 use ecad_schematic::Design;
@@ -15,7 +16,8 @@ pub fn run(words: &[&str]) -> Outcome {
     let (top, words) = match words {
         ["list"] => {
             for k in shelf.list() {
-                println!("{}{}{}", k.name, if k.description.is_empty() { "" } else { ": " }, k.description);
+                let with = if k.layout.is_some() { " (with a finished layout)" } else { "" };
+                println!("{}{with}{}{}", k.name, if k.description.is_empty() { "" } else { ": " }, k.description);
             }
             eprintln!("from {}", shelf.folder().display());
             return Ok(ExitCode::SUCCESS);
@@ -58,13 +60,23 @@ pub fn run(words: &[&str]) -> Outcome {
         }
         ["keep", name, ref options @ ..] if options.iter().all(|o| *o == "--replace") => {
             let sheet = block(&design, name)?;
-            let kept = shelf.keep(&design, sheet, name, "", !options.is_empty())?;
-            println!("kept in {}", kept.file.parent().unwrap_or(&kept.file).display());
+            let file = Path::new(top).with_extension("kicad_pcb");
+            let board = file.is_file().then(|| Board::open(&file)).transpose().map_err(|e| format!("{}: {e}", file.display()))?;
+            let kept = shelf.keep(&design, sheet, name, "", !options.is_empty(), board.as_ref())?;
+            let with = match (&kept.layout, &board) {
+                (Some(_), _) => ", with its finished layout",
+                (None, Some(_)) => ", without a layout, as it has no tracks on the board",
+                (None, None) => ", without a layout, as there is no board beside the schematic",
+            };
+            println!("kept in {}{with}", kept.file.parent().unwrap_or(&kept.file).display());
         }
         ["put", name] => {
             let kept = shelf.find(name).ok_or(format!("no block '{name}' was kept"))?;
             let new = shelf.put(&mut design, 0, &kept, None)?;
             println!("added {}", new.parts.join(", "));
+            if kept.layout.is_some() {
+                println!("it brings its layout to the board: `ecad update` or `ecad make`");
+            }
         }
         ["ready", ref ask @ ..] => {
             let block = ready_block(ask)?;

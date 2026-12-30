@@ -11,7 +11,7 @@ use ecad_geom::{Angle, Nm, Pt, Rect, format_mm, pt};
 use ecad_intent::Bus;
 use ecad_roles::{BondKind, Kind};
 use ecad_sexpr::NodeId;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 pub struct PartMove {
@@ -45,6 +45,8 @@ pub struct Proposal {
     pub on_others: Vec<NodeId>,
     /// What parts say from now on about distances that nobody settled.
     guesses: Vec<(NodeId, String)>,
+    /// Parts of finished circuits, and what goes along with each: tracks and so on with the one that leads.
+    pub(crate) wholes: HashMap<NodeId, Vec<NodeId>>,
 }
 
 impl Part {
@@ -113,13 +115,14 @@ impl Proposal {
             let angle = Angle(90.0 * f64::from(place.pose & 3));
             p.notch.map(|n| n.map(|p| over(p).rotated(angle) + place.at))
         });
-        Proposal { moves, outline, notches: notches.filter(is_on_edge).collect(), report, no_room, on_others, guesses: problem.guesses.clone() }
+        Proposal { moves, outline, notches: notches.filter(is_on_edge).collect(), report, no_room, on_others, guesses: problem.guesses.clone(), wholes: crate::whole::carried(problem) }
     }
 
     /// Moves the parts of the board that this was made from, puts their names where they can be read,
     /// and draws its edge if there is none.
     pub fn apply(&self, e: &mut Edit) -> Result<(), EditError> {
-        let loose = Loose::new(e.refresh());
+        let carried: HashSet<NodeId> = self.wholes.values().flatten().copied().collect();
+        let loose = Loose::new(e.refresh(), &carried);
         if let Some(circle) = self.outline.as_ref().and_then(Outline::circle) {
             e.add(&circle)?;
         } else if let Some(Outline { bounds: r, .. }) = &self.outline {
@@ -136,23 +139,27 @@ impl Proposal {
             }
         }
         for m in &self.moves {
-            let node = [m.node];
+            let mut nodes = vec![m.node];
+            nodes.extend(self.wholes.get(&m.node).into_iter().flatten());
             let mut old = m.from_angle.0;
             if m.flips {
-                e.flip_upright(&node, m.from)?;
+                e.flip_upright(&nodes, m.from)?;
                 old = -old;
             }
             let by = Angle(m.angle.0 - old).normalized();
             if by.0 != 0.0 {
-                e.rotate(&node, m.from, by)?;
+                e.rotate(&nodes, m.from, by)?;
             }
             if m.to != m.from {
-                e.translate(&node, pt(m.to.x - m.from.x, m.to.y - m.from.y))?;
+                e.translate(&nodes, pt(m.to.x - m.from.x, m.to.y - m.from.y))?;
             }
         }
         loose.follow(e, &self.moves)?;
         let mut changed: HashSet<NodeId> = self.moves.iter().filter(|m| m.is_change()).map(|m| m.node).collect();
-        changed.extend(labels::covered(e.refresh(), &changed));
+        let covered = labels::covered(e.refresh(), &changed);
+        // Names in a finished circuit have their places.
+        changed.retain(|n| !self.wholes.contains_key(n));
+        changed.extend(covered);
         let labels = labels::labels(e.board(), &changed);
         labels::apply(&labels, e)?;
         for (node, text) in &self.guesses {
@@ -217,6 +224,9 @@ fn reason(problem: &Problem, state: &State, i: usize) -> String {
 /// The strongest bond that brought a part to its place, in words.
 fn usual_reason(problem: &Problem, state: &State, i: usize) -> String {
     let own = &problem.parts[i];
+    if let Some(whole) = own.whole.filter(|_| own.ride.is_some()) {
+        return format!("with the rest of {}, which is finished and moves as one piece", problem.wholes[whole as usize].name);
+    }
     if let Some(ride) = own.ride {
         let lead = &problem.parts[ride.on as usize];
         if ride.by == pt(0, 0) {

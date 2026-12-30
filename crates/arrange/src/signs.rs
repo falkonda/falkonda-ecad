@@ -406,7 +406,7 @@ fn has_words(f: &Footprint) -> bool {
 
 /// The parts that something is printed about on the board itself.
 pub fn labelled(board: &Board) -> HashSet<NodeId> {
-    Loose::new(board).labelled().collect()
+    Loose::new(board, &HashSet::new()).labelled().collect()
 }
 
 /// What is missing at the parts that people connect, press or measure at. Where something is printed

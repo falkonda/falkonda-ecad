@@ -29,6 +29,7 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `roles` | What the parts and nets of a board are for, and which parts belong together |
 | `congest` | A quick estimate of how well the parts can be connected where they stand, for placement |
 | `arrange` | Finds good places for the parts: searches many layouts at once and gives the best few, with a reason for each part. New boards get an outline, connectors at its edge and holes in its corners. Circuits that repeat are laid out alike, also without a repeated sheet, radio parts go under their metal shield, and knobs and connectors stand in rows. The names of the parts go where they can be read. Can route the best few to see which one really is the best |
+| `repeat` | Finds circuits that are on a board several times, by their sheets or their wiring, and lays them out like the finished one: parts, tracks, vias, areas and names |
 | `outline` | The shape of a board: rectangle, round corners, circle, ring or L with typed sizes, found again on any board, or an outline with holes from a DXF drawing of the case |
 | `mend` | Repairs mistakes on a board: works each repair out on a copy, checks everything again, and only offers what works. In the list of mistakes and as `ecad repair` |
 | `renew` | Finds, fetches and checks new versions of the program, puts them in place, and goes back to the one before |
@@ -51,7 +52,7 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `pins` | Chooses the pins of a processor so that its tracks get short, changes the schematic, and writes the pins for the program |
 | `panel` | Several copies of a board on one sheet: grooves or bridges, strips, marks and holes for the machine |
 | `render3d` | Draws the board in 3D on the graphics card, with shadows; says what the pointer meets |
-| `blocks` | Turns parts of a schematic into a block with pins, uses blocks again, and keeps them for other projects in KiCad's own form. Has ready blocks with calculated values: a USB-C input and supplies |
+| `blocks` | Turns parts of a schematic into a block with pins, uses blocks again, and keeps them for other projects in KiCad's own form, with their finished layout. Has ready blocks with calculated values: a USB-C input and supplies |
 | `library` | All symbols and footprints of the KiCad libraries in one small file inside the program, a search that understands order numbers and typing mistakes, and the libraries of a project |
 | `package` | Footprints from the dimensions of a package and symbols from a pasted table of pins, as datasheets give them |
 | `parts` | The parts of the user: takes over downloaded zips and KiCad files, new and old, and keeps symbol, footprint and 3D model together |

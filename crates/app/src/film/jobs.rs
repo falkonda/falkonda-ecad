@@ -27,6 +27,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Update => (3.4, "What is new on the page comes to the board.", update),
         Command::Usual => (3.4, "Each symbol gets the pads that most people take.", usual),
         Command::Keep => (3.8, "This one stays. The others arrange themselves around it.", keep),
+        Command::Repeat => (4.0, "One is finished, and the others become like it.", repeat),
         Command::Compare => (4.2, "Several finished boards. You pick one.", compare),
         Command::Route => (3.4, "Every thin line becomes a track.", route),
         Command::Wanted => (
@@ -295,6 +296,42 @@ fn keep(s: &mut Stage) {
     }
     s.key([98.0, 74.0], "Shift K", 1.2);
     s.hand(&[(0.1, [70.0, 86.0]), (0.7, own)], &[0.8]);
+}
+
+/// A small chip with two parts beside it, and its tracks.
+fn stage_of_two(s: &mut Stage, [x, y]: At, parts: [At; 3], has_tracks: bool) {
+    let at = |p: At| [x + p[0], y + p[1]];
+    let [chip, first, second] = parts.map(at);
+    if has_tracks {
+        s.line(&bend([chip[0] + 7.0, chip[1] - 5.0], [first[0] - 5.0, first[1]]), TRACK, front());
+        s.line(&bend([chip[0] + 7.0, chip[1] + 5.0], [second[0] - 5.0, second[1]]), TRACK, front());
+    }
+    s.ring(&pulled([chip[0] - 5.0, chip[1] - 8.0], [chip[0] + 5.0, chip[1] + 8.0]), 1.2, layer(Layer::F_SILK));
+    for (dx, dy) in [(-8.0, -5.0), (-8.0, 5.0), (8.0, -5.0), (8.0, 5.0)] {
+        s.field([chip[0] + dx - 2.5, chip[1] + dy - 1.7], [chip[0] + dx + 2.5, chip[1] + dy + 1.7], 0.5, front());
+    }
+    for [px, py] in [first, second] {
+        s.ring(&pulled([px - 9.0, py - 4.5], [px + 9.0, py + 4.5]), 1.0, layer(Layer::F_SILK));
+        for dx in [-5.0, 5.0] {
+            s.field([px + dx - 2.5, py - 2.5], [px + dx + 2.5, py + 2.5], 0.5, front());
+        }
+    }
+}
+
+fn repeat(s: &mut Stage) {
+    board(s, BOARD);
+    let done: [At; 3] = [[0.0, 0.0], [26.0, -8.0], [26.0, 8.0]];
+    let (first, second) = ([30.0, 28.0], [30.0, 66.0]);
+    // The parts of the other one lie about until they get the same places.
+    let loose: [At; 3] = [[6.0, 2.0], [40.0, 4.0], [52.0, -10.0]];
+    let near = s.since(1.6, 0.9);
+    let own = [0, 1, 2].map(|i| mix(loose[i], done[i], near));
+    stage_of_two(s, first, done, true);
+    stage_of_two(s, second, own, s.t > 2.6);
+    if s.t > 0.9 && s.t < 2.7 {
+        s.ring(&pulled([16.0, 13.0], [68.0, 43.0]), 1.2, theme::TEXT);
+    }
+    s.hand(&[(0.1, [88.0, 84.0]), (0.8, first)], &[0.9]);
 }
 
 fn compare(s: &mut Stage) {

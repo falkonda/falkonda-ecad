@@ -152,6 +152,7 @@ pub mod recent;
 mod alike;
 mod differs;
 mod repair;
+mod repeats;
 mod replace;
 mod table;
 pub mod rescue;

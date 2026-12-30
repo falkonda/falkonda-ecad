@@ -10,9 +10,11 @@ use ecad_compute::{Compute, Race, Watch};
 use ecad_congest::Weights;
 use ecad_roles::Roles;
 use ecad_rules::Rules;
+use ecad_sexpr::NodeId;
 use ecad_shape::Places;
 use ecad_tune::{Ask, tune};
 use rayon::prelude::*;
+use std::collections::HashSet;
 
 /// A layout and the tracks that the router found for it.
 #[derive(Clone, Debug)]
@@ -21,6 +23,8 @@ pub struct Trial {
     pub routed: Outcome,
     /// The board with the parts in their places, without the tracks.
     placed: Board,
+    /// Tracks were there before that others drew, so that nothing gets another length.
+    has_tracks: bool,
     /// How many connections are not as long as the rules want them, also after shapes were laid for them.
     uneven: usize,
     /// How many names of parts and words at connectors, buttons and lamps have no good place on a new board, see
@@ -74,7 +78,7 @@ impl Trial {
     /// The board with the parts in their places and the tracks between them. Areas of copper are to
     /// be filled again after this.
     pub fn finished(&self) -> Result<Board, EditError> {
-        Ok(with_lengths(&self.placed, &self.routed)?.0)
+        Ok(with_lengths(&self.placed, &self.routed, self.has_tracks)?.0)
     }
 }
 
@@ -93,10 +97,10 @@ const POINT: f64 = 0.1;
 
 /// A board with its tracks, and how many of them are not as long as they should be. If the router laid all
 /// of them, those get the lengths that the rules ask for.
-fn with_lengths(placed: &Board, routed: &Outcome) -> Result<(Board, usize), EditError> {
+fn with_lengths(placed: &Board, routed: &Outcome, has_tracks: bool) -> Result<(Board, usize), EditError> {
     let mut board = placed.clone();
     routed.copper.add_to(&mut board)?;
-    if !placed.tracks.is_empty() || !routed.open.is_empty() {
+    if has_tracks || !routed.open.is_empty() {
         return Ok((board, 0));
     }
     let done = tune(&mut board, &Ask::Rules, &ecad_tune::Options::default())?;
@@ -395,15 +399,17 @@ fn try_soon(
             e.delete(&old)?;
             proposal.apply(e)
         })?;
+        let carried: HashSet<NodeId> = proposal.wholes.values().flatten().copied().collect();
+        let has_tracks = placed.tracks.iter().any(|t| !carried.contains(&t.node));
         prepare(&mut placed)?;
         let rules = Rules::load(&placed, &Places::new(&placed));
         let own = race.as_ref().map_or_else(|| watch.part(), |r| r.part(watch));
         let routed = route_soon(&placed, &rules, &only_ways(&placed), compute, &own);
-        let uneven = with_lengths(&placed, &routed)?.1;
+        let uneven = with_lengths(&placed, &routed, has_tracks)?.1;
         let roles = roles.cloned().unwrap_or_else(|| Roles::of(&placed));
         let astray = if area(&proposal) > 0.0 { printed(board, &placed, &roles)? } else { 0.0 };
         let points = crate::review::review(&placed, roles).points();
-        let trial = Trial { proposal, routed, placed, uneven, astray, points, steps: own.steps() };
+        let trial = Trial { proposal, routed, placed, has_tracks, uneven, astray, points, steps: own.steps() };
         if let Some(race) = race.as_ref().filter(|_| trial.is_good()) {
             race.others_may(SLOWER.saturating_mul(trial.steps));
         }
@@ -450,7 +456,7 @@ fn take_time(all: &mut [Trial], compute: &Compute, watch: &Watch) -> Result<(), 
     let again = |t: &mut Trial| -> Result<(), EditError> {
         let rules = Rules::load(&t.placed, &Places::new(&t.placed));
         t.routed = route_as_wished(&t.placed, &rules, &only_ways(&t.placed), compute, &watch.part());
-        t.uneven = with_lengths(&t.placed, &t.routed)?.1;
+        t.uneven = with_lengths(&t.placed, &t.routed, t.has_tracks)?.1;
         Ok(())
     };
     let short = all.iter_mut().filter(|t| t.routed.is_cut_short).take(MORE);

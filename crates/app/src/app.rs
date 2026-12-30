@@ -206,6 +206,7 @@ commands! {
     Replace "Find and replace" "Ctrl H",
     Table "Table of all parts, to change many at once" "",
     Alike "Select all that are alike" "Ctrl Shift A",
+    Repeat "Lay equal circuits out like this one" "",
     LineLeft "Line up on the left" "",
     LineMiddle "Line up in a column" "",
     LineRight "Line up on the right" "",
@@ -344,7 +345,7 @@ impl Command {
 
     pub(crate) fn is_for_board(self) -> bool {
         use Command::*;
-        matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
+        matches!(self, Lock | Keep | Repeat | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Rows | Route | NextLoose | Loose | Make | Fill)
             || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Signals)
@@ -567,6 +568,9 @@ pub struct App {
     pub(crate) case_file: Option<crate::case_file::Saving>,
     /// Parts on their way to one line.
     pub(crate) lining: Option<crate::even::Lining>,
+    /// Circuits that are being laid out like the selected one, and what is offered for it.
+    pub(crate) repeating: Option<crate::repeats::Repeating>,
+    pub(crate) offer: Option<crate::repeats::Offer>,
     pub(crate) wishes: Wishes,
     pub(crate) tidying: Option<Tidying>,
     pub(crate) around: Around,
@@ -746,6 +750,8 @@ impl App {
             printing: None,
             case_file: None,
             lining: None,
+            repeating: None,
+            offer: None,
             wishes: Wishes::default(),
             tidying: None,
             around: Around::default(),
@@ -1279,6 +1285,7 @@ impl App {
             Command::Replace => self.open_replace(),
             Command::Table => self.open_table(),
             Command::Alike => self.offer_alike(None),
+            Command::Repeat => self.repeat_layout(),
             Command::LineLeft => self.line_up(Way::Left),
             Command::LineMiddle => self.line_up(Way::Middle),
             Command::LineRight => self.line_up(Way::Right),
@@ -1555,6 +1562,7 @@ impl App {
         self.finish_script();
         self.finish_case_file();
         self.finish_line();
+        self.finish_repeat();
         self.camera.advance(dt);
         self.keep_hand();
         let pose = self.camera.pose();

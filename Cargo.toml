@@ -45,6 +45,7 @@ ecad-space = { path = "crates/space" }
 ecad-step = { path = "crates/step" }
 ecad-drawing = { path = "crates/drawing" }
 ecad-even = { path = "crates/even" }
+ecad-repeat = { path = "crates/repeat" }
 ecad-exchange = { path = "crates/exchange" }
 ecad-panel = { path = "crates/panel" }
 ecad-pins = { path = "crates/pins" }

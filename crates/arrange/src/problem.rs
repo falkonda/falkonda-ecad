@@ -105,6 +105,8 @@ pub struct Part {
     pub too_tall: Option<f64>,
     /// The part whose place decides where this one is. Its pads and its room count for that one.
     pub ride: Option<Ride>,
+    /// The finished circuit that it moves with, as a place in [`Problem::wholes`].
+    pub whole: Option<u32>,
     /// If it may go to the other side of the board: what that costs, in millimetres of track.
     pub flip: Option<f64>,
     /// It is flat enough to stand under a module, and there is no room elsewhere.
@@ -183,6 +185,8 @@ pub struct Problem {
     pub new_outline: Option<Outline>,
     /// How far a new board reaches around its parts, once they have their places. What is left over is cut off.
     pub margin: Option<Nm>,
+    /// Circuits that move as one piece with their tracks.
+    pub wholes: Vec<crate::whole::Piece>,
     /// What the board has to say about distances that nobody settled, as a field of these parts.
     pub(crate) guesses: Vec<(NodeId, String)>,
 }
@@ -562,7 +566,7 @@ impl Builder {
 }
 
 /// Leaves out boxes that lie in others.
-fn joined(boxes: Vec<Rect>) -> Vec<Rect> {
+pub(crate) fn joined(boxes: Vec<Rect>) -> Vec<Rect> {
     let holds = |a: &Rect, b: &Rect| a.contains(b.min) && a.contains(b.max);
     let mut out: Vec<Rect> = Vec::new();
     for b in boxes {
@@ -681,7 +685,7 @@ impl Part {
 
     /// Nothing settles which side it is on.
     fn may_flip(&self) -> bool {
-        self.too_tall.is_none() && self.wish.is_none_or(|w| w.side.is_none())
+        self.too_tall.is_none() && self.whole.is_none() && self.wish.is_none_or(|w| w.side.is_none())
     }
 }
 
@@ -711,6 +715,9 @@ impl Problem {
         let via_size = class(0).get(Size::ViaDiameter).unwrap_or(600_000).max(setup.via_diameter);
         let via = via_size + clearance;
 
+        let (wholes, bare) = crate::whole::pieces(board, &roles, options, clearance / 2).unzip();
+        let (wholes, board) = (wholes.unwrap_or_default(), bare.as_ref().unwrap_or(board));
+        let keep = crate::whole::members(&wholes);
         let pieces = held::pieces(board);
         let held: HashSet<NodeId> = pieces.iter().filter(|p| p.holds()).flat_map(|p| p.parts.iter().copied()).collect();
         let mut rows = plugged(board, &roles);
@@ -735,7 +742,7 @@ impl Problem {
                 loose.iter().for_each(|&i| stays[i] = true);
             }
         }
-        let mut parts = parts_of(board, &roles, options, &stays, &Builder { via: (!options.tight).then_some(via), ..builder }, has_no_outline);
+        let mut parts = parts_of(board, &roles, options, &stays, &keep, &Builder { via: (!options.tight).then_some(via), ..builder }, has_no_outline);
         if options.grown != 1.0 && !has_no_outline {
             closed.area = grown(&closed.area, options.grown);
         }
@@ -748,12 +755,12 @@ impl Problem {
         };
         let mut could_spill = false;
         if covered(&parts) > CROWDED {
-            parts = parts_of(board, &roles, options, &stays, &builder, has_no_outline);
+            parts = parts_of(board, &roles, options, &stays, &keep, &builder, has_no_outline);
             heights.choose_sides(&mut parts);
             let is_full = options.only.is_none() && covered(&parts) > FULL;
             if !options.tight {
                 // Tracks from fine pins find no other way, those from small parts mostly do.
-                let mut with_room = parts_of(board, &roles, options, &stays, &Builder { via: Some(via), only_chips: true, ..builder }, has_no_outline);
+                let mut with_room = parts_of(board, &roles, options, &stays, &keep, &Builder { via: Some(via), only_chips: true, ..builder }, has_no_outline);
                 heights.choose_sides(&mut with_room);
                 if covered(&with_room) < CROWDED_AT_CHIPS {
                     parts = with_room;
@@ -765,6 +772,8 @@ impl Problem {
             }
         }
         front_only(board, &roles, &mut parts);
+        let edge_gap = (setup.edge_clearance - clearance / 2).max(0);
+        let wholes = crate::whole::join(board, &mut parts, wholes, &rows, options, edge_gap);
         if options.only.is_none() {
             join_units(board, &mut parts, has_no_outline);
         }
@@ -873,7 +882,8 @@ impl Problem {
             covers,
             owner,
             pins_of,
-            alike: Alike::new(board, &roles, &parts),
+            alike: Alike::new(board, &roles, &parts, &wholes),
+            wholes,
             parts,
             region,
             rim,
@@ -978,7 +988,7 @@ fn covers_of(covers: &[Cover], parts: usize) -> Vec<Vec<u32>> {
 }
 
 /// The parts as they are before any of them moves.
-fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], builder: &Builder, is_new: bool) -> Vec<Part> {
+fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], keep: &HashSet<usize>, builder: &Builder, is_new: bool) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::with_capacity(board.footprints.len());
     let words = crate::signs::rows(board, roles);
     // A board that is drawn already is as large as it is, and a lamp may have to do without its word there.
@@ -996,7 +1006,7 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
         let angle = f.transform.rotate.normalized().0;
         // A part that lies aslant stays so if it stays, and is put straight if it moves.
         let quarters = (angle / 90.0).round();
-        let stays = is_fixed || options.keep_angles;
+        let stays = is_fixed || options.keep_angles || keep.contains(&parts.len());
         let wish = wish(f).and_then(Result::ok).filter(|_| !is_fixed);
         // On the other side the same angle looks mirrored.
         let is_over = wish.and_then(|w| w.side).is_some_and(|s| s != side);
@@ -1063,6 +1073,7 @@ fn parts_of(board: &Board, roles: &Roles, options: &Options, stays: &[bool], bui
             is_held: false,
             is_fixed: is_fixed || pads.is_empty() && first_is_empty(&shapes[0]),
             ride: None,
+            whole: None,
             goes_under: false,
             flip: (options.both_sides && !is_fixed && wish.is_none_or(|w| w.side.is_none())).then_some(FLIPPED),
             shapes,
@@ -1127,7 +1138,7 @@ fn join_units(board: &Board, parts: &mut [Part], is_new: bool) {
     for (i, ride) in units.into_iter().enumerate() {
         let Some(ride) = ride else { continue };
         let lead = ride.on as usize;
-        if parts[i].base.0 != 0.0 || parts[lead].base.0 != 0.0 {
+        if parts[i].base.0 != 0.0 || parts[lead].base.0 != 0.0 || parts[i].whole.is_some() || parts[lead].whole.is_some() {
             continue;
         }
         let is_one = join(board, parts, i, ride);
@@ -1148,7 +1159,7 @@ fn join_units(board: &Board, parts: &mut [Part], is_new: bool) {
 
 /// Lets a part go wherever another one goes. If one of them stays, the other one gets its place there, and
 /// otherwise the two become one, which this says.
-fn join(board: &Board, parts: &mut [Part], i: usize, ride: Ride) -> bool {
+pub(crate) fn join(board: &Board, parts: &mut [Part], i: usize, ride: Ride) -> bool {
     let lead = ride.on as usize;
     match (parts[lead].is_fixed, parts[i].is_fixed) {
         (true, true) => {}
@@ -1190,7 +1201,7 @@ const MOST_PADS: usize = 1 << 16;
 /// Makes one of the rows that hold one module, and keeps the room under it free.
 fn join_rows(board: &Board, all: &[Plugged], parts: &mut [Part], is_measured: bool, is_dense: bool, size: Option<f64>) {
     for found in all.iter().filter(|p| p.is_there || !is_measured) {
-        if found.rows.iter().any(|&i| parts[i].ride.is_some() || parts[i].base.0 != 0.0) {
+        if found.rows.iter().any(|&i| parts[i].ride.is_some() || parts[i].whole.is_some() || parts[i].base.0 != 0.0) {
             continue;
         }
         // The row leads that a person gave a place.

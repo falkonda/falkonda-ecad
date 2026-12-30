@@ -20,6 +20,11 @@ use std::sync::Arc;
 const TOLERANCE: f64 = 500.0;
 
 impl Board {
+    /// Whether fields of footprints say in the same way where they are and how they look.
+    pub fn writes_like(&self, other: &Board) -> bool {
+        self.version == other.version || self.version.min(other.version) >= PLAIN_FLAGS
+    }
+
     /// Makes one change that can be undone, named `label`. If `f` fails, nothing changes.
     ///
     /// Items that did not change keep their place and their nodes, so a selection of nodes stays
@@ -622,6 +627,33 @@ impl Edit<'_> {
             }
             None => set_value(doc, node, "hide", "yes"),
         }
+    }
+
+    /// Puts a field of a footprint where one of another footprint is, seen from the two footprints, with the
+    /// same letters. Both boards have to write them in the same way, see [`Board::writes_like`].
+    pub fn look_like(&mut self, text: NodeId, from: &Board, like: NodeId) -> Result<(), EditError> {
+        self.touch(text)?;
+        if !self.board.writes_like(from) {
+            return Err(EditError::Unsupported(text, "the other board has another version"));
+        }
+        let doc = &mut self.board.doc;
+        if !matches!(doc.head(text), Some("property" | "fp_text")) || doc.head(text) != from.doc.head(like) {
+            return Err(EditError::Unsupported(text, "this is not a field like the other"));
+        }
+        // Old files have single words here.
+        let is_look = |doc: &Doc, n: NodeId| match doc.kind(n) {
+            Kind::Atom => matches!(doc.raw(n), "hide" | "unlocked"),
+            _ => matches!(doc.head(n), Some("at" | "layer" | "hide" | "unlocked" | "effects" | "knockout")),
+        };
+        doc.remove_where(text, |doc, n| is_look(doc, n) || doc.head(n) == Some("render_cache"));
+        // The words come first, then the looks in the order of the other one.
+        let mut last = doc.args(text).take(2).last().ok_or(EditError::NotAnItem(text))?;
+        for n in from.doc.args(like).skip(2).filter(|&n| is_look(&from.doc, n)) {
+            let copy = doc.import(&from.doc, n);
+            doc.insert_after(last, copy);
+            last = copy;
+        }
+        Ok(())
     }
 
     /// Connects a track, via, zone, pad or drawing to a net. An empty name connects it to none.
