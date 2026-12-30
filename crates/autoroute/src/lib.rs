@@ -31,6 +31,7 @@ mod laid;
 pub mod leads;
 pub mod pairs;
 mod parts;
+pub mod short;
 pub mod plane;
 pub mod price;
 pub mod quiet;
@@ -48,7 +49,7 @@ pub mod widen;
 pub mod wishes;
 pub mod world;
 
-use ecad_board::{Board, Edit, EditError, Layer, NetId};
+use ecad_board::{Board, Edit, EditError, Layer, NetId, ViaKind};
 use ecad_compute::{Compute, Watch};
 use ecad_geom::{Nm, Pt, Vec2, format_mm};
 use ecad_rules::Rules;
@@ -78,6 +79,21 @@ pub struct Outcome {
     pub is_cut_short: bool,
     /// How many of the vias join the ground areas of several layers. They are the last ones.
     pub ground_vias: usize,
+    /// Where vias end inside the board because something had no way otherwise.
+    pub short_vias: Vec<short::Gain>,
+}
+
+impl Outcome {
+    /// Less is better. Vias that end inside the board make it dearer.
+    fn rank(&self) -> (usize, usize) {
+        (self.open.len(), self.short_vias.iter().map(|g| g.vias).sum())
+    }
+
+    /// Whether no other try can be better. What only had a way by a via that ends inside the board may have another
+    /// one with other prices, unless it was one of those that are `hopeless` with plain vias.
+    fn is_done(&self, hopeless: usize) -> bool {
+        self.open.len() + self.short_vias.iter().map(|g| g.connections as usize).sum::<usize>() <= hopeless
+    }
 }
 
 /// A connection that could not be made: the two places that are closest to each other.
@@ -164,6 +180,7 @@ fn route_plans(board: &Board, rules: &Rules, wishes: &Wishes, compute: &Compute,
             }
             out.copper.tracks.extend(found.copper.tracks);
             out.copper.vias.extend(found.copper.vias);
+            out.short_vias.extend(found.short_vias);
             out.open = found.open;
             if i + 1 == count && out.wanted > 0 {
                 stitch::add_ground_vias(whole, rules, &plan, watch, &mut out);
@@ -209,7 +226,7 @@ fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool
     let (mut best, mut is_done) = trial.run(0, is_last, watch, &effort);
     let mut take = |found: Vec<(Outcome, bool)>| {
         for (out, _) in &found {
-            if out.open.len() < best.open.len() {
+            if out.rank() < best.rank() {
                 best = out.clone();
             }
         }
@@ -253,11 +270,10 @@ impl Trial<'_> {
             let mut router = Router::new(&task, task.grid_step(), watch);
             (router.log, router.effort) = (log, effort.clone());
             router.run();
-            let out = outcome(&mut router, board, rules);
-            let hopeless = out.open.iter().filter(|o| o.is_impossible()).count();
-            (out, hopeless)
+            let hopeless = router.hopeless() as usize;
+            (outcome(&mut router, board, rules), hopeless)
         });
-        let is_done = out.open.len() <= hopeless || watch.is_stopped();
+        let is_done = out.is_done(hopeless) || watch.is_stopped();
         (out, is_done)
     }
 
@@ -334,6 +350,9 @@ fn find_reasons(task: &Task, open: &mut [Open], watch: &Watch) {
 /// Also says how many connections cannot be made whatever it does. If `gives_up`, also fast pairs
 /// that are in the way are routed like other nets. Gives the task back if there are none.
 fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, effort: &Arc<Effort>, gives_up: bool) -> Result<(Outcome, usize), Box<Task>> {
+    /// So many times pairs may go elsewhere without fewer open connections. On a large board one such time takes minutes.
+    const IN_VAIN: usize = 6;
+    const LARGE: u32 = 1_000;
     if task.pairs.is_empty() {
         return Err(Box::new(task));
     }
@@ -413,16 +432,22 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         }
         is_worth_it
     });
+    router.goes_less_deep = false;
     let mut made = laid::lay(&mut router, &links);
     let mut best: Option<Outcome> = None;
     let mut better = |out: Outcome| {
-        if best.as_ref().is_none_or(|b| out.open.len() < b.open.len()) {
+        if best.as_ref().is_none_or(|b| out.rank() < b.rank()) {
             best = Some(out);
         }
     };
-    let mut kept = None;
+    let (mut kept, mut last): (Option<laid::Kept>, _) = (None, None);
+    // Vias that end inside the board only come once other places for the pairs do not help any more.
+    let mut in_vain = (usize::MAX, 0);
     while !made.is_empty() {
-        let Some(out) = laid::around(&router, &made, board, rules, hopeless, &mut kept) else { break };
+        let missing = kept.as_ref().map_or(usize::MAX, |k| k.missing);
+        in_vain = if missing < in_vain.0 { (missing, 0) } else { (in_vain.0, in_vain.1 + 1) };
+        router.goes_less_deep |= in_vain.1 >= if router.wanted > LARGE { 1 } else { IN_VAIN };
+        let Some(out) = laid::around(&router, &made, board, rules, hopeless, &mut kept, &mut last) else { break };
         let out = match out {
             Ok(out) => out,
             Err(stuck) if laid::elsewhere(&mut router, &mut made, &stuck) => continue,
@@ -444,6 +469,10 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         }
         let stuck: Vec<laid::Stuck> = open.iter().map(|o| laid::Stuck { net: o.net.0, from: o.from.vec(), to: o.to.vec(), is_missing: true }).collect();
         if laid::elsewhere(&mut router, &mut made, &stuck) {
+            continue;
+        }
+        if !router.goes_less_deep && !task.shorts.is_empty() && !watch.is_stopped() {
+            router.goes_less_deep = true;
             continue;
         }
         // Without the pairs that are closest, there may be room. Slow ones are never worth an open
@@ -471,6 +500,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
 }
 
 fn outcome(router: &mut Router<'_>, board: &Board, rules: &Rules) -> Outcome {
+    router.go_less_deep();
     let (tidy, gaps) = tidy::finish(router, |router, tidy| real::look(router, tidy, board, rules));
     let mut open = Vec::new();
     let mut by_net: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -489,7 +519,13 @@ fn outcome(router: &mut Router<'_>, board: &Board, rules: &Rules) -> Outcome {
         });
         open.extend(real.filter(|r| r.len() != of_router.len()).unwrap_or(of_router));
     }
-    Outcome { copper: copper(&tidy, router.task), open, wanted: router.wanted, ..Outcome::default() }
+    let copper = copper(&tidy, router.task);
+    let mut short_vias: BTreeMap<NetId, usize> = BTreeMap::new();
+    copper.vias.iter().filter(|v| v.short.is_some()).for_each(|v| *short_vias.entry(v.net).or_default() += 1);
+    let by_short = router.by_short_vias();
+    let gain = |(net, vias): (NetId, usize)| short::Gain { net, vias, connections: by_short.get(&net.0).copied().unwrap_or(0) };
+    let short_vias = short_vias.into_iter().map(gain).collect();
+    Outcome { copper, open, wanted: router.wanted, short_vias, ..Outcome::default() }
 }
 
 /// Tracks and vias to add to a board.
@@ -516,6 +552,8 @@ pub struct NewVia {
     pub net: NetId,
     /// The small pad that it stands in. Then its hole has to be filled and capped, or it takes the solder.
     pub in_pad: Option<NodeId>,
+    /// The first and last layer that it joins, unless it goes through the whole board.
+    pub short: Option<(Layer, Layer, ViaKind)>,
 }
 
 /// Takes all tracks and vias off a board that are not locked. What they tell about widths and vias
@@ -527,11 +565,15 @@ pub fn strip(board: &mut Board) -> Result<Before, EditError> {
     Ok(before)
 }
 
-/// The tracks and vias of a board that are not locked.
+/// The name of the areas that `ecad_finish` lays around the pads and tracks of supplies. They go with the tracks.
+pub const SUPPLY_AREA: &str = "supply area";
+
+/// The tracks and vias of a board that are not locked, and the areas that were laid around them.
 pub fn loose_copper(board: &Board) -> Vec<NodeId> {
     let tracks = board.tracks.iter().filter(|t| !t.locked).map(|t| t.node);
     let vias = board.vias.iter().filter(|v| !v.locked).map(|v| v.node);
-    tracks.chain(vias).collect()
+    let areas = board.zones.iter().filter(|z| z.name == SUPPLY_AREA && z.keepout.is_none()).map(|z| z.node);
+    tracks.chain(vias).chain(areas).collect()
 }
 
 impl Copper {
@@ -554,8 +596,17 @@ impl Copper {
             let (x, y, size, drill) = (format_mm(v.at.x), format_mm(v.at.y), format_mm(v.width), format_mm(v.drill));
             // Older files cannot say it.
             const KNOWS_FILLED: u32 = 20250228;
+            const KNOWS_BURIED: u32 = 20251101;
             let filled = if v.in_pad.is_some() && e.board().version >= KNOWS_FILLED { " (capping yes) (filling yes)" } else { "" };
-            let text = format!("(via (at {x} {y}) (size {size}) (drill {drill}) (layers \"F.Cu\" \"B.Cu\"){filled})");
+            let (top, bottom, kind) = v.short.unwrap_or((Layer::F_CU, Layer::B_CU, ViaKind::Through));
+            let kind = match kind {
+                ViaKind::Through => "",
+                ViaKind::Micro => " micro",
+                ViaKind::Buried if e.board().version >= KNOWS_BURIED => " buried",
+                ViaKind::Blind | ViaKind::Buried => " blind",
+            };
+            let (top, bottom) = (top.name(), bottom.name());
+            let text = format!("(via{kind} (at {x} {y}) (size {size}) (drill {drill}) (layers \"{top}\" \"{bottom}\"){filled})");
             let node = e.add(&text)?;
             e.set_net(node, &names[v.net.0 as usize])?;
         }
@@ -565,7 +616,7 @@ impl Copper {
     fn add(&mut self, p: &world::Piece, task: &Task) {
         let (a, b, width) = (p.a.round(), p.b.round(), (2.0 * p.half).round() as Nm);
         if p.drill > 0.0 {
-            self.vias.push(NewVia { at: a, width, drill: p.drill.round() as Nm, net: NetId(task.on_board(p.net)), in_pad: pad_around(task, p.net, p.a, 2.0 * p.half, p.drill) });
+            self.vias.push(NewVia { at: a, width, drill: p.drill.round() as Nm, net: NetId(task.on_board(p.net)), in_pad: pad_around(task, p.net, p.a, 2.0 * p.half, p.drill), short: None });
         } else if a != b {
             self.tracks.push(NewTrack { a, b, width, layer: task.layers[p.layers.trailing_zeros() as usize], net: NetId(task.on_board(p.net)) });
         }
@@ -601,8 +652,10 @@ pub(crate) fn copper(tidy: &tidy::Tidy<'_>, task: &task::Task) -> Copper {
         }
     }
     let vias = tidy.vias.iter().map(|v| {
-        let in_pad = pad_around(task, v.net, v.at, 2.0 * v.half, v.drill);
-        NewVia { at: v.at.round(), width: (2.0 * v.half).round() as Nm, drill: v.drill.round() as Nm, net: NetId(task.on_board(v.net)), in_pad }
+        let short = (v.kind as usize).checked_sub(2).map(|k| &task.shorts[k]);
+        let in_pad = if short.is_none() { pad_around(task, v.net, v.at, 2.0 * v.half, v.drill) } else { None };
+        let short = short.map(|s| (task.layers[s.layers.trailing_zeros() as usize], task.layers[31 - s.layers.leading_zeros() as usize], s.kind));
+        NewVia { at: v.at.round(), width: (2.0 * v.half).round() as Nm, drill: v.drill.round() as Nm, net: NetId(task.on_board(v.net)), in_pad, short }
     });
     out.vias.extend(vias);
     out

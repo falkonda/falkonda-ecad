@@ -103,8 +103,9 @@ impl<'a> Joined<'a> {
         self.leaders.push(me as u32);
         let (sheet, layers) = (self.router.maps.grid.sheet, self.router.maps.grid.layers);
         wire.nodes.iter().for_each(|&n| self.touch(me, n));
-        for s in wire.nodes.windows(2).filter(|s| s[0] as usize / sheet != s[1] as usize / sheet) {
-            (0..layers).for_each(|l| self.touch(me, (l * sheet + s[0] as usize % sheet) as u32));
+        for (s, &kind) in wire.nodes.windows(2).zip(&wire.thin).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet) {
+            let joins = self.router.task.layers_of(kind);
+            (0..layers).filter(|l| joins >> l & 1 == 1).for_each(|l| self.touch(me, (l * sheet + s[0] as usize % sheet) as u32));
         }
     }
 

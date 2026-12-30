@@ -150,9 +150,12 @@ impl<'a> Look<'a> {
 
     /// Whether two pieces of the two lines are far enough from each other.
     fn is_clear(&self, a: &Piece, b: &Piece) -> bool {
+        let both_drilled = a.drill > 0.0 && b.drill > 0.0;
+        if a.layers & b.layers == 0 && !both_drilled {
+            return true;
+        }
         let gap = &self.task.between[self.class][self.class];
         let far = side_to_side(a.a, a.b, b.a, b.b);
-        let both_drilled = a.drill > 0.0 && b.drill > 0.0;
         if both_drilled && far < (a.drill + b.drill) / 2.0 + self.task.hole_gap - SLACK {
             return false;
         }
@@ -199,7 +202,7 @@ impl<'a> Look<'a> {
                 return None;
             }
             let (layer, i) = (n as usize / sheet, n as usize % sheet);
-            let mut go = |to: u32, more: f64| {
+            let go = |best: &mut ByNode<(f64, u32)>, heap: &mut BinaryHeap<(Reverse<u64>, u32)>, to: u32, more: f64| {
                 let long = long + more + grid.step * dear(self.net, to, to as usize / sheet != layer) as f64;
                 if long.is_finite() && best.get(&to).is_none_or(|b| long + 1.0 < b.0) {
                     best.insert(to, (long, n));
@@ -214,14 +217,17 @@ impl<'a> Look<'a> {
                         continue;
                     }
                     let to = (layer * sheet + y as usize * grid.columns + x as usize) as u32;
-                    if self.is_free(to) && is_clear(self.step(n, to)) {
-                        go(to, grid.step * f64::hypot(dx as f64, dy as f64));
+                    let more = grid.step * f64::hypot(dx as f64, dy as f64);
+                    // Most points have been reached from elsewhere already.
+                    let is_better = best.get(&to).is_none_or(|b| long + more + 1.0 < b.0);
+                    if is_better && self.is_free(to) && is_clear(self.step(n, to)) {
+                        go(&mut best, &mut heap, to, more);
                     }
                 }
             }
             let owner = self.maps.vias[self.via].cells[i] & BLOCKED;
             if !net.no_vias && (owner == FREE || owner == self.net) && is_clear(self.step(n, ((layer + 1) % layers.max(2) * sheet + i) as u32)) {
-                (0..layers).filter(|&l| l != layer).for_each(|l| go((l * sheet + i) as u32, task.via_price * 1e6));
+                (0..layers).filter(|&l| l != layer).for_each(|l| go(&mut best, &mut heap, (l * sheet + i) as u32, task.via_price * 1e6));
             }
         }
         None

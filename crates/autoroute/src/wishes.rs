@@ -19,10 +19,12 @@
 //! | `ROUTE_PAIRS_APART` | `CAN*` |
 //! | `ROUTE_LENGTHS` | `no` |
 //! | `ROUTE_SHORT_VIAS` | `no`, or `most 2; at U1 U3; in 10 20 40 50` |
+//! | `ROUTE_SUPPLY_AREAS` | `no` |
 //!
 //! `ROUTE_OLD_SIZES` is no wish: there `ecad_finish` writes the widths and vias that the rules had before
 //! somebody changed them.
 
+use crate::short::Allowed;
 use crate::task::{MOST_WISHED, Task, ViaSize, Wide};
 use ecad_board::{Board, Layer, NetId};
 use ecad_geom::{Nm, Pt, Rect, Vec2, format_mm, parse_mm};
@@ -70,6 +72,8 @@ pub struct Wishes {
     pub no_lengths: bool,
     /// Where vias may end inside the board.
     pub short_vias: ShortVias,
+    /// No areas of copper of its own for supplies on the outer layers. `ecad_finish` lays them.
+    pub no_supply_areas: bool,
     /// What the tracks tell that were there before. All of the wishes above count more.
     pub before: Before,
 }
@@ -89,7 +93,7 @@ pub struct ShortVias {
 }
 
 /// Whether the router lays them yet. The window asks where they may be only then.
-pub const LAYS_SHORT_VIAS: bool = false;
+pub const LAYS_SHORT_VIAS: bool = true;
 
 /// So far from the outline of its pads a via still belongs to a part.
 const NEAR_PART: Nm = 2_000_000;
@@ -223,7 +227,7 @@ pub enum Way {
 }
 
 /// The names of the text variables, in the order of [`Wishes::texts`].
-pub const VARIABLES: [&str; 13] = [
+pub const VARIABLES: [&str; 14] = [
     "ROUTE_FIRST",
     "ROUTE_SKIP",
     "ROUTE_LAYERS",
@@ -237,6 +241,7 @@ pub const VARIABLES: [&str; 13] = [
     "ROUTE_PAIRS_APART",
     "ROUTE_LENGTHS",
     "ROUTE_SHORT_VIAS",
+    "ROUTE_SUPPLY_AREAS",
 ];
 
 /// Whether a name in a wish means a net: by its own name, the last part of it, or its class.
@@ -269,9 +274,9 @@ impl Wishes {
     }
 
     /// Reads the texts of [`VARIABLES`], where an empty one is no wish. Also says what is wrong.
-    pub fn read(texts: &[&str; 13]) -> (Wishes, Vec<String>) {
+    pub fn read(texts: &[&str; 14]) -> (Wishes, Vec<String>) {
         let mut wrong = Vec::new();
-        let [first, skip, layers, no_vias, ways, via_price, in_pads, through, widths, ground_vias, apart, lengths, short_vias] = *texts;
+        let [first, skip, layers, no_vias, ways, via_price, in_pads, through, widths, ground_vias, apart, lengths, short_vias, supply_areas] = *texts;
         let mut out = Wishes { first: list(first), skip: list(skip), no_vias: list(no_vias), apart: list(apart), ..Wishes::default() };
         for part in layers.split(';').map(str::trim).filter(|p| !p.is_empty()) {
             // Names of nets may have colons in them, those of layers do not.
@@ -321,6 +326,7 @@ impl Wishes {
         out.vias_in_pads = is_yes(in_pads, 6) == Some(true);
         out.no_ground_vias = is_yes(ground_vias, 9) == Some(false);
         out.no_lengths = is_yes(lengths, 11) == Some(false);
+        out.no_supply_areas = is_yes(supply_areas, 13) == Some(false);
         let (short, bad) = ShortVias::read(short_vias);
         out.short_vias = short;
         wrong.extend(bad.into_iter().map(|b| format!("{}: {b} should be like no, most 2, at U1 U3 or in 10 20 40 50", VARIABLES[12])));
@@ -328,7 +334,7 @@ impl Wishes {
     }
 
     /// The wishes that are kept with a board, as texts for [`VARIABLES`]. Those without a wish are empty.
-    pub fn texts(&self) -> [String; 13] {
+    pub fn texts(&self) -> [String; 14] {
         let layers = self.layers.iter().map(|(name, on)| format!("{name}: {}", on.join(" ")));
         let ways = self.ways.iter().map(|(l, w)| format!("{l} {}", if *w == Way::Across { "across" } else { "down" }));
         [
@@ -345,12 +351,13 @@ impl Wishes {
             self.apart.join(", "),
             if self.no_lengths { "no".to_owned() } else { String::new() },
             self.short_vias.text(),
+            if self.no_supply_areas { "no".to_owned() } else { String::new() },
         ]
     }
 
     /// Whether tracks may come out in another way because of them, and not only fewer of them.
     pub fn shape_tracks(&self) -> bool {
-        *self != self.without_shapes()
+        *self != Wishes { no_supply_areas: self.no_supply_areas, ..self.without_shapes() }
     }
 
     /// The same connections with nothing said about how to make them.
@@ -441,6 +448,8 @@ impl Wishes {
             }
             pads = Some(found);
         }
+        let (shorts, missing) = Allowed::of(board, rules, &self.short_vias);
+        notes.extend(missing);
         let whole = Plan {
             nets,
             pads,
@@ -457,6 +466,7 @@ impl Wishes {
             // Who routes only a part gets nothing else.
             no_ground_vias: self.no_ground_vias || !self.only.is_empty() || !self.parts.is_empty() || self.area.is_some(),
             is_tight: false,
+            shorts,
         };
         let is_wanted = |n: &u32| whole.nets.as_ref().is_none_or(|all| all.contains(n));
         let mut plans = Vec::new();
@@ -494,6 +504,8 @@ pub struct Plan {
     pub no_ground_vias: bool,
     /// Supplies are only planned as wide as they need, as there is little room.
     pub is_tight: bool,
+    /// Vias that need not go through the whole board.
+    pub shorts: Allowed,
 }
 
 impl Plan {

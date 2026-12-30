@@ -170,10 +170,12 @@ commands, to look at its own board, and to say what it guessed. An AI that opens
 
 - **Windows** was only tried on test machines so far, not on a real PC. **macOS** has never been tried.
 - **Very large boards:** on a 12-layer board with 5,028 connections, with the parts where people placed them, the router
-  leaves 35 open after 42 minutes. With parts that Falkonda placed itself it was 832, which was not measured again yet.
+  leaves 35 open after 42 minutes. From the schematic alone, with parts that Falkonda placed itself, 624 are open. On a
+  dense Linux module with 12 layers, 45 of 1,641 stay open after 30 minutes. That is far from done.
 - **Processors:** STM32F4 and nRF52 don't run their programs yet; chips we don't know only draw current.
-- **Blind and buried vias:** by hand they work; the autorouter does not use them yet.
-- **Next:** short vias in the autorouter, more import formats.
+- **Blind, buried and laser vias:** the autorouter takes them where a connection has no room otherwise. It doesn't use them
+  yet to make a board smaller or to save layers, and pairs of fast lines stay without.
+- **Next:** buses laid as one, equal circuits laid alike, more import formats.
   [CLAUDE.md](CLAUDE.md#in-work-and-next) has the whole list.
 
 ## How to help

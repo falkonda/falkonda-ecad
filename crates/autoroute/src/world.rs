@@ -230,7 +230,8 @@ impl<'a> World<'a> {
             self.pads.visit(&near.grown(p.half as Nm + 1), |i| {
                 let pin = &task.pins[self.pad_pins[i] as usize];
                 if pin.net == p.net {
-                    worst = worst.max(pin.misses(p.a, ViaSize { width: 2.0 * p.half, drill: p.drill }));
+                    let short = (p.layers + 1 != 1 << task.layers.len()).then_some(p.layers);
+                    worst = worst.max(pin.misses(p.a, ViaSize { width: 2.0 * p.half, drill: p.drill }, short));
                 }
                 all || worst <= SLACK
             });
@@ -245,12 +246,14 @@ impl<'a> World<'a> {
                         if !is_via || o.drill == 0.0 {
                             continue;
                         }
-                        (p.drill + o.drill) / 2.0 + task.hole_gap
-                    } else {
-                        let mut need = 0.0f64;
-                        if self.meet(p, o) {
-                            need = p.half + o.half + if is_via || o.drill > 0.0 { gap.via } else { self.between(p.net, o.net) };
+                        if p.layers & o.layers == 0 {
+                            continue;
                         }
+                        (p.drill + o.drill) / 2.0 + task.hole_gap
+                    } else if !self.meet(p, o) {
+                        continue;
+                    } else {
+                        let mut need = p.half + o.half + if is_via || o.drill > 0.0 { gap.via } else { self.between(p.net, o.net) };
                         if is_via {
                             need = need.max(p.drill / 2.0 + task.hole_to_copper + o.half);
                         }

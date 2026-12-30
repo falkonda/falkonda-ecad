@@ -33,6 +33,7 @@ KiCad 11 counts the same on both Thor boards (3 courtyards; ours 1 courtyard of 
 - We are weaker in signals: `ecad-advice` has 138 tips on our Thor board and none on the original (52 ground vias missing at layer changes, 45 gaps in the ground, 23 pairs of unequal length, 10 impedances, 8 thin supplies). Much of our shorter track and fewer vias is that missing work, so it is not a pure win.
 - New boards are larger than those of people who use both sides (StickHub, CM5).
 - The router does not know solder mask openings that are larger than their pad (15 faults at the optical connector of the Thor board).
+- 2026-12-28, vme-wren again: 624 open instead of 832, in the same time.
 - vme-wren: placing takes 3 to 4 minutes, a round of the router 2 to 4. 491 of the 832 open connections are at the one large FPGA. People put 357 parts on the back there, mostly under that chip.
 - Weak points of the originals: courtyards that overlap (CM5, Thor), copper too near the edge (CM5), 34 lengths out of their own range (vme-wren).
 - After these runs parts also keep off copper marks such as fiducials: 6 faults less on vme-wren, not in the table.

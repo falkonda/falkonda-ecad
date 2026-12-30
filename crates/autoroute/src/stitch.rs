@@ -299,7 +299,7 @@ fn copper_of(found: &[Found], task: &Task) -> Copper {
     let mut copper = Copper::default();
     for f in found {
         f.track.iter().for_each(|p| copper.add(p, task));
-        copper.vias.push(NewVia { at: f.at.round(), width: f.size.width as i32, drill: f.size.drill as i32, net: NetId(f.net), in_pad: None });
+        copper.vias.push(NewVia { at: f.at.round(), width: f.size.width as i32, drill: f.size.drill as i32, net: NetId(f.net), in_pad: None, short: None });
     }
     copper
 }
