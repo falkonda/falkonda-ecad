@@ -116,9 +116,12 @@ pub(crate) fn elbows(a: Vec2, b: Vec2) -> [Vec2; 2] {
 /// tracks, and lets the router learn why. Gives them for the final tracks, too, if it was asked.
 pub fn finish<'a>(router: &mut Router<'a>, look: impl Fn(&mut Router<'a>, &Tidy<'a>) -> Seen) -> (Tidy<'a>, Option<Vec<Gap>>) {
     const TRIES: usize = 6;
+    /// The same if there is hardly any time left.
+    const LAST: usize = 2;
+    router.finishes = true;
     let expected = router.routes.iter().map(|r| r.missing as usize).sum();
     let mut best: Option<(Seen, Vec<NetRoute>, Tidy<'a>)> = None;
-    for _ in 0..TRIES {
+    for i in 0..TRIES {
         let tidy = finished(router);
         if router.is_stopped() {
             match best {
@@ -132,14 +135,17 @@ pub fn finish<'a>(router: &mut Router<'a>, look: impl Fn(&mut Router<'a>, &Tidy<
         if best.as_ref().is_none_or(|b| open < b.0.gaps.len()) {
             best = Some((seen, router.routes.clone(), tidy));
         }
-        if open <= expected {
+        if open <= expected || router.is_late() && i + 1 >= LAST {
             break;
         }
         // Some ways did not fit after all. Now that it knows where, others may be better.
         router.back_to_grid();
         let nets = router.nets();
         router.mend(&nets);
+        // This is no finishing, and leaves the last part of the time.
+        router.finishes = false;
         router.rescue(&nets);
+        router.finishes = true;
     }
     let (seen, routes, mut tidy) = best.unwrap();
     router.restore(routes);
@@ -493,7 +499,7 @@ impl<'a> Tidy<'a> {
         nets.iter().chain(with_planes).for_each(|&n| self.renew(router, n));
         self.mend();
         // Out of time, single nets are not worth it any more.
-        let least = if router.is_stopped() { router.nets().len() / 8 } else { 0 };
+        let least = if router.is_late() { router.nets().len() / 8 } else { 0 };
         if nets.len() > least.max(1) {
             let (a, b) = nets.split_at(nets.len() / 2);
             self.shorten_nets(router, a, with_planes, allowed, is_worth);
@@ -505,7 +511,7 @@ impl<'a> Tidy<'a> {
     /// way.
     fn change(&mut self, router: &mut Router<'a>, nets: &[u32], allowed: usize, area: Rect, how: &str, what: &dyn Fn(&mut Self, &BTreeSet<u32>, Rect)) {
         const SMALL: i64 = 1_000_000;
-        if router.is_stopped() {
+        if router.is_late() {
             return;
         }
         let set: BTreeSet<u32> = nets.iter().copied().collect();

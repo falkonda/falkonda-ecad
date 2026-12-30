@@ -41,7 +41,6 @@ pub mod route;
 pub mod search;
 pub mod shadow;
 pub mod solid;
-mod soon;
 pub mod split;
 pub mod stitch;
 pub mod task;
@@ -274,7 +273,7 @@ impl Trial<'_> {
             let hopeless = router.hopeless() as usize;
             (outcome(&mut router, board, rules), hopeless)
         });
-        let is_done = out.is_done(hopeless) || watch.is_stopped();
+        let is_done = out.is_done(hopeless) || watch.is_late();
         (out, is_done)
     }
 
@@ -328,14 +327,14 @@ impl Trial<'_> {
 fn find_reasons(task: &Task, open: &mut [Open], watch: &Watch) {
     let is_ruled = |o: &Open| o.why == Why::NoRoom && task.has_rules_for_areas(o.net.0);
     let ruled: BTreeSet<u32> = open.iter().filter(|o| is_ruled(o)).map(|o| o.net.0).collect();
-    if !ruled.is_empty() && !watch.is_stopped() {
+    if !ruled.is_empty() && !watch.is_late() {
         let free = task.without_rules_for_areas();
         let found = Router::new(&free, free.grid_step(), watch).can_connect(&ruled.into_iter().collect::<Vec<_>>());
         open.iter_mut().filter(|o| is_ruled(o) && found.contains(&o.net.0)).for_each(|o| o.why = Why::Forbidden);
     }
     let is_near = |o: &Open| o.why == Why::NoRoom && task.widest_gap(o.net.0) >= task.plan.through();
     let nets: BTreeSet<u32> = open.iter().filter(|o| is_near(o)).map(|o| o.net.0).collect();
-    if nets.is_empty() || watch.is_stopped() {
+    if nets.is_empty() || watch.is_late() {
         return;
     }
     let loose = task.without_wide_gaps();
@@ -455,13 +454,13 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         };
         let open = out.open.clone();
         better(out);
-        if watch.is_stopped()
+        if watch.is_late()
             && let Some(kept) = kept.take_if(|k| k.missing < open.len())
         {
             router.say(|| format!("{} were missing before, which is better", kept.missing));
             laid::finish(&router, kept, board, rules).into_iter().for_each(&mut better);
         }
-        if open.len() <= hopeless || watch.is_stopped() {
+        if open.len() <= hopeless || watch.is_late() {
             return Ok((best.unwrap(), hopeless));
         }
         for o in &open {
@@ -471,7 +470,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         if laid::elsewhere(&mut router, &mut made, &stuck) {
             continue;
         }
-        if !router.goes_less_deep && !task.shorts.is_empty() && !router.is_full() && !watch.is_stopped() {
+        if !router.goes_less_deep && !task.shorts.is_empty() && !router.is_full() && !watch.is_late() {
             router.goes_less_deep = true;
             continue;
         }

@@ -7,7 +7,6 @@ use crate::guide::Guide;
 use crate::own::Own;
 use crate::plane::Islands;
 use crate::price::Prices;
-use crate::soon::soon;
 
 /// What things cost, in steps of the grid.
 #[derive(Clone, Debug)]
@@ -193,13 +192,6 @@ impl Queue {
         }
         self.left += 1;
         self.buckets[i.max(self.now)].push(item);
-    }
-
-    /// What probably comes after the next one.
-    #[inline]
-    fn later(&self) -> Option<u32> {
-        let bucket = &self.buckets[self.now];
-        bucket.len().checked_sub(2).map(|i| bucket[i].1)
     }
 
     /// Gives everything in it another cost.
@@ -496,25 +488,7 @@ impl Query<'_> {
         let is_hub = self.is_hub(&vias);
         let mut best = (f32::INFINITY, u32::MAX);
         let mut is_extended = false;
-        // What a step or a via from a node reads.
-        let soon_at = |s: &Scratch, i: u32| {
-            let (level, at) = ((i & !VIAS) as usize / (w * h), (i & !VIAS) as usize % (w * h));
-            let (layer, cell) = (level % grid.layers, (at / w + y0) * grid.columns + at % w + x0);
-            if i & VIAS != 0 {
-                soon(&s.nodes.0, (i & !VIAS) as usize);
-                vias.iter().for_each(|(v, _)| soon(v.cells, cell));
-                return;
-            }
-            for (row, cell) in [(at.wrapping_sub(w), cell.wrapping_sub(grid.columns)), (at, cell), (at + w, cell + grid.columns)] {
-                soon(&s.nodes.0, (level * w * h).wrapping_add(row));
-                soon(wide.cells, (layer * grid.sheet).wrapping_add(cell));
-                soon(neck.cells, (layer * grid.sheet).wrapping_add(cell));
-            }
-        };
         loop {
-            if let Some(i) = s.heap.later() {
-                soon_at(s, i);
-            }
             let next = s.heap.pop();
             let total = next.map_or(f32::INFINITY, |n| n.0);
             if let Some(g) = guide.as_mut().filter(|g| g.front < f32::INFINITY && total.min(best.0) > g.front) {
@@ -539,7 +513,7 @@ impl Query<'_> {
                 continue;
             }
             if i & VIAS != 0 {
-                self.look_at_vias(s, &guide, (i & !VIAS) as usize, &vias, &neck, past);
+                self.look_at_vias(s, &guide, (total, (i & !VIAS) as usize), &vias, &neck, past);
                 continue;
             }
             let i = i as usize;
@@ -682,8 +656,11 @@ impl Query<'_> {
         !self.is_pair && vias.len() == 2
     }
 
-    /// Goes on from a node to the other layers.
-    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, i: usize, vias: &[(View<'_>, u32)], neck: &View<'_>, past: f32) {
+    /// Goes on from a node to the other layers. The ones from where it is much further than the search has come in all, `total`,
+    /// have to wait: most are never needed, and writing them down takes longer than anything else on boards with many layers.
+    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, (total, i): (f32, usize), vias: &[(View<'_>, u32)], neck: &View<'_>, past: f32) {
+        /// So much further than the search has come is still soon.
+        const SOON: f32 = 2.0;
         let (maps, grid, round) = (self.maps, &self.maps.grid, s.round);
         let Window { x0, y0, x1, y1 } = self.window;
         let (w, h) = (x1 - x0, y1 - y0);
@@ -717,14 +694,16 @@ impl Query<'_> {
             return;
         }
         let after = if self.is_pair { copy | 2 } else { copy };
-        for l in 0..grid.layers {
-            soon(&s.nodes.0, i % (w * h) + (l + after * grid.layers) * w * h);
-            soon(neck.cells, l * grid.sheet + at);
-        }
+        let mut later = f32::INFINITY;
         for l in (0..grid.layers).filter(|&l| l != layer && (self.barred >> l & 1 == 0 || is_in_pad)) {
             let factor = through.unwrap_or_else(|| self.via_factor(vias, at, [layer, l]));
             let cost = of(factor);
             if cost == f32::INFINITY {
+                continue;
+            }
+            let all = past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly));
+            if all > total + SOON {
+                later = later.min(all);
                 continue;
             }
             let n = i % (w * h) + (l + after * grid.layers) * w * h;
@@ -737,7 +716,10 @@ impl Query<'_> {
                 continue;
             }
             s.nodes.set(n, Node { cost, mark: round << ROUND | (VIA + level as u32) });
-            s.heap.push((past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly)), n as u32));
+            s.heap.push((all, n as u32));
+        }
+        if later < f32::INFINITY {
+            s.heap.push((later, i as u32 | VIAS));
         }
     }
 

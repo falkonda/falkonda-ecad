@@ -139,6 +139,8 @@ pub struct Router<'a> {
     pub stay: HashSet<u32>,
     /// Whether what stays open may take vias that do not go through the board, if there are any.
     pub goes_less_deep: bool,
+    /// Whether it only finishes what it has, for which some of the time is kept back.
+    pub finishes: bool,
     /// Nets that vias which go less deep did not help, with how much of them was missing. All of it was shut in by
     /// what does not move.
     no_help: Vec<Vec<(u32, u32)>>,
@@ -283,6 +285,7 @@ impl<'a> Router<'a> {
             leads,
             stay: HashSet::new(),
             goes_less_deep: true,
+            finishes: false,
             no_help: Vec::new(),
             closed: HashMap::new(),
             log: false,
@@ -336,7 +339,7 @@ impl<'a> Router<'a> {
             .map(|l| if beside(l).any(|b| task.prices[b] > 1.0) { Vec::new() } else { beside(l).filter(|&b| filled(b).next().is_some()).collect() })
             .collect();
         let fast: Vec<u32> = nets.iter().copied().filter(|&n| task.nets[n as usize].edge.is_some()).collect();
-        if fast.is_empty() || looks.iter().all(Vec::is_empty) || self.watch.is_stopped() {
+        if fast.is_empty() || looks.iter().all(Vec::is_empty) || self.is_stopped() {
             return;
         }
         let others: Vec<u32> = nets.iter().copied().filter(|n| !fast.contains(n)).collect();
@@ -399,7 +402,7 @@ impl<'a> Router<'a> {
         }
         self.price_again();
         for _ in 0..3 {
-            if self.watch.is_stopped() {
+            if self.is_stopped() {
                 return;
             }
             let before = self.cost();
@@ -468,7 +471,7 @@ impl<'a> Router<'a> {
             self.make_room(&nets, links, 0, true);
         }
         self.costs.conflict = f32::INFINITY;
-        if !self.watch.is_stopped() {
+        if !self.is_stopped() {
             self.improve(links);
         }
     }
@@ -773,6 +776,9 @@ impl<'a> Router<'a> {
 
     /// Makes room for nets that have no way.
     pub fn rescue(&mut self, nets: &[u32]) {
+        if self.is_stopped() {
+            return;
+        }
         self.make_room(nets, &[], 0, false);
     }
 
@@ -808,7 +814,7 @@ impl<'a> Router<'a> {
         for (i, price) in PRICES.into_iter().enumerate().skip(first) {
             let before = lacking(self);
             // A short try is always worth it.
-            if before == 0 || (i > 0 && self.has_tried_enough()) || self.watch.is_stopped() {
+            if before == 0 || (i > 0 && self.has_tried_enough()) || self.is_stopped() {
                 break;
             }
             let old = self.routes.clone();
@@ -820,7 +826,7 @@ impl<'a> Router<'a> {
             while !queue.is_empty() {
                 let some = self.next_of(&mut queue);
                 let enough = if self.effort.is_short { SOON } else if self.has_tried_enough() || (i > 0 && is_repeated) { IN_VAIN.0 } else { IN_VAIN.0.max(IN_VAIN.1 / best.0.max(1) as usize) };
-                if in_vain > enough || self.watch.is_stopped() {
+                if in_vain > enough || self.is_stopped() {
                     break;
                 }
                 in_vain += some.len();
@@ -890,7 +896,7 @@ impl<'a> Router<'a> {
                 let mut changed: HashMap<u32, NetRoute> = HashMap::new();
                 let mut queue = VecDeque::from([net]);
                 let mut steps = 0;
-                while steps < STEPS && !queue.is_empty() && !self.watch.is_stopped() {
+                while steps < STEPS && !queue.is_empty() && !self.is_stopped() {
                     let some = self.next_of(&mut queue);
                     steps += some.len();
                     for &n in &some {
@@ -1071,8 +1077,14 @@ impl<'a> Router<'a> {
         }
     }
 
+    /// Whether there is no time for more. Some is kept back for [finishing](Router::finishes).
     pub fn is_stopped(&self) -> bool {
-        self.watch.is_stopped()
+        if self.finishes { self.watch.is_stopped() } else { self.is_late() }
+    }
+
+    /// Whether only what has to be done should still be done.
+    pub fn is_late(&self) -> bool {
+        self.watch.is_late()
     }
 
     /// Counts the copper of all nets where their ways on the grid are, not where it was moved.
@@ -1156,7 +1168,7 @@ impl<'a> Router<'a> {
             }
             self.say(|| format!("round {round}: {} nets, {fights} wires in conflict, {} missing, {:.0} mm", again.len(), self.missing(), self.length()));
             self.watch.set(self.wanted.saturating_sub(self.missing() + fights as u32), self.wanted);
-            if self.watch.is_stopped() {
+            if self.is_stopped() {
                 break;
             }
             let bad = fights + self.missing() as usize;
@@ -1639,7 +1651,7 @@ impl<'a> Router<'a> {
                 separate.dedup();
                 separate.len() as u32 - 1
             };
-            if self.watch.is_stopped() {
+            if self.is_stopped() {
                 break separate();
             }
             let given_up: Vec<(u32, u32)> = lost.iter().map(|&(a, b)| (part_of[a] as u32, part_of[b] as u32)).collect();
@@ -1944,7 +1956,8 @@ impl<'a> Router<'a> {
         }
     }
 
-    /// Takes away wires until nothing is in conflict, and looks for ways that are free.
+    /// Takes away wires until nothing is in conflict, and looks for ways that are free. For these there is one try for each net,
+    /// also if there is no time for more.
     fn settle_fights(&mut self, nets: &[u32]) {
         let mut open = Vec::new();
         // Pairs go before others.
@@ -1966,7 +1979,9 @@ impl<'a> Router<'a> {
         open.dedup();
         self.say(|| format!("{} nets are left without a free way", open.len()));
         let again: Vec<(u32, Vec<Wire>)> = open.iter().map(|&n| (n, self.routes[n as usize].wires.clone())).collect();
+        let before = std::mem::replace(&mut self.finishes, true);
         self.route(&again);
+        self.finishes = before;
     }
 
     /// Connects pins again that lost their plane.
@@ -2149,7 +2164,7 @@ impl<'a> Router<'a> {
         for _ in 0..2 {
             let mut again = Vec::new();
             for batch in nets.chunks(TOGETHER) {
-                if self.watch.is_stopped() {
+                if self.is_stopped() {
                     return;
                 }
                 self.look_at_prices();
