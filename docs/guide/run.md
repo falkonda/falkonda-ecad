@@ -44,7 +44,7 @@ It also lists all that you can press, plug in or set, such as `set U3.Temperatur
 **The circuit, in plots** (`Shift F11`, on the schematic) shows its voltages at rest, over time, at each frequency, or while
 one value changes. The voltages stand on the wires, too, and follow each change that you make.
 
-- A supply called `+5V` has 5 V. Does the power come through a plug? Click a wire and choose **Feed it with a voltage**.
+- A supply called `+5V` has 5 V. Does the power come through a plug? Click a wire and feed it with a voltage.
 - Click a wire and choose **Put a signal in** to try out a filter or an amplifier.
 - **Values** tries several values of a part at once, **Tolerances** shows how far real parts move the result, and which one matters.
 - Diodes, LEDs, transistors, operational amplifiers, comparators and simple regulators without a model get a usual one. The
