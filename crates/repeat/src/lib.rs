@@ -118,10 +118,13 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
     let copies: Vec<Circuit> = copies.iter().map(|c| Circuit { parts: slots.iter().map(|&s| c.parts[s]).collect(), ..(*c).clone() }).collect();
     let their_outlines = Outlines::without_rules(to.board, take::MAX_ERROR);
     let theirs = Network::new(&their_outlines);
-    let copper: Vec<HashSet<NodeId>> = copies.iter().map(|c| clear::own_copper(&theirs, c)).collect();
+    let mut copper: Vec<HashSet<NodeId>> = copies.iter().map(|c| clear::own_copper(&theirs, c)).collect();
     let finished = if std::ptr::eq(from.board, to.board) { layout.nodes().collect() } else { HashSet::new() };
     let is_done = |(c, copper): (&Circuit, &HashSet<NodeId>)| !copper.is_empty() && open_in(&theirs, &c.all().collect::<Vec<_>>()) == 0;
     let is_done = copies.iter().zip(&copper).map(is_done).collect();
+    for (c, copper) in copies.iter().zip(&mut copper) {
+        copper.extend(clear::own_drawings(from.board, &layout, to.board, c).into_iter().filter(|n| !finished.contains(n)));
+    }
     let row = if std::ptr::eq(from.board, to.board) { row(from, &layout, source, &copies) } else { Vec::new() };
     let old = room::Old { is_done, copper, finished, row };
     let source = Source::new(from, &layout, &source.name)?;
@@ -183,15 +186,30 @@ pub fn are_done(w: &Wiring, source: &Circuit, copies: &[&Circuit]) -> bool {
     let network = Network::new(&outlines);
     let layout = Layout::of(&network, &set);
     let Ok(source) = Source::new(w, &layout, &source.name) else { return false };
+    let copies: Vec<Circuit> = copies.iter().map(|c| (*c).clone()).collect();
+    let spot = |c: &Circuit| {
+        let (f, t) = set.iter().zip(&c.parts).find_map(|(&f, t)| Some((f, (*t)?)))?;
+        Some(Spot { motion: Motion::between(&w.board.footprints[f], &w.board.footprints[t]), place: Place::Here })
+    };
+    let spots: Vec<Result<Spot, String>> = copies.iter().map(|c| spot(c).ok_or(String::new())).collect();
+    let mut nets: Vec<lay::Nets> = copies.iter().map(|c| source.nets(w, c)).collect();
     let known = Known::new(w.board);
-    copies.iter().all(|c| {
-        let Some((f, t)) = set.iter().zip(&c.parts).find_map(|(&f, t)| Some((f, (*t)?))) else { return true };
-        let motion = Motion::between(&w.board.footprints[f], &w.board.footprints[t]);
-        let nets = source.nets(w, c);
-        let old = clear::look(w, &layout, &nets, &network, &known, c, &motion);
-        let copper = |n: &NodeId| nets.of.contains_key(n);
-        layout.nodes().filter(copper).all(|n| old.there.contains(&n))
-    })
+    let is_there = |nets: &[lay::Nets]| {
+        copies.iter().zip(&spots).zip(nets).all(|((c, spot), nets)| {
+            let Ok(spot) = spot else { return true };
+            let old = clear::look(w, &layout, nets, &network, &known, c, &spot.motion);
+            layout.nodes().filter(|n| nets.of.contains_key(n)).all(|n| old.there.contains(&n))
+        })
+    };
+    if is_there(&nets) {
+        return true;
+    }
+    // What has no room there will not come either.
+    let drawn = |c: &Circuit| clear::own_drawings(w.board, &layout, w.board, c);
+    let copper = copies.iter().map(|c| clear::own_copper(&network, c).into_iter().chain(drawn(c)).collect()).collect();
+    let old = room::Old { is_done: vec![false; copies.len()], copper, finished: layout.nodes().collect(), row: Vec::new() };
+    block(&Own::new(w, &layout), w, &layout, w, &copies, &mut nets, &spots, &old);
+    is_there(&nets)
 }
 
 /// How far from the finished circuit others are on its board that lie like it and are not among these copies.
@@ -234,6 +252,8 @@ fn block(own: &Own, from: &Wiring, layout: &Layout, to: &Wiring, copies: &[Circu
             let is_hit = |p: &Piece| !fixed.is_clear(&one(p)) || others.iter().any(|o| !fixed.are_apart(&one(p), o));
             runs.iter().filter(|(_, p)| is_hit(p)).map(|r| r.0).collect()
         };
+        let tight = own.too_tight(&fixed, Laying { from, layout, to, copy: &copies[*c], nets: &nets[*c] });
+        let blocked: HashSet<usize> = blocked.union(&tight).copied().collect();
         for c2 in blocked.iter().flat_map(|&r| &layout.runs[r].copper) {
             if let Some(net) = nets[*c].of.remove(&c2.node) {
                 nets[*c].blocked.insert(net);

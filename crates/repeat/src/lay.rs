@@ -62,7 +62,7 @@ pub struct Laid {
     pub other_footprint: Vec<String>,
     /// Nets of the finished circuit whose pads are not on one net here. Their tracks are left out.
     pub other_wiring: Vec<String>,
-    /// Nets without the new tracks, as something else is in their way.
+    /// Nets without the new tracks, as there is not enough room for them.
     pub blocked: Vec<String>,
     /// Things on layers that this board does not have.
     pub left_out: usize,

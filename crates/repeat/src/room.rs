@@ -36,7 +36,7 @@ pub enum Wish {
 
 /// What there is of the copies now.
 pub(crate) struct Old {
-    /// The tracks and vias of each, which will be gone.
+    /// The tracks and vias of each, and what is drawn there, which will be gone.
     pub copper: Vec<HashSet<NodeId>>,
     /// Whether each of them is laid out and connected, so that it is better left alone than moved elsewhere.
     pub is_done: Vec<bool>,
@@ -69,6 +69,9 @@ pub struct Spot {
 
 /// How far a copy may be moved from where a person put it, in squares.
 const NEAR: i32 = 10 * MM / CELL;
+
+/// The same for one that is finished in its own way: farther off, more of its connections break than it is worth.
+const NEAR_DONE: i32 = 2 * MM / CELL;
 /// Tracks need this much between them.
 const CLEARANCE: Nm = 200_000;
 /// And this from a hole without copper.
@@ -181,7 +184,11 @@ impl Floor {
                     Item::Pad(f, _) if stays.contains(&f.node) => &mut hard,
                     Item::Track(t) => if t.locked || finished.contains(&t.node) { &mut hard } else { &mut soft },
                     Item::Via(v) => if v.locked || finished.contains(&v.node) { &mut hard } else { &mut soft },
-                    _ => continue,
+                    // What is drawn in copper stays.
+                    _ => match crate::exact::drawn(&outlines, item, layer) {
+                        Some((f, _)) if f.is_none_or(|f| stays.contains(&f.node)) => &mut hard,
+                        _ => continue,
+                    },
                 };
                 to.add(&outlines.polygons(item, layer, GROWTH, ecad_poly::Fit::Outside));
             }
@@ -482,6 +489,9 @@ fn some_spots(
     copper: &HashSet<NodeId>, old: &Old, is_done: &[bool],
 ) -> Vec<Result<Spot, String>> {
     let finished = &old.finished;
+    if copies.is_empty() {
+        return Vec::new();
+    }
     let is_same = std::ptr::eq(from.board, to.board);
     let goes: HashSet<usize> = copies.iter().flat_map(|c| c.all()).collect();
     let stays: HashSet<usize> = (0..to.board.footprints.len()).filter(|i| !goes.contains(i)).collect();
@@ -534,8 +544,9 @@ fn some_spots(
         } else if is_held {
             out[c] = Some(Err(format!("{} is locked where there is no room for the rest", t.reference())));
         } else if wish == Wish::Best && has_place {
-            let reach = (-NEAR..=NEAR).flat_map(|x| (-NEAR..=NEAR).map(move |y| (x, y)));
-            let mut reach: Vec<(i32, i32)> = reach.filter(|(x, y)| x * x + y * y <= NEAR * NEAR).collect();
+            let most = if is_done[c] { NEAR_DONE } else { NEAR };
+            let reach = (-most..=most).flat_map(|x| (-most..=most).map(move |y| (x, y)));
+            let mut reach: Vec<(i32, i32)> = reach.filter(|(x, y)| x * x + y * y <= most * most).collect();
             reach.sort_unstable_by_key(|(x, y)| (x * x + y * y, *x, *y));
             let is_free = |&(x, y): &(i32, i32)| stamp.stands(&floor, x, y) && fixed.is_clear(&at(c, &stamp.at(x, y)));
             if let Some((x, y)) = reach.into_iter().find(is_free) {

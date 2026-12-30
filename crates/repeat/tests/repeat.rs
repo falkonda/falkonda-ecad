@@ -127,3 +127,72 @@ fn a_copy_on_the_other_side_is_laid_out_there() {
     let (_, others) = like(&w, "U1");
     assert_eq!(open_inside(&done.board, &others[0].all().collect::<Vec<_>>()), 0);
 }
+
+#[test]
+fn nets_that_need_wider_gaps_are_left_to_the_router() {
+    let mut start = board(&[neat(15.0, 10.0), Channel { has_tracks: false, ..neat(15.0, 30.0) }], Some((60.0, 50.0)));
+    let wide = r#"{"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}, {"name": "Wide", "clearance": 0.8}],
+        "netclass_patterns": [{"netclass": "Wide", "pattern": "/CH2/B"}]}}"#;
+    start.beside.settings = Some(wide.into());
+    let done = laid(&start, "U1", Wish::Best);
+    // The track that passes the other pad of C2 stays out, the other one is laid.
+    assert_eq!((done.board.tracks.len(), faults(&done.board)), (4, 0));
+    let laid = &done.copies[0].as_ref().unwrap().1;
+    assert_eq!(laid.blocked, ["/CH2/B"]);
+    // There is nothing more to do for it, so that nobody is asked to do it again.
+    assert!(is_done(&done.board, "U1"));
+}
+
+#[test]
+fn one_that_is_finished_in_its_own_way_does_not_go_far() {
+    // The capacitor of the second one lies the other way round, and two large parts are where the first layout needs room.
+    let own = Channel { parts: [NEAT[0], NEAT[1], (5.0, -3.0, 270.0)], ..neat(30.0, 30.0) };
+    let text = board(&[neat(15.0, 10.0), own], Some((60.0, 50.0))).doc.write(Style::Normal);
+    let large = |name: &str, (x, y): (f64, f64), (w, h): (f64, f64)| format!(
+        r#"(footprint "Test:Large" (layer "F.Cu") (at {x} {y}) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS"))
+        (fp_rect (start 0 0) (end {w} {h}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")))"#
+    );
+    let more = large("X1", (33.3, 28.8), (8.0, 8.0)) + &large("X2", (22.0, 20.0), (11.2, 7.8));
+    let start = Board::parse(format!("{}{more})", text.trim_end().strip_suffix(')').unwrap())).unwrap();
+    let done = laid(&start, "U1", Wish::Best);
+    assert!(done.copies[0].as_ref().is_err_and(|e| e.contains("its own way")), "{:?}", done.copies[0].as_ref().map(|c| c.0));
+    assert_eq!(done.board.tracks.len(), 6);
+    assert_eq!(named(&done.board, "C2").transform, named(&start, "C2").transform);
+    // Without them it gets the layout of the first one where it is.
+    let start = Board::parse(text).unwrap();
+    let done = laid(&start, "U1", Wish::Best);
+    assert_eq!(done.copies[0].as_ref().unwrap().0.place, Place::Here);
+    assert!(is_neat(&done.board, 2) && done.board.tracks.len() == 6 && faults(&done.board) == 0);
+}
+
+#[test]
+fn copies_keep_off_words_made_of_copper() {
+    let two = |copper: &str| {
+        let text = board(&[neat(15.0, 10.0), heap(15.0, 80.0)], Some((60.0, 50.0))).doc.write(Style::Normal);
+        let words = format!(r#"(gr_text "BATTERY" (at 15 14.2 0) (layer "{copper}") (effects (font (size 1.5 1.5) (thickness 0.3))))"#);
+        Board::parse(format!("{}{words})", text.trim_end().strip_suffix(')').unwrap())).unwrap()
+    };
+    // The next one below is as near as it can be, so that the words are in its way.
+    let is_free = laid(&two("F.SilkS"), "U1", Wish::Best).board;
+    let done = laid(&two("F.Cu"), "U1", Wish::Best).board;
+    assert_ne!(from(&is_free, "U1", "U2"), from(&done, "U1", "U2"));
+    assert_eq!((done.tracks.len(), faults(&done)), (6, 0));
+    assert!(is_neat(&done, 2));
+    // Where there is no other choice, the tracks that would touch them are left out.
+    let here = Channel { has_tracks: false, ..neat(15.0, 15.2) };
+    let text = board(&[neat(15.0, 40.0), here], Some((60.0, 50.0))).doc.write(Style::Normal);
+    let words = r#"(gr_text "I" (at 18 14.2 0) (layer "F.Cu") (effects (font (size 1 1) (thickness 0.2))))"#;
+    let start = Board::parse(format!("{}{words})", text.trim_end().strip_suffix(')').unwrap())).unwrap();
+    let done = laid(&start, "U1", Wish::Here);
+    assert_eq!(done.copies[0].as_ref().unwrap().1.blocked, ["/CH2/B"]);
+    assert_eq!((done.board.tracks.len(), faults(&done.board)), (4, 0));
+}
+
+#[test]
+fn without_copies_there_is_nothing_to_do() {
+    let start = board(&[neat(15.0, 10.0), heap(15.0, 30.0)], Some((60.0, 50.0)));
+    let roles = Roles::of(&start);
+    let w = Wiring::new(&start, &roles);
+    let done = lay_out(&w, &like(&w, "U1").0, &w, &[], Wish::Best, Step::New("Lay out alike")).unwrap();
+    assert!(done.copies.is_empty() && done.board.tracks.len() == start.tracks.len());
+}
