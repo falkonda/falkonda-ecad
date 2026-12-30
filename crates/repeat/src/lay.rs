@@ -3,12 +3,12 @@
 use crate::equal::{most, net_votes};
 use crate::take::{Layout, MAX_ERROR};
 use crate::wiring::{Circuit, Wiring, numbered};
-use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Text};
+use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, PadKind, Text};
 use ecad_edit::values::set_point;
-use ecad_geom::{Angle, Pt, Rect, pt};
+use ecad_geom::{Angle, Nm, Pt, Rect, pt};
 use ecad_rules::{Item, Rules, Size};
 use ecad_sexpr::NodeId;
-use ecad_shape::item::Outlines;
+use ecad_shape::item::{Outlines, hole};
 use ecad_shape::{Places, Shape, Tree};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -62,6 +62,8 @@ pub struct Laid {
     pub other_footprint: Vec<String>,
     /// Nets of the finished circuit whose pads are not on one net here. Their tracks are left out.
     pub other_wiring: Vec<String>,
+    /// Nets without the new tracks, as something else is in their way.
+    pub blocked: Vec<String>,
     /// Things on layers that this board does not have.
     pub left_out: usize,
     /// The parts, tracks and so on.
@@ -73,7 +75,7 @@ fn field<'b>(f: &'b Footprint, name: &str) -> Option<&'b Text> {
 }
 
 /// Of a pad, the same one of the part in its place.
-fn pad_net(from: &Footprint, pad: usize, to: &Footprint) -> Option<NetId> {
+pub(crate) fn pad_net(from: &Footprint, pad: usize, to: &Footprint) -> Option<NetId> {
     let number = &from.pads[pad].number;
     let nth = from.pads[..pad].iter().filter(|p| p.number == *number).count();
     let mut same = to.pads.iter().filter(|p| p.number == *number);
@@ -81,11 +83,14 @@ fn pad_net(from: &Footprint, pad: usize, to: &Footprint) -> Option<NetId> {
 }
 
 /// What the copper of a copy is joined to.
+#[derive(Clone)]
 pub(crate) struct Nets {
     /// By what it is a copy of. Without an entry it has to be left out.
     pub of: HashMap<NodeId, NetId>,
     /// Nets of the finished circuit whose pads are not on one net there.
     pub others: Vec<String>,
+    /// Nets of the copy for which there is no room.
+    pub blocked: HashSet<NetId>,
 }
 
 /// A finished circuit, ready to be laid somewhere else.
@@ -164,7 +169,7 @@ impl<'s, 'a> Source<'s, 'a> {
                 nets.insert(*node, net);
             }
         }
-        Nets { of: nets, others: others.into_iter().collect() }
+        Nets { of: nets, others: others.into_iter().collect(), blocked: HashSet::new() }
     }
 
     /// What is written between the parts, with the names of the copy.
@@ -220,6 +225,8 @@ impl<'s, 'a> Source<'s, 'a> {
             }
         }
         out.other_wiring = nets.others.clone();
+        out.blocked = nets.blocked.iter().map(|n| to.board.nets[n.0 as usize].clone()).collect();
+        out.blocked.sort_unstable();
         let pasted = e.paste(&self.piece)?;
         out.left_out = pasted.left_out;
         let cuts: HashMap<NodeId, (Pt, Pt)> =
@@ -271,12 +278,35 @@ impl<'s, 'a> Source<'s, 'a> {
     }
 }
 
-/// Unlocked tracks and vias of others that are too near to these things.
-pub(crate) fn in_the_way(board: &Board, own: &HashSet<NodeId>) -> Vec<NodeId> {
+/// Unlocked tracks and vias of others that are too near to these things, but for those that have to stay.
+pub(crate) fn in_the_way(board: &Board, own: &HashSet<NodeId>, stays: &HashSet<NodeId>) -> Vec<NodeId> {
     let rules = Rules::load(board, &Places::new(board));
     let gap = |net: NetId| rules.net_class(net).get(Size::Clearance).unwrap_or(200_000).max(rules.settings.setup.clearance);
     let outlines = Outlines::without_rules(board, MAX_ERROR);
     let mut out: BTreeSet<NodeId> = BTreeSet::new();
+    // Vias whose hole is too near to one of these, whatever their nets are, and tracks at holes without copper.
+    let (setup, mut holes) = (&rules.settings.setup, Vec::new());
+    for f in board.footprints.iter().filter(|f| own.contains(&f.node)) {
+        for p in &f.pads {
+            holes.extend(hole(Item::Pad(f, p)).map(|(l, width)| (Shape::track(l.a, l.b, width), p.kind == PadKind::Mechanical)));
+        }
+    }
+    holes.extend(board.vias.iter().filter(|v| own.contains(&v.node)).map(|v| (Shape::Circle { center: v.position, radius: v.drill / 2 }, false)));
+    let tree = Tree::new(&holes.iter().map(|h| h.0.bounds()).collect::<Vec<_>>());
+    let near = |shape: &Shape, gap: Nm, is_bare_only: bool| {
+        tree.find(&shape.bounds().grown(gap)).into_iter().any(|i| (holes[i].1 || !is_bare_only) && holes[i].0.touches(shape, gap - 1))
+    };
+    for v in board.vias.iter().filter(|v| !v.locked && !own.contains(&v.node)) {
+        let round = |width: Nm| Shape::Circle { center: v.position, radius: width / 2 };
+        if near(&round(v.drill), setup.hole_to_hole, false) || near(&round(v.largest_size()), setup.hole_clearance, true) {
+            out.insert(v.node);
+        }
+    }
+    for t in board.tracks.iter().filter(|t| !t.locked && !own.contains(&t.node)) {
+        if near(&Shape::track(t.start, t.end, t.width), setup.hole_clearance, true) {
+            out.insert(t.node);
+        }
+    }
     for layer in board.layers.iter().map(|l| l.layer).filter(|l: &Layer| l.is_copper()) {
         let (mut ours, mut others) = (Vec::new(), Vec::new());
         for item in outlines.on(layer) {
@@ -309,5 +339,5 @@ pub(crate) fn in_the_way(board: &Board, own: &HashSet<NodeId>) -> Vec<NodeId> {
             }
         }
     }
-    out.into_iter().collect()
+    out.difference(&stays.iter().copied().collect()).copied().collect()
 }

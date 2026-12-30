@@ -1,6 +1,6 @@
 //! What is there already where a copy goes, and what has to go for it.
 
-use crate::lay::Motion;
+use crate::lay::{Motion, Nets};
 use crate::take::{self, Layout, is_copper_area};
 use crate::wiring::{Circuit, Wiring};
 use ecad_board::{Board, Layer, NetId, Track, Via};
@@ -162,14 +162,14 @@ pub(crate) fn own_copper(network: &Network, copy: &Circuit) -> HashSet<NodeId> {
 }
 
 /// Looks what there is for a copy that is laid by this motion. `nets` has the net there for each thing of copper.
-pub(crate) fn look(from: &Wiring, layout: &Layout, nets: &HashMap<NodeId, NetId>, network: &Network, known: &Known, copy: &Circuit, motion: &Motion) -> Old {
+pub(crate) fn look(from: &Wiring, layout: &Layout, nets: &Nets, network: &Network, known: &Known, copy: &Circuit, motion: &Motion) -> Old {
     let to = network.contacts.outlines.board;
     let mut out = Old::default();
     let layer = |l: Layer| if motion.is_flipped { to.opposite(l) } else { l };
     let tracks: HashMap<NodeId, &Track> = from.board.tracks.iter().map(|t| (t.node, t)).collect();
     let vias: HashMap<NodeId, &Via> = from.board.vias.iter().map(|v| (v.node, v)).collect();
     for c in layout.runs.iter().flat_map(|r| &r.copper) {
-        let Some(&net) = nets.get(&c.node) else { continue };
+        let Some(&net) = nets.of.get(&c.node) else { continue };
         let found = if let Some(v) = vias.get(&c.node) {
             known.via(v, motion.point(v.position), (layer(v.top), layer(v.bottom)), net)
         } else if let Some(t) = tracks.get(&c.node) {
@@ -195,8 +195,10 @@ pub(crate) fn look(from: &Wiring, layout: &Layout, nets: &HashMap<NodeId, NetId>
     out.gone.extend(all.filter(|&n| middle(to, n).is_some_and(|p| places.iter().any(|q| p.distance(*q) < ALIKE))));
     // Copper within the circuit is laid anew. What leads out of it may be of use.
     let inner = take::inner_nets(to, &parts);
-    out.gone.extend(to.tracks.iter().filter(|t| inner.contains(&t.net)).map(|t| t.node));
-    out.gone.extend(to.vias.iter().filter(|v| inner.contains(&v.net)).map(|v| v.node));
+    let copper = to.tracks.iter().map(|t| (t.node, t.net)).chain(to.vias.iter().map(|v| (v.node, v.net)));
+    for (node, net) in copper.filter(|c| inner.contains(&c.1)) {
+        if nets.blocked.contains(&net) { out.doubtful.insert(node) } else { out.gone.insert(node) };
+    }
     out.gone.extend(to.zones.iter().filter(|z| z.net != NetId::NONE && inner.contains(&z.net) && z.teardrop.is_none()).map(|z| z.node));
     let runs = own.runs.iter().filter(|r| !inner.contains(&r.net) && (now.is_some() || !r.pads.is_empty()));
     out.doubtful.extend(runs.flat_map(|r| &r.copper).filter(|c| c.cut.is_none()).map(|c| c.node));

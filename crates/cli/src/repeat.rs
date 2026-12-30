@@ -150,6 +150,7 @@ fn notes(laid: &Laid) -> String {
     };
     add(&laid.missing, "it has nothing for");
     add(&laid.other_footprint, "other footprints:");
+    add(&laid.blocked, "something else is in the way of the tracks of");
     add(&laid.other_wiring, "wired in another way, so without the tracks of");
     if laid.left_out > 0 {
         out += &format!("; {} on layers that this board lacks left out", laid.left_out);

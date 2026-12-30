@@ -1,5 +1,5 @@
 //! Lays the circuits that repeat on finished boards out like one of them, and checks what comes of it:
-//! `trial BOARD... [--row] [--bare] [--out FOLDER]`. Boards of people show whether anything gets worse by it.
+//! `trial BOARD... [--row] [--bare] [--most GROUPS] [--out FOLDER]`. Boards of people show whether anything gets worse by it.
 //! With `--bare` the copies first lose their tracks and lie in a heap beside the board, as after an update from the
 //! schematic, so it also shows whether they find their places.
 
@@ -66,11 +66,12 @@ fn bare(board: &Board, parts: &[usize]) -> Board {
 
 fn main() {
     let mut words = std::env::args().skip(1);
-    let (mut files, mut wish, mut out, mut is_bare) = (Vec::new(), Wish::Best, None::<PathBuf>, false);
+    let (mut files, mut wish, mut out, mut is_bare, mut most) = (Vec::new(), Wish::Best, None::<PathBuf>, false, usize::MAX);
     while let Some(w) = words.next() {
         match w.as_str() {
             "--row" => wish = Wish::Row,
             "--bare" => is_bare = true,
+            "--most" => most = words.next().and_then(|n| n.parse().ok()).unwrap_or(most),
             "--out" => out = words.next().map(PathBuf::from),
             _ => files.push(w),
         }
@@ -94,7 +95,7 @@ fn main() {
         }
         println!("{name}: {} parts, {} groups in {found_in:.1?}", board.footprints.len(), all.len());
         let before = faults(&filled(board.clone()));
-        for (g, group) in all.iter().enumerate() {
+        for (g, group) in all.iter().enumerate().take(most) {
             let open = |parts: &[usize], b: &Board| open_inside(b, parts);
             let parts = |c: usize| group[c].all().collect::<Vec<_>>();
             let best = (0..group.len()).min_by_key(|&c| (open(&parts(c), &board), c)).unwrap_or(0);

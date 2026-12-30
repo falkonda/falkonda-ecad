@@ -9,6 +9,7 @@ mod bits;
 mod circuits;
 mod clear;
 mod equal;
+mod exact;
 mod lay;
 mod room;
 mod take;
@@ -23,6 +24,7 @@ pub use take::{Copper, Layout, Run};
 pub use wiring::{Circuit, Wiring};
 
 use clear::Known;
+use exact::{Fixed, Laying, Own, Piece};
 use ecad_board::{Board, EditError, NetId};
 use ecad_connect::Network;
 use ecad_roles::Kind;
@@ -89,35 +91,33 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
     let their_outlines = Outlines::without_rules(to.board, take::MAX_ERROR);
     let theirs = Network::new(&their_outlines);
     let copper: Vec<HashSet<NodeId>> = copies.iter().map(|c| clear::own_copper(&theirs, c)).collect();
+    let finished = if std::ptr::eq(from.board, to.board) { layout.nodes().collect() } else { HashSet::new() };
     let is_done = |(c, copper): (&Circuit, &HashSet<NodeId>)| !copper.is_empty() && open_in(&theirs, &c.all().collect::<Vec<_>>()) == 0;
-    if std::env::var("WHY").is_ok() {
-        for (c, k) in copies.iter().zip(&copper) {
-            eprintln!("{} {:?} copper {} open {}", c.name, c.parts, k.len(), open_in(&theirs, &c.all().collect::<Vec<_>>()));
-        }
-    }
-    let old = room::Old { is_done: copies.iter().zip(&copper).map(is_done).collect(), copper };
-    let spots = spots(from, &layout, to, &copies.iter().collect::<Vec<_>>(), wish, &old);
+    let old = room::Old { is_done: copies.iter().zip(&copper).map(is_done).collect(), copper, finished };
     let source = Source::new(from, &layout, &source.name)?;
+    let mut nets: Vec<lay::Nets> = copies.iter().map(|c| source.nets(to, c)).collect();
+    let own = Own::new(from, &layout);
+    let spots = spots(from, &layout, &own, to, &copies.iter().collect::<Vec<_>>(), &nets, wish, &old);
+    block(&own, from, &layout, to, &copies, &mut nets, &spots, &old);
     let known = Known::new(to.board);
     let (mut gone, mut doubtful, mut stays): (HashSet<NodeId>, HashSet<NodeId>, HashSet<NodeId>) = Default::default();
     let mut there = Vec::new();
-    for (copy, spot) in copies.iter().zip(&spots) {
+    for ((copy, spot), nets) in copies.iter().zip(&spots).zip(&nets) {
         there.push(spot.as_ref().ok().map(|spot| {
-            let nets = source.nets(to, copy);
-            let old = clear::look(from, &layout, &nets.of, &theirs, &known, copy, &spot.motion);
+            let old = clear::look(from, &layout, nets, &theirs, &known, copy, &spot.motion);
             gone.extend(old.gone);
             doubtful.extend(old.doubtful);
             stays.extend(old.stays);
             (nets, old.there)
         }));
     }
-    let mut old: Vec<NodeId> = gone.difference(&stays).copied().collect();
+    let mut gone_first: Vec<NodeId> = gone.difference(&stays).copied().collect();
     doubtful.retain(|n| !gone.contains(n) && !stays.contains(n));
-    old.sort_unstable();
+    gone_first.sort_unstable();
     let mut board = to.board.clone();
     let laid = board.edit(label, |e| {
-        if !old.is_empty() {
-            e.delete(&old)?;
+        if !gone_first.is_empty() {
+            e.delete(&gone_first)?;
         }
         let mut out = Vec::new();
         for ((copy, spot), there) in copies.iter().zip(&spots).zip(&there) {
@@ -130,7 +130,7 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
         Ok(out)
     })?;
     let own: HashSet<NodeId> = laid.iter().flatten().flat_map(|(_, l)| l.nodes.iter().copied()).collect();
-    let in_the_way = lay::in_the_way(&board, &own.union(&stays).copied().collect());
+    let in_the_way = lay::in_the_way(&board, &own.union(&stays).copied().collect(), &old.finished);
     let rest = {
         let outlines = Outlines::without_rules(&board, take::MAX_ERROR);
         clear::rest(&board, &Network::new(&outlines), &own, &doubtful, &in_the_way)
@@ -140,6 +140,39 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
     }
     let removed = in_the_way.iter().filter(|n| !doubtful.contains(n)).count();
     Ok(Done { board, copies: laid, removed })
+}
+
+/// Leaves tracks out that would run into something that has to stay. That happens where a copy stands already, but
+/// has other neighbours than the finished circuit.
+#[allow(clippy::too_many_arguments)]
+fn block(own: &Own, from: &Wiring, layout: &Layout, to: &Wiring, copies: &[Circuit], nets: &mut [lay::Nets], spots: &[Result<Spot, String>], old: &room::Old) {
+    let laid: Vec<(usize, Motion)> = spots.iter().enumerate().filter_map(|(c, s)| Some((c, s.as_ref().ok()?.motion))).collect();
+    let moved: HashSet<usize> = laid.iter().flat_map(|&(c, _)| copies[c].all()).collect();
+    let stays: HashSet<usize> = (0..to.board.footprints.len()).filter(|p| !moved.contains(p)).collect();
+    let gone: HashSet<NodeId> = laid.iter().flat_map(|&(c, _)| &old.copper[c]).copied().collect();
+    let mut fixed = Fixed::new(to.board, &stays, |n, is_locked| gone.contains(&n) || !is_locked && !old.finished.contains(&n));
+    // Those that were looked at with all their tracks come first, so that the others keep off them.
+    let mut order = laid.clone();
+    order.sort_by_key(|&(c, _)| spots[c].as_ref().is_ok_and(|s| s.place == Place::Here));
+    let pads: Vec<Vec<Piece>> = order.iter().map(|(c, m)| own.pads_at(m, Laying { from, layout, to, copy: &copies[*c], nets: &nets[*c] })).collect();
+    for (i, (c, motion)) in order.iter().enumerate() {
+        let runs: Vec<(usize, Piece)> = own.runs_at(motion, Laying { from, layout, to, copy: &copies[*c], nets: &nets[*c] }).collect();
+        let copper: Vec<Piece> = runs.iter().map(|r| r.1.clone()).collect();
+        let others: Vec<&Vec<Piece>> = pads.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, p)| p).collect();
+        let blocked: HashSet<usize> = if fixed.is_clear(&copper) && others.iter().all(|o| fixed.are_apart(&copper, o)) {
+            HashSet::new()
+        } else {
+            let one = |p: &Piece| std::slice::from_ref(p).to_vec();
+            let is_hit = |p: &Piece| !fixed.is_clear(&one(p)) || others.iter().any(|o| !fixed.are_apart(&one(p), o));
+            runs.iter().filter(|(_, p)| is_hit(p)).map(|r| r.0).collect()
+        };
+        for c2 in blocked.iter().flat_map(|&r| &layout.runs[r].copper) {
+            if let Some(net) = nets[*c].of.remove(&c2.node) {
+                nets[*c].blocked.insert(net);
+            }
+        }
+        fixed.put(runs.into_iter().filter(|r| !blocked.contains(&r.0)).map(|r| r.1).collect());
+    }
 }
 
 /// How many connections are still open on nets that only join these parts.
