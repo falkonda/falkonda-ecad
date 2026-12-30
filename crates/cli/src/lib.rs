@@ -64,6 +64,7 @@ mod roundtrip;
 mod script;
 pub mod serve;
 mod bench;
+mod impedance;
 mod live;
 mod shift;
 mod signals;
@@ -327,6 +328,20 @@ ecad: tools for KiCad boards and schematics
   ecad noise BOARD [NET=MHZ...] which signals and regulators a test house would hear, with which cable, against
                                 FCC and CE limits, and what makes them quieter. An estimate, never a pass
       --all                     each of them, not only the ten loudest
+  ecad impedance BOARD [NET|PART...]
+                                whether each chip gets its current without its supply shaking: the
+                                impedance of the supply from 10 kHz to 1 GHz with all capacitors and
+                                copper areas, the most it should be, why it is higher, and which
+                                capacitors to change or add
+      --allow PERCENT           by how much supplies may shake; else 5
+      --step PART=AMPS          how much current a chip changes at once; else half of its most
+      --supply NET=VOLTS --load NET|PART=AMPS
+                                replace a guess, as for simulate
+      --spare                   also the capacitors that no chip would miss
+      --all                     also every capacitor, and supplies on which all is well
+      --picture FILE.svg --table FILE.csv
+                                the impedance at each frequency, drawn or as numbers
+      --to FILE.s1p             the same of one chip for other programs
   ecad vna BOARD                what a network analyzer would see of the antennas made of copper, and which
                                 small parts match them to 50 ohms; about 20 seconds for each.
                                 Of coils for NFC: henries, losses, and the capacitor that tunes them
@@ -646,6 +661,7 @@ pub fn run() -> ExitCode {
         ["signals", board, options @ ..] => signals::run(board, options),
         ["edge", board, options @ ..] => edge::run(board, options),
         ["eye", board, options @ ..] => eye::run(board, options),
+        ["impedance", board, options @ ..] => impedance::run(board, options),
         ["noise", board, options @ ..] => noise::run(board, options),
         ["vna", board, options @ ..] => vna::run(board, options),
         ["update", schematic, board, options @ ..] => update::run(schematic, board, options),

@@ -17,5 +17,8 @@ ecad-shape.workspace = true
 ecad-signal.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+ecad-sim.workspace = true
+
 [lints]
 workspace = true
