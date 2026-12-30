@@ -125,13 +125,13 @@ fn suits(p: &Pad, way: Way) -> bool {
     }
 }
 
-fn starved(board: &Board) -> Vec<NodeId> {
+pub(crate) fn starved(board: &Board) -> Vec<NodeId> {
     let checked = ecad_drc::check(board.clone(), false);
     let own = checked.findings.iter().filter(|f| is_starved(f));
     own.flat_map(|f| f.items.iter().map(|i| i.node)).collect()
 }
 
-fn open(board: &Board) -> usize {
+pub(crate) fn open(board: &Board) -> usize {
     let nets = ecad_connect::anchors(board, CURVES, None);
     nets.iter().map(|(_, all)| missing(&all.iter().map(|a| a.place()).collect::<Vec<_>>()).len()).sum()
 }

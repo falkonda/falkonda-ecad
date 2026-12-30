@@ -10,6 +10,7 @@ use crate::task::{Plane, Task};
 use crate::solid::{Outline, Part, Solid};
 use ecad_connect::Groups;
 use ecad_geom::Vec2;
+use rayon::prelude::*;
 
 /// Points of one layer, row by row, as the first column and the one after the last.
 #[derive(Clone, Debug, Default)]
@@ -299,7 +300,8 @@ impl Islands {
                 runs.sort_unstable_by_key(|r| r.from);
                 runs
             };
-            let mut rows: Vec<Vec<Run>> = (first..end).map(row).collect();
+            // Not while a thread works on a net: it could begin another one before that is done.
+            let mut rows: Vec<Vec<Run>> = if own.is_none() { (first..end).into_par_iter().map(row).collect() } else { (first..end).map(row).collect() };
             for r in rows.iter_mut().flatten() {
                 r.island = count;
                 count += 1;

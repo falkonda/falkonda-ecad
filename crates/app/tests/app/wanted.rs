@@ -125,6 +125,22 @@ fn ground_areas_can_be_left_without_vias_of_their_own() {
 }
 
 #[test]
+fn supplies_can_be_left_without_areas_of_copper() {
+    let (mut p, dir) = person("supply-areas");
+    p.does(Event::Pointer([200.0, 500.0]));
+    p.does(Event::Wheel(-50.0));
+    p.wait(0.5);
+    p.clicks_button("supply areas");
+    p.wait(0.1);
+    assert!(p.app.wishes().no_supply_areas);
+    p.wait(0.5);
+    p.clicks_button("supply areas");
+    p.wait(0.1);
+    assert_eq!(p.app.wishes(), &Wishes::default());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_pair_may_go_apart_and_lengths_may_stay() {
     let dir = std::env::temp_dir().join(format!("ecad-wanted-pair-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

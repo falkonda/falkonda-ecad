@@ -1095,6 +1095,7 @@ dependencies = [
  "ecad-sexpr",
  "ecad-shape",
  "ecad-signal",
+ "ecad-stackup",
  "rayon",
  "serde_json",
 ]

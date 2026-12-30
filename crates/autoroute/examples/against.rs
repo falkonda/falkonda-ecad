@@ -58,7 +58,7 @@ fn read(board: &Board, session: &str) -> Copper {
             let size = kind.split('_').nth(1).and_then(|s| s.split_once(':')).and_then(|(w, d)| Some((w.parse::<f64>().ok()?, d.parse::<f64>().ok()?)));
             let (width, drill) = size.unwrap_or_else(|| panic!("a via called {kind}"));
             let [x, y] = numbers(via)[..] else { panic!("a via without a place") };
-            out.vias.push(NewVia { at: at(x, y), width: (width * 1000.0) as i32, drill: (drill * 1000.0) as i32, net: id, in_pad: None });
+            out.vias.push(NewVia { at: at(x, y), width: (width * 1000.0) as i32, drill: (drill * 1000.0) as i32, net: id, in_pad: None, short: None });
         }
     }
     out

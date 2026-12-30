@@ -446,6 +446,8 @@ ecad: tools for KiCad boards and schematics
                                 laser vias are used where they clearly help and can be made. Also
                                 \"most 2\", \"at U1 U3\" or \"in 10 20 40 50\" (two corners in mm), or
                                 several of these with ; between them
+      --supply-areas no         no areas of copper around the pads and tracks of supplies on the outer
+                                layers
       --gaps-through MM         gaps from so many millimetres on hold through all layers, 4 if left
                                 out; \"no\" is on the same layer only
       --save                    keep all this in the project, for the next time and the window

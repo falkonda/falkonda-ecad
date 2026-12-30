@@ -1,0 +1,121 @@
+//! Vias that do not go through the whole board.
+
+use ecad_autoroute::{NewVia, Outcome, route_as_wished, short::{Allowed, Gain}, wishes::{ShortVias, Wishes}};
+use ecad_board::{Board, Layer, NetId, ViaKind};
+use ecad_compute::{Choice, Compute, Watch};
+use ecad_rules::Rules;
+use ecad_shape::Places;
+
+/// A board with four layers and what lies between them.
+fn board(outer: &str, high: f64, more: &str) -> Board {
+    let layer = |name: &str| format!(r#"(layer "{name}" (type "copper") (thickness 0.035))"#);
+    let between = |i: u32, kind: &str, high: f64| format!(r#"(layer "dielectric {i}" (type "{kind}") (thickness {high}) (material "FR4") (epsilon_r 4.4) (loss_tangent 0.02))"#);
+    let stack = [
+        layer("F.Cu"), between(1, outer, high), layer("In1.Cu"), between(2, "core", 1.2), layer("In2.Cu"), between(3, outer, high), layer("B.Cu"),
+    ];
+    Board::parse(format!(
+        r#"(kicad_pcb (version 20260710) (generator "x")
+        (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal) (1 "F.Mask" user) (3 "B.Mask" user) (25 "Edge.Cuts" user))
+        (setup (stackup {}))
+        (gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts")){more})"#,
+        stack.concat()
+    ))
+    .unwrap()
+}
+
+fn pad(name: &str, net: &str, at: (f64, f64), size: (f64, f64), layer: &str) -> String {
+    let (x, y) = at;
+    let (w, h) = size;
+    format!(
+        r#"(footprint "P" (layer "{layer}") (uuid "f{name}") (at {x} {y})
+        (pad "1" smd rect (at 0 0) (size {w} {h}) (layers "{layer}") (net "{net}") (uuid "p{name}")))"#
+    )
+}
+
+/// A pad within a ring of another net on the front, and a sheet of a third net on the back: only a via that ends on
+/// the way gets out.
+fn shut_in_at(x: f64, y: f64, net: &str) -> String {
+    let ring = [((0.0, -1.5), (4.0, 1.0)), ((0.0, 1.5), (4.0, 1.0)), ((-1.5, 0.0), (1.0, 3.0)), ((1.5, 0.0), (1.0, 3.0))];
+    let ring = ring.iter().enumerate().map(|(i, &(at, size))| pad(&format!("r{net}{i}"), "RING", (x + at.0, y + at.1), size, "F.Cu"));
+    let own = pad(&format!("a{net}"), net, (x, y), (0.6, 0.6), "F.Cu") + &pad(&format!("b{net}"), net, (x - 4.0, y), (1.0, 1.0), "F.Cu");
+    ring.collect::<String>() + &own + &pad(&format!("c{net}"), "SHEET", (x, y), (6.0, 6.0), "B.Cu")
+}
+
+fn shut_in() -> String {
+    shut_in_at(10.0, 10.0, "A")
+}
+
+fn routed(b: &Board, short: &str) -> Outcome {
+    let (short_vias, wrong) = ShortVias::read(short);
+    assert_eq!(wrong, Vec::<String>::new());
+    let rules = Rules::load(b, &Places::new(b));
+    let wishes = Wishes { short_vias, ..Wishes::default() };
+    route_as_wished(b, &rules, &wishes, &Compute::new(Choice::default()), &Watch::default())
+}
+
+fn short(found: &Outcome) -> Vec<&NewVia> {
+    found.copper.vias.iter().filter(|v| v.short.is_some()).collect()
+}
+
+#[test]
+fn a_pad_that_is_shut_in_gets_out_by_a_laser_via() {
+    let b = board("prepreg", 0.1, &shut_in());
+    let found = routed(&b, "");
+    assert_eq!(found.open, []);
+    let short = short(&found);
+    assert_eq!(short.len(), 1);
+    assert_eq!(short[0].short, Some((Layer::F_CU, Layer::inner(1).unwrap(), ViaKind::Micro)));
+    let net = NetId(b.nets.iter().position(|n| n == "A").unwrap() as u32);
+    assert_eq!(found.short_vias, [Gain { net, vias: 1, connections: 1 }]);
+    // What the file says about them comes back.
+    let mut done = b.clone();
+    found.copper.add_to(&mut done).unwrap();
+    let again = Board::parse(done.doc.write(Default::default())).unwrap();
+    let kinds = again.vias.iter().filter(|v| v.kind == ViaKind::Micro).count();
+    assert_eq!(kinds, 1);
+}
+
+#[test]
+fn where_plain_vias_are_enough_there_are_no_others() {
+    let more = pad("a", "A", (5.0, 5.0), (1.0, 1.0), "F.Cu") + &pad("b", "A", (15.0, 15.0), (1.0, 1.0), "B.Cu");
+    let b = board("prepreg", 0.1, &more);
+    let found = routed(&b, "");
+    assert_eq!((found.open.len(), short(&found).len()), (0, 0));
+}
+
+#[test]
+fn a_laser_only_goes_through_thin_soft_insulation() {
+    let count = |b: Board| Allowed::of(&b, &Rules::load(&b, &Places::new(&b)), &ShortVias::default()).0.kinds.len();
+    assert_eq!(count(board("prepreg", 0.1, "")), 3);
+    assert_eq!(count(board("prepreg", 0.2, "")), 0);
+    assert_eq!(count(board("core", 0.1, "")), 0);
+}
+
+#[test]
+fn a_person_can_say_where_and_how_many() {
+    let b = board("prepreg", 0.1, &shut_in());
+    let open = |short: &str| routed(&b, short).open.len();
+    assert_eq!((open("no"), open("most 0"), open("most 1")), (1, 1, 0));
+    // In the ring, and somewhere else.
+    assert_eq!((open("in 9 9 11 11"), open("in 1 1 5 5")), (0, 1));
+}
+
+#[test]
+fn no_more_than_wished_when_several_need_one() {
+    let b = board("prepreg", 0.1, &(shut_in_at(6.0, 5.0, "A") + &shut_in_at(14.0, 14.0, "B")));
+    let found = |wish: &str| {
+        let found = routed(&b, wish);
+        (found.open.len(), short(&found).len())
+    };
+    assert_eq!((found("no"), found("most 1"), found("most 2"), found("")), ((2, 0), (1, 1), (0, 2), (0, 2)));
+}
+
+#[test]
+fn the_copper_around_the_hole_is_as_wide_as_the_rules_ask() {
+    let b = board("prepreg", 0.1, "");
+    let mut rules = Rules::load(&b, &Places::new(&b));
+    rules.settings.setup.annular_width = 150_000;
+    let (allowed, _) = Allowed::of(&b, &rules, &ShortVias::default());
+    assert!(!allowed.kinds.is_empty());
+    assert!(allowed.kinds.iter().all(|k| k.size.width - k.size.drill >= 300_000.0));
+}

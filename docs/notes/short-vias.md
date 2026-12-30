@@ -32,11 +32,29 @@ room on the other layers and make a board dearer.
 - `V` goes to `next_for_tracks`, which leaves planes out; choosing a layer goes to that one.
 - As a command: `ecad track BOARD U1.3 "120,80" via In2.Cu ... --short-vias`.
 
+## In the autorouter (`crates/autoroute/src/short.rs`)
+- `Allowed::of` takes the kinds from `short_vias(&board)`, the sizes from there or the rules, whichever is larger, and the person's wish. It is
+  part of the `Plan`, as tasks are made anew from it.
+- All is routed without them first. Only what stays open is tried again with them (`Router::go_less_deep`), also what has no way at all with
+  plain vias. If that connects nothing more, all goes back. So a board that has room never gets one, and each one that is there has a reason.
+- When: at the end of a try, before the tracks are drawn; with fast pairs, as soon as moving them left no fewer connections open six times
+  (`IN_VAIN` in `with_pairs`), or once above 1,000 connections. There one such move takes minutes, so to wait longer means that the time is over first. A later try that
+  connects all without them wins.
+- In the search they are kinds 2 and up beside the usual and the small via (`Task::shorts`), three times as dear, each with a map of its own that only
+  has walls on the layers it joins. Pairs don't use them. They may be in pads, as the factory fills them anyway.
+- `most` goes net by net and takes a way back that needs too many.
+- `Outcome::short_vias` has the vias and won connections of each net, `short::told` makes a line of it, for the command and the window. A finished
+  board only has `told_of`.
+- Trap: a project that KiCad made says "core" for the outer sheets if nobody chose a stack. Then no laser gets through, and none are used.
+
 ## Checked
 The drill files of a board with a via from layer 1 to 2 are the same as those of KiCad 11.0.0-rc1, line by line (2026-12-28).
 
 ## Next
-- `LAYS_SHORT_VIAS` in `wishes.rs` turns the questions in the window on, once the router lays them. Then add them to the guide.
-- The autorouter uses them (its thread). The result beside the same board with normal vias, one click apart.
+- **They come too late on dense boards.** On the Rex with the sizes of its engineers (`autorouter-tests.md`) the time is over before their turn comes, and
+  45 of 1,641 stay open. 498 wires still fight after 8 rounds of the plan and 329 after 26: that says early enough that vias through the board have no
+  room, so the plan itself should get short ones then.
+- `LAYS_SHORT_VIAS` in `wishes.rs` is on. The questions of the window belong into the guide.
+- The result beside the same board with normal vias, one click apart.
 - Laser vias on top of each other or on buried ones, through more than one sheet; choosing the kind of a via that is there.
 - Boards made from a schematic: a build with thin sheets where that saves layers.
