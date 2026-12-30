@@ -169,3 +169,27 @@ fn all_boards_stand_in_3d_and_can_be_put_elsewhere() {
     assert_eq!(kept.boards[1].spot, None);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn a_new_board_begins_at_a_plug() {
+    let folder = folder("begins");
+    let main = folder.join("main/main.kicad_pcb");
+    board(&main, ["GND", "+3V3", "TX", "RX"]);
+    let mut p = Person::at(Document::open(&main).unwrap());
+    p.app.run(Command::Product);
+    p.wait(0.2);
+    clicks(&mut p, "plug main.J1");
+    clicks(&mut p, "begin a board");
+    // The name is picked, so that typing takes its place.
+    p.types("gps");
+    clicks(&mut p, "begin it");
+    waits(&mut p, |a| a.shown_product().is_some_and(|s| s.0.links.len() == 1));
+    let (product, found) = p.app.shown_product().unwrap();
+    assert_eq!(product.links[0].title(), "main.J1 – gps.J1");
+    assert!(found.iter().all(|f| f.level != ecad_product::Level::Wrong), "{found:#?}");
+    let page = ecad_schematic::Design::load(&folder.join("gps/gps.kicad_sch")).unwrap();
+    assert!(page.parts.iter().any(|p| p.reference == "J1"));
+    clicks(&mut p, "open the new board");
+    waits(&mut p, |a| !a.is_loading() && a.doc.as_ref().is_some_and(|d| d.name().starts_with("gps")));
+    std::fs::remove_dir_all(&folder).unwrap();
+}

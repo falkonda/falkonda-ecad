@@ -105,6 +105,10 @@ pub fn spot_of(place: &Place) -> Option<Spot> {
     Some(Spot { at: place.origin.map(near), turn: turn.rem_euclid(360.0), is_over })
 }
 
+fn is_through(p: &ecad_product::Part) -> bool {
+    p.stands.as_ref().is_some_and(|s| s.pads.iter().any(|p| p.is_through))
+}
+
 struct Stand<'a, 'b> {
     whole: &'b Whole<'a>,
     bodies: &'b [Option<Arc<Body>>],
@@ -148,9 +152,19 @@ impl Stand<'_, '_> {
         let (pa, pb) = (self.whole.part(a)?, self.whole.part(b)?);
         // One of the two is soldered to the other side of its board. Only pins through it allow that.
         let is_behind = matches!(seen.fit, Some(Fit::Behind(_)));
-        let is_through = |p: &ecad_product::Part| p.stands.as_ref().is_some_and(|s| s.pads.iter().any(|p| p.is_through));
         let second = is_behind && is_through(pb);
         Some([mouth(self.body(a.0)?, pa, is_behind && !second)?, mouth(self.body(b.0)?, pb, second)?])
+    }
+
+    /// The same with the plug at end `k` soldered to the other side than the file says, if its pins allow that.
+    fn look_behind(&self, link: usize, k: usize) -> Option<[Mouth; 2]> {
+        let seen = &self.whole.links[link];
+        let ends = seen.ends?;
+        if matches!(seen.fit, Some(Fit::Behind(_))) || !is_through(self.whole.part(ends[k])?) {
+            return None;
+        }
+        let one = |i: usize| mouth(self.body(ends[i].0)?, self.whole.part(ends[i])?, i == k);
+        Some([one(0)?, one(1)?])
     }
 
     fn joint(&self, link: usize) -> Option<Joint> {
@@ -222,7 +236,10 @@ impl Stand<'_, '_> {
 
     /// The place of the board at the other end of a link, if end `k` lies at zero.
     fn beside(&self, link: usize, k: usize) -> Option<Place> {
-        let mouths = self.mouths[link].as_ref()?;
+        self.beside_by(self.mouths[link].as_ref()?, link, k)
+    }
+
+    fn beside_by(&self, mouths: &[Mouth; 2], link: usize, k: usize) -> Option<Place> {
         let gap = self.whole.product.links[link].gap_mm.map(|g| g as f32).or_else(|| self.usual(link))?;
         let pairs = self.whole.links[link].wires.iter().map(|w| w.numbers.clone());
         let pairs: Vec<_> = pairs.map(|[a, b]| if k == 0 { [a, b] } else { [b, a] }).collect();
@@ -322,24 +339,45 @@ impl Stand<'_, '_> {
         best.map(|b| b.1)
     }
 
+    /// How far the pins of the second plug are from where they had to be, if its board lies at `is`: beside, and
+    /// straight out.
+    fn away(&self, mouths: &[Mouth; 2], link: usize, is: &Place) -> Option<(f32, f32)> {
+        let right = self.beside_by(mouths, link, 0)?;
+        let [first, second] = mouths;
+        let (mut aside, mut out) = (0.0f32, 0.0f32);
+        for p in second.pins.iter().filter_map(|p| second.pin(&p.0)) {
+            let d = sub(is.point(p), right.point(p));
+            let straight = dot(d, first.axes[2]);
+            aside = aside.max(length(sub(d, mul(first.axes[2], straight))));
+            out = if straight.abs() > out.abs() { straight } else { out };
+        }
+        Some((aside, out))
+    }
+
     /// Plugs that hold the same two boards have to fit all at once.
     fn check(&mut self) {
         for link in 0..self.whole.links.len() {
             let (Some(ends), Some(joint)) = (self.whole.links[link].ends, self.out.joints[link]) else { continue };
             let (Some(a), Some(b)) = (self.out.places[ends[0].0], self.out.places[ends[1].0]) else { continue };
-            let Some(right) = self.beside(link, 0) else { continue };
-            let (Some(mouths), Some(back)) = (&self.mouths[link], a.back()) else { continue };
+            let Some(back) = a.back() else { continue };
             let is = back.after(&b);
-            // How far its pins are from where they had to be: beside, and straight out.
-            let [first, second] = mouths;
-            let away = second.pins.iter().filter_map(|p| second.pin(&p.0)).map(|p| sub(is.point(p), right.point(p)));
-            let (mut aside, mut out) = (0.0f32, 0.0f32);
-            for d in away {
-                let straight = dot(d, first.axes[2]);
-                aside = aside.max(length(sub(d, mul(first.axes[2], straight))));
-                out = if straight.abs() > out.abs() { straight } else { out };
-            }
+            let Some((aside, out)) = self.mouths[link].as_ref().and_then(|m| self.away(m, link, &is)) else { continue };
             let title = |i: usize| self.whole.product.links[link].ends[i].to_string();
+            if aside > LOOSE || out.abs() > 0.5 {
+                // A plug with one row of pins goes in from both sides of its board.
+                let behind = (0..2).find_map(|k| {
+                    let mouths = self.look_behind(link, k)?;
+                    let (aside, out) = self.away(&mouths, link, &is)?;
+                    (aside <= LOOSE && out.abs() <= 0.5).then_some((k, mouths))
+                });
+                if let Some((k, mouths)) = behind {
+                    let says = format!("{} has to be soldered to the other side of its board than the file says", title(k));
+                    let help = "The other plugs hold the boards that way round. Put it on the other side in the file too, so that the factory does it right".to_owned();
+                    self.out.findings.push(finding(self.whole, Level::Note, "soldered-behind", link, says, help));
+                    self.mouths[link] = Some(mouths);
+                    continue;
+                }
+            }
             if aside > LOOSE {
                 let level = Level::Wrong;
                 let says = format!("{} does not go into {}: with the other plugs in, it is {aside:.1} mm beside it", title(1), title(0));

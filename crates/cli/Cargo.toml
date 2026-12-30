@@ -84,6 +84,7 @@ ecad-merge.workspace = true
 ecad-mend.workspace = true
 ecad-migrate.workspace = true
 ecad-together.workspace = true
+ecad-mate.workspace = true
 ecad-trace.workspace = true
 ecad-tune.workspace = true
 ecad-update.workspace = true

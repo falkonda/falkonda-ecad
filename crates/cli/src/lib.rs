@@ -375,6 +375,8 @@ ecad: tools for KiCad boards and schematics
                                 between them. FILE ends in .ecad_product; each board stays a project of its own
       new PROJECT...            makes FILE of these boards and joins the plugs that clearly belong together
       add PROJECT... [--name NAME]    remove BOARD    rename BOARD NAME
+      begin NAME Main.J3...     makes a new board that goes onto these plugs, or to them with a cable: with the
+                                plugs that fit, their nets, and at the right places  [--same-size] [--small]
       join Main.J3 Eye.J1       joins two plugs. How is chosen, or say --plugged or --cable MM
           --wire MM2  --pins 1=2,2=1  --by-name    copper of a wire, which pins, or the pins by their names
       cut Main.J3               takes a connection out

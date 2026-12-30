@@ -1874,6 +1874,7 @@ impl App {
             || self.naming.is_some()
             || self.replace.is_some()
             || self.table.is_some()
+            || self.joined.as_ref().is_some_and(|p| p.is_typing())
     }
 
     /// Copies what is picked in the open field, takes it out, or puts something in.

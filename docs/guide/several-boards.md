@@ -15,6 +15,20 @@ Falkonda looks at all of them together.
 Every change is saved at once in a small file above your boards that ends in `.ecad_product`. **Undo** or Ctrl Z takes it
 back. Your boards are never changed from here.
 
+## Begin a new board from a plug
+
+Click a plug that is still free and choose **Begin a new board…**. Give it a name and click **Begin the board**. Falkonda
+makes a project beside the others and joins it at once:
+
+- Its schematic has the plug that fits: a socket for pins, the other half for a small plug between boards, or the same plug
+  again with a cable. Every pin has the net it has on the first board, with TX and RX swapped.
+- On its board the plugs lie exactly where they meet the other ones, and are locked there. Other plugs of the first board
+  that the new one sits on too have a tick.
+- **Fitting** makes it as large as the first board, with the same screw holes, if the plugs reach over most of it, or else just
+  as large as they need. **Same size** and **Small** decide that yourself.
+
+What you should look at is said when it is done, such as a header that has to be soldered to the other side.
+
 ## What is checked
 
 | | Example |
@@ -60,6 +74,7 @@ ecad product robot.ecad_product                       # what is joined, and what
 ecad product robot.ecad_product join main.J3 eye.J1 --cable 300
 ecad product robot.ecad_product fix                   # cross wires where that helps
 ecad product robot.ecad_product pins main.J3          # what each pin meets, and what to order
+ecad product robot.ecad_product begin hat main.J1 main.J2   # a new board that sits on both
 ecad product robot.ecad_product together              # where each board stands, and what is in the way
 ecad product robot.ecad_product gap main.J5 11        # millimetres between two boards that are plugged together
 ecad product robot.ecad_product put eye 40,0,12 --turn 90

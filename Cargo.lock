@@ -999,6 +999,7 @@ dependencies = [
  "ecad-isolation",
  "ecad-library",
  "ecad-link",
+ "ecad-mate",
  "ecad-mend",
  "ecad-merge",
  "ecad-migrate",
@@ -1271,6 +1272,7 @@ dependencies = [
  "ecad-isolation",
  "ecad-library",
  "ecad-link",
+ "ecad-mate",
  "ecad-mend",
  "ecad-merge",
  "ecad-migrate",
@@ -1816,6 +1818,29 @@ dependencies = [
  "dunce",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "ecad-mate"
+version = "0.2.0"
+dependencies = [
+ "ecad-blocks",
+ "ecad-board",
+ "ecad-edit",
+ "ecad-finish",
+ "ecad-geom",
+ "ecad-library",
+ "ecad-outline",
+ "ecad-poly",
+ "ecad-product",
+ "ecad-project",
+ "ecad-roles",
+ "ecad-scene",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "ecad-shape",
+ "ecad-update",
+ "serde_json",
 ]
 
 [[package]]

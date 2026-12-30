@@ -38,6 +38,8 @@ pub(crate) struct Shown {
     known: Known,
     pub(crate) stood: Stood,
     pub(crate) findings: Vec<Finding>,
+    /// Between which corners the cables lie.
+    wires: Option<[[f32; 3]; 2]>,
 }
 
 impl Shown {
@@ -222,7 +224,9 @@ impl InCase {
             let stood = stand(&whole, &there);
             let mut findings = stood.findings.clone();
             findings.extend(clashes(&whole, &there, &stood));
-            if send.send(Shown { product, members, bodies, known, stood, findings }).is_ok() {
+            let all = cables(&whole, &stood).into_iter().flat_map(|c| c.1.pieces).collect();
+            let wires = Solid { pieces: all, ..Solid::default() }.bounds();
+            if send.send(Shown { wires, product, members, bodies, known, stood, findings }).is_ok() {
                 (tools.wake)();
             }
         });
@@ -317,6 +321,9 @@ impl InCase {
                 let p = Vec3::from_array(place.point(std::array::from_fn(|k| room[i >> k & 1][k])));
                 ends = [ends[0].min(p), ends[1].max(p)];
             }
+        }
+        for p in shown.wires.iter().flatten() {
+            ends = [ends[0].min(Vec3::from_array(*p)), ends[1].max(Vec3::from_array(*p))];
         }
         if ends[0].x <= ends[1].x {
             self.camera.fit(ends[0], ends[1], vec2(area.w, area.h));

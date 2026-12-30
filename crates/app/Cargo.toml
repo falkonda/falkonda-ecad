@@ -87,6 +87,7 @@ ecad-space.workspace = true
 ecad-step.workspace = true
 ecad-solid.workspace = true
 ecad-together.workspace = true
+ecad-mate.workspace = true
 ecad-trace.workspace = true
 ecad-tune.workspace = true
 ecad-update.workspace = true

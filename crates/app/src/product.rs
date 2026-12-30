@@ -6,6 +6,7 @@ use crate::document::{Document, Goal, Target};
 use crate::icons::Icon;
 use crate::in_case::{Did, InCase};
 use crate::input::Key;
+use crate::line::Line;
 use crate::mini::{Mini, Seen as Drawn};
 use crate::parts::{FAULT, answered};
 use crate::question::Next;
@@ -15,6 +16,7 @@ use ecad_product::{
     By, Cable, End, Finding, Fix, Folder, Level, Link, Member, Place, Product, Seen, Sort, Spot, Suggestion, Whole, family, judge, make, nearby, partners,
     place_for, product_of, suggest, wires,
 };
+use ecad_mate::{Begun, Size};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -67,6 +69,21 @@ pub struct Joined {
     pub(crate) case: InCase,
     board: Option<usize>,
     saving: Option<Receiver<Result<(PathBuf, usize), String>>>,
+    /// A new board for the plug that is picked, while it is described and made, and then what came of it.
+    start: Option<Start>,
+    starting: Option<Receiver<Result<(Product, Begun), String>>>,
+    begun: Option<Begun>,
+}
+
+/// A board that is to begin at a plug.
+struct Start {
+    board: String,
+    /// Those of the other board, and whether it goes to them.
+    plugs: Vec<(String, bool)>,
+    name: Line,
+    size: Size,
+    /// It sits in the other board, not at a cable.
+    is_plugged: bool,
 }
 
 /// All that follows from the product and its boards.
@@ -101,9 +118,40 @@ enum Deed {
     Put(Vec<(Vec<usize>, usize, Spot)>),
     /// Back to where its plugs or its cable want it.
     Free(usize),
+    /// Describes a new board for the plug that is picked, or not after all.
+    Start(bool),
+    StartWith(String, bool),
+    StartSize(Size),
+    Begin,
+    /// What was said about the new board has been read.
+    Read,
 }
 
 impl Joined {
+    pub(crate) fn is_typing(&self) -> bool {
+        self.start.is_some() && self.starting.is_none()
+    }
+
+    /// What a new board for the plug that is picked would be.
+    fn new_start(&self) -> Option<Start> {
+        let end = self.picked.as_ref()?;
+        let members = self.members();
+        let member = members.get(self.product.place_of(&end.board)?)?.as_ref()?;
+        let kind = |p: &ecad_product::Part| family::family(p).filter(|f| f.stacks).map(|f| f.name);
+        let own = kind(&member.parts[member.part(&end.plug)?]);
+        // A board that sits on one row of pins mostly sits on the others, too.
+        let is_like = |p: &&ecad_product::Part| own.is_some() && kind(p) == own && p.reference != end.plug && self.product.link_of(&End::new(&end.board, &p.reference)).is_none();
+        let others = member.plugs().filter(is_like).map(|p| (p.reference.clone(), p.contacts().count() > 4));
+        let name = self.product.free_name(&if own.is_some() { format!("{}-addon", end.board) } else { format!("{}-{}", end.board, end.plug) });
+        Some(Start {
+            board: end.board.clone(),
+            plugs: std::iter::once((end.plug.clone(), true)).chain(others).collect(),
+            name: Line::new(name),
+            size: Size::default(),
+            is_plugged: own.is_some(),
+        })
+    }
+
     fn members(&self) -> Vec<Option<Arc<Member>>> {
         let one = |b: &ecad_product::Used| {
             let project = Product::project_of(&self.file, b);
@@ -207,6 +255,9 @@ impl App {
             case: InCase::default(),
             board: None,
             saving: None,
+            start: None,
+            starting: None,
+            begun: None,
         };
         // What is open counts as it is now, also what isn't saved yet.
         if let Some(own) = page.own.clone() {
@@ -291,6 +342,35 @@ impl App {
         page.making = Some(making);
     }
 
+    /// Makes the project of a new board, and joins it.
+    fn begin_board(&mut self, page: &mut Joined) {
+        // It goes beside the first one, as a folder of its own.
+        let first = Product::project_of(&page.file, &page.product.boards[0]);
+        if let Some(beside) = first.parent().and_then(Path::parent) {
+            settle(page, &beside.join("new/new.kicad_pro"));
+        }
+        let Some(start) = &page.start else { return };
+        let Some(place) = page.product.place_of(&start.board) else { return };
+        let Some(member) = page.members().swap_remove(place) else { return };
+        // The one that is open counts as it is now.
+        let board = self.halves().find(|d| !d.is_schematic()).map(|d| d.board.clone()).filter(|_| page.is_own(place));
+        let plugs: Vec<String> = start.plugs.iter().filter(|p| p.1).map(|p| p.0.clone()).collect();
+        let (name, size, from) = (start.name.text().trim().to_owned(), start.size, start.board.clone());
+        let (mut product, file) = (page.product.clone(), page.file.clone());
+        let (send, starting) = channel();
+        let wake = self.wake.clone();
+        self.compute.pool.spawn(move || {
+            let plugs: Vec<&str> = plugs.iter().map(|p| &**p).collect();
+            let from = ecad_mate::From { board: &from, member: &member, other: board.as_deref() };
+            let done = ecad_mate::begin(&mut product, &file, from, &plugs, &name, size);
+            if send.send(done.map(|b| (product, b))).is_ok() {
+                wake();
+            }
+        });
+        page.trouble = None;
+        page.starting = Some(starting);
+    }
+
     /// All boards as they stand, in one file for the case.
     fn save_product_for_case(&mut self, page: &mut Joined) {
         let Some(shown) = page.case.shown.clone() else { return };
@@ -330,6 +410,18 @@ impl App {
                 page.follow();
             }
         }
+        if let Some(done) = page.starting.as_ref().and_then(answered) {
+            page.starting = None;
+            match done.unwrap_or_else(|| Err(FAULT.to_owned())) {
+                Ok((product, begun)) => {
+                    page.change(|p| *p = product);
+                    (page.start, page.picked, page.begun) = (None, None, Some(begun));
+                    page.follow();
+                    self.ui.scroll_by("product side", -1e9);
+                }
+                Err(why) => page.trouble = Some(format!("The new board could not begin: {why}")),
+            }
+        }
         if let Some(done) = page.saving.as_ref().and_then(answered) {
             page.saving = None;
             match done.unwrap_or_else(|| Err(FAULT.to_owned())) {
@@ -352,8 +444,21 @@ impl App {
         self.ui.fill(window, 0.0, Color::hex(0).fade(0.45));
         let (mut close, mut undo) = (false, false);
         let mods = self.ui.input.mods;
+        let typed = std::mem::take(&mut self.ui.input.text);
+        let is_typing = page.is_typing();
+        let mut begins = false;
+        if let Some(start) = page.start.as_mut().filter(|_| is_typing && !typed.is_empty()) {
+            start.name.insert(&typed);
+        }
         for key in std::mem::take(&mut self.ui.input.keys) {
             match key {
+                Key::Escape if page.start.is_some() => page.start = page.start.take().filter(|_| !is_typing),
+                Key::Enter if is_typing => begins = true,
+                key if is_typing => {
+                    if let Some(start) = &mut page.start {
+                        start.name.key(key, mods);
+                    }
+                }
                 // Back to where one was, step by step.
                 Key::Escape if page.picked.is_some() => (page.picked, page.now.partners) = (None, Vec::new()),
                 Key::Escape if page.chosen.is_some() => page.chosen = None,
@@ -400,7 +505,7 @@ impl App {
         rest.cut_bottom(12.0);
         let side = rest.cut_right(SIDE.min(rest.w * 0.5));
         rest.cut_right(16.0);
-        let mut deeds: Vec<Deed> = Vec::new();
+        let mut deeds: Vec<Deed> = if begins { vec![Deed::Begin] } else { Vec::new() };
         self.ui.frame(rest, theme::SMALL_RADIUS, theme::GROUND, theme::PANEL_EDGE);
         if page.case.is_open {
             let (board, now) = (page.board, self.now);
@@ -415,7 +520,13 @@ impl App {
         self.ui.scrolled("product side", side, |ui, inside| {
             let mut y = inside.y;
             let at = Area { w: inside.w - 10.0, ..inside };
-            what_there_is(ui, at, &mut y, &page, &mut deeds);
+            match page.start.take() {
+                Some(mut start) => {
+                    new_board(ui, at, &mut y, &mut start, page.starting.is_some(), &mut deeds);
+                    page.start = Some(start);
+                }
+                None => what_there_is(ui, at, &mut y, &page, &mut deeds),
+            }
             y - inside.y
         });
 
@@ -460,11 +571,13 @@ impl App {
         };
         self.ui.text(foot, Side::Left, &words, text(theme::SMALL, color));
 
-        if undo && let Some(before) = page.before.pop() {
+        if undo && page.starting.is_none() && let Some(before) = page.before.pop() {
             page.product = before;
-            page.picked = None;
+            (page.picked, page.begun, page.start) = (None, None, None);
             page.keep();
         }
+        // What is made just now begins with the product as it is.
+        let deeds = if page.starting.is_some() { Vec::new() } else { deeds };
         for deed in deeds {
             if self.do_in_product(&mut page, deed) {
                 close = true;
@@ -516,7 +629,7 @@ impl App {
                 self.ui.scroll_by("product side", -1e9);
             }
             Deed::Pick(end) => {
-                (page.picked, page.chosen) = (end, None);
+                (page.picked, page.chosen, page.start, page.begun) = (end, None, None, None);
                 page.follow();
                 self.ui.scroll_by("product side", -1e9);
             }
@@ -554,6 +667,19 @@ impl App {
                     }
                 });
             }
+            Deed::Start(is_on) => page.start = if is_on { page.new_start() } else { None },
+            Deed::StartWith(plug, is_on) => {
+                if let Some(p) = page.start.as_mut().and_then(|s| s.plugs.iter_mut().find(|p| p.0 == plug)) {
+                    p.1 = is_on;
+                }
+            }
+            Deed::StartSize(size) => {
+                if let Some(start) = &mut page.start {
+                    start.size = size;
+                }
+            }
+            Deed::Begin => self.begin_board(page),
+            Deed::Read => page.begun = None,
             Deed::ByName(i, pins) => page.change(|p| p.links[i].pins = pins),
             Deed::TakeOut(name) => {
                 page.chosen = None;
@@ -612,12 +738,12 @@ fn folder_of(file: &Path) -> PathBuf {
     file.with_extension("").with_file_name(format!("{}-factory", file.file_stem().unwrap_or_default().to_string_lossy()))
 }
 
-fn add(page: &mut Joined, project: &Path) {
-    let project = project.with_extension("kicad_pro");
+/// Puts the file where it is above both boards, once the second one is known.
+fn settle(page: &mut Joined, project: &Path) {
     // Before the first change nobody has seen the file, so it can still lie where all boards are.
     if !page.is_kept && page.product.boards.len() == 1 {
         let first = Product::project_of(&page.file, &page.product.boards[0]);
-        let file = place_for(&[&first, &project]);
+        let file = place_for(&[&first, project]);
         if !file.exists() {
             let name = page.product.boards[0].name.clone();
             page.product = Product::new(file.file_stem().unwrap_or_default().to_string_lossy());
@@ -625,6 +751,11 @@ fn add(page: &mut Joined, project: &Path) {
             page.file = file;
         }
     }
+}
+
+fn add(page: &mut Joined, project: &Path) {
+    let project = project.with_extension("kicad_pro");
+    settle(page, &project);
     let file = page.file.clone();
     let mut name = String::new();
     page.change(|p| name = p.add(&file, &project, None));
@@ -852,6 +983,21 @@ fn what_there_is(ui: &mut Ui, at: Area, y: &mut f32, page: &Joined, deeds: &mut 
     if let (Some(b), true) = (page.board, page.case.is_open) {
         return about_board(ui, at, y, page, b, deeds);
     }
+    if let Some(begun) = &page.begun {
+        section(ui, at, y, &format!("{} has begun", begun.name));
+        for words in &begun.doubts {
+            says(ui, at, y, words, theme::WARNING);
+        }
+        for words in &begun.notes {
+            says(ui, at, y, words, theme::QUIET);
+        }
+        let all = [("open the new board".to_owned(), format!("Open {}", begun.name)), ("new board read".to_owned(), "Good".to_owned())];
+        match buttons(ui, at, y, &all) {
+            Some(0) => deeds.extend(page.product.place_of(&begun.name).map(|b| Deed::Open(b, Vec::new()))),
+            Some(_) => deeds.push(Deed::Read),
+            None => {}
+        }
+    }
     let offers = &page.now.offers;
     if !offers.is_empty() {
         section(ui, at, y, if offers.len() == 1 { "These seem to belong together" } else { "Pairs that seem to belong together" });
@@ -969,8 +1115,59 @@ fn goes_to(ui: &mut Ui, at: Area, y: &mut f32, page: &Joined, deeds: &mut Vec<De
         let words = format!("{} more plugs fit less well. Click one on its board to take it", page.now.partners.len() - BEST);
         says(ui, at, y, &words, theme::QUIET);
     }
-    if buttons(ui, at, y, &[("pick none".to_owned(), "Cancel".to_owned())]).is_some() {
-        deeds.push(Deed::Pick(None));
+    says(ui, at, y, "No board for it yet? A new one gets the plug that fits, with the same nets", theme::QUIET);
+    let all = [("begin a board".to_owned(), "Begin a new board…".to_owned()), ("pick none".to_owned(), "Cancel".to_owned())];
+    match buttons(ui, at, y, &all) {
+        Some(0) => deeds.push(Deed::Start(true)),
+        Some(_) => deeds.push(Deed::Pick(None)),
+        None => {}
+    }
+}
+
+/// What the new board is called, and which plugs it goes to.
+fn new_board(ui: &mut Ui, at: Area, y: &mut f32, start: &mut Start, is_busy: bool, deeds: &mut Vec<Deed>) {
+    section(ui, at, y, &format!("A new board for {}.{}", start.board, start.plugs[0].0));
+    let body = text(theme::BODY, theme::TEXT);
+    let mut row = Area { y: *y, h: 30.0, ..at };
+    *y += 30.0 + GAP;
+    ui.text(row.cut_left(60.0), Side::Left, "Name", body);
+    ui.frame(row, theme::SMALL_RADIUS, theme::FIELD, ui.light);
+    ui.typed(id("name of the new board"), row.inset(8.0, 0.0), &mut start.name, 20.0, body);
+    if start.plugs.len() > 1 {
+        says(ui, at, y, "It goes to these plugs at once", theme::QUIET);
+        for (plug, is_on) in start.plugs.iter().skip(1) {
+            let row = Area { y: *y, h: theme::ROW, ..at };
+            *y += theme::ROW;
+            if ui.check(&format!("also {plug}"), row, plug, *is_on) {
+                deeds.push(Deed::StartWith(plug.clone(), !is_on));
+            }
+        }
+        *y += GAP;
+    }
+    if start.is_plugged {
+        let sizes = [("Fitting".to_owned(), Size::Fitting), ("Same size".to_owned(), Size::Same), ("Small".to_owned(), Size::Around)];
+        if let Some(to) = ui.one_of("new board", Area { y: *y, h: 30.0, ..at }, &sizes, start.size) {
+            deeds.push(Deed::StartSize(to));
+        }
+        *y += 30.0 + GAP;
+        let words = match start.size {
+            Size::Fitting => "As large as the other board if the plugs reach over most of it, or else just around them",
+            Size::Same => "With the edge and the screw holes of the other board",
+            Size::Around => "Just around the plugs",
+        };
+        says(ui, at, y, words, theme::QUIET);
+        says(ui, at, y, "Its plugs lie where they meet the other ones, so nothing has to be measured", theme::QUIET);
+    } else {
+        says(ui, at, y, "It gets the same plug with the same nets, and a cable joins the two", theme::QUIET);
+    }
+    if is_busy {
+        return says(ui, at, y, "Making the new board…", theme::QUIET);
+    }
+    let all = [("begin it".to_owned(), "Begin the board".to_owned()), ("don't begin".to_owned(), "Cancel".to_owned())];
+    match buttons(ui, at, y, &all) {
+        Some(0) => deeds.push(Deed::Begin),
+        Some(_) => deeds.push(Deed::Start(false)),
+        None => {}
     }
 }
 

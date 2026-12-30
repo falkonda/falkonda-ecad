@@ -35,6 +35,10 @@ pub fn run(file: &str, words: &[&str]) -> Outcome {
             let boards = boards(&product);
             joined(&join_sure(&mut product, &boards));
         }
+        ["begin", ref rest @ ..] => {
+            let boards = boards(&product);
+            begin(&mut product, path, boards, rest)?;
+        }
         ["remove", board] => {
             product.board(board).ok_or_else(|| no_board(&product, board))?;
             product.remove(board);
@@ -418,5 +422,35 @@ fn accept(product: &mut Product, boards: Boards, numbers: &[&str]) -> Result<(),
         }
         println!("{}: {}", if is_not { "not fine" } else { "fine" }, f.says);
     }
+    Ok(())
+}
+
+/// `begin NAME Main.J3 Main.J4 [--same-size|--small]`
+fn begin(product: &mut Product, path: &Path, boards: Boards, words: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    use ecad_mate::Size;
+    let mut size = Size::default();
+    let (mut name, mut plugs): (Option<&str>, Vec<End>) = (None, Vec::new());
+    for word in words {
+        match *word {
+            "--same-size" => size = Size::Same,
+            "--small" => size = Size::Around,
+            other if other.starts_with("--") => return Err(format!("unknown option {other}").into()),
+            other if name.is_none() => name = Some(other),
+            other => plugs.push(end(other)?),
+        }
+    }
+    let (Some(name), Some(first)) = (name, plugs.first()) else { return Err("say what to call the new board, and a plug that it goes to: begin top Main.J3".into()) };
+    if plugs.iter().any(|p| p.board != first.board) {
+        return Err("all these plugs have to be on one board".into());
+    }
+    let place = product.place_of(&first.board).ok_or_else(|| no_board(product, &first.board))?;
+    let member = boards.get(place).and_then(Option::clone).ok_or(format!("{} could not be read", first.board))?;
+    let own: Vec<&str> = plugs.iter().map(|p| &*p.plug).collect();
+    let from = ecad_mate::From { board: &first.board, member: &member, other: None };
+    let done = ecad_mate::begin(product, path, from, &own, name, size)?;
+    println!("made {}", done.project.display());
+    done.notes.iter().for_each(|n| println!("{n}"));
+    done.doubts.iter().for_each(|n| println!("look at this: {n}"));
+    joined(&product.links[product.links.len() - own.len()..].to_vec());
     Ok(())
 }

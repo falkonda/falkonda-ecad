@@ -152,6 +152,28 @@ fn two_plugs_have_to_fit_at_once() {
     assert!(beside[0].says.contains("1.3 mm"), "{}", beside[0].says);
 }
 
+/// One row, as many boards for headers have them.
+fn row(reference: &str, kind: &str, at: [f64; 2], turn: f64, side: &str) -> String {
+    let pads: String = (0..4)
+        .map(|i| format!("(pad \"{0}\" thru_hole circle (at 0 {1} {turn}) (size 1.7 1.7) (drill 1) (layers \"*.Cu\") (net {0} \"N{0}\"))", i + 1, 2.54 * f64::from(i)))
+        .collect();
+    format!(
+        "(footprint \"Connector_{kind}_2.54mm:{kind}_1x04_P2.54mm_Vertical\" (layer \"{side}.Cu\") (at {} {} {turn}) \
+         (property \"Reference\" \"{reference}\" (at 0 0) (layer \"{side}.SilkS\")) (property \"Height\" \"8.5 mm\" (at 0 0) (layer \"{side}.Fab\")) \
+         (fp_rect (start -1.2 -1.2) (end 1.2 8.8) (stroke (width 0.1) (type solid)) (layer \"{side}.Fab\")) {pads})",
+        at[0], at[1]
+    )
+}
+
+#[test]
+fn one_row_goes_in_from_both_sides() {
+    let main = board([60.0, 40.0], &[plug("J1", "PinHeader", 3, [10.0, 12.0], 0.0, "F"), row("J2", "PinHeader", [40.0, 12.0], 0.0, "B")]);
+    let small = board([60.0, 40.0], &[plug("J1", "PinSocket", 3, [50.0, 12.0], 0.0, "F"), row("J2", "PinSocket", [20.0, 12.0], 0.0, "F")]);
+    let found = Case::new(vec![main, small], vec![plugged("a.J1", "b.J1"), plugged("a.J2", "b.J2")]).look().1;
+    let of: Vec<_> = found.iter().filter(|f| f.kind != "clash").map(|f| (f.kind, &*f.says)).collect();
+    assert_eq!(of, [("soldered-behind", "a.J2 has to be soldered to the other side of its board than the file says")]);
+}
+
 #[test]
 fn boards_on_a_cable_lie_beside_each_other() {
     let main = board([60.0, 40.0], &[plug("J1", "PinHeader", 3, [55.0, 12.0], 0.0, "F")]);
