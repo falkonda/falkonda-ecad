@@ -2,7 +2,7 @@
 //! the points how far it still is to the end from everywhere, around all that is in the way.
 
 use crate::grid::{SQUARE, STEPS};
-use crate::price::Steps;
+use crate::price::{Group, Steps};
 use crate::search::{Query, Queue, Window};
 
 /// How many steps a point of a square may be away from its middle, more or less.
@@ -22,9 +22,9 @@ struct Square {
 #[derive(Default)]
 pub struct Guide {
     squares: Vec<Square>,
-    /// For each place, the last search in which vias from there were looked at, and the least that
-    /// any layer costs there.
-    hubs: Vec<(u32, f32)>,
+    /// For each place, the last search that came there, the least that any layer costs there, and the groups of
+    /// vias that were looked at from there.
+    hubs: Vec<(u32, f32, u32)>,
     heap: Queue,
     round: u32,
     columns: usize,
@@ -150,12 +150,12 @@ impl Guide {
             self.squares.resize(sheet * grid.layers, Square::default());
         }
         if self.hubs.len() < sheet {
-            self.hubs.resize(sheet, (0, 0.0));
+            self.hubs.resize(sheet, (0, 0.0, 0));
         }
         self.round = self.round.wrapping_add(2);
         if self.round == 0 {
             self.squares.fill(Square::default());
-            self.hubs.fill((0, 0.0));
+            self.hubs.fill((0, 0.0, 0));
             self.round = 2;
         }
         self.heap.clear();
@@ -265,15 +265,22 @@ impl Guide {
                     self.heap.push((cost + self.goal.far(nx as usize, ny as usize), n as u32));
                 }
             }
-            // The first layer that is done at a place is the one with the shortest way, so vias from
-            // the others lead nowhere sooner.
-            if self.hubs[i % sheet].0 == self.round {
+            let hub = &mut self.hubs[i % sheet];
+            if hub.0 != self.round {
+                *hub = (self.round, cost, 0);
+            }
+            // The first layer that is done at a place is the one with the shortest way, so vias from the others to where it
+            // could go, too, lead nowhere sooner.
+            let new = look.groups.iter().take(look.used).enumerate().filter(|(g, group)| hub.2 >> g & 1 == 0 && group.layers >> layer & 1 == 1).fold(0, |all, (g, _)| all | 1u32 << g);
+            hub.2 |= new;
+            if new == 0 || q.no_vias {
                 continue;
             }
-            self.hubs[i % sheet] = (self.round, cost);
-            let via = look.via(all % (grid.square_rows * grid.square_columns));
-            if via < f32::INFINITY && !q.no_vias {
-                (0..grid.layers).filter(|&l| l != layer).for_each(|l| self.reach(look, l * sheet + i % sheet, cost + via));
+            for (g, group) in look.groups.iter().take(look.used).enumerate().filter(|(g, _)| new >> g & 1 == 1) {
+                let via = look.via(all % (grid.square_rows * grid.square_columns), g);
+                if via < f32::INFINITY {
+                    (0..grid.layers).filter(|&l| l != layer && group.layers >> l & 1 == 1).for_each(|l| self.reach(look, l * sheet + i % sheet, cost + via));
+                }
             }
         }
         self.enough = enough;
@@ -290,6 +297,9 @@ struct Look<'q> {
     rows: usize,
     steps: &'q [Steps],
     vias: &'q [f32],
+    groups: &'q [Group],
+    /// So many of them may be used now.
+    used: usize,
     /// What vias cost this net, compared with others.
     via_share: f32,
 }
@@ -299,7 +309,7 @@ impl<'q> Look<'q> {
         let Window { x0, y0, x1, y1 } = q.window;
         let (left, top) = (x0 / SQUARE, y0 / SQUARE);
         let (columns, rows) = ((x1 - 1) / SQUARE + 1 - left, (y1 - 1) / SQUARE + 1 - top);
-        Look { q, left, top, columns, rows, steps: q.prices.steps_of(q.net), vias: q.prices.vias_of(q.class), via_share: q.costs.via / q.prices.usual_via() }
+        Look { q, left, top, columns, rows, steps: q.prices.steps_of(q.net), vias: q.prices.vias_of(q.class), groups: q.prices.groups_of(q.class), used: if q.is_pair || q.costs.short == f32::INFINITY { 1 } else { usize::MAX }, via_share: q.costs.via / q.prices.usual_via() }
     }
 
     /// The place in the whole grid of a square of the window. Both count through the layers.
@@ -321,14 +331,14 @@ impl<'q> Look<'q> {
         self.q.prices.step_with(rough(0, wide), rough(1, neck), maps.narrow[self.q.net as usize], i)
     }
 
+    /// What a via of a group costs in a square.
     #[inline]
-    fn via(&self, i: usize) -> f32 {
+    fn via(&self, i: usize, group: usize) -> f32 {
         let Query { own, maps, .. } = self.q;
         if !own.is_special(true, i) {
-            return self.via_share * self.vias[i];
+            return self.via_share * self.vias[i * self.groups.len() + group];
         }
-                let kinds = if self.q.is_pair { 2 } else { usize::MAX };
-        let kinds = maps.via_of[self.q.class].iter().enumerate().take(kinds);
-        self.via_share * self.q.prices.via_with(kinds.map(|(k, &map)| own.in_square(2 + k, i, &maps.vias[map as usize].rough)), i)
+        let kinds = &maps.via_of[self.q.class];
+        self.via_share * self.q.prices.via_with(self.groups[group], |k| own.in_square(2 + k, i, &maps.vias[kinds[k] as usize].rough), i)
     }
 }

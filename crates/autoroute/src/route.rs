@@ -462,6 +462,10 @@ impl<'a> Router<'a> {
         self.ease_vias();
         self.is_planning = true;
         let kept = self.kept_of(old, &old.ways());
+        if self.maps.grid.is_same(&old.maps.grid) && std::env::var_os("NOHIST").is_none() {
+            // What was learned about places still holds.
+            self.maps.set_history(&old.maps.history);
+        }
         self.route(&kept);
         let nets = self.nets();
         self.costs.conflict = 2.0;
@@ -1203,7 +1207,12 @@ impl<'a> Router<'a> {
                 waited = bad;
             }
             let is_slow = round == WAITS + SLOW.0 && self.wanted > crate::laid::LARGE && bad as f64 > SLOW.1 * waited as f64;
+            let early = std::env::var("EARLY").ok().and_then(|v| v.parse().ok()).unwrap_or(0usize);
+            let is_slow = is_slow || round == early && self.wanted > crate::laid::LARGE && bad as f64 > 0.15 * f64::from(self.wanted);
             if (round == WAITS || fights == 0 || is_slow) && self.fills_up(bad, is_slow) {
+                if let Some(c) = std::env::var("RESET").ok().and_then(|v| v.parse::<f32>().ok()) {
+                    self.costs.conflict = self.costs.conflict.min(c);
+                }
                 again.extend(nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())));
                 again.sort_by_key(|a| a.0);
                 again.dedup_by_key(|a| a.0);

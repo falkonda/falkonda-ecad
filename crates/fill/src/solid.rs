@@ -5,7 +5,7 @@ use crate::nearby::{Necks, connect};
 use crate::plot::{Extent, Plot};
 use crate::site::Site;
 use crate::spokes::{TIP, meet};
-use crate::Fills;
+use crate::Slots;
 use ecad_board::{Layer, Pour};
 use ecad_connect::Joins;
 use ecad_geom::{Nm, Rect};
@@ -38,7 +38,7 @@ impl<'a> Site<'a> {
         (by > SLACK).then_some(by)
     }
 
-    pub fn pour(&self, plot: &Plot<'a>, layer: Layer, joins: &Joins, fills: &Fills) -> (PolySet, Draft) {
+    pub fn pour(&self, plot: &Plot<'a>, layer: Layer, joins: &Joins, fills: &Slots) -> (PolySet, Draft) {
         let max_error = self.max_error;
         let zone = plot.zone;
         let shrink = self.shrink(plot);

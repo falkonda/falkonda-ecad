@@ -358,20 +358,19 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
     let mut links = task.join_pairs();
     let (via_price, plan) = (task.via_price, task.plan.clone());
     let again = || Task { via_price, ..Task::planned(board, rules, &Places::new(board), plan.clone()) };
-    let (mut slim, whole) = (again(), again());
-    if links.is_empty() {
-        // Thinner lines may fit where these do not.
-        slim.pairs.iter_mut().for_each(|p| {
-            p.slim();
-        });
-        task = slim;
+    let (mut slim, whole, mut apart) = (again(), again(), again());
+    // Thinner lines may fit where these do not. Where pads leave no room to begin with, that is known before anything is planned.
+    let has_link = |links: &[Link], p: usize| links.iter().any(|l| l.pair == p);
+    let thin: Vec<usize> = (0..task.pairs.len()).filter(|&p| !has_link(&links, p) && slim.pairs[p].slim()).collect();
+    if !thin.is_empty() {
+        thin.iter().for_each(|&p| _ = apart.pairs[p].slim());
+        task = std::mem::replace(&mut slim, again());
+        thin.iter().for_each(|&p| _ = slim.pairs[p].slim());
         links = task.join_pairs();
-        slim = again();
     }
     if links.is_empty() {
         return Err(Box::new(whole));
     }
-    let mut apart = again();
     // The same grid for all, so that ways can stay.
     let mut router = Router::new(&task, whole.grid_step(), watch);
     (router.log, router.effort) = (log, effort.clone());
@@ -394,12 +393,13 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         router = Router::after(&router, &apart, watch);
         router.plan(&nets(&links));
     }
+    if !thin.is_empty() {
+        router.say(|| format!("{} pairs have thinner lines from the start", thin.len()));
+    }
     router.go_on_planning(&nets(&links));
     // Some may have more room with thinner lines.
     let lost: BTreeSet<usize> = links.iter().filter(|l| router.missing_of(l.net) > 0).map(|l| l.pair).collect();
-    let has_link = |p: &usize| links.iter().any(|l| l.pair == *p);
-    let without = (0..task.pairs.len()).filter(|p| !has_link(p));
-    let lost = lost.into_iter().chain(without).filter(|&p| slim.pairs[p].slim()).count();
+    let lost = lost.into_iter().filter(|&p| slim.pairs[p].slim()).count();
     if lost > 0 {
         router.say(|| format!("{lost} pairs need thinner lines"));
         links = slim.join_pairs();

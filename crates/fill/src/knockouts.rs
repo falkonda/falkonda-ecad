@@ -5,7 +5,7 @@
 
 use crate::plot::Plot;
 use crate::site::Site;
-use crate::{EXTRA_CLEARANCE, Fills};
+use crate::{EXTRA_CLEARANCE, Slots};
 use ecad_board::{Layer, NetId, Pad, PadCopper, PadKind, PadShape, Pour, Unconnected, Via};
 use ecad_connect::Joins;
 use ecad_geom::{Nm, Pt};
@@ -269,7 +269,7 @@ impl<'a> Site<'a> {
         layer: Layer,
         joins: &Joins,
         apart: &[Item<'a>],
-        fills: &Fills,
+        fills: &Slots,
     ) -> PolySet {
         let mut cuts = Knockouts::new();
         for &item in apart {
@@ -458,7 +458,7 @@ impl<'a> Site<'a> {
     }
 
     /// Adds the room that a zone leaves around another one that is filled before it.
-    fn add_zone_gap(&self, plot: &Plot<'a>, layer: Layer, other: usize, fills: &Fills, cuts: &mut PolySet) {
+    fn add_zone_gap(&self, plot: &Plot<'a>, layer: Layer, other: usize, fills: &Slots, cuts: &mut PolySet) {
         let around = &self.plots[other];
         if !around.goes_before(plot) || around.is_same_net(plot) || !self.may_interact(plot, around) {
             return;
@@ -467,7 +467,7 @@ impl<'a> Site<'a> {
         let gap = gap.max(self.gap(Kind::Clearance, plot, around.item, layer));
         // Without any clearance the zones may touch.
         if gap >= 0
-            && let Some(copper) = fills.get(&(other, layer))
+            && let Some(copper) = fills.get(&(other, layer)).and_then(|c| c.get())
         {
             let mut copper = copper.clone();
             copper.inflate_fractured(gap + EXTRA_CLEARANCE + self.max_error, Corners::RoundAll, self.max_error);
@@ -476,7 +476,7 @@ impl<'a> Site<'a> {
     }
 
     /// The room that a zone leaves around zones of other nets that are filled before it.
-    pub fn zone_clearances(&self, plot: &Plot<'a>, layer: Layer, fills: &Fills) -> PolySet {
+    pub fn zone_clearances(&self, plot: &Plot<'a>, layer: Layer, fills: &Slots) -> PolySet {
         let mut cuts = PolySet::new();
         for (i, other) in self.neighbours(plot, layer) {
             if !other.is_area() && !other.is_teardrop() {

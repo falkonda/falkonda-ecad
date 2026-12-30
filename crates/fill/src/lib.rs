@@ -8,6 +8,7 @@ mod flat;
 mod islands;
 mod knockouts;
 mod nearby;
+mod order;
 mod pattern;
 mod plot;
 mod refill;
@@ -17,17 +18,17 @@ mod spokes;
 mod store;
 mod unwanted;
 
-use ecad_board::{Layer, LayerSet, NetId};
+use ecad_board::{Layer, NetId};
 use ecad_connect::Joins;
 use ecad_geom::Nm;
 use ecad_poly::PolySet;
 use ecad_rules::{Rules, Shapes};
 use ecad_sexpr::NodeId;
 use ecad_shape::item::{Outlines, poured};
-use rayon::prelude::*;
 use site::{Site, Unpoured};
 pub use store::{Refill, refill};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 /// Added to every distance, because curves are made of straight pieces.
 const EXTRA_CLEARANCE: Nm = 500;
@@ -37,6 +38,8 @@ const DRC_EPSILON: Nm = 500;
 /// A zone's place in the list of [`Site`], and a layer.
 type Key = (usize, Layer);
 type Fills = HashMap<Key, PolySet>;
+/// The same while zones are filled at the same time. Those not done yet are empty.
+type Slots = HashMap<Key, OnceLock<PolySet>>;
 
 /// The copper of a zone on a layer.
 #[derive(Clone, Debug)]
@@ -85,51 +88,17 @@ fn pour_unless(
     let mut joins = flash::plan(&site);
     let board = site.board;
     let own = board.zones.len();
-    let mut fills = Fills::new();
-    for (i, p) in site.plots.iter().enumerate().skip(own) {
-        for layer in p.layers.iter() {
-            fills.insert((i, layer), poured(p.zone, layer));
-        }
-    }
     let is_filled = |i: usize| !site.plots[i].is_area() && !site.plots[i].is_broken;
     let zones = (0..own).filter(|&i| is_filled(i));
-    let mut waiting: Vec<Key> = zones.flat_map(|i| site.plots[i].layers.iter().map(move |l| (i, l))).collect();
-    let order = waiting.clone();
-    let mut drafts = HashMap::new();
-    while !waiting.is_empty() {
-        let left: HashSet<Key> = waiting.iter().copied().collect();
-        let must_wait = |&(i, layer): &Key| {
-            let plot = &site.plots[i];
-            let mut near = site.plots_near(plot.bounds.grown(site.widest_reach(plot)), layer);
-            near.any(|(k, other)| {
-                left.contains(&(k, layer))
-                    && other.goes_before(plot)
-                    && !other.is_same_net(plot)
-                    && site.may_interact(plot, other)
-            })
-        };
-        let (later, now): (Vec<_>, Vec<_>) = waiting.par_iter().partition(|w| must_wait(w));
-        let done: Vec<_> = now
-            .into_par_iter()
-            .with_max_len(1)
-            .map(|(i, layer)| {
-                let plot = &site.plots[i];
-                let is_copper = !(plot.layers & LayerSet::ALL_COPPER).is_empty();
-                let (copper, draft) = if is_copper {
-                    let (copper, draft) = site.pour(plot, layer, &joins, &fills);
-                    (copper, Some(draft))
-                } else {
-                    (site.pour_flat(plot, layer), None)
-                };
-                ((i, layer), copper, draft)
-            })
-            .collect();
-        for (key, copper, draft) in done {
-            fills.insert(key, copper);
-            drafts.extend(draft.map(|d| (key, d)));
+    let order: Vec<Key> = zones.flat_map(|i| site.plots[i].layers.iter().map(move |l| (i, l))).collect();
+    let mut slots: Slots = order.iter().map(|&k| (k, OnceLock::new())).collect();
+    for (i, p) in site.plots.iter().enumerate().skip(own) {
+        for layer in p.layers.iter() {
+            slots.insert((i, layer), poured(p.zone, layer).into());
         }
-        waiting = later;
     }
+    let drafts = site.pour_all(&order, &joins, &slots);
+    let mut fills: Fills = slots.into_iter().filter_map(|(k, copper)| Some((k, copper.into_inner()?))).collect();
     let mut kept = site.settle_islands(&mut fills, &drafts, &joins);
     site.drop_outside(&mut fills, &mut kept);
     flash::settle(&site, &fills, &mut joins);

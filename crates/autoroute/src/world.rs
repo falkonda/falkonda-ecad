@@ -192,6 +192,11 @@ impl<'a> World<'a> {
     /// How many nanometres are missing to the clearance of what is closest. 0 or less if all is
     /// well. Without `all`, it stops at the first that is too close.
     pub fn missing(&self, p: &Piece, all: bool) -> f64 {
+        self.missing_but(p, all, None)
+    }
+
+    /// The same for something that is in here itself.
+    pub fn missing_but(&self, p: &Piece, all: bool, own: Option<Handle>) -> f64 {
         let task = self.task;
         let class = task.nets[p.net as usize].class;
         let is_via = p.drill > 0.0;
@@ -239,7 +244,7 @@ impl<'a> World<'a> {
         let (xs, ys) = self.squares_of(&near, p.half + self.reach);
         for y in ys {
             for x in xs.clone() {
-                for &h in &self.squares[y * self.columns + x] {
+                for &h in self.squares[y * self.columns + x].iter().filter(|&&h| Some(h) != own) {
                     let Some(o) = &self.pieces[h as usize] else { continue };
                     let gap = task.between[class][task.nets[o.net as usize].class];
                     let need = if o.net == p.net {

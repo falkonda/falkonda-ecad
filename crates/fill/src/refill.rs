@@ -74,16 +74,25 @@ impl<'a> Site<'a> {
             }
         }
 
+        // The copper of each zone before pieces were taken away. It is the same again as long as no zone
+        // that it keeps clear of changes, and that takes much longer to find out by filling it.
+        let mut whole: HashMap<Key, PolySet> = HashMap::new();
         for _ in 0..ROUNDS {
             let again = self.affected(&changed);
             if again.is_empty() {
                 break;
             }
-            let grown: Vec<(Key, PolySet)> = again
+            whole.retain(|&(zone, layer), _| {
+                !changed.iter().any(|c| c.1 == layer && self.cuts_into(c.0, zone))
+            });
+            let new: Vec<(Key, PolySet)> = again
                 .par_iter()
                 .with_max_len(1)
+                .filter(|k| !whole.contains_key(k))
                 .filter_map(|k| Some((*k, self.pour_again(k.0, k.1, drafts.get(k)?, fills))))
                 .collect();
+            whole.extend(new);
+            let grown: Vec<(Key, PolySet)> = again.iter().filter_map(|k| Some((*k, whole.get(k)?.clone()))).collect();
             let before: HashMap<Key, PolySet> =
                 grown.into_iter().filter_map(|(k, new)| Some((k, fills.insert(k, new)?))).collect();
             contacts.update(&again, fills, joins);
@@ -125,23 +134,29 @@ impl<'a> Site<'a> {
         out.into_iter().collect()
     }
 
+    /// Whether the copper of the first zone takes away from that of the second when it is filled again.
+    fn cuts_into(&self, other: usize, zone: usize) -> bool {
+        let (plot, around) = (&self.plots[zone], &self.plots[other]);
+        if other == zone || around.is_area() || around.is_teardrop() || !around.goes_before(plot) {
+            return false;
+        }
+        if around.is_same_net(plot) {
+            let near = plot.bounds.grown(self.worst_clearance + EXTRA_CLEARANCE);
+            return around.zone.priority != plot.zone.priority && around.bounds.touches(&near);
+        }
+        self.may_interact(plot, around)
+    }
+
     /// Fills a zone from its draft and the copper that the zones around it have now.
     fn pour_again(&self, zone: usize, layer: Layer, draft: &Draft, fills: &Fills) -> PolySet {
         let plot = &self.plots[zone];
         let max_error = self.max_error;
-        let near = plot.bounds.grown(self.worst_clearance + EXTRA_CLEARANCE);
         let mut others = PolySet::new();
         let mut own = PolySet::new();
         let mut is_cut = false;
-        for (i, other) in self.neighbours(plot, layer) {
-            let is_same_net = other.is_same_net(plot);
-            let is_level = other.zone.priority == plot.zone.priority;
-            if i == zone || other.is_area() || other.is_teardrop() || !other.goes_before(plot) || is_same_net && is_level {
-                continue;
-            }
-            let matters = if is_same_net { other.bounds.touches(&near) } else { self.may_interact(plot, other) };
-            let Some(copper) = fills.get(&(i, layer)).filter(|c| matters && !c.is_empty()) else { continue };
-            if is_same_net {
+        for (i, other) in self.neighbours(plot, layer).filter(|n| self.cuts_into(n.0, zone)) {
+            let Some(copper) = fills.get(&(i, layer)).filter(|c| !c.is_empty()) else { continue };
+            if other.is_same_net(plot) {
                 let is_open = matches!(other.zone.pour, Pour::Hatch(_));
                 own.append(if is_open { other.outline.clone() } else { copper.clone() });
                 continue;
