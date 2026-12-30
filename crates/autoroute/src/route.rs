@@ -664,8 +664,10 @@ impl<'a> Router<'a> {
                 break;
             }
             let old = self.routes.clone();
-            let learned = self.learned.clone();
-            self.maps.set_history(&learned);
+            if self.learned.len() == self.maps.history.len() {
+                let learned = self.learned.clone();
+                self.maps.set_history(&learned);
+            }
             self.costs.conflict = LAST_CONFLICT;
             let open: Vec<(u32, Vec<Wire>)> = nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())).collect();
             self.route(&open);
@@ -850,6 +852,7 @@ impl<'a> Router<'a> {
         if self.is_stopped() {
             return;
         }
+        self.fight_again(nets);
         self.make_room(nets, &[], 0, GivesUp::Never);
     }
 
