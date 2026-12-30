@@ -3,12 +3,12 @@
 use crate::equal::{most, net_votes};
 use crate::take::{Layout, MAX_ERROR};
 use crate::wiring::{Circuit, Wiring, numbered};
-use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, PadKind, Text};
+use ecad_board::{Board, Edit, EditError, Footprint, Layer, NetId, Pad, PadKind, Text};
 use ecad_edit::values::set_point;
 use ecad_geom::{Angle, Nm, Pt, Rect, pt};
 use ecad_rules::{Item, Rules, Size};
 use ecad_sexpr::NodeId;
-use ecad_shape::item::{Outlines, hole};
+use ecad_shape::item::{Outlines, hole, pad_copper};
 use ecad_shape::{Places, Shape, Tree};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -76,10 +76,31 @@ fn field<'b>(f: &'b Footprint, name: &str) -> Option<&'b Text> {
 
 /// Of a pad, the same one of the part in its place.
 pub(crate) fn pad_net(from: &Footprint, pad: usize, to: &Footprint) -> Option<NetId> {
+    pad_of(from, pad, to).map(|p| p.net)
+}
+
+fn pad_of<'b>(from: &Footprint, pad: usize, to: &'b Footprint) -> Option<&'b Pad> {
     let number = &from.pads[pad].number;
     let nth = from.pads[..pad].iter().filter(|p| p.number == *number).count();
     let mut same = to.pads.iter().filter(|p| p.number == *number);
-    same.clone().nth(nth).or_else(|| same.next()).map(|p| p.net)
+    same.clone().nth(nth).or_else(|| same.next())
+}
+
+/// Whether a track to the middle of a pad still meets the one that is there instead of it. It does not at a part of
+/// another size.
+fn meets(from: &Footprint, pad: usize, to: &Footprint) -> bool {
+    let own = |f: &Footprint, p: &Pad| {
+        let at = f.transform.invert(p.position);
+        if f.side == Layer::B_CU { pt(at.x, -at.y) } else { at }
+    };
+    let Some(there) = pad_of(from, pad, to) else { return false };
+    let far = own(from, &from.pads[pad]).distance(own(to, there));
+    if far < 1_000.0 {
+        return true;
+    }
+    let copper = there.layers.iter().filter(|l| l.is_copper()).flat_map(|l| pad_copper(there, there.stack.on(l), MAX_ERROR));
+    let (w, h) = copper.fold(Rect::EMPTY, |r, s| r.union(s.bounds())).size();
+    far <= w.min(h) as f64 / 2.0
 }
 
 /// What the copper of a copy is joined to.
@@ -143,8 +164,15 @@ impl<'s, 'a> Source<'s, 'a> {
             found.or_else(|| to.board.nets.iter().position(|o| *o == from.board.nets[n.0 as usize]).map(|i| NetId(i as u32)))
         };
         let (mut nets, mut others) = (HashMap::new(), BTreeSet::new());
+        let is_met = |&&(s, k): &&(usize, usize)| {
+            copy.parts[s].is_none_or(|t| meets(&from.board.footprints[self.layout.parts[s]], k, &to.board.footprints[t]))
+        };
         for run in &self.layout.runs {
             let there = of_pads(&run.pads);
+            if run.pads.iter().filter(is_met).count() < run.pads.len() {
+                others.insert(from.board.nets[run.net.0 as usize].clone());
+                continue;
+            }
             let net = match there.len() {
                 1 => there.first().copied().filter(|n| *n != NetId::NONE),
                 0 if run.pads.is_empty() => by_name(run.net),
@@ -219,7 +247,7 @@ impl<'s, 'a> Source<'s, 'a> {
             e.translate(&node, f.transform.translate - place)?;
             for text in f.texts.iter().filter(|x| x.field.is_some()) {
                 let Some(own) = text.field.as_deref().and_then(|n| field(t, n)) else { continue };
-                if from.version == to.board.version {
+                if to.board.writes_like(from) {
                     e.look_like(own.node, from, text.node)?;
                 }
             }

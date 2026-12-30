@@ -244,10 +244,14 @@ impl App {
             }
             Deed::Keep(from) => {
                 let title = b.boxed.as_ref().map_or("", |x| &x.1);
-                let kept = shelf().and_then(|s| s.keep(&design, *from, title, "", b.replace));
+                let board = self.halves().find(|d| !d.is_schematic()).map(|d| &*d.board);
+                let kept = shelf().and_then(|s| s.keep(&design, *from, title, "", b.replace, board));
                 match kept {
                     Ok(k) => {
-                        let text = format!("{} is kept for all your projects", k.name);
+                        let text = match k.layout {
+                            Some(_) => format!("{} is kept for all your projects, with its finished layout", k.name),
+                            None => format!("{} is kept for all your projects. Keep it again once it has tracks, and they go along", k.name),
+                        };
                         return self.tell(text, false);
                     }
                     Err(Refusal::Exists(_)) => {
@@ -511,7 +515,8 @@ impl Deed {
             }
             Deed::Mine(k) => {
                 let more = if k.description.is_empty() { "" } else { ". " };
-                (k.name.clone(), format!("Yours{more}{}", k.description))
+                let layout = if k.layout.is_some() { ", with its finished layout" } else { "" };
+                (k.name.clone(), format!("Yours{layout}{more}{}", k.description))
             }
             Deed::Ready(r) => {
                 let own = r.summary.strip_prefix(&format!("{}: ", r.title));
@@ -541,7 +546,7 @@ impl Blocks {
                 let name = self.boxed.as_ref().map_or("", |b| &b.1);
                 (
                     format!("Keep “{name}” for other projects"),
-                    "Then it is in this list in all your projects".to_owned(),
+                    "Then it is in this list in all your projects, with its tracks if it has some".to_owned(),
                 )
             }
             _ => deed.words(),

@@ -11,6 +11,7 @@ mod clear;
 mod equal;
 mod exact;
 mod lay;
+mod new;
 mod room;
 mod take;
 mod wiring;
@@ -19,13 +20,14 @@ pub use circuits::{Look, repeated};
 pub use clear::hanging;
 pub use equal::copies;
 pub use lay::{Laid, Motion, Source};
+pub use new::{Fresh, Kept, cut_out, lay_new};
 pub use room::{Place, Spot, Wish, is_alike};
 pub use take::{Copper, Layout, Run};
 pub use wiring::{Circuit, Wiring};
 
 use clear::Known;
 use exact::{Fixed, Laying, Own, Piece};
-use ecad_board::{Board, EditError, NetId};
+use ecad_board::{Board, Edit, EditError, NetId};
 use ecad_connect::Network;
 use ecad_roles::Kind;
 use ecad_sexpr::NodeId;
@@ -69,6 +71,24 @@ pub fn circuit_of(all: &[Vec<Circuit>], parts: &[usize]) -> Option<(usize, usize
     found.into_iter().min().map(|(_, g, c)| (g, c))
 }
 
+/// Which change of the board copies belong to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step<'l> {
+    /// One of their own, with this name.
+    New(&'l str),
+    /// The last one, such as an update that brought the parts. The name is for a board that has none.
+    Along(&'l str),
+}
+
+impl Step<'_> {
+    fn edit<R>(self, board: &mut Board, f: impl FnOnce(&mut Edit) -> Result<R, EditError>) -> Result<R, EditError> {
+        match self {
+            Step::New(label) => board.edit(label, f),
+            Step::Along(label) => board.edit_along(label, f),
+        }
+    }
+}
+
 /// What came of [`lay_out`].
 #[derive(Debug)]
 pub struct Done {
@@ -79,14 +99,16 @@ pub struct Done {
     pub removed: usize,
 }
 
-/// Lays copies out like the finished circuit, as one change with this name. The two boards may be the same. Areas
+/// Lays copies out like the finished circuit, as one change. The two boards may be the same. Areas
 /// of copper have to be filled again afterwards.
-pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit], wish: Wish, label: &str) -> Result<Done, EditError> {
+pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit], wish: Wish, step: Step) -> Result<Done, EditError> {
     let outlines = Outlines::without_rules(from.board, take::MAX_ERROR);
     let network = Network::new(&outlines);
-    // Each copy names its parts in the order of the circuit, also those that this one lacks.
-    let slots: Vec<usize> = (0..source.parts.len()).filter(|&s| source.parts[s].is_some()).collect();
-    let layout = Layout::of(&network, &source.all().collect::<Vec<_>>());
+    // Each copy names its parts in the order of the circuit, also those that this one lacks. What no copy has is
+    // left out, with the tracks that lead there.
+    let is_wanted = |s: &usize| source.parts[*s].is_some() && copies.iter().any(|c| c.parts[*s].is_some());
+    let slots: Vec<usize> = (0..source.parts.len()).filter(is_wanted).collect();
+    let layout = Layout::of(&network, &slots.iter().filter_map(|&s| source.parts[s]).collect::<Vec<_>>());
     let copies: Vec<Circuit> = copies.iter().map(|c| Circuit { parts: slots.iter().map(|&s| c.parts[s]).collect(), ..(*c).clone() }).collect();
     let their_outlines = Outlines::without_rules(to.board, take::MAX_ERROR);
     let theirs = Network::new(&their_outlines);
@@ -115,7 +137,7 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
     doubtful.retain(|n| !gone.contains(n) && !stays.contains(n));
     gone_first.sort_unstable();
     let mut board = to.board.clone();
-    let laid = board.edit(label, |e| {
+    let laid = step.edit(&mut board, |e| {
         if !gone_first.is_empty() {
             e.delete(&gone_first)?;
         }
@@ -129,14 +151,15 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
         }
         Ok(out)
     })?;
+    let lacking = laid.iter().flatten().filter(|(_, l)| !l.missing.is_empty()).flat_map(|(_, l)| l.nodes.iter().copied()).collect();
     let own: HashSet<NodeId> = laid.iter().flatten().flat_map(|(_, l)| l.nodes.iter().copied()).collect();
     let in_the_way = lay::in_the_way(&board, &own.union(&stays).copied().collect(), &old.finished);
     let rest = {
         let outlines = Outlines::without_rules(&board, take::MAX_ERROR);
-        clear::rest(&board, &Network::new(&outlines), &own, &doubtful, &in_the_way)
+        clear::rest(&board, &Network::new(&outlines), &own, &doubtful, &in_the_way, &lacking)
     };
     if !rest.is_empty() {
-        board.edit_along(label, |e| e.delete(&rest))?;
+        board.edit_along("Lay out alike", |e| e.delete(&rest))?;
     }
     let removed = in_the_way.iter().filter(|n| !doubtful.contains(n)).count();
     Ok(Done { board, copies: laid, removed })
@@ -173,6 +196,12 @@ fn block(own: &Own, from: &Wiring, layout: &Layout, to: &Wiring, copies: &[Circu
         }
         fixed.put(runs.into_iter().filter(|r| !blocked.contains(&r.0)).map(|r| r.1).collect());
     }
+}
+
+/// Whether there are tracks between these parts, on nets that lead nowhere else.
+pub fn is_begun(board: &Board, parts: &[usize]) -> bool {
+    let inner = take::inner_nets(board, parts);
+    board.tracks.iter().any(|t| inner.contains(&t.net))
 }
 
 /// How many connections are still open on nets that only join these parts.

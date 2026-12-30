@@ -1,9 +1,11 @@
 //! Changes to the open board, taking them back, and saving.
 
 use crate::document::{Document, Target, footprint_of};
+use ecad_blocks::Layouts;
 use ecad_board::{Board, Edit, EditError, NetId};
 use ecad_geom::{Pt, Rect, pt, round};
 use ecad_library::Libraries;
+use ecad_repeat::Fresh;
 use ecad_scene::Source;
 use ecad_schematic::{Component, Variant};
 use ecad_sexpr::{Doc, Kind, NodeId, Style};
@@ -210,21 +212,33 @@ impl Document {
         Ok(())
     }
 
-    /// Brings a board up to date with these components, and selects the new parts.
+    /// Brings a board up to date with these components. New circuits are laid out like finished ones. Selects the
+    /// new parts that still have to be placed, or else all that was laid out.
     pub(crate) fn update(
         &mut self,
         components: &[Component],
         variants: &[Variant],
         libraries: &Libraries,
         options: &Options,
-    ) -> Result<Report, EditError> {
+        layouts: Option<&Layouts>,
+    ) -> Result<(Report, Vec<Fresh>), EditError> {
         let board = Arc::make_mut(&mut self.board);
         let report = ecad_update::apply(board, components, variants, libraries, options)?;
+        let mut left: HashSet<NodeId> = report.added.iter().copied().collect();
+        // Without it the parts wait beside the board, as they always did.
+        let lay_out = |l: &Layouts| l.lay_out(board, &left, ecad_repeat::Wish::Best).unwrap_or_default();
+        let fresh = layouts.filter(|_| !left.is_empty()).map_or(Vec::new(), lay_out);
+        for n in fresh.iter().flat_map(|f| &f.parts) {
+            left.remove(n);
+        }
+        if left.is_empty() {
+            left.extend(fresh.iter().flat_map(|f| f.parts.iter().chain(&f.others)));
+        }
         self.versions.went_on();
         self.redraw();
-        let new: Vec<Kept> = report.added.iter().map(|n| Kept::Node(*n)).collect();
+        let new: Vec<Kept> = left.into_iter().map(Kept::Node).collect();
         self.selection = self.found(&new);
-        Ok(report)
+        Ok((report, fresh))
     }
 
     /// Puts shapes that make tracks longer on the board, as a change of its own or as a part of the
@@ -337,6 +351,11 @@ impl Document {
     }
 
     /// Those of these things that are still there.
+    /// The things with these nodes, to select them.
+    pub(crate) fn with_nodes(&self, nodes: &[NodeId]) -> Vec<Target> {
+        self.found(&nodes.iter().copied().map(Kept::Node).collect::<Vec<_>>())
+    }
+
     pub(crate) fn found(&self, kept: &[Kept]) -> Vec<Target> {
         let wanted: HashSet<Kept> = kept.iter().copied().collect();
         if wanted.is_empty() {

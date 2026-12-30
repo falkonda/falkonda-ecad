@@ -111,6 +111,11 @@ const PLACE: &[Entry] = &[
     ),
     run(Command::Keep, "Keep the selected part here", "All others go around it"),
     run(
+        Command::Repeat,
+        "Lay equal circuits out like this one",
+        "Select a part of the finished one. The others get the same places and tracks",
+    ),
+    run(
         Command::Compare,
         "Smaller, cheaper or cooler boards",
         "Makes some and shows them side by side",
@@ -254,6 +259,7 @@ const MORE: [(&str, &[Command]); 5] = [
             Command::SelectAll,
             Command::SelectNet,
             Command::Alike,
+            Command::Repeat,
             Command::Replace,
             Command::Table,
         ],

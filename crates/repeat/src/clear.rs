@@ -252,14 +252,33 @@ pub fn hanging(network: &Network, parts: &[usize]) -> Vec<NodeId> {
 /// Tracks and vias that hang on nothing but one thing when these items are gone.
 fn loose_without(network: &Network, planes: &Planes, without: &HashSet<u32>, keep: &HashSet<NodeId>) -> Vec<NodeId> {
     let items = &network.contacts.items;
+    let near = |i: u32| {
+        let net = items[i as usize].net;
+        network.contacts.links[i as usize].iter().copied().filter(move |&j| items[j as usize].net == net)
+    };
+    let mut left: Vec<u32> = without.iter().flat_map(|&i| near(i)).collect();
+    left.sort_unstable();
+    loose(network, planes, without, left, keep)
+}
+
+/// Those of a new copy that lead to parts which it does not have.
+fn to_nothing(network: &Network, planes: &Planes, copy: &HashSet<NodeId>, gone: &HashSet<u32>) -> Vec<NodeId> {
+    let items = &network.contacts.items;
+    let is_own = |n: NodeId| copy.contains(&n);
+    let own = (0..items.len() as u32).filter(|&i| items[i as usize].item.node().is_some_and(is_own)).collect();
+    let others = items.iter().filter_map(|c| c.item.node()).filter(|n| !copy.contains(n)).collect();
+    loose(network, planes, gone, own, &others)
+}
+
+/// The same, but it is only asked for some, and for what hangs on those that go.
+fn loose(network: &Network, planes: &Planes, without: &HashSet<u32>, mut left: Vec<u32>, keep: &HashSet<NodeId>) -> Vec<NodeId> {
+    let items = &network.contacts.items;
     let mut gone = without.clone();
     let near = |i: u32, gone: &HashSet<u32>| -> Vec<u32> {
         let net = items[i as usize].net;
         let links = network.contacts.links[i as usize].iter().copied();
         links.filter(|&j| items[j as usize].net == net && !gone.contains(&j)).collect()
     };
-    let mut left: Vec<u32> = without.iter().flat_map(|&i| near(i, &gone)).collect();
-    left.sort_unstable();
     while let Some(i) = left.pop() {
         if gone.contains(&i) {
             continue;
@@ -287,8 +306,9 @@ fn loose_without(network: &Network, planes: &Planes, without: &HashSet<u32>, kee
 }
 
 /// What else can go after copies are laid: old tracks that join nothing that is not joined without them, things
-/// that are there twice, and what hangs loose because of it. `gone` is what goes in any case.
-pub(crate) fn rest(board: &Board, network: &Network, new: &HashSet<NodeId>, doubtful: &HashSet<NodeId>, gone: &[NodeId]) -> Vec<NodeId> {
+/// that are there twice, and what hangs loose because of it. `gone` is what goes in any case. `lacking` is what was laid
+/// for copies without some of the parts.
+pub(crate) fn rest(board: &Board, network: &Network, new: &HashSet<NodeId>, doubtful: &HashSet<NodeId>, gone: &[NodeId], lacking: &HashSet<NodeId>) -> Vec<NodeId> {
     let items = &network.contacts.items;
     let planes = Planes::new(board);
     let mut out: BTreeSet<NodeId> = gone.iter().copied().chain(Known::new(board).doubles(new)).collect();
@@ -354,5 +374,9 @@ pub(crate) fn rest(board: &Board, network: &Network, new: &HashSet<NodeId>, doub
     }
     let without: HashSet<u32> = out.iter().filter_map(|n| place.get(n).copied()).collect();
     out.extend(loose_without(network, &planes, &without, new));
+    if !lacking.is_empty() {
+        let without: HashSet<u32> = out.iter().filter_map(|n| place.get(n).copied()).collect();
+        out.extend(to_nothing(network, &planes, lacking, &without));
+    }
     out.into_iter().collect()
 }

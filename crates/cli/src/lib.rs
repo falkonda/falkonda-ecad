@@ -181,7 +181,8 @@ ecad: tools for KiCad boards and schematics
   ecad block SCHEMATIC again NAME
                             use a block once more
   ecad block SCHEMATIC keep NAME [--replace]
-                            keep a block for other projects
+                            keep a block for other projects, with its finished layout if the board
+                            beside the schematic has one
   ecad block SCHEMATIC put NAME
                             add a block that was kept; `ecad block list` shows them
   ecad block SCHEMATIC ready usb-c [--power-only]
@@ -330,6 +331,8 @@ ecad: tools for KiCad boards and schematics
   ecad update SCHEMATIC BOARD   what the board needs to match its schematic
       --write                   also change the board, or make it if there is none
       --delete-extra  --by-reference  --keep-footprints  --locked-too  --as-kicad
+      --no-layouts              new sheets are not laid out like equal ones that are finished, or like
+                                the layout that is kept with their block
   ecad variants SCHEMATIC       the versions of a design, and what is different in each
   ecad variants SCHEMATIC NAME  make a version of this name, or change it
       --without PART...  --with PART...         parts that are not fitted, or are
@@ -361,6 +364,13 @@ ecad: tools for KiCad boards and schematics
                                 other), across or down (the same gaps). Locked parts stay, and the others go by them
       --leave-tracks  --try     leave tracks and wires where they are, only tell what would move
       --anyway                  also if a track finds no way, or a part would lie on another
+  ecad repeat BOARD             circuits that are there several times, such as equal channels
+  ecad repeat BOARD PART...     lays all others out like the finished one that this part is in: parts,
+                                tracks, vias and areas. Several parts are a circuit of your own
+      --to PART...              only the copies that these parts are in
+      --row  --column  --here   where they go, if not where it is best: beside it, below it, or right
+                                where they stand
+      --try                     only tell what would happen
   ecad replace SCHEMATIC|BOARD WHAT WITH
                                 find and replace on all sheets, or in the texts of a board. Shows what would change
       --write                   replace it

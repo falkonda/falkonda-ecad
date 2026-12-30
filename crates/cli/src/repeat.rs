@@ -2,9 +2,11 @@
 
 use crate::track::save;
 use ecad_board::Board;
+use ecad_connect::Network;
 use ecad_geom::{MM, Pt};
-use ecad_repeat::{Circuit, Laid, Place, Spot, Wiring, Wish, circuit_of, circuits, copies, lay_out, open_inside};
+use ecad_repeat::{Circuit, Laid, Place, Spot, Step, Wiring, Wish, circuit_of, circuits, copies, lay_out, open_inside};
 use ecad_roles::Roles;
+use ecad_shape::item::Outlines;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -65,7 +67,7 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         return Err(format!("nothing else on the board is wired like {}", source.name).into());
     }
     println!("{}: {}", source.name, state(&old, &source));
-    let done = lay_out(&wiring, &source, &wiring, &others.iter().collect::<Vec<_>>(), wish, "Lay out alike")?;
+    let done = lay_out(&wiring, &source, &wiring, &others.iter().collect::<Vec<_>>(), wish, Step::New("Lay out alike"))?;
     for (copy, laid) in others.iter().zip(&done.copies) {
         match laid {
             Ok((spot, laid)) => println!("{}: {}{}", copy.name, place(spot), notes(laid)),
@@ -76,7 +78,20 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         println!("{} tracks and vias of others were in the way and are gone: `ecad route` lays them anew", done.removed);
     }
     let mut board = done.board;
-    if write { save(&mut board, out) } else { Ok(ExitCode::SUCCESS) }
+    if !write {
+        return Ok(ExitCode::SUCCESS);
+    }
+    let done = save(&mut board, out)?;
+    match (open(&old), open(&board)) {
+        (_, 0) => println!("everything is connected"),
+        (before, now) => println!("{} open, {before} before: `ecad route {out}` lays them", count(now, "connection is", "connections are")),
+    }
+    Ok(done)
+}
+
+/// How many connections of a board are missing.
+fn open(board: &Board) -> usize {
+    Network::new(&Outlines::without_rules(board, 5_000)).gaps().len()
 }
 
 fn count(n: usize, one: &str, many: &str) -> String {

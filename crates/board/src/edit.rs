@@ -20,6 +20,11 @@ use std::sync::Arc;
 const TOLERANCE: f64 = 500.0;
 
 impl Board {
+    /// Whether fields of footprints say in the same way where they are and how they look.
+    pub fn writes_like(&self, other: &Board) -> bool {
+        self.version == other.version || self.version.min(other.version) >= PLAIN_FLAGS
+    }
+
     /// Makes one change that can be undone, named `label`. If `f` fails, nothing changes.
     ///
     /// Items that did not change keep their place and their nodes, so a selection of nodes stays
@@ -602,10 +607,10 @@ impl Edit<'_> {
     }
 
     /// Puts a field of a footprint where one of another footprint is, seen from the two footprints, with the
-    /// same letters. Both boards have to have the same version.
+    /// same letters. Both boards have to write them in the same way, see [`Board::writes_like`].
     pub fn look_like(&mut self, text: NodeId, from: &Board, like: NodeId) -> Result<(), EditError> {
         self.touch(text)?;
-        if from.version != self.board.version {
+        if !self.board.writes_like(from) {
             return Err(EditError::Unsupported(text, "the other board has another version"));
         }
         let doc = &mut self.board.doc;

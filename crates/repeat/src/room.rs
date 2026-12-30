@@ -30,6 +30,8 @@ pub enum Wish {
     Column,
     /// Where their main part stands now, whatever is there.
     Here,
+    /// Beside the board, each by itself, as somebody else finds places for them.
+    Beside,
 }
 
 /// What there is of the copies now.
@@ -73,6 +75,8 @@ const HOLE: Nm = 250_000;
 const AT_EDGE: Nm = MM;
 /// How far from the board something goes that has no room on it.
 const BESIDE: Nm = 10 * MM;
+/// So long is a row of them where no board says how wide it is.
+const ROW: Nm = 200 * MM;
 /// What a track of others costs that has to go, for each square of it, in millimetres.
 const IN_THE_WAY: f64 = 0.5;
 /// What it costs that a copy lies another way than the others, by quarters.
@@ -485,7 +489,7 @@ fn some_spots(
             continue;
         }
         let is_held = locked.next().is_some();
-        let has_place = match floor.area.is_empty() {
+        let has_place = wish != Wish::Beside && match floor.area.is_empty() {
             false => floor.area.contains(t.transform.translate),
             true => alike[c],
         };
@@ -525,7 +529,7 @@ fn some_spots(
         let all: Vec<Vec<Piece>> = left.iter().zip(places).map(|(&c, p)| at(c, &first.at(p.0, p.1))).collect();
         all.iter().all(|a| fixed.is_clear(a)) && (0..all.len()).all(|i| (0..i).all(|j| fixed.are_apart(&all[i], &all[j])))
     };
-    if is_same && let Some(found) = in_line(&first, &floor, &wires, wish, &is_clear) {
+    if is_same && wish != Wish::Beside && let Some(found) = in_line(&first, &floor, &wires, wish, &is_clear) {
         for (&c, (dx, dy)) in left.iter().zip(found) {
             out[c] = Some(Ok(Spot { motion: first.at(dx, dy), place: Place::InLine }));
         }
@@ -537,9 +541,9 @@ fn some_spots(
     for (&c, wires) in left.iter().zip(&wires) {
         // Mostly the best place is clear as well, and to ask for each takes long.
         let is_clear = |m: &Motion| fixed.is_clear(&at(c, m));
-        let found = free(&stamps, &floor, wires, &placed, &|_| true)
+        let found = Some(()).filter(|_| wish != Wish::Beside).and_then(|_| free(&stamps, &floor, wires, &placed, &|_| true)
             .filter(|&(q, dx, dy)| is_clear(&stamps[q].at(dx, dy)))
-            .or_else(|| free(&stamps, &floor, wires, &placed, &is_clear));
+            .or_else(|| free(&stamps, &floor, wires, &placed, &is_clear)));
         let (stamp, dx, dy, place) = match found {
             Some((q, dx, dy)) => (&stamps[q], dx, dy, Place::Free),
             None if is_placed[c] => {
@@ -726,10 +730,16 @@ struct Beside {
 
 impl Beside {
     fn new(board: &Board, floor: &Floor, stays: &HashSet<usize>) -> Beside {
-        let parts = stays.iter().flat_map(|&i| board.footprints[i].pads.iter().map(|p| p.position));
-        let all = Rect::of(parts).union(floor.area.bounds());
+        let pads = |i: usize| board.footprints[i].pads.iter().map(|p| p.position);
+        let all = Rect::of(stays.iter().flat_map(|&i| pads(i))).union(floor.area.bounds());
+        if all.is_empty() {
+            // Nothing is there yet: where the parts were put for a start.
+            let own = Rect::of((0..board.footprints.len()).flat_map(pads));
+            return Beside { left: own.min.x, right: own.min.x + ROW, x: own.min.x, y: own.min.y, row: 0 };
+        }
         let own = if floor.area.is_empty() { all } else { floor.area.bounds() };
-        Beside { left: own.min.x, right: own.max.x, x: own.min.x, y: all.max.y + BESIDE, row: 0 }
+        let right = own.max.x.max(own.min.x + if floor.area.is_empty() { ROW } else { 0 });
+        Beside { left: own.min.x, right, x: own.min.x, y: all.max.y + BESIDE, row: 0 }
     }
 
     fn next(&mut self, stamp: &Stamp) -> (i32, i32) {

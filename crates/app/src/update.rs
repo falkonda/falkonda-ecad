@@ -8,6 +8,7 @@ use crate::pages::Pages;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, text};
 pub use ecad_board::BLANK;
+use ecad_blocks::{Layouts, Shelf};
 use ecad_board::{Board, EditError};
 use ecad_library::Libraries;
 use ecad_schematic::{Audience, Component, Variant};
@@ -25,6 +26,9 @@ pub struct Review {
     components: Vec<Component>,
     variants: Vec<Variant>,
     libraries: Libraries,
+    /// Finished circuits that new ones can be laid out like, and whether that is wanted.
+    layouts: Layouts,
+    lays_out: bool,
     rows: Vec<Row>,
 }
 
@@ -289,7 +293,10 @@ impl App {
         let is_new = board.board.footprints.is_empty();
         let components = schematic.components();
         let variants = schematic.pages.as_ref().map_or(Vec::new(), |p| p.design.variants());
-        let libraries = crate::shelf::libraries(&folder, own.as_deref());
+        let layouts = schematic.pages.as_ref().map(|p| Layouts::of(&p.design, &board.path, Shelf::usual().as_ref()));
+        let layouts = layouts.unwrap_or_default();
+        let mut libraries = crate::shelf::libraries(&folder, own.as_deref());
+        layouts.lend(&mut libraries);
         let footprints: Vec<String> = components.iter().map(|c| c.footprint.clone()).collect();
         if self.has_to_fetch(&libraries, &footprints) {
             return;
@@ -297,7 +304,7 @@ impl App {
         let Some((board, _)) = self.board_and_schematic() else { return };
         let report = Report::default();
         let rows = Vec::new();
-        let mut review = Review { report, options, components, variants, libraries, rows };
+        let mut review = Review { report, options, components, variants, libraries, layouts, lays_out: true, rows };
         match review.look(board) {
             Err(e) => self.tell(format!("The board cannot be updated: {e}"), true),
             // Only what is wrong with a part is worth asking about.
@@ -353,10 +360,11 @@ impl App {
         self.whole.wanted = false;
         let Some((board, _)) = self.board_and_schematic() else { return };
         let Review { components, variants, libraries, options, .. } = &review;
+        let layouts = Some(&review.layouts).filter(|_| review.lays_out);
         let is_new = crate::layers::is_open(&board.board);
-        let done = board.update(components, variants, libraries, options);
-        let report = match done {
-            Ok(report) => report,
+        let done = board.update(components, variants, libraries, options, layouts);
+        let (report, fresh) = match done {
+            Ok(done) => done,
             Err(e) => return self.tell(format!("The board was not updated: {e}"), true),
         };
         self.agree_on_variant();
@@ -393,8 +401,19 @@ impl App {
                 [_] => format!("1 change came over. {undo} takes it back"),
                 all => format!("{} changes came over. {undo} takes them back", all.len()),
             },
-            1 => format!("The new part is selected. {arrange} finds a place for it, M picks it up"),
-            n => format!("The {n} new parts are selected. {arrange} finds places for them"),
+            n => match n - fresh.iter().map(|f| f.parts.len()).sum::<usize>() {
+                0 => format!("{}. {undo} takes it back", crate::repeats::told(&fresh)),
+                left => {
+                    let laid = crate::repeats::told(&fresh);
+                    let first = if laid.is_empty() { laid } else { laid + ". " };
+                    let new = if fresh.is_empty() { "new" } else { "other new" };
+                    match left {
+                        1 => format!("{first}The {new} part is selected. {arrange} finds a place for it, M picks it up"),
+                        n if fresh.is_empty() => format!("The {n} new parts are selected. {arrange} finds places for them"),
+                        n => format!("{first}The other {n} new parts are selected. {arrange} finds places for them"),
+                    }
+                }
+            },
         };
         self.tell(words, false);
     }
@@ -413,8 +432,8 @@ impl App {
         }
         let w = 640.0f32.min(window.w - 24.0);
         let tall: f32 = review.rows.iter().map(Row::height).sum();
-        let list = tall.max(ROW).min((window.h - 346.0).max(ROW));
-        let h = 72.0 + list + 14.0 + 5.0 * 28.0 + 70.0;
+        let list = tall.max(ROW).min((window.h - 374.0).max(ROW));
+        let h = 72.0 + list + 14.0 + 6.0 * 28.0 + 70.0;
         let area = Area::new((window.w - w) / 2.0, ((window.h - h) * 0.4).max(8.0), w, h);
         self.ui.panel(area);
         let mut rest = area.inset(24.0, 18.0);
@@ -467,6 +486,7 @@ impl App {
             ("Remove parts that were deleted from the schematic", &mut o.follow),
             ("Also remove parts that were never in the schematic", &mut o.delete_extra),
             ("Also change locked parts", &mut o.override_locks),
+            ("Lay new circuits out like finished ones", &mut review.lays_out),
         ] {
             if self.ui.check(label, rest.cut_top(28.0), label, *on) {
                 *on = !*on;

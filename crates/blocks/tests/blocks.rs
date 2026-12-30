@@ -160,8 +160,8 @@ fn blocks_are_used_again_here_and_elsewhere() {
     assert!(put(&mut design, inside, made.page, "Loop", None).is_err());
 
     let shelf = Shelf::new(folder.0.join("Mine.kicad_blocks"));
-    let kept = shelf.keep(&design, inside, "Pair", "two \"resistors\"", false).unwrap();
-    assert!(matches!(shelf.keep(&design, inside, "Pair", "", false), Err(Refusal::Exists(_))));
+    let kept = shelf.keep(&design, inside, "Pair", "two \"resistors\"", false, None).unwrap();
+    assert!(matches!(shelf.keep(&design, inside, "Pair", "", false, None), Err(Refusal::Exists(_))));
     assert_eq!(shelf.list(), std::slice::from_ref(&kept));
     assert_eq!(kept.description, "two \"resistors\"");
 

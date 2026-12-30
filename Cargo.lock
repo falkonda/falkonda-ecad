@@ -1016,6 +1016,7 @@ dependencies = [
  "ecad-render",
  "ecad-render3d",
  "ecad-renew",
+ "ecad-repeat",
  "ecad-replace",
  "ecad-roles",
  "ecad-route",
@@ -1137,15 +1138,18 @@ name = "ecad-blocks"
 version = "0.2.0"
 dependencies = [
  "dunce",
+ "ecad-board",
  "ecad-edit",
  "ecad-geom",
  "ecad-helper",
  "ecad-library",
  "ecad-neat",
  "ecad-project",
+ "ecad-repeat",
  "ecad-scene",
  "ecad-schematic",
  "ecad-sexpr",
+ "ecad-update",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ use ecad_board::{Board, NetId};
 use ecad_connect::Network;
 use ecad_drc::Kind;
 use ecad_geom::{MM, Rect, pt};
-use ecad_repeat::{Place, Wiring, Wish, circuits, copies, hanging, lay_out, open_inside};
+use ecad_repeat::{Place, Step, Wiring, Wish, circuits, copies, hanging, lay_out, open_inside};
 use ecad_roles::Roles;
 use ecad_shape::item::Outlines;
 use std::collections::{BTreeMap, HashSet};
@@ -115,7 +115,7 @@ fn main() {
             let whole = others.iter().filter(|c| !c.parts.contains(&None)).count();
             let source = ecad_repeat::Circuit { parts: set.iter().map(|&p| Some(p)).collect(), ..group[best].clone() };
             let start = Instant::now();
-            let done = lay_out(&wiring, &source, &wiring, &others.iter().collect::<Vec<_>>(), wish, "Lay out alike");
+            let done = lay_out(&wiring, &source, &wiring, &others.iter().collect::<Vec<_>>(), wish, Step::New("Lay out alike"));
             let took = start.elapsed();
             let done = match done {
                 Ok(d) => d,
