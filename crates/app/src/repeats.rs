@@ -9,9 +9,13 @@ use ecad_repeat::{Circuit, Done, Place, Step, Wiring, Wish, are_done, circuit_of
 use ecad_roles::Roles;
 use ecad_sexpr::NodeId;
 use std::cmp::Reverse;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
+use std::time::Duration;
 
 const LABEL: &str = "Lay out alike";
+
+/// How long one frame waits for the words of the button. Usual boards need less, the largest half a second.
+const PATIENCE: Duration = Duration::from_millis(8);
 
 /// The circuit of the parts that are selected, looked up once for each selection.
 pub(crate) struct Offer {
@@ -19,6 +23,19 @@ pub(crate) struct Offer {
     parts: Vec<usize>,
     /// The words of the button, if this one has tracks and there are others that differ from it.
     words: Option<String>,
+    /// Where they come from, as long as they are not there.
+    from: Option<Receiver<Option<String>>>,
+}
+
+impl Offer {
+    /// The words, if they are there by now.
+    fn look(&mut self, patience: Duration) -> Option<String> {
+        match self.from.as_ref().map(|f| f.recv_timeout(patience)) {
+            None | Some(Err(RecvTimeoutError::Timeout)) => {}
+            Some(words) => (self.words, self.from) = (words.unwrap_or_default(), None),
+        }
+        self.words.clone()
+    }
 }
 
 /// The others are being laid out.
@@ -73,6 +90,19 @@ fn repeat(board: &Board, parts: &[usize]) -> Result<(Done, String, Vec<Circuit>)
     Ok((done, called(&source), others))
 }
 
+/// `Lay out 3 others like CH1`, if these parts belong to a circuit with tracks and others are not like it yet.
+fn offer(board: &Board, parts: &[usize]) -> Option<String> {
+    let roles = Roles::of(board);
+    let wiring = Wiring::new(board, &roles);
+    let all = circuits(&wiring);
+    let (g, c) = circuit_of(&all, parts)?;
+    let source = &all[g][c];
+    let is_finished = is_begun(board, &source.all().collect::<Vec<_>>());
+    let others: Vec<&Circuit> = all[g].iter().enumerate().filter(|(k, _)| *k != c).map(|o| o.1).collect();
+    let n = others.len();
+    (is_finished && !are_done(&wiring, source, &others)).then(|| format!("Lay out {n} {} like {}", if n == 1 { "other" } else { "others" }, called(source)))
+}
+
 impl App {
     /// What the button under a part says whose circuit is there several times: `Lay out 3 others like CH1`.
     pub(crate) fn offers_repeat(&mut self) -> Option<String> {
@@ -81,21 +111,25 @@ impl App {
         if parts.is_empty() {
             return None;
         }
-        if let Some(o) = self.offer.as_ref().filter(|o| o.version == version && o.parts == parts) {
-            return o.words.clone();
+        if let Some(o) = self.offer.as_mut().filter(|o| o.version == version && o.parts == parts) {
+            return o.look(Duration::ZERO);
         }
-        let roles = Roles::of(&doc.board);
-        let wiring = Wiring::new(&doc.board, &roles);
-        let all = circuits(&wiring);
-        let words = circuit_of(&all, &parts).and_then(|(g, c)| {
-            let source = &all[g][c];
-            let is_finished = is_begun(&doc.board, &source.all().collect::<Vec<_>>());
-            let others: Vec<&Circuit> = all[g].iter().enumerate().filter(|(k, _)| *k != c).map(|o| o.1).collect();
-            let n = others.len();
-            (is_finished && !are_done(&wiring, source, &others)).then(|| format!("Lay out {n} {} like {}", if n == 1 { "other" } else { "others" }, called(source)))
+        let (send, from) = channel();
+        let (board, own, wake) = (doc.board.clone(), parts.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            let words = offer(&board, &own);
+            drop(board);
+            if send.send(words).is_ok() {
+                wake();
+            }
         });
-        self.offer = Some(Offer { version, parts, words: words.clone() });
-        words
+        let offer = self.offer.insert(Offer { version, parts, words: None, from: Some(from) });
+        offer.look(PATIENCE)
+    }
+
+    /// Whether it is still being looked up if other circuits are like the selected one.
+    pub fn is_looking_for_alike(&self) -> bool {
+        self.offer.as_ref().is_some_and(|o| o.from.is_some())
     }
 
     /// Lays all circuits that are wired like the selected one out like it.

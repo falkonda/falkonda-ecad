@@ -242,6 +242,8 @@ impl App {
                     (pages, Some(m.symbol), words)
                 })
             }
+            // Its layout is on the board, which may still be on its way.
+            Deed::Keep(_) if self.is_loading_other() => Err(Refusal::No("The board is still opening. Press Enter again in a moment")),
             Deed::Keep(from) => {
                 let title = b.boxed.as_ref().map_or("", |x| &x.1);
                 let board = self.halves().find(|d| !d.is_schematic()).map(|d| &*d.board);

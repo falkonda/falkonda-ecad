@@ -13,6 +13,16 @@ use ecad_app::input::{Event, Key, Mods};
 use ecad_board::Board;
 
 impl Person {
+    /// Clicks a part, and says whether the button is there.
+    fn is_offered(&mut self, x: f64, y: f64) -> bool {
+        self.presses(Key::Escape);
+        self.clicks(x, y);
+        self.wait(0.05);
+        self.waits_until("they are compared", |p| !p.app.is_looking_for_alike());
+        self.wait(0.05);
+        self.app.place_of_button("lay out others").is_some()
+    }
+
     fn waits_for_the_others(&mut self) {
         self.waits_until("the others are laid out", |p| !p.app.is_repeating());
     }
@@ -39,12 +49,9 @@ fn with_channels(name: &str) -> (Person, std::path::PathBuf) {
 fn a_button_lays_the_others_out_alike() {
     let (mut p, dir) = with_channels("others");
     // Of a circuit without tracks there is nothing to take over.
-    p.clicks(15.0, 60.0);
-    p.wait(0.05);
+    assert!(!p.is_offered(15.0, 60.0));
     assert_eq!(p.has(), ["Part on the front  U2"]);
-    assert!(p.app.place_of_button("lay out others").is_none());
-    p.presses(Key::Escape);
-    p.clicks(15.0, 10.0);
+    assert!(p.is_offered(15.0, 10.0));
     p.clicks_button("lay out others");
     p.waits_for_the_others();
     assert_eq!(p.last_words(), "CH2 and CH3 are laid out like CH1. Ctrl Z takes it back");
@@ -56,10 +63,7 @@ fn a_button_lays_the_others_out_alike() {
     assert_eq!(p.board().tracks.len(), 9);
     // They are selected, to be moved on together. Once all are alike there is no button.
     assert!(p.has().iter().any(|t| t.ends_with("U3")));
-    p.presses(Key::Escape);
-    p.clicks(15.0, 10.0);
-    p.wait(0.05);
-    assert!(p.app.place_of_button("lay out others").is_none());
+    assert!(!p.is_offered(15.0, 10.0));
     p.command('z');
     assert_eq!(p.board().tracks.len(), 3);
     std::fs::remove_dir_all(dir).unwrap();
