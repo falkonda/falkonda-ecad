@@ -3,9 +3,9 @@
 //! wishes of single pads and footprints come first, and those of zones last.
 
 use std::borrow::Cow;
-use crate::context::{Context, Knows, Orders, zone_name};
+use crate::context::{Context, Knows, Orders, Rest, zone_name};
 use crate::dru::{self, RuleError};
-use crate::expr::{Expr, Units};
+use crate::expr::{Expr, Subject, Units};
 use crate::implicit;
 use crate::item::Item;
 use crate::kind::Kind;
@@ -316,31 +316,42 @@ impl<'a> Checker<'a> {
         self.eval_part(kind, a, b, layer, Part::Copper)
     }
 
-    /// How the conditions of all rules of some kinds see an item, apart from its net class. Two nets of a class whose
-    /// planned tracks look alike get the same answers from [`Checker::eval`], so asking for one of them is enough.
-    /// `None` if a rule compares both items, so that every two nets can differ. What rules say about the two nets of a pair
-    /// between themselves is left out.
-    pub fn looks(&self, kinds: &[Kind], item: Item<'a>, layer: Option<Layer>) -> Option<Looks> {
-        let rules = self.rules;
+    /// How the conditions of all rules of some kinds see items of one net, apart from its class. Two nets of a class whose
+    /// planned tracks and vias look alike get the same answers from [`Checker::eval`], so asking for one of them is enough.
+    /// `None` if a rule compares them with others, so that every two nets can differ. What rules say about the two nets of a
+    /// pair between themselves is left out.
+    pub fn looks(&self, kinds: &[Kind], items: &[Item<'_>], layer: Option<Layer>) -> Option<Looks> {
+        let checker: &Checker<'_> = self;
+        let rules = checker.rules;
         let mut seen: Vec<usize> = kinds.iter().flat_map(|&k| &rules.by_kind[k as usize]).filter(|e| e.class.is_none()).map(|e| e.rule).collect();
         seen.sort_unstable();
         seen.dedup();
-        let mut atoms = Vec::new();
-        for condition in seen.into_iter().filter_map(|r| rules.all[r].condition.as_ref()) {
-            condition.atoms(&mut atoms);
-        }
-        let cx = self.context(kinds[0], item, Some(item), layer, Part::Copper);
+        let conditions: Vec<&Expr> = seen.into_iter().filter_map(|r| rules.all[r].condition.as_ref()).collect();
         let mut looks = Looks::default();
-        for (i, atom) in atoms.into_iter().enumerate() {
-            match atom {
-                a if a.is_about_one() => looks.atoms.push(cx.number(a) != 0.0),
-                Expr::Named(named) => {
-                    let net = item.net_field()?.unwrap_or_default();
-                    let mut met = Vec::new();
-                    named.meets(net, rules.coupled_net(net), &mut met);
-                    looks.meets.extend(met.into_iter().map(|(n, how)| (i as u32, n, how)));
+        let mut count = 0;
+        for &item in items {
+            // What is about others than such an item says nothing about it.
+            let rest = |subject: Subject| {
+                let cx = Context { knows: Knows::SortOf(subject), ..checker.context(kinds[0], item, Some(item), layer, Part::Copper) };
+                conditions.iter().filter_map(move |c| if let Rest::Open(e) = cx.rest_of(c) { Some(e) } else { None })
+            };
+            let rests: Vec<Expr> = rest(Subject::A).chain(rest(Subject::B)).collect();
+            let checker: &Checker<'_> = checker;
+            let cx = checker.context(kinds[0], item, Some(item), layer, Part::Copper);
+            let mut atoms = Vec::new();
+            rests.iter().for_each(|r| r.atoms(&mut atoms));
+            for atom in atoms {
+                count += 1;
+                match atom {
+                    a if a.is_about_one() => looks.atoms.push(cx.number(a) != 0.0),
+                    Expr::Named(named) => {
+                        let net = item.net_field()?.unwrap_or_default();
+                        let mut met = Vec::new();
+                        named.meets(net, rules.coupled_net(net), &mut met);
+                        looks.meets.extend(met.into_iter().map(|(n, how)| (count, n, how)));
+                    }
+                    _ => return None,
                 }
-                _ => return None,
             }
         }
         Some(looks)

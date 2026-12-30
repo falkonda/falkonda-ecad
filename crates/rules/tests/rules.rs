@@ -170,14 +170,18 @@ fn a_thousand_rules_say_the_same_as_the_few_that_can_hold() {
 fn nets_that_look_alike_need_one_question() {
     let looks = |condition: &str, i: usize| {
         let rules = format!(r#"(version 1) (rule x (constraint clearance (min 1mm)) (condition "{condition}"))"#);
-        with(Some(&rules), |check| check.looks(&[Kind::Clearance], Item::Track(&check.board.tracks[i]), None).map(|l| l.atoms))
+        with(Some(&rules), |check| check.looks(&[Kind::Clearance], &[Item::Track(&check.board.tracks[i])], None).map(|l| l.atoms))
     };
     // Which class it is in is known without a look.
     assert_eq!(looks("A.NetClass == 'High'", 0), Some(vec![]));
     let named = "A.NetClass == 'High' || B.NetName == 'HV' && !A.inDiffPair('*')";
-    assert_eq!([0, 1, 2, 3].map(|i| looks(named, i)), [[false, false], [true, false], [false, true], [false, true]].map(|l| Some(l.to_vec())));
+    // As `A` and as `B`. KiCad takes `||` first here, and that is true for class High as `A`.
+    let expected = [vec![false; 4], vec![false, true, false], vec![false, true, false, true], vec![false, true, false, true]];
+    assert_eq!([0, 1, 2, 3].map(|i| looks(named, i)), expected.map(Some));
     // Here every two nets can differ.
     assert_eq!(looks("A.NetName != B.NetName", 0), None);
+    // Unless it is about something else.
+    assert_eq!(looks("A.Type == 'Pad' && B.Type == 'Pad' && A.Parent == B.Parent", 0), Some(vec![]));
 }
 
 /// Tracks that begin above a line are in all areas.

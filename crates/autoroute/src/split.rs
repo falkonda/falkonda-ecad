@@ -382,6 +382,8 @@ impl Splitter<'_> {
                 } else if a.drill > 0.0 || b.drill > 0.0 {
                     let hole = a.drill.max(b.drill) / 2.0 + self.task.hole_to_copper - a.half.max(b.half);
                     clearance.via.max(hole)
+                } else if self.pair.wide_in & (self.task.areas_of(a) | self.task.areas_of(b)) != 0 {
+                    self.pair.wide
                 } else {
                     self.pair.clearance
                 };

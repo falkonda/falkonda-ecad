@@ -270,6 +270,17 @@ impl Expr {
 
     /// Whether it is about `A` alone or `B` alone.
     pub(crate) fn is_about_one(&self) -> bool {
+        self.subjects() != [true; 2]
+    }
+
+    /// Whether it is about more than one of the two.
+    pub(crate) fn is_about_other(&self, one: Subject) -> bool {
+        let [a, b] = self.subjects();
+        if one == Subject::A { b } else { a }
+    }
+
+    /// Whether it says something about `A`, and about `B`.
+    fn subjects(&self) -> [bool; 2] {
         fn subjects(e: &Expr, out: &mut [bool; 2]) {
             if let Some(place) = e.place() {
                 out[0] |= place.subject != Subject::B;
@@ -285,7 +296,7 @@ impl Expr {
         }
         let mut found = [false; 2];
         subjects(self, &mut found);
-        found != [true; 2]
+        found
     }
 
     /// Whether another one says the same with `A` and `B` in each other's place. It gives up after some steps.

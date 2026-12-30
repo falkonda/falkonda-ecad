@@ -36,11 +36,13 @@ pub(crate) struct Context<'c, 'a> {
 pub(crate) enum Knows {
     /// The sorts of the items, see [`crate::sort::Sort`].
     Sorts,
+    /// The same, but only of one of them.
+    SortOf(Subject),
     /// Which areas they are in.
     Places,
 }
 
-enum Rest {
+pub(crate) enum Rest {
     Sure(bool),
     Open(Expr),
 }
@@ -80,7 +82,7 @@ impl<'a> Context<'_, 'a> {
     }
 
     /// What has to be asked still once the sorts of the items are known, or their places.
-    fn rest_of(&self, e: &'a Expr) -> Rest {
+    pub fn rest_of(&self, e: &'a Expr) -> Rest {
         match e {
             Expr::Not(x) => match self.rest_of(x) {
                 Rest::Sure(holds) => Rest::Sure(!holds),
@@ -97,7 +99,7 @@ impl<'a> Context<'_, 'a> {
                     (Rest::Open(l), Rest::Open(r)) => Rest::Open(Expr::Binary(*op, Box::new((l, r)))),
                 }
             }
-            _ if match self.knows { Knows::Sorts => e.is_about_sorts(), Knows::Places => e.is_about_places() } => Rest::Sure(self.number(e) != 0.0),
+            _ if match self.knows { Knows::Sorts => e.is_about_sorts(), Knows::SortOf(one) => e.is_about_sorts() && !e.is_about_other(one), Knows::Places => e.is_about_places() } => Rest::Sure(self.number(e) != 0.0),
             _ => Rest::Open(e.clone()),
         }
     }

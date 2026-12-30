@@ -301,6 +301,9 @@ pub struct Partner {
     pub net: u32,
     pub track: f64,
     pub pad: f64,
+    /// See [`Pair::wide_in`].
+    pub wide_in: u64,
+    pub wide: f64,
 }
 
 /// Something that does not move and is in the way of other nets.
@@ -843,7 +846,17 @@ impl Task {
         Task::planned(board, rules, places, Arc::default())
     }
 
-    /// The same for what a person wants.
+    /// Keeps the tracks of a class out of some areas.
+    pub(crate) fn keep_out(&mut self, class: usize, areas: u64) {
+        let gaps: Vec<Gap> = (0..self.classes.len()).map(|c| if c == class { Gap::of(LEAST_GAP, LEAST_GAP) } else { Gap::NONE }).collect();
+        self.gaps.push(gaps);
+        let gaps = self.gaps.len() as u32 - 1;
+        for a in self.areas.iter().enumerate().filter(|a| areas >> a.0 & 1 == 1).map(|a| a.1) {
+            self.things.push(Thing { solid: a.solid.clone(), layers: a.layers, net: 0, gaps, stops_tracks: true, stops_vias: false, is_copper: false, is_area: true, around: None, spares: 0.0, only_small: false });
+        }
+    }
+
+    /// All that a board and its rules ask for, and what a person wants.
     pub fn planned(board: &Board, rules: &Rules, places: &ecad_shape::Places<'_>, plan: Arc<Plan>) -> Task {
         let mut layers: Vec<Layer> = board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()).collect();
         layers.sort_by_key(|l| l.copper_depth());
@@ -875,7 +888,8 @@ impl Task {
                 let name = rules.net_class(c.net).name.clone();
                 // Custom rules can tell nets of a class apart, and some even each from all others.
                 let track = planned_track(board, Pt::default(), 200_000, r.layers[0], c.net);
-                let looks = if custom { r.checker.looks(&KINDS, Item::Track(&track), None) } else { Some(Looks::default()) };
+                let via = planned_via(board, Pt::default(), ViaSize { width: 600_000.0, drill: 300_000.0 }, c.net);
+                let looks = if custom { r.checker.looks(&KINDS, &[Item::Track(&track), Item::Via(&via)], None) } else { Some(Looks::default()) };
                 let own = looks.is_none().then_some(net as u32);
                 nets[net].class = *by_name.entry((name, own, looks.unwrap_or_default())).or_insert_with_key(|(name, own, looks)| {
                     let class = r.class_of(c.net);
@@ -1009,9 +1023,22 @@ impl Task {
         let intent = Intent::of(board, &roles, rules);
         let with_planes = task.planes.iter().fold(task.plane_layers, |l, p| l | p.layers);
         task.pairs = pairs::find(board, &intent, &r.checker, &task.layers, stack, with_planes);
+        for p in &mut task.pairs {
+            let gap = p.gap.iter().copied().fold(p.clearance, f64::max);
+            let [a, b] = p.nets.map(NetId);
+            for (i, s) in r.spaces.iter().enumerate().filter(|_| !task.areas.is_empty()) {
+                for l in (0..task.layers.len()).filter(|l| s.layers >> l & 1 == 1) {
+                    let track = |net| planned_track(board, s.at, p.width[l] as Nm, task.layers[l], net);
+                    let least = r.checker.eval(Kind::Clearance, Item::Track(&track(a)), Some(Item::Track(&track(b))), Some(task.layers[l])).map_or(0, |l| l.min());
+                    if least as f64 > gap + SLACK {
+                        (p.wide_in, p.wide) = (p.wide_in | 1 << i, p.wide.max(least as f64));
+                    }
+                }
+            }
+        }
         for p in &task.pairs {
             for (a, b) in [(0, 1), (1, 0)] {
-                task.nets[p.nets[a] as usize].partner = Some(Partner { net: p.nets[b], track: p.clearance, pad: p.pad_clearance });
+                task.nets[p.nets[a] as usize].partner = Some(Partner { net: p.nets[b], track: p.clearance, pad: p.pad_clearance, wide_in: p.wide_in, wide: p.wide });
             }
         }
         task.prices = crate::layers::prices(&task, &roles);

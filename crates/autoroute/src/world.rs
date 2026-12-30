@@ -154,7 +154,7 @@ impl<'a> World<'a> {
         for h in ys.flat_map(|y| xs.clone().flat_map(move |x| &self.squares[y * self.columns + x])) {
             let Some(o) = self.pieces[*h as usize].as_ref().filter(|o| o.net != p.net && self.meet(p, o)) else { continue };
             let gap = self.gap_to(class, p, own_areas, o, *h);
-            let mut need = p.half + o.half + if o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track) };
+            let mut need = p.half + o.half + if o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track, own_areas | self.in_areas[*h as usize]) };
             if o.drill > 0.0 {
                 need = need.max(o.drill / 2.0 + task.hole_to_copper + p.half);
             }
@@ -203,9 +203,9 @@ impl<'a> World<'a> {
         self.task.gap_in(classes, p.layers & o.layers, of)
     }
 
-    /// How far a track must be from that of another net, which may be its partner.
-    fn partly_to(&self, net: u32, other: u32, usual: f64) -> f64 {
-        self.task.nets[net as usize].partner.filter(|p| p.net == other).map_or(usual, |p| p.track.min(usual))
+    /// How far a track must be from that of another net, which may be its partner, with one of them in some areas.
+    fn partly_to(&self, net: u32, other: u32, usual: f64, areas: u64) -> f64 {
+        self.task.nets[net as usize].partner.filter(|p| p.net == other).map_or(usual, |p| if p.wide_in & areas != 0 { p.wide } else { p.track.min(usual) })
     }
 
     /// How many nanometres are missing to the clearance of what is closest. 0 or less if all is
@@ -297,7 +297,7 @@ impl<'a> World<'a> {
                     } else if !self.meet(p, o) {
                         continue;
                     } else {
-                        let mut need = p.half + o.half + if is_via && o.drill > 0.0 { gap.vias } else if is_via || o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track) };
+                        let mut need = p.half + o.half + if is_via && o.drill > 0.0 { gap.vias } else if is_via || o.drill > 0.0 { gap.via } else { self.partly_to(p.net, o.net, gap.track, own_areas | self.in_areas[h as usize]) };
                         if is_via {
                             need = need.max(p.drill / 2.0 + task.hole_to_copper + o.half);
                         }
