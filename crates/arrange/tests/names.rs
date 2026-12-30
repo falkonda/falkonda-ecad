@@ -172,3 +172,23 @@ fn names_keep_off_what_is_drawn_on_the_board() {
     let is_beside = room.max.y < y[0] || room.min.y > y[1] || room.max.x < x[0] || room.min.x > x[1];
     assert!(is_beside || x.iter().all(|&x| is_apart(room.min.x, room.max.x, x)) && y.iter().all(|&y| is_apart(room.min.y, room.max.y, y)));
 }
+
+#[test]
+fn a_name_that_only_fits_under_a_chip_is_left_out() {
+    // Copper on all sides of a diode, but for the chip beside it.
+    let make = |more: &str| {
+        let walls = [("J1", 2.0, 21.0, 14.0, 11.6), ("J2", 18.0, 21.0, 14.0, 11.6), ("J3", 10.0, 21.8, 3.0, 10.2)];
+        let walls: String = walls.map(|(name, x, y, w, h)| format!(
+            r#"(footprint "x:y" (layer "F.Cu") (at {x} {y}) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS") (hide yes) (effects (font (size 1 1) (thickness 0.15))))
+            (pad "1" smd rect (at 0 0) (size {w} {h}) (layers "F.Cu" "F.Mask") (net "{name}")))"#)).concat();
+        parse(&(walls + &part("D1", (10.0, 15.8), 0.7, more, r#"(layer "F.SilkS") (hide yes)"#) + &part("U1", (10.0, 10.0), 5.0, "", NAME)), "")
+    };
+    let mut b = make("");
+    let told = choose(&mut b, Which::Auto);
+    assert!(!printed(&b).contains(&"D1"), "{:?}", printed(&b));
+    assert_eq!(told.no_room.iter().filter(|n| b.footprints.iter().any(|f| f.node == **n && f.reference() == "D1")).count(), 1);
+    // Who wants it has it anyway.
+    let mut b = make(r#"(property "Print name" "always" (at 0 0) (layer "F.Fab") (hide yes))"#);
+    choose(&mut b, Which::Auto);
+    assert!(printed(&b).contains(&"D1"));
+}

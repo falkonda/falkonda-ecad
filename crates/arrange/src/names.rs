@@ -172,6 +172,9 @@ pub fn is_named(f: &Footprint) -> bool {
     names(f).any(is_printed)
 }
 
+/// A name in such a place, by `how_bad`, is left out.
+const LOST: f64 = 1.0;
+
 /// What has to be changed for that.
 #[derive(Clone, Debug, Default)]
 struct Plan {
@@ -239,6 +242,20 @@ pub fn print_names(e: &mut Edit, of: &HashSet<NodeId>, which: Which, new: Option
             plan.squeezed.push(l.text);
         }
         after.edit("Names", |e| labels::apply(&plan.labels, e))?;
+        // Under a chip or beside others of its kind it helps nobody. What a person printed there stays.
+        let may_go = |f: &Footprint| match new {
+            Some(new) => new.contains(&f.node),
+            None => plan.show.iter().any(|(n, _)| names(f).any(|t| t.node == *n)),
+        };
+        let lost = after.footprints.iter().zip(how_bad(&after)).filter(|(f, bad)| *bad >= LOST && shown.contains(&f.node) && said(f) != Some(true) && may_go(f));
+        let lost: HashSet<NodeId> = lost.flat_map(|(f, _)| names(f)).filter(|t| t.field.is_some()).map(|t| t.node).collect();
+        if !lost.is_empty() {
+            plan.show.retain(|(n, _)| !lost.contains(n));
+            plan.labels.retain(|l| !lost.contains(&l.text));
+            plan.hide.extend(lost);
+            after = board.clone();
+            after.edit("Names", |e| plan.apply(e))?;
+        }
         Ok((plan, after, shown))
     };
     let (mut best, mut after, mut tried) = plan(small)?;
