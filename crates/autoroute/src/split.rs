@@ -412,6 +412,7 @@ impl Splitter<'_> {
             let places = [(at + way).round().vec(), (at - way).round().vec()];
             let via = |line: usize| Piece { net: self.pair.nets[line], layers: every, a: places[line], b: places[line], half: size.width / 2.0, drill: size.drill };
             if !(0..2).all(|line| self.world.fits(&via(line))) {
+                if std::env::var("SHOWJOIN").is_ok() { eprintln!("  join {at:?} turn {turn}: vias miss {:?}", [0, 1].map(|l| self.world.missing(&via(l), true))); }
                 continue;
             }
             // For each of both legs, a way for each line that keeps clear of the other one.
@@ -449,6 +450,7 @@ impl Splitter<'_> {
                     }
                 }
             }
+            if std::env::var("SHOWJOIN").is_ok() { eprintln!("  join {at:?} wide {is_wide} turn {turn}: ways {:?}", both.each_ref().map(|b| b.is_some())); }
             let [Some(a), Some(b)] = both else { continue };
             let cost = a.0 + b.0;
             if best.as_ref().is_none_or(|b| cost < b.0) {

@@ -19,6 +19,102 @@ pub struct Area {
     pub one: Vec<Vec<Gap>>,
     /// A bit for each of the other areas that it is all inside of. Their rules are part of its own.
     pub within: u64,
+    /// Answers most questions about places without a look at its sides.
+    pub tiles: Arc<Tiles>,
+}
+
+/// Squares over the bounds of an area.
+#[derive(Clone, Debug)]
+pub struct Tiles {
+    corner: Vec2,
+    step: f64,
+    columns: usize,
+    all: Vec<Tile>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Tile {
+    Outside,
+    /// A side goes through it.
+    Side,
+    Inside,
+}
+
+impl Tiles {
+    /// Along the longer side, and how long the sides of one are at least.
+    const MOST: f64 = 256.0;
+    const LEAST: f64 = 100_000.0;
+
+    pub fn new(solid: &Solid) -> Tiles {
+        let b = &solid.bounds;
+        let (wide, high) = (b.max.x as f64 - b.min.x as f64, b.max.y as f64 - b.min.y as f64);
+        let step = (wide.max(high) / Tiles::MOST).max(Tiles::LEAST);
+        let (columns, rows) = ((wide.max(0.0) / step) as usize + 1, (high.max(0.0) / step) as usize + 1);
+        let mut out = Tiles { corner: b.min.vec(), step, columns, all: vec![Tile::Outside; columns * rows] };
+        for part in &solid.parts {
+            let mut own = vec![Tile::Outside; out.all.len()];
+            match part {
+                Part::Bar { .. } => own.fill(Tile::Side),
+                Part::Filled(outline) => {
+                    for &(a, b) in outline.sides() {
+                        out.mark(&mut own, a, b);
+                    }
+                    for (row, tiles) in own.chunks_mut(columns).enumerate() {
+                        let mut last = None;
+                        for (column, tile) in tiles.iter_mut().enumerate() {
+                            if *tile == Tile::Side {
+                                last = None;
+                                continue;
+                            }
+                            let middle = out.corner + Vec2::new(column as f64 + 0.5, row as f64 + 0.5).scaled(step);
+                            if *last.get_or_insert_with(|| outline.contains(middle)) {
+                                *tile = Tile::Inside;
+                            }
+                        }
+                    }
+                }
+            }
+            out.all.iter_mut().zip(own).for_each(|(a, b)| *a = (*a).max(b));
+        }
+        out
+    }
+
+    fn rows(&self) -> usize {
+        self.all.len() / self.columns
+    }
+
+    fn column(&self, x: f64) -> usize {
+        ((x - self.corner.x) / self.step).clamp(0.0, self.columns as f64 - 1.0) as usize
+    }
+
+    fn row(&self, y: f64) -> usize {
+        ((y - self.corner.y) / self.step).clamp(0.0, self.rows() as f64 - 1.0) as usize
+    }
+
+    /// Marks where a side goes through.
+    fn mark(&self, tiles: &mut [Tile], a: Vec2, b: Vec2) {
+        /// It is taken as so much thicker, in nanometres.
+        const MORE: f64 = 2.0;
+        let (a, b) = if a.y <= b.y { (a, b) } else { (b, a) };
+        for row in self.row(a.y - MORE)..=self.row(b.y + MORE) {
+            let low = self.corner.y + row as f64 * self.step - MORE;
+            let at = |y: f64| if b.y > a.y { a.x + (b.x - a.x) * ((y - a.y) / (b.y - a.y)).clamp(0.0, 1.0) } else { a.x };
+            let (from, to) = if b.y - a.y > MORE { (at(low), at(low + self.step + 2.0 * MORE)) } else { (a.x, b.x) };
+            let columns = self.column(from.min(to) - MORE)..=self.column(from.max(to) + MORE);
+            tiles[row * self.columns..][columns].fill(Tile::Side);
+        }
+    }
+
+    fn at(&self, p: Vec2) -> Tile {
+        self.all[self.row(p.y) * self.columns + self.column(p.x)]
+    }
+
+    /// The best that is said about any place in a box.
+    fn around(&self, a: Vec2, b: Vec2) -> Tile {
+        let rows = self.row(a.y.min(b.y))..=self.row(a.y.max(b.y));
+        let (from, to) = (self.column(a.x.min(b.x)), self.column(a.x.max(b.x)));
+        rows.flat_map(|r| &self.all[r * self.columns + from..=r * self.columns + to]).copied().max().unwrap_or(Tile::Outside)
+    }
 }
 
 /// No more than there are bits.
@@ -28,12 +124,19 @@ impl Area {
     fn has(&self, p: Vec2) -> bool {
         let b = &self.solid.bounds;
         let is_near = p.x >= b.min.x as f64 && p.x <= b.max.x as f64 && p.y >= b.min.y as f64 && p.y <= b.max.y as f64;
-        is_near && self.solid.distance(p, 1.0) <= 0.0
+        is_near && match self.tiles.at(p) {
+            Tile::Outside => false,
+            Tile::Side => self.solid.distance(p, 1.0) <= 0.0,
+            Tile::Inside => true,
+        }
     }
 
     /// Whether the middle of a line is in it somewhere.
     fn has_some_of(&self, a: Vec2, b: Vec2) -> bool {
-        self.solid.bounds.touches(&Rect::of([a.round(), b.round()])) && self.solid.distance_to_line(a, b, 1.0) <= 0.0
+        if !self.solid.bounds.touches(&Rect::of([a.round(), b.round()])) || self.tiles.around(a, b) == Tile::Outside {
+            return false;
+        }
+        self.has(a) || self.has(b) || self.solid.distance_to_line(a, b, 1.0) <= 0.0
     }
 
     fn all(&self) -> impl Iterator<Item = &Gap> {
@@ -105,6 +208,15 @@ impl Task {
     pub fn gap_at(&self, classes: [usize; 2], layers: u32, at: Vec2) -> Gap {
         let here = self.areas.iter().enumerate().filter(|(_, a)| a.layers & layers != 0 && a.has(at)).fold(0, |m, (i, _)| m | 1 << i);
         self.gap_in(classes, layers, [here; 2])
+    }
+
+    /// The least and the most that two classes have to stay away from each other anywhere: tracks, a via from a track, and vias.
+    pub fn gaps_anywhere(&self, [a, b]: [usize; 2]) -> [(f64, f64); 3] {
+        let of = |t: &[Vec<Gap>]| [t[a][b], t[b][a]];
+        let all: Vec<Gap> = of(&self.between).into_iter().chain(self.areas.iter().flat_map(|z| of(&z.both).into_iter().chain(of(&z.one)))).collect();
+        [|g: &Gap| g.track, |g: &Gap| g.via, |g: &Gap| g.vias].map(|f: fn(&Gap) -> f64| {
+            all.iter().map(f).fold((f64::INFINITY, f64::NEG_INFINITY), |(least, most), g| (least.min(g), most.max(g)))
+        })
     }
 
     /// All gaps between classes that there are anywhere.
@@ -206,6 +318,38 @@ impl<'a> Nearby<'a> {
             if let Some(from) = start {
                 out.push(Span { from: from as u16, ..*s });
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ecad_geom::pt;
+    use ecad_poly::PolySet;
+
+    #[test]
+    fn tiles_say_what_the_sides_say() {
+        // A star with a hole, and a square of its own beside it.
+        let star = (0..14).map(|k| {
+            let (turn, far) = (k as f64 * std::f64::consts::PI / 7.0, if k % 2 == 0 { 3_100_000.0 } else { 1_300_000.0 });
+            Vec2::new(4_000_123.0 + far * turn.cos(), -2_000_321.0 + far * turn.sin()).round()
+        });
+        let square = |x: i32, y: i32, size: i32| vec![pt(x, y), pt(x + size, y), pt(x + size, y + size), pt(x, y + size)];
+        let mut set = PolySet::from(star.collect::<Vec<Pt>>());
+        set.polygons[0].holes.push(square(3_700_000, -2_400_000, 700_000));
+        let parts = [set, square(8_000_000, -5_000_000, 900_001).into()].map(|s| Part::Filled(Outline::new(&s)));
+        let solid = Arc::new(Solid::new(parts.into()));
+        let area = Area { layers: 1, tiles: Arc::new(Tiles::new(&solid)), solid, both: Vec::new(), one: Vec::new(), within: 0 };
+        assert!(area.tiles.all.contains(&Tile::Inside) && area.tiles.all.contains(&Tile::Outside));
+        let place = |k: u64| {
+            let of = |k: u64, wide: u64| (k.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 20) % wide;
+            Vec2::new(of(k, 9_500_000) as f64, of(k + 1_000_003, 7_500_000) as f64 - 5_800_000.0)
+        };
+        for k in 0..20_000 {
+            let (a, b) = (place(k), place(k) + (place(k + 77) - place(k)).scaled(1.0 / (1 + k % 40) as f64));
+            assert_eq!(area.has(a), area.solid.distance(a, 1.0) <= 0.0, "{a:?}");
+            assert_eq!(area.has_some_of(a, b), area.solid.distance_to_line(a, b, 1.0) <= 0.0, "{a:?} {b:?}");
         }
     }
 }

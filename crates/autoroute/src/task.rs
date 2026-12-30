@@ -1,7 +1,7 @@
 //! What there is to route, taken from the board itself: pins, obstacles, and the sizes and
 //! clearances that the design rules ask for.
 
-use crate::areas::{Area, MOST_AREAS, lonely_place};
+use crate::areas::{Area, MOST_AREAS, Tiles, lonely_place};
 use crate::cuts::{self, Around, Cuts};
 use crate::exits::Exit;
 use crate::pairs::{self, Gate, Pair};
@@ -560,13 +560,17 @@ impl<'a> Reader<'a> {
         let board = self.board;
         let is_ruled = self.checker.rules.has_custom(Kind::TrackWidth);
         let (mut width, mut thinnest, mut widest) = (Vec::new(), Vec::new(), Vec::new());
-        for &layer in &self.layers {
-            let track = planned_track(board, Pt::default(), size(Size::TrackWidth, 200_000), layer, net);
-            let limit = self.checker.eval(Kind::TrackWidth, Item::Track(&track), None, Some(layer));
-            let least = limit.as_ref().map_or(0, Limit::min).max(THINNEST.min(track.width));
+        let own = size(Size::TrackWidth, 200_000);
+        let tracks: Vec<Track> = self.layers.iter().map(|&layer| planned_track(board, Pt::default(), own, layer, net)).collect();
+        let limits: Vec<Option<Limit>> = tracks.iter().map(|t| self.checker.eval(Kind::TrackWidth, Item::Track(t), None, Some(t.layer))).collect();
+        // Who wants thin tracks somewhere has a factory that makes them.
+        let wishes = limits.iter().flatten().filter_map(|l| l.range.opt).filter(|_| is_ruled);
+        let floor = wishes.fold(THINNEST.min(own), Nm::min);
+        for limit in limits {
+            let least = limit.as_ref().map_or(0, Limit::min).max(floor);
             let most = limit.as_ref().and_then(|l| l.range.max).unwrap_or(Nm::MAX);
             // Nets of pairs have another width, which is not that of the class.
-            let usual = if is_ruled { wanted(limit, track.width) } else { track.width.min(most) }.max(least);
+            let usual = if is_ruled { wanted(limit, own) } else { own.min(most) }.max(least);
             width.push(usual as f64);
             thinnest.push(least as f64);
             widest.push(most.max(usual) as f64);
@@ -906,6 +910,7 @@ impl Task {
             both: r.between(&nets, s.layers, [s.at; 2]),
             one: r.between(&nets, s.layers, [s.at, Pt::default()]),
             within: s.within,
+            tiles: Arc::new(Tiles::new(&s.solid)),
         });
         let areas: Vec<Area> = areas.collect();
         // Mostly their rules are about something else, or say what holds anyway.

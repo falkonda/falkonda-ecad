@@ -130,6 +130,8 @@ pub struct Router<'a> {
     work: Vec<u64>,
     /// The history when the last plan was done.
     learned: Vec<f32>,
+    /// What it cost by then to be in the way of others.
+    last_price: f32,
     /// How many were looked at in all, how many of those in rescues, and since the last one that
     /// helped.
     looked: u64,
@@ -294,6 +296,7 @@ impl<'a> Router<'a> {
             first_ones: 0,
             work: vec![0; task.nets.len()],
             learned: Vec::new(),
+            last_price: LAST_CONFLICT,
             looked: 0,
             in_rescues: 0,
             in_vain: 0,
@@ -668,7 +671,8 @@ impl<'a> Router<'a> {
                 let learned = self.learned.clone();
                 self.maps.set_history(&learned);
             }
-            self.costs.conflict = LAST_CONFLICT;
+            // For less, those that are at peace would cross each other again.
+            self.costs.conflict = self.last_price;
             let open: Vec<(u32, Vec<Wire>)> = nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())).collect();
             self.route(&open);
             self.negotiate(nets, ROUNDS);
@@ -676,8 +680,9 @@ impl<'a> Router<'a> {
             self.give_way();
             let now = self.missing();
             self.say(|| format!("fought again: {before} missing to {now}"));
-            if now > before {
+            if now >= before {
                 self.restore(old);
+                break;
             }
         }
     }
@@ -1290,6 +1295,7 @@ impl<'a> Router<'a> {
             self.margin += 5;
             self.route_all(&again, true);
         }
+        self.last_price = self.costs.conflict;
         if self.log {
             let fighting: Vec<u32> = nets.iter().copied().filter(|&n| self.fights(n).iter().any(|&b| b > 0)).collect();
             fighting.iter().take(60).for_each(|&n| self.say(|| format!("  {}", self.where_it_fights(n))));
@@ -2541,6 +2547,12 @@ fn entry(task: &Task, maps: &Maps, world: &World<'_>, leads: &Leads, pin: usize)
             }
             near.sort_by_key(|n| (n.1.node, n.0));
             near.dedup_by_key(|n| n.1.node);
+            // The end of a line of a pair can be close to the other line, or to those of another pair.
+            near.retain_mut(|(is_outside, port, landing)| !*is_outside || {
+                let fit = fits(maps.place(layer, port.node as usize % grid.sheet), landing.at);
+                landing.is_thin |= fit == Some(1) && halves[1] < halves[0];
+                fit.is_some()
+            });
             let inside = near.iter().any(|n| !n.0);
             ports.extend(near.into_iter().filter(|n| !n.0 || !inside).map(|n| (n.1, n.2)));
             continue;
