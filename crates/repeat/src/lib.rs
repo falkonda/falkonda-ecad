@@ -7,6 +7,7 @@
 
 mod bits;
 mod circuits;
+mod clear;
 mod equal;
 mod lay;
 mod room;
@@ -14,18 +15,20 @@ mod take;
 mod wiring;
 
 pub use circuits::{Look, repeated};
+pub use clear::hanging;
 pub use equal::copies;
 pub use lay::{Laid, Motion, Source};
-pub use room::{Place, Spot, Wish, is_alike, spots};
-pub use take::{Copper, Layout, Run, hanging};
+pub use room::{Place, Spot, Wish, is_alike};
+pub use take::{Copper, Layout, Run};
 pub use wiring::{Circuit, Wiring};
 
+use clear::Known;
 use ecad_board::{Board, EditError, NetId};
 use ecad_connect::Network;
-use ecad_geom::{Pt, Rect};
 use ecad_roles::Kind;
 use ecad_sexpr::NodeId;
-use ecad_shape::item::{Outlines, drawing};
+use ecad_shape::item::Outlines;
+use room::spots;
 use std::collections::{HashMap, HashSet};
 
 /// All circuits that are there several times: sheets that are used more than once, the largest first, then
@@ -74,51 +77,6 @@ pub struct Done {
     pub removed: usize,
 }
 
-/// Where something drawn is, to know it again.
-fn middle(board: &Board, node: NodeId) -> Option<Pt> {
-    if let Some(t) = board.texts.iter().find(|t| t.node == node) {
-        return Some(t.position);
-    }
-    let bounds = if let Some(s) = board.shapes.iter().find(|s| s.node == node) {
-        drawing(&s.geometry, 0, false, take::MAX_ERROR).iter().fold(Rect::EMPTY, |r, s| r.union(s.bounds()))
-    } else if let Some(z) = board.zones.iter().find(|z| z.node == node) {
-        z.outline.first()?.bounds()
-    } else if let Some(b) = board.barcodes.iter().find(|b| b.text.node == node) {
-        return Some(b.position);
-    } else {
-        Rect::of(board.text_boxes.iter().find(|t| t.text.node == node)?.corners)
-    };
-    Some(ecad_geom::pt(bounds.min.x / 2 + bounds.max.x / 2, bounds.min.y / 2 + bounds.max.y / 2))
-}
-
-/// What a copy has of tracks, areas and so on that the new layout takes the place of.
-fn old(from: &Wiring, layout: &Layout, network: &Network, copy: &Circuit, spot: &Spot) -> Vec<NodeId> {
-    let to = network.contacts.outlines.board;
-    let parts: Vec<usize> = copy.all().collect();
-    let inner = take::inner_nets(to, &parts);
-    let mut out: HashSet<NodeId> = HashSet::new();
-    if is_alike(from.board, layout, to, copy)
-        && let Some((f, t)) = layout.parts.iter().zip(&copy.parts).find_map(|(&p, t)| Some((p, (*t)?)))
-    {
-        // It was laid out like this one before. What people added there stays.
-        let motion = Motion::between(&from.board.footprints[f], &to.footprints[t]);
-        let there: Vec<Pt> = layout.prints.iter().chain(layout.areas.iter().map(|a| &a.0))
-            .filter_map(|&n| Some(motion.point(middle(from.board, n)?))).collect();
-        let is_known = |n: &NodeId| middle(to, *n).is_some_and(|p| there.iter().any(|t| t.distance(p) < 50_000.0));
-        let own = Layout::of(network, &parts);
-        out.extend(own.runs.iter().flat_map(|r| &r.copper).filter(|c| c.cut.is_none()).map(|c| c.node));
-        out.extend(own.prints.iter().chain(own.areas.iter().map(|a| &a.0)).copied().filter(is_known));
-        if spot.motion == motion {
-            return out.into_iter().collect();
-        }
-    }
-    out.extend(hanging(network, &parts));
-    out.extend(to.tracks.iter().filter(|t| inner.contains(&t.net)).map(|t| t.node));
-    out.extend(to.vias.iter().filter(|v| inner.contains(&v.net)).map(|v| v.node));
-    out.extend(to.zones.iter().filter(|z| z.net != NetId::NONE && inner.contains(&z.net)).map(|z| z.node));
-    out.into_iter().collect()
-}
-
 /// Lays copies out like the finished circuit, as one change with this name. The two boards may be the same. Areas
 /// of copper have to be filled again afterwards.
 pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit], wish: Wish, label: &str) -> Result<Done, EditError> {
@@ -128,44 +86,70 @@ pub fn lay_out(from: &Wiring, source: &Circuit, to: &Wiring, copies: &[&Circuit]
     let slots: Vec<usize> = (0..source.parts.len()).filter(|&s| source.parts[s].is_some()).collect();
     let layout = Layout::of(&network, &source.all().collect::<Vec<_>>());
     let copies: Vec<Circuit> = copies.iter().map(|c| Circuit { parts: slots.iter().map(|&s| c.parts[s]).collect(), ..(*c).clone() }).collect();
-    let spots = spots(from, &layout, to, &copies.iter().collect::<Vec<_>>(), wish);
     let their_outlines = Outlines::without_rules(to.board, take::MAX_ERROR);
     let theirs = Network::new(&their_outlines);
-    let mut gone: Vec<NodeId> = Vec::new();
-    for (copy, spot) in copies.iter().zip(&spots) {
-        if let Ok(spot) = spot {
-            gone.extend(old(from, &layout, &theirs, copy, spot));
+    let copper: Vec<HashSet<NodeId>> = copies.iter().map(|c| clear::own_copper(&theirs, c)).collect();
+    let is_done = |(c, copper): (&Circuit, &HashSet<NodeId>)| !copper.is_empty() && open_in(&theirs, &c.all().collect::<Vec<_>>()) == 0;
+    if std::env::var("WHY").is_ok() {
+        for (c, k) in copies.iter().zip(&copper) {
+            eprintln!("{} {:?} copper {} open {}", c.name, c.parts, k.len(), open_in(&theirs, &c.all().collect::<Vec<_>>()));
         }
     }
-    gone.sort_unstable();
-    gone.dedup();
+    let old = room::Old { is_done: copies.iter().zip(&copper).map(is_done).collect(), copper };
+    let spots = spots(from, &layout, to, &copies.iter().collect::<Vec<_>>(), wish, &old);
     let source = Source::new(from, &layout, &source.name)?;
+    let known = Known::new(to.board);
+    let (mut gone, mut doubtful, mut stays): (HashSet<NodeId>, HashSet<NodeId>, HashSet<NodeId>) = Default::default();
+    let mut there = Vec::new();
+    for (copy, spot) in copies.iter().zip(&spots) {
+        there.push(spot.as_ref().ok().map(|spot| {
+            let nets = source.nets(to, copy);
+            let old = clear::look(from, &layout, &nets.of, &theirs, &known, copy, &spot.motion);
+            gone.extend(old.gone);
+            doubtful.extend(old.doubtful);
+            stays.extend(old.stays);
+            (nets, old.there)
+        }));
+    }
+    let mut old: Vec<NodeId> = gone.difference(&stays).copied().collect();
+    doubtful.retain(|n| !gone.contains(n) && !stays.contains(n));
+    old.sort_unstable();
     let mut board = to.board.clone();
     let laid = board.edit(label, |e| {
-        if !gone.is_empty() {
-            e.delete(&gone)?;
+        if !old.is_empty() {
+            e.delete(&old)?;
         }
         let mut out = Vec::new();
-        for (copy, spot) in copies.iter().zip(&spots) {
-            out.push(match spot {
-                Ok(spot) => Ok((*spot, source.lay(e, to, copy, &spot.motion)?)),
-                Err(why) => Err(why.clone()),
+        for ((copy, spot), there) in copies.iter().zip(&spots).zip(&there) {
+            out.push(match (spot, there) {
+                (Ok(spot), Some((nets, there))) => Ok((*spot, source.lay(e, to, copy, &spot.motion, nets, there)?)),
+                (Err(why), _) => Err(why.clone()),
+                _ => Err(String::new()),
             });
         }
         Ok(out)
     })?;
     let own: HashSet<NodeId> = laid.iter().flatten().flat_map(|(_, l)| l.nodes.iter().copied()).collect();
-    let in_the_way = lay::in_the_way(&board, &own);
-    if !in_the_way.is_empty() {
-        board.edit_along(label, |e| e.delete(&in_the_way))?;
+    let in_the_way = lay::in_the_way(&board, &own.union(&stays).copied().collect());
+    let rest = {
+        let outlines = Outlines::without_rules(&board, take::MAX_ERROR);
+        clear::rest(&board, &Network::new(&outlines), &own, &doubtful, &in_the_way)
+    };
+    if !rest.is_empty() {
+        board.edit_along(label, |e| e.delete(&rest))?;
     }
-    Ok(Done { board, copies: laid, removed: in_the_way.len() })
+    let removed = in_the_way.iter().filter(|n| !doubtful.contains(n)).count();
+    Ok(Done { board, copies: laid, removed })
 }
 
 /// How many connections are still open on nets that only join these parts.
 pub fn open_inside(board: &Board, parts: &[usize]) -> usize {
     let outlines = Outlines::without_rules(board, take::MAX_ERROR);
-    let network = Network::new(&outlines);
+    open_in(&Network::new(&outlines), parts)
+}
+
+fn open_in(network: &Network, parts: &[usize]) -> usize {
+    let board = network.contacts.outlines.board;
     let own: HashSet<NodeId> = parts.iter().flat_map(|&p| board.footprints[p].pads.iter().map(|q| q.node)).collect();
     let inner = take::inner_nets(board, parts);
     let mut groups: HashMap<NetId, usize> = HashMap::new();

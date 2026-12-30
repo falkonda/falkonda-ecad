@@ -80,6 +80,14 @@ fn pad_net(from: &Footprint, pad: usize, to: &Footprint) -> Option<NetId> {
     same.clone().nth(nth).or_else(|| same.next()).map(|p| p.net)
 }
 
+/// What the copper of a copy is joined to.
+pub(crate) struct Nets {
+    /// By what it is a copy of. Without an entry it has to be left out.
+    pub of: HashMap<NodeId, NetId>,
+    /// Nets of the finished circuit whose pads are not on one net there.
+    pub others: Vec<String>,
+}
+
 /// A finished circuit, ready to be laid somewhere else.
 pub struct Source<'s, 'a> {
     pub wiring: &'s Wiring<'a>,
@@ -114,11 +122,10 @@ impl<'s, 'a> Source<'s, 'a> {
         Ok(Source { wiring, layout, name: name.to_owned(), piece, origin })
     }
 
-    /// The name of the net in the copy that each thing of copper is on. Also gives the nets that are not one there.
-    fn nets(&self, to: &Wiring, copy: &Circuit) -> (HashMap<NodeId, String>, Vec<String>) {
+    /// The net in the copy that each thing of copper is on.
+    pub(crate) fn nets(&self, to: &Wiring, copy: &Circuit) -> Nets {
         let from = self.wiring;
         let votes = net_votes(from, &self.layout.parts, to, &copy.parts);
-        let name = |n: NetId| to.board.nets[n.0 as usize].clone();
         let of_pads = |pads: &[(usize, usize)]| -> BTreeSet<NetId> {
             pads.iter().filter_map(|&(s, k)| {
                 let there = &to.board.footprints[copy.parts[s]?];
@@ -143,7 +150,7 @@ impl<'s, 'a> Source<'s, 'a> {
                 }
             };
             if let Some(net) = net {
-                nets.extend(run.copper.iter().map(|c| (c.node, name(net))));
+                nets.extend(run.copper.iter().map(|c| (c.node, net)));
             }
         }
         for (node, net, pads) in &self.layout.areas {
@@ -154,10 +161,10 @@ impl<'s, 'a> Source<'s, 'a> {
                 _ => by_name(*net),
             };
             if let Some(net) = net {
-                nets.insert(*node, name(net));
+                nets.insert(*node, net);
             }
         }
-        (nets, others.into_iter().collect())
+        Nets { of: nets, others: others.into_iter().collect() }
     }
 
     /// What is written between the parts, with the names of the copy.
@@ -181,8 +188,8 @@ impl<'s, 'a> Source<'s, 'a> {
         text.to_owned()
     }
 
-    /// Lays one copy out. Its own old tracks have to be gone already.
-    pub fn lay(&self, e: &mut Edit, to: &Wiring, copy: &Circuit, motion: &Motion) -> Result<Laid, EditError> {
+    /// Lays one copy out. Its own old tracks have to be gone already, and what is `there` is not laid again.
+    pub(crate) fn lay(&self, e: &mut Edit, to: &Wiring, copy: &Circuit, motion: &Motion, nets: &Nets, there: &HashSet<NodeId>) -> Result<Laid, EditError> {
         let from = self.wiring.board;
         let mut out = Laid::default();
         let mut pairs: Vec<(&Footprint, &Footprint)> = Vec::new();
@@ -212,8 +219,7 @@ impl<'s, 'a> Source<'s, 'a> {
                 }
             }
         }
-        let (nets, others) = self.nets(to, copy);
-        out.other_wiring = others;
+        out.other_wiring = nets.others.clone();
         let pasted = e.paste(&self.piece)?;
         out.left_out = pasted.left_out;
         let cuts: HashMap<NodeId, (Pt, Pt)> =
@@ -224,12 +230,12 @@ impl<'s, 'a> Source<'s, 'a> {
         for (&node, piece) in pasted.nodes.iter().zip(&pasted.from) {
             let origin = self.origin[piece];
             if is_copper.contains(&origin) {
-                let Some(net) = nets.get(&origin) else {
+                let Some(net) = nets.of.get(&origin).filter(|_| !there.contains(&origin)) else {
                     lost.push(node);
                     continue;
                 };
-                if !net.is_empty() {
-                    e.set_net(node, net)?;
+                if *net != NetId::NONE {
+                    e.set_net(node, &to.board.nets[net.0 as usize])?;
                 }
                 if let Some(&(a, b)) = cuts.get(&origin) {
                     e.change(node, |doc| {

@@ -1,11 +1,16 @@
 //! Lays the circuits that repeat on finished boards out like one of them, and checks what comes of it:
-//! `trial BOARD... [--row] [--out FOLDER]`. Boards of people show whether anything gets worse by it.
+//! `trial BOARD... [--row] [--bare] [--out FOLDER]`. Boards of people show whether anything gets worse by it.
+//! With `--bare` the copies first lose their tracks and lie in a heap beside the board, as after an update from the
+//! schematic, so it also shows whether they find their places.
 
-use ecad_board::Board;
+use ecad_board::{Board, NetId};
+use ecad_connect::Network;
 use ecad_drc::Kind;
-use ecad_repeat::{Place, Wiring, Wish, circuits, copies, lay_out, open_inside};
+use ecad_geom::{MM, Rect, pt};
+use ecad_repeat::{Place, Wiring, Wish, circuits, copies, hanging, lay_out, open_inside};
 use ecad_roles::Roles;
-use std::collections::BTreeMap;
+use ecad_shape::item::Outlines;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -29,12 +34,43 @@ fn filled(mut board: Board) -> Board {
     board
 }
 
+/// The board with these parts in rows beside it, and without the tracks that only they need.
+fn bare(board: &Board, parts: &[usize]) -> Board {
+    let outlines = Outlines::without_rules(board, 5_000);
+    let network = Network::new(&outlines);
+    let own: HashSet<usize> = parts.iter().copied().collect();
+    let mut gone = hanging(&network, parts);
+    let is_inner = |n: NetId| {
+        let mut on = board.footprints.iter().enumerate().filter(|(_, f)| f.pads.iter().any(|p| p.net == n));
+        n != NetId::NONE && on.all(|(i, _)| own.contains(&i))
+    };
+    gone.extend(board.tracks.iter().filter(|t| is_inner(t.net)).map(|t| t.node));
+    gone.extend(board.vias.iter().filter(|v| is_inner(v.net)).map(|v| v.node));
+    gone.extend(board.zones.iter().filter(|z| is_inner(z.net)).map(|z| z.node));
+    gone.sort_unstable();
+    gone.dedup();
+    let all = Rect::of(board.footprints.iter().flat_map(|f| f.pads.iter().map(|p| p.position)));
+    let mut out = board.clone();
+    let moves: Vec<_> = parts.iter().enumerate().map(|(k, &p)| {
+        let (x, y) = ((k / 12) as i32, (k % 12) as i32);
+        (board.footprints[p].node, all.min + pt(all.max.x - all.min.x + (40 + 15 * x) * MM, 15 * y * MM) - board.footprints[p].transform.translate)
+    }).collect();
+    out.edit("Heap", |e| {
+        if !gone.is_empty() {
+            e.delete(&gone)?;
+        }
+        moves.iter().try_for_each(|&(n, by)| e.translate(&[n], by))
+    }).expect("moves");
+    out
+}
+
 fn main() {
     let mut words = std::env::args().skip(1);
-    let (mut files, mut wish, mut out) = (Vec::new(), Wish::Best, None::<PathBuf>);
+    let (mut files, mut wish, mut out, mut is_bare) = (Vec::new(), Wish::Best, None::<PathBuf>, false);
     while let Some(w) = words.next() {
         match w.as_str() {
             "--row" => wish = Wish::Row,
+            "--bare" => is_bare = true,
             "--out" => out = words.next().map(PathBuf::from),
             _ => files.push(w),
         }
@@ -63,6 +99,15 @@ fn main() {
             let parts = |c: usize| group[c].all().collect::<Vec<_>>();
             let best = (0..group.len()).min_by_key(|&c| (open(&parts(c), &board), c)).unwrap_or(0);
             let set = parts(best);
+            let people = &board;
+            let heap;
+            let (board, wiring) = if is_bare {
+                let moved: Vec<usize> = copies(&wiring, &set, &wiring).iter().flat_map(|c| c.all().collect::<Vec<_>>()).collect();
+                heap = bare(&board, &moved);
+                (&heap, Wiring::new(&heap, &roles))
+            } else {
+                (&board, Wiring::new(&board, &roles))
+            };
             let start = Instant::now();
             let others = copies(&wiring, &set, &wiring);
             let matched = start.elapsed();
@@ -99,12 +144,18 @@ fn main() {
             let diff: Vec<String> = kinds.into_iter().filter(|k| get(&before, k) != get(&after, k))
                 .map(|k| format!("{k} {}→{}", get(&before, k), get(&after, k))).collect();
             let inside: usize = others.iter().map(|c| open(&c.all().collect::<Vec<_>>(), &new)).sum();
-            let own = open(&set, &board);
+            let own = open(&set, board);
             println!(
                 "  {}{} of {} with {} parts, source {own} open: {} others ({whole} whole) in {matched:.0?}; here {}, near {}, line {}, free {}, beside {}, refused {refused}, removed {}; open inside {inside} (as in the source: {}); {} in {took:.0?}",
                 group[best].name, if group[best].is_sheet { " (sheet)" } else { "" }, group.len(), set.len(), others.len(),
                 places[0], places[1], places[2], places[3], places[4], done.removed, own * others.len(), diff.join(", "),
             );
+            if is_bare {
+                // Where people had put them.
+                let is_same = |p: usize| new.footprints[p].transform.translate.distance(people.footprints[p].transform.translate) < 10_000.0;
+                let same = others.iter().filter(|c| c.all().all(is_same)).count();
+                println!("    {same} of {} exactly where people had put them", others.len());
+            }
             if let Some(out) = &out {
                 let _ = std::fs::write(out.join(format!("{name}-{g}.kicad_pcb")), new.doc.write(Default::default()));
             }

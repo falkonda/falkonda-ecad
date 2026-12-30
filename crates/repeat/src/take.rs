@@ -243,7 +243,7 @@ fn at_part(line: &Segment, part: f64) -> Pt {
     }
 }
 
-fn is_copper_area(z: &Zone) -> bool {
+pub(crate) fn is_copper_area(z: &Zone) -> bool {
     z.keepout.is_none() && z.teardrop.is_none()
 }
 
@@ -440,38 +440,3 @@ fn prints(board: &Board, hull: &PolySet) -> Vec<NodeId> {
     out.extend(board.barcodes.iter().filter(|b| hull.contains(b.position)).map(|b| b.text.node));
     out
 }
-
-/// Tracks and vias that are of no use any more once these parts are gone from where they stand.
-pub fn hanging(network: &Network, parts: &[usize]) -> Vec<NodeId> {
-    let board = network.contacts.outlines.board;
-    let items = &network.contacts.items;
-    let nodes: HashSet<NodeId> = parts.iter().map(|&p| board.footprints[p].node).collect();
-    let is_own = |i: u32| matches!(items[i as usize].item, Item::Pad(f, _) if nodes.contains(&f.node));
-    let mut gone: HashSet<u32> = HashSet::new();
-    let near = |i: u32, gone: &HashSet<u32>| -> Vec<u32> {
-        let net = items[i as usize].net;
-        let links = network.contacts.links[i as usize].iter().copied();
-        links.filter(|&j| items[j as usize].net == net && !gone.contains(&j) && !is_own(j)).collect()
-    };
-    let mut left: Vec<u32> = (0..items.len() as u32).filter(|&i| is_own(i)).flat_map(|i| near(i, &gone)).collect();
-    while let Some(i) = left.pop() {
-        if gone.contains(&i) {
-            continue;
-        }
-        let others = near(i, &gone);
-        let is_loose = match items[i as usize].item {
-            Item::Track(t) if t.locked => false,
-            Item::Via(v) if v.locked => false,
-            Item::Track(_) | Item::Via(_) => others.len() < 2,
-            _ => false,
-        };
-        if is_loose {
-            gone.insert(i);
-            left.extend(others);
-        }
-    }
-    let mut out: Vec<NodeId> = gone.into_iter().filter_map(|i| items[i as usize].item.node()).collect();
-    out.sort_unstable();
-    out
-}
-

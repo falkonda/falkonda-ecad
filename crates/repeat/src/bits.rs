@@ -89,7 +89,6 @@ impl Bits {
         }
     }
 
-    #[cfg(test)]
     pub fn count(&self) -> u32 {
         self.rows.iter().map(|w| w.count_ones()).sum()
     }

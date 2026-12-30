@@ -10,6 +10,7 @@ use ecad_geom::{Angle, MM, Nm, Pt, Rect, pt};
 use ecad_poly::{Corners, PolySet};
 use ecad_roles::{Kind, NetKind};
 use ecad_rules::Item;
+use ecad_sexpr::NodeId;
 use ecad_shape::closed::board_area;
 use ecad_shape::item::{Outlines, pad_copper, ring_of};
 use rayon::prelude::*;
@@ -27,6 +28,14 @@ pub enum Wish {
     Column,
     /// Where their main part stands now, whatever is there.
     Here,
+}
+
+/// What there is of the copies now.
+pub(crate) struct Old {
+    /// The tracks and vias of each, which will be gone.
+    pub copper: Vec<HashSet<NodeId>>,
+    /// Whether each of them is laid out and connected, so that it is better left alone than moved elsewhere.
+    pub is_done: Vec<bool>,
 }
 
 /// Why a copy went where it is.
@@ -109,7 +118,7 @@ struct Floor {
 }
 
 impl Floor {
-    fn new(board: &Board, stays: &HashSet<usize>, margin: Nm) -> Floor {
+    fn new(board: &Board, stays: &HashSet<usize>, old: &HashSet<NodeId>, margin: Nm) -> Floor {
         let closed = board_area(board, MAX_ERROR);
         let area = if closed.is_good { closed.area } else { PolySet::default() };
         let parts = board.footprints.iter().enumerate().filter(|(i, _)| stays.contains(i)).map(|(_, f)| f);
@@ -133,7 +142,7 @@ impl Floor {
         let stays: HashSet<_> = parts.map(|f| f.node).collect();
         for layer in board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()) {
             let (mut hard, mut soft) = (Bits::new(bounds), Bits::new(bounds));
-            for item in outlines.on(layer) {
+            for item in outlines.on(layer).into_iter().filter(|i| i.node().is_none_or(|n| !old.contains(&n))) {
                 let to = match item {
                     Item::Pad(f, _) if stays.contains(&f.node) => &mut hard,
                     Item::Track(t) => if t.locked { &mut hard } else { &mut soft },
@@ -177,16 +186,17 @@ struct Stamp {
     parts: [Bits; 2],
     /// What has to be on the board.
     inside: Bits,
-    /// Connectors at the edge: how much of them and what is around them lies outside.
-    edge: Vec<(Bits, u32)>,
+    /// Connectors at the edge with what is around them, and other parts that stand over it: how much of that
+    /// lies outside where the circuit is finished. The first have to be at the edge again.
+    edge: Vec<(Bits, u32, bool)>,
     copper: BTreeMap<Layer, Bits>,
 }
 
 /// The shapes of a circuit where it is finished.
 struct Shapes {
     parts: Vec<[PolySet; 2]>,
-    /// For each part, whether it belongs to the edge, and how many squares of it are outside there.
-    at_edge: Vec<Option<u32>>,
+    /// For each part that is at the edge how many squares of it are outside there, and whether it belongs there.
+    at_edge: Vec<Option<(u32, bool)>>,
     copper: Vec<(Layer, PolySet)>,
 }
 
@@ -203,9 +213,14 @@ impl Shapes {
         let parts: Vec<[PolySet; 2]> = layout.parts.iter().map(|&p| sides(&board.footprints[p])).collect();
         let at_edge = layout.parts.iter().zip(&parts).map(|(&p, r)| {
             let is_edgy = matches!(from.roles.parts[p].kind, Kind::Connector | Kind::Switch | Kind::Led);
-            let around = bits(&r.clone().map(|a| grown(&a, AT_EDGE)));
-            let out = outside.as_ref().map_or(0, |o| o.shared(&around, 0, 0));
-            (is_edgy && out > 0).then_some(out)
+            let (own, around) = (bits(r), bits(&r.clone().map(|a| grown(&a, AT_EDGE))));
+            let out = |b: &Bits| outside.as_ref().map_or(0, |o| o.shared(b, 0, 0));
+            // Beside the board nothing is at its edge.
+            match (out(&own), out(&around)) {
+                (own_out, _) if 2 * own_out > own.count() => None,
+                (_, out) if is_edgy && out > 0 => Some((out, true)),
+                (out, _) => (out > 0).then_some((out, false)),
+            }
         }).collect();
         let outlines = Outlines::without_rules(board, MAX_ERROR);
         let wanted: HashSet<_> = layout.runs.iter().flat_map(|r| &r.copper).map(|c| c.node).collect();
@@ -236,7 +251,8 @@ impl Shapes {
             }
             let all = rooms.clone().map(|a| moved(&a, &motion));
             match at_edge {
-                Some(out) => edge.push((bits(&all.map(|a| grown(&a, AT_EDGE))), *out)),
+                Some((out, true)) => edge.push((bits(&all.map(|a| grown(&a, AT_EDGE))), *out, true)),
+                Some((out, false)) => edge.push((bits(&all), *out, false)),
                 None => inside.extend(all),
             }
         }
@@ -262,7 +278,10 @@ impl Stamp {
             return None;
         }
         if let Some(outside) = &floor.outside {
-            let is_at_edge = |(area, out): &(Bits, u32)| outside.shared(area, dx, dy).abs_diff(*out) <= 4 + out / 7;
+            let is_at_edge = |(area, out, belongs): &(Bits, u32, bool)| {
+                let new = outside.shared(area, dx, dy);
+                new <= out + 4 + out / 7 && (!belongs || new + 4 + out / 7 >= *out)
+            };
             if outside.meets(&self.inside, dx, dy) || self.is_off(floor, dx, dy) || !self.edge.iter().all(is_at_edge) {
                 return None;
             }
@@ -346,9 +365,30 @@ pub fn is_alike(from: &Board, layout: &Layout, to: &Board, copy: &Circuit) -> bo
 }
 
 /// Finds a place for each of these copies, or says in words why a copy has none.
-pub fn spots(from: &Wiring, layout: &Layout, to: &Wiring, copies: &[&Circuit], wish: Wish) -> Vec<Result<Spot, String>> {
-    let is_same = std::ptr::eq(from.board, to.board);
+pub(crate) fn spots(from: &Wiring, layout: &Layout, to: &Wiring, copies: &[&Circuit], wish: Wish, old: &Old) -> Vec<Result<Spot, String>> {
     let shapes = Shapes::new(from, layout);
+    let mut out: Vec<Option<Result<Spot, String>>> = vec![None; copies.len()];
+    // A copy that is left alone is in the way of the others, so it begins anew without it.
+    loop {
+        let left: Vec<usize> = (0..copies.len()).filter(|&c| out[c].is_none()).collect();
+        let some: Vec<&Circuit> = left.iter().map(|&c| copies[c]).collect();
+        let copper = left.iter().flat_map(|&c| &old.copper[c]).copied().collect();
+        let is_done: Vec<bool> = left.iter().map(|&c| old.is_done[c]).collect();
+        let found = some_spots(from, layout, &shapes, to, &some, wish, &copper, &is_done);
+        let is_last = found.iter().all(Result::is_ok);
+        for (&c, new) in left.iter().zip(found) {
+            if is_last || new.is_err() {
+                out[c] = Some(new);
+            }
+        }
+        if is_last {
+            return out.into_iter().flatten().collect();
+        }
+    }
+}
+
+fn some_spots(from: &Wiring, layout: &Layout, shapes: &Shapes, to: &Wiring, copies: &[&Circuit], wish: Wish, old: &HashSet<NodeId>, is_done: &[bool]) -> Vec<Result<Spot, String>> {
+    let is_same = std::ptr::eq(from.board, to.board);
     let goes: HashSet<usize> = copies.iter().flat_map(|c| c.all()).collect();
     let stays: HashSet<usize> = (0..to.board.footprints.len()).filter(|i| !goes.contains(i)).collect();
     let anchor = main_slot(from.board, &Circuit { name: String::new(), parts: layout.parts.iter().map(|&p| Some(p)).collect(), is_sheet: false });
@@ -359,8 +399,10 @@ pub fn spots(from: &Wiring, layout: &Layout, to: &Wiring, copies: &[&Circuit], w
         let all = first.parts.iter().filter(|b| b.width > 0).fold((0, 0), |s, b| (b.width.max(s.0), b.height.max(s.1)));
         all.0.max(all.1) as Nm * CELL
     };
-    let mut floor = Floor::new(to.board, &stays, size.saturating_mul(copies.len() as Nm + 1).min(400 * MM));
+    let mut floor = Floor::new(to.board, &stays, old, size.saturating_mul(copies.len() as Nm + 1).min(400 * MM));
     let mut out: Vec<Option<Result<Spot, String>>> = vec![None; copies.len()];
+
+    let mut is_placed = vec![false; copies.len()];
 
     // First those that stay, as the others keep off them.
     for (c, copy) in copies.iter().enumerate() {
@@ -381,6 +423,7 @@ pub fn spots(from: &Wiring, layout: &Layout, to: &Wiring, copies: &[&Circuit], w
             false => floor.area.contains(t.transform.translate),
             true => is_alike(from.board, layout, to.board, copy),
         };
+        is_placed[c] = has_place;
         let stamp = shapes.stamp(to.board, motion);
         if std::env::var("WHY").is_ok() {
             let p: Vec<u32> = stamp.parts.iter().zip(&floor.parts).map(|(o, t)| t.shared(o, 0, 0)).collect();
@@ -400,6 +443,8 @@ pub fn spots(from: &Wiring, layout: &Layout, to: &Wiring, copies: &[&Circuit], w
                 floor.put(&stamp, x, y);
                 let far = f64::from(x * x + y * y).sqrt() * f64::from(CELL) / f64::from(MM);
                 out[c] = Some(Ok(Spot { motion: stamp.at(x, y), place: Place::Near(far) }));
+            } else if is_done[c] {
+                out[c] = Some(Err("it is finished in its own way and there is no room for the other one".into()));
             }
         }
     }
@@ -422,6 +467,10 @@ pub fn spots(from: &Wiring, layout: &Layout, to: &Wiring, copies: &[&Circuit], w
         let found = free(&stamps, &floor, wires, &placed);
         let (stamp, dx, dy, place) = match found {
             Some((q, dx, dy)) => (&stamps[q], dx, dy, Place::Free),
+            None if is_placed[c] => {
+                out[c] = Some(Err("there is no room for it on the board".into()));
+                continue;
+            }
             None => {
                 let (dx, dy) = beside.next(&first);
                 (&first, dx, dy, Place::Beside)
@@ -530,28 +579,61 @@ fn assign(stamp: &Stamp, wires: &[Wires], places: &mut [(i32, i32)]) -> f64 {
 
 /// The best place on the board for one copy: by how many quarters it is turned, and how many squares it moves.
 fn free(stamps: &[Stamp], floor: &Floor, wires: &Wires, placed: &[Pt]) -> Option<(usize, i32, i32)> {
+    /// So many places are tried first for each way that it can be turned.
+    const TRIES: f64 = 60_000.0;
     let (min, max) = (squares(floor.bounds.min), squares(floor.bounds.max));
-    let mut best: Option<(f64, (usize, i32, i32))> = None;
+    let cost = |q: usize, dx: i32, dy: i32, best: f64| -> Option<f64> {
+        let m = stamps[q].at(dx, dy);
+        let is_in_line = placed.iter().any(|p| (p.x - m.to.x).abs() < CELL || (p.y - m.to.y).abs() < CELL);
+        let near = placed.first().map_or(0.0, |p| p.distance(m.to)) / f64::from(MM);
+        let cost = wires.cost(&m) + TURNED[q] + if is_in_line || placed.is_empty() { 0.0 } else { AWRY } + 0.1 * near;
+        // Whether it fits takes longer to say.
+        if cost > best { None } else { stamps[q].fits(floor, dx, dy).map(|gone| cost + gone).filter(|c| *c <= best) }
+    };
+    type Found = (f64, (usize, i32, i32));
+    let better = |a: Option<Found>, b: Option<Found>| match (a, b) {
+        (Some(a), Some(b)) => Some(if (b.0, b.1) < (a.0, a.1) { b } else { a }),
+        (a, b) => a.or(b),
+    };
+    let look = |q: usize, xs: &[i32], ys: &[i32], best: Option<Found>| {
+        let limit = best.map_or(f64::INFINITY, |b| b.0);
+        let row = |&dy: &i32| {
+            xs.iter().fold(None, |best: Option<Found>, &dx| {
+                let limit = best.map_or(limit, |b| b.0);
+                better(best, cost(q, dx, dy, limit).map(|c| (c, (q, dx, dy))))
+            })
+        };
+        better(best, ys.par_iter().map(row).reduce(|| None, better))
+    };
+    let mut best: Option<Found> = None;
     for (q, stamp) in stamps.iter().enumerate() {
         let all = stamp.parts.iter().filter(|b| b.width > 0);
         let (x, y) = all.fold((i32::MAX, i32::MAX), |s, b| (s.0.min(b.x), s.1.min(b.y)));
-        let rows: Vec<i32> = (min.1 - y..=max.1 - y).step_by(2).collect();
-        let row = |dy: i32| {
-            let mut best: Option<(f64, (usize, i32, i32))> = None;
-            for dx in (min.0 - x..=max.0 - x).step_by(2) {
-                let Some(gone) = stamp.fits(floor, dx, dy) else { continue };
-                let m = stamp.at(dx, dy);
-                let is_in_line = placed.iter().any(|p| (p.x - m.to.x).abs() < CELL || (p.y - m.to.y).abs() < CELL);
-                let near = placed.first().map_or(0.0, |p| p.distance(m.to)) / f64::from(MM);
-                let cost = gone + wires.cost(&m) + TURNED[q] + if is_in_line || placed.is_empty() { 0.0 } else { AWRY } + 0.1 * near;
-                if best.is_none_or(|b| cost < b.0) {
-                    best = Some((cost, (q, dx, dy)));
-                }
-            }
-            best
+        let many = f64::from(max.0 - min.0) * f64::from(max.1 - min.1) / TRIES;
+        let step = (many.sqrt().ceil() as i32).max(2);
+        // In line with the others is tried in any case.
+        let steps = |low: i32, high: i32, own: i32, others: &dyn Fn(&Pt) -> Nm| {
+            let mut all: Vec<i32> = (low..=high).step_by(step as usize).collect();
+            all.extend(placed.iter().map(|p| (others(p) - own) / CELL).filter(|v| (low..=high).contains(v)));
+            all.sort_unstable();
+            all.dedup();
+            all
         };
-        let found: Vec<_> = rows.par_iter().filter_map(|&dy| row(dy)).collect();
-        best = found.into_iter().chain(best).min_by(|a, b| a.0.total_cmp(&b.0));
+        let xs = steps(min.0 - x, max.0 - x, stamp.motion.to.x, &|p| p.x);
+        let ys = steps(min.1 - y, max.1 - y, stamp.motion.to.y, &|p| p.y);
+        let found = look(q, &xs, &ys, best);
+        if found == best {
+            continue;
+        }
+        best = found;
+        // The same again, finer.
+        let mut step = step;
+        while let Some((_, (_, dx, dy))) = best.filter(|_| step > 1) {
+            let fine = (step / 4).max(1);
+            let near = |v: i32| (v - step..=v + step).step_by(fine as usize).collect::<Vec<_>>();
+            best = look(q, &near(dx), &near(dy), best);
+            step = fine;
+        }
     }
     best.map(|b| b.1)
 }
