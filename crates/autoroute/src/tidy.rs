@@ -245,7 +245,10 @@ pub(crate) fn finished<'a>(router: &mut Router<'a>) -> Tidy<'a> {
     guard(router, &mut tidy);
     let open = count_open(router);
     let board = router.task.bounds.grown(1_000_000);
-    tidy.change(router, &nets, open, board, "polished", &|t, nets, area| t.polish(nets, area));
+    let (awkward, easy): (Vec<u32>, Vec<u32>) = nets.iter().partition(|n| router.awkward.contains(n));
+    for some in [easy, awkward].into_iter().filter(|s| !s.is_empty()) {
+        tidy.change(router, &some, open, board, "polished", &|t, nets, area| t.polish(nets, area));
+    }
     let of_task = &router.task.nets;
     let wide: Vec<u32> = nets.iter().copied().filter(|&n| of_task[n as usize].power.is_some() || of_task[n as usize].wished.is_some()).collect();
     let power: Vec<u32> = nets.into_iter().filter(|&n| of_task[n as usize].power.is_some()).collect();
@@ -569,6 +572,7 @@ impl<'a> Tidy<'a> {
             self.change(router, b, allowed, area, how, what);
             return;
         }
+        router.awkward.insert(nets[0]);
         // All of the net but for the place where it goes wrong.
         let points = self.strands.iter().filter(|s| s.net == nets[0]).flat_map(|s| s.points.iter().map(|p| p.round()));
         let Rect { min, max } = Rect::of(points.filter(|p| area.contains(*p)));

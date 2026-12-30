@@ -19,7 +19,7 @@ use ecad_geom::Vec2;
 use ecad_sexpr::NodeId;
 use rayon::prelude::*;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -152,6 +152,9 @@ pub struct Router<'a> {
     pub goes_less_deep: bool,
     /// Whether it only finishes what it has, for which some of the time is kept back.
     pub finishes: bool,
+    /// Nets whose tracks could not all be changed when it finished, as others or planes would have lost their way. They get a
+    /// turn of their own the next time, or it takes a minute on large boards to find them again.
+    pub(crate) awkward: BTreeSet<u32>,
     /// Nets that vias which go less deep did not help, with how much of them was missing. All of it was shut in by
     /// what does not move.
     no_help: Vec<Vec<(u32, u32)>>,
@@ -297,6 +300,7 @@ impl<'a> Router<'a> {
             stay: HashSet::new(),
             goes_less_deep: true,
             finishes: false,
+            awkward: BTreeSet::new(),
             no_help: Vec::new(),
             closed: HashMap::new(),
             log: false,

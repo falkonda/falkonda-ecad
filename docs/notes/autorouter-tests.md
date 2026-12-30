@@ -5,6 +5,10 @@
 
 - `--example against` lets another router do the same work: it takes the tracks off, KiCad writes a `.dsn` (`kicad-cli pcb export specctra`), and the `.ses` of the other router comes back onto the board. Freerouting is on Maven Central (`app.freerouting:freerouting`, the executable jar, needs Java 25). To be fair, teardrops of the old tracks go away, and outer layers that KiCad calls `power` have to be made `signal` in the `.dsn`, or Freerouting leaves them empty.
 ## Numbers
+- 2026-12-30, faster search, a tenth of the time kept to finish, the right wire taken away (`wire_with_via`), pairs that move sooner on large boards: vme-wren as below
+  has **1 of 5,028 open** (a memory line, `DDR4-PS.DM2`) after 1,965 s instead of 4 after 2,618, no gap too small, 50.6 m of track, 5,835 vias, 641 of them ground vias
+  that there was no time for before. 92 lengths are out of their range. Two ways there on the same day: 6 open when long searches counted as impossible.
+  41 smaller boards with two at a time on two cores each: as many open, violations and vias as before, 110.7 m of track (110.8), 1,164 s in all (1,514).
 - 2026-12-30, vme-wren (12 layers, 5,028 connections) with the parts where people placed them, 42 minutes (`STOP=2520`) on three cores with nothing beside it, checked with
   KiCad 11, all with no gap too small. Before: 48 open, as the time was over before the first laser via (35 on 2026-12-28, so chance and the machine count, too).
   With them right after the plan 7, but 108 were smaller than the project's rule for the area below its large chips; with the right sizes 13. With them in the plan,
@@ -19,6 +23,7 @@
 - 2026-12-30, the same state on 41 boards (those below without three that were not at hand), checked with KiCad 11: 11,914 connections, 6 open (issue21482) and 6 violations (4 at the antenna of issue24951, 2 at a solder jumper of bb-ch340t; the originals have both). 110.9 m of track (people 137.6), 7,181 vias (12,419), 1,906 s with two boards at a time.
 - 2026-12-28, two losses found there: when the time was over, tracks pulled tight were kept although 5 connections broke; now that goes back. And laser vias had less copper around the hole than the rules ask.
 - 2026-12-28, vias that end inside the board switched on, and pairs that move leave the other ways as they are: the 44 boards have 6 open and 4 violations as before, 111.2 m of track (111.1), 7,320 vias (7,278), 1,940 s in all (2,337). tinytapeout got 434 vias (399), StickHub is done in 14 s instead of 53 to 93.
+- 2026-12-30, vme-wren from the schematic alone (`ecad make`, 42 minutes, two cores): 79 open, 363 before the changes of the first entry.
 - 2026-12-28, vme-wren from the schematic alone (`ecad make`, 42 minutes): 624 open (832 on 2026-12-25). Placing took 139 s.
 - 2026-12-28, best state kept when stopped, strong pads joined well (not part of `measure`): the 44 boards come out exactly as before.
 - 2026-12-28, vme-wren with the parts where people placed them, 42 minutes (`STOP=2520`), checked with KiCad 11: 35 of 5,028 open, no gap too small, 48.8 m of track (people 62.1), 4,484 vias (4,374). 82 lengths are out of their range (34 as people laid it): `measure` does not even them out. The router counts 26 open, KiCad 35, since real areas have gaps that the estimate does not know. The 832 of `whole-boards.md` were with our own placement, so do not compare them with this. 86 were open without `Kept`.
