@@ -69,27 +69,37 @@ pub struct TrackMap {
     pub half: Vec<f64>,
     /// The least clearance, for the copper of planes. Tracks have none.
     pub floor: Option<f64>,
-    /// The layers that it has cells for: all for tracks, and those with the planes for these.
-    pub layers: u32,
+    /// For each layer, its sheet of [`Maps::sheets`]: all have one for tracks, and those with the planes for these.
+    /// The others are [`NO_SHEET`].
+    pub on: Vec<u16>,
+}
+
+pub const NO_SHEET: u16 = u16::MAX;
+
+/// Where tracks can be on one layer. All maps for which that is the same share it: classes mostly differ on a few layers
+/// only, and what is as thin as the board allows is so for all.
+#[derive(Clone, Debug)]
+pub struct TrackSheet {
+    pub layer: usize,
+    /// One of the classes that it is for.
+    class: usize,
+    half: f64,
+    floor: Option<f64>,
     pub cells: Vec<u32>,
     /// For each square, the least number of nets in the way at points for all nets, or
     /// [`SHUT`](Rough::SHUT). Planes have none.
     pub rough: Vec<Rough>,
 }
 
-impl TrackMap {
-    fn has(&self, layer: usize) -> bool {
-        self.layers >> layer & 1 == 1 && self.half[layer] < WIDEST
+impl TrackSheet {
+    /// Whether there may be tracks at all.
+    fn is_used(&self) -> bool {
+        self.half < WIDEST
     }
 
-    /// The cells of one of its layers.
-    pub fn on(&self, layer: usize, grid: &Grid) -> &[u32] {
-        &self.cells[self.sheet(layer, grid)]
-    }
-
-    fn sheet(&self, layer: usize, grid: &Grid) -> std::ops::Range<usize> {
-        let before = (self.layers & ((1 << layer) - 1)).count_ones() as usize;
-        before * grid.sheet..(before + 1) * grid.sheet
+    /// How far the middle of a track has to stay away from another one.
+    fn reach(&self, task: &Task, class: usize, half: f64) -> f64 {
+        half + self.half + task.between[class][self.class].track.max(self.floor.unwrap_or(0.0)) - SLACK
     }
 }
 
@@ -111,7 +121,7 @@ pub struct ViaMap {
 /// Cells next to each other in one row of a map.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Span {
-    /// Counts the layers of the maps of tracks, and then the maps of vias.
+    /// Counts the sheets of tracks, and then the maps of vias.
     pub map: u16,
     pub row: u16,
     pub from: u16,
@@ -126,6 +136,7 @@ pub struct Maps {
     /// The class and half of the widths that this is for.
     usual: Option<(usize, Vec<f64>)>,
     pub tracks: Vec<TrackMap>,
+    pub sheets: Vec<TrackSheet>,
     pub vias: Vec<ViaMap>,
     /// For each net, the maps of its full and its least width.
     pub of_net: Vec<(u16, u16)>,
@@ -136,8 +147,8 @@ pub struct Maps {
     /// For each class, the maps of its usual and its small via, and of those that do not go through the board,
     /// in the order of [`Task::shorts`].
     pub via_of: Vec<Vec<u16>>,
-    /// For each net, the squares with points that only it can use: the map, tracks before vias, and
-    /// the square, counting through the layers.
+    /// For each net, the squares with points that only it can use: the sheet of tracks, or the map of vias after
+    /// them, and the square, counting through the layers.
     pub squares_of: Vec<Vec<(u16, u32)>>,
     /// How much each block of points was fought over, layer by layer, then the same for vias.
     pub history: Vec<f32>,
@@ -161,7 +172,7 @@ type NearSlots = Arc<Mutex<HashMap<(usize, [u64; 6]), Arc<[Span]>>>>;
 pub struct Changed {
     /// All of them.
     pub all: bool,
-    /// Each once, counting through the layers of the maps of tracks, and then the maps of vias.
+    /// Each once, counting through the sheets of tracks, and then the maps of vias.
     pub squares: Vec<u32>,
     /// A bit for each of them.
     noted: Vec<u64>,
@@ -201,6 +212,11 @@ impl Grid {
     pub fn point(&self, i: usize) -> Vec2 {
         let (x, y) = (i % self.columns, i / self.columns);
         self.corner + Vec2::new(x as f64 * self.step, y as f64 * self.step)
+    }
+
+    /// How many squares there are on a layer.
+    pub fn squares(&self) -> usize {
+        self.square_columns * self.square_rows
     }
 
     /// The points of a square, counting through the layers as squares do.
@@ -292,16 +308,19 @@ impl Maps {
         };
 
         let mut tracks: Vec<TrackMap> = Vec::new();
+        // The layers that each has cells for, and how many pins.
+        let mut on_layers: Vec<u32> = Vec::new();
         let mut uses: Vec<usize> = Vec::new();
         let mut map_of = |class: usize, width: &[f64], floor: Option<f64>, on: u32, pins: usize| {
             let half: Vec<f64> = width.iter().map(|w| w / 2.0).collect();
             let known = tracks.iter().position(|t| (t.class, &t.half, t.floor) == (class, &half, floor));
             let i = known.unwrap_or_else(|| {
-                tracks.push(TrackMap { class, half, floor, layers: 0, cells: Vec::new(), rough: Vec::new() });
+                tracks.push(TrackMap { class, half, floor, on: vec![NO_SHEET; layers] });
+                on_layers.push(0);
                 uses.push(0);
                 tracks.len() - 1
             });
-            tracks[i].layers |= on;
+            on_layers[i] |= on;
             uses[i] += pins;
             i as u16
         };
@@ -314,9 +333,10 @@ impl Maps {
         let of_net = of_net.collect();
         let planes = task.planes.iter().map(|p| map_of(task.nets[p.net as usize].class, &vec![p.min_width + PLANE_ROUNDING; layers], Some(p.clearance), p.layers, 0));
         let plane_maps = planes.collect();
+        let sheets = share_sheets(task, &mut tracks, &on_layers);
         let mut vias: Vec<ViaMap> = Vec::new();
         let mut via_map_of = |class: usize, size: ViaSize, layers: u32| {
-            let known = vias.iter().position(|v| (v.size, v.layers) == (size, layers) && task.is_alike(v.class, class));
+            let known = vias.iter().position(|v| (v.size, v.layers) == (size, layers) && task.is_alike(v.class, class) && task.has_same_gaps(v.class, class));
             known.unwrap_or_else(|| {
                 vias.push(ViaMap { class, size, layers, is_short: layers != every, cells: Vec::new(), rough: Vec::new(), shift: Vec::new() });
                 vias.len() - 1
@@ -344,6 +364,7 @@ impl Maps {
             usual,
             grid,
             tracks,
+            sheets,
             vias,
             of_net,
             narrow: task.nets.iter().map(|n| n.narrow).collect(),
@@ -360,8 +381,8 @@ impl Maps {
 
     fn find_squares(&mut self) {
         let grid = &self.grid;
-        let look = |cells: &[u32], layers: usize| -> (Vec<Rough>, Vec<(u32, u32)>) {
-            let all = (0..layers * grid.square_rows * grid.square_columns).into_par_iter().map(|i| {
+        let look = |cells: &[u32]| -> (Vec<Rough>, Vec<(u32, u32)>) {
+            let all = (0..grid.squares()).into_par_iter().map(|i| {
                 let mut nets = Vec::new();
                 grid.in_square(i, |cell| match cells[cell] & BLOCKED {
                     FREE | BLOCKED => {}
@@ -374,17 +395,47 @@ impl Maps {
             (rough, nets.into_iter().flatten().collect())
         };
         let mut of = vec![Vec::new(); self.of_net.len()];
-        for (k, map) in self.tracks.iter_mut().enumerate().filter(|m| m.1.floor.is_none()) {
-            let (rough, nets) = look(&map.cells, grid.layers);
-            map.rough = rough;
-            nets.into_iter().for_each(|(net, i)| of[net as usize].push((k as u16, i)));
+        for (k, sheet) in self.sheets.iter_mut().enumerate().filter(|s| s.1.floor.is_none()) {
+            let (rough, nets) = look(&sheet.cells);
+            sheet.rough = rough;
+            let before = (sheet.layer * grid.squares()) as u32;
+            nets.into_iter().for_each(|(net, i)| of[net as usize].push((k as u16, before + i)));
         }
         for (k, map) in self.vias.iter_mut().enumerate() {
-            let (rough, nets) = look(&map.cells, 1);
+            let (rough, nets) = look(&map.cells);
             map.rough = rough;
-            nets.into_iter().for_each(|(net, i)| of[net as usize].push(((self.tracks.len() + k) as u16, i)));
+            nets.into_iter().for_each(|(net, i)| of[net as usize].push(((self.sheets.len() + k) as u16, i)));
         }
         self.squares_of = of;
+    }
+
+    /// The cells of a map of tracks on one of its layers.
+    #[inline]
+    pub fn on(&self, map: usize, layer: usize) -> &[u32] {
+        &self.sheets[self.tracks[map].on[layer] as usize].cells
+    }
+
+    /// One of them for a node, which counts through the layers.
+    #[inline]
+    pub fn cell(&self, map: usize, node: usize) -> u32 {
+        self.on(map, node / self.grid.sheet)[node % self.grid.sheet]
+    }
+
+    /// What is in the way of tracks of a map in a square, which counts through the layers.
+    #[inline]
+    pub fn rough_of(&self, map: usize, i: usize) -> Rough {
+        let count = self.grid.squares();
+        self.sheets[self.tracks[map].on[i / count] as usize].rough[i % count]
+    }
+
+    /// The number of a map of tracks on a layer in spans.
+    pub fn number_of(&self, map: usize, layer: usize) -> usize {
+        self.tracks[map].on[layer] as usize
+    }
+
+    /// The same for a map of vias.
+    pub fn number_of_via(&self, map: usize) -> usize {
+        self.sheets.len() + map
     }
 
     /// Where a point of a layer really is.
@@ -477,14 +528,8 @@ impl Maps {
         let shadows = Shadows::new(grid);
         let inside: Vec<bool> = (0..grid.sheet).into_par_iter().map(|i| task.area.contains(grid.point(i))).collect();
         let start: Vec<u32> = inside.iter().map(|&i| if i { FREE } else { BLOCKED }).collect();
-        for t in &mut self.tracks {
-            t.cells = start.repeat(t.layers.count_ones() as usize);
-            for layer in 0..grid.layers {
-                if t.layers >> layer & 1 == 1 && !t.has(layer) {
-                    let sheet = t.sheet(layer, grid);
-                    t.cells[sheet].fill(BLOCKED);
-                }
-            }
+        for s in &mut self.sheets {
+            s.cells = if s.is_used() { start.clone() } else { vec![BLOCKED; grid.sheet] };
         }
         for v in &mut self.vias {
             v.cells = start.clone();
@@ -492,27 +537,23 @@ impl Maps {
         for layer in 0..grid.layers {
             let things = walls_of(task).filter(|t| t.stops_tracks && t.layers >> layer & 1 == 1);
             let reach = |t: &Thing| {
-                let reach = |m: &TrackMap| match m.floor {
-                    _ if !t.stops(m.half[layer]) => f64::NEG_INFINITY,
+                let reach = |s: &TrackSheet| match s.floor {
+                    _ if !t.stops(s.half) => f64::NEG_INFINITY,
                     Some(_) if t.is_area => 0.0,
-                    Some(floor) => task.gap(t, m.class).track.max(floor) + m.half[layer] - SLACK,
-                    None => task.gap(t, m.class).track + m.half[layer] - SLACK,
+                    Some(floor) => task.gap(t, s.class).track.max(floor) + s.half - SLACK,
+                    None => task.gap(t, s.class).track + s.half - SLACK,
                 };
-                self.tracks.iter().filter(|m| m.has(layer)).map(reach).collect()
+                self.sheets.iter().filter(|s| s.layer == layer && s.is_used()).map(reach).collect()
             };
             let air = |t: &Thing| {
-                let of = |m: &TrackMap| m.half[layer] + task.gap(t, m.class).air.max(m.floor.unwrap_or(0.0));
-                self.tracks.iter().filter(|m| m.has(layer)).map(of).collect()
+                let of = |s: &TrackSheet| s.half + task.gap(t, s.class).air.max(s.floor.unwrap_or(0.0));
+                self.sheets.iter().filter(|s| s.layer == layer && s.is_used()).map(of).collect()
             };
             let walls: Vec<Wall> = things.map(|thing| Wall { thing, reach: reach(thing), air: air(thing) }).collect();
             let sheet = layer * grid.sheet..(layer + 1) * grid.sheet;
             let shift = &self.shift[sheet];
-            let cells = self.tracks.iter_mut().filter(|m| m.has(layer)).map(|t| {
-                let sheet = t.sheet(layer, grid);
-                &mut t.cells[sheet]
-            });
-            let cells = cells.collect();
-            draw_walls(&shadows, shift, &walls, cells, true);
+            let cells = self.sheets.iter_mut().filter(|s| s.layer == layer && s.is_used()).map(|s| &mut s.cells[..]);
+            draw_walls(&shadows, shift, &walls, cells.collect(), true);
         }
         for via in &mut self.vias {
             let things = walls_of(task).filter(|t| t.layers & via.layers != 0 && t.stops_via(&task.classes[via.class], via.size.width));
@@ -554,12 +595,6 @@ impl Maps {
         }
     }
 
-    /// How far the middle of a track of a map has to stay away from another one.
-    pub fn track_reach(&self, task: &Task, class: usize, half: f64, map: usize, layer: usize) -> f64 {
-        let m = &self.tracks[map];
-        half + m.half[layer] + task.between[class][m.class].track.max(m.floor.unwrap_or(0.0)) - SLACK
-    }
-
     /// Marks what is within `reach` of a line, or only within `air` where a slot is between them.
     #[allow(clippy::too_many_arguments)]
     fn cover(&self, task: &Task, map: usize, shift: &[[i16; 2]], line: [Vec2; 2], reach: f64, air: f64, out: &mut Vec<Span>) {
@@ -583,41 +618,35 @@ impl Maps {
     /// Everything that a track is in the way of.
     #[allow(clippy::too_many_arguments)]
     pub fn cover_line(&self, task: &Task, class: usize, half: f64, layer: usize, a: Vec2, b: Vec2, out: &mut Vec<Span>) {
-        for (k, m) in self.tracks.iter().enumerate() {
-            let through = m.floor.is_none() && task.is_apart(class, m.class);
-            for layer in (0..self.grid.layers).filter(|&l| m.has(l) && (l == layer || through)) {
-                let shift = &self.shift[layer * self.grid.sheet..];
-                let reach = self.track_reach(task, class, half, k, layer);
-                let air = half + m.half[layer] + task.between[class][m.class].air.max(m.floor.unwrap_or(0.0)) - SLACK;
-                self.cover(task, k * self.grid.layers + layer, shift, [a, b], reach, air, out);
-            }
+        let is_near = |s: &TrackSheet| s.is_used() && (s.layer == layer || s.floor.is_none() && task.is_apart(class, s.class));
+        for (k, s) in self.sheets.iter().enumerate().filter(|s| is_near(s.1)) {
+            let shift = &self.shift[s.layer * self.grid.sheet..];
+            let air = half + s.half + task.between[class][s.class].air.max(s.floor.unwrap_or(0.0)) - SLACK;
+            self.cover(task, k, shift, [a, b], s.reach(task, class, half), air, out);
         }
         for (k, v) in self.vias.iter().enumerate().filter(|(_, v)| v.layers >> layer & 1 == 1 || task.is_apart(class, v.class)) {
             let ring = v.size.width / 2.0 + task.between[v.class][class].via;
             let hole = v.size.drill / 2.0 + task.hole_to_copper;
             let air = v.size.width / 2.0 + task.between[v.class][class].air;
             let [reach, air] = [ring, air].map(|r| half + r.max(hole) - SLACK);
-            self.cover(task, self.tracks.len() * self.grid.layers + k, &v.shift, [a, b], reach, air, out);
+            self.cover(task, self.number_of_via(k), &v.shift, [a, b], reach, air, out);
         }
     }
 
     /// Everything that a via is in the way of.
     pub fn cover_via(&self, task: &Task, map: usize, class: usize, at: Vec2, out: &mut Vec<Span>) {
         let ViaMap { size, layers, .. } = self.vias[map];
-        for (k, m) in self.tracks.iter().enumerate() {
-            let gap = task.between[class][m.class];
-            let through = m.floor.is_none() && task.is_apart(class, m.class);
-            for layer in (0..self.grid.layers).filter(|&l| m.has(l) && (layers >> l & 1 == 1 || through)) {
-                let far = |gap: f64| (size.width / 2.0 + gap.max(m.floor.unwrap_or(0.0))).max(size.drill / 2.0 + task.hole_to_copper);
-                let [reach, air] = [gap.via, gap.air].map(|g| m.half[layer] + far(g) - SLACK);
-                let shift = &self.shift[layer * self.grid.sheet..];
-                self.cover(task, k * self.grid.layers + layer, shift, [at; 2], reach, air, out);
-            }
+        let is_near = |s: &TrackSheet| s.is_used() && (layers >> s.layer & 1 == 1 || s.floor.is_none() && task.is_apart(class, s.class));
+        for (k, s) in self.sheets.iter().enumerate().filter(|s| is_near(s.1)) {
+            let gap = task.between[class][s.class];
+            let far = |gap: f64| (size.width / 2.0 + gap.max(s.floor.unwrap_or(0.0))).max(size.drill / 2.0 + task.hole_to_copper);
+            let [reach, air] = [gap.via, gap.air].map(|g| s.half + far(g) - SLACK);
+            self.cover(task, k, &self.shift[s.layer * self.grid.sheet..], [at; 2], reach, air, out);
         }
         for (k, v) in self.vias.iter().enumerate().filter(|(_, v)| v.layers & layers != 0 || task.is_apart(class, v.class)) {
             let gap = task.between[class][v.class];
             let far = |gap: f64| ((size.width + v.size.width) / 2.0 + gap).max((size.drill + v.size.drill) / 2.0 + task.hole_gap) - SLACK;
-            self.cover(task, self.tracks.len() * self.grid.layers + k, &v.shift, [at; 2], far(gap.via), far(gap.air), out);
+            self.cover(task, self.number_of_via(k), &v.shift, [at; 2], far(gap.via), far(gap.air), out);
         }
     }
 
@@ -645,16 +674,7 @@ impl Maps {
     pub fn count(&mut self, spans: &[Span], add: bool) {
         let one = if add { ONE_USE } else { ONE_USE.wrapping_neg() };
         for s in spans {
-            let (map, row) = (s.map as usize, s.row as usize * self.grid.columns);
-            let tracks = self.tracks.len() * self.grid.layers;
-            let cells = if map < tracks {
-                let track = &mut self.tracks[map / self.grid.layers];
-                let start = track.sheet(map % self.grid.layers, &self.grid).start + row;
-                &mut track.cells[start + s.from as usize..start + s.to as usize]
-            } else {
-                &mut self.vias[map - tracks].cells[row + s.from as usize..row + s.to as usize]
-            };
-            cells.iter_mut().for_each(|c| *c = c.wrapping_add(one));
+            self.cells_of(s).iter_mut().for_each(|c| *c = c.wrapping_add(one));
         }
         self.look_again(spans);
     }
@@ -684,28 +704,23 @@ impl Maps {
 
     fn cells_of(&mut self, s: &Span) -> &mut [u32] {
         let (map, row) = (s.map as usize, s.row as usize * self.grid.columns);
-        let tracks = self.tracks.len() * self.grid.layers;
-        let (cells, start) = match map.checked_sub(tracks) {
-            None => {
-                let track = &mut self.tracks[map / self.grid.layers];
-                let start = track.sheet(map % self.grid.layers, &self.grid).start + row;
-                (&mut track.cells, start)
-            }
-            Some(via) => (&mut self.vias[via].cells, row),
+        let cells = match map.checked_sub(self.sheets.len()) {
+            None => &mut self.sheets[map].cells,
+            Some(via) => &mut self.vias[via].cells,
         };
-        &mut cells[start + s.from as usize..start + s.to as usize]
+        &mut cells[row + s.from as usize..row + s.to as usize]
     }
 
     /// Notes the squares in which something is not as it was.
     fn look_again(&mut self, spans: &[Span]) {
         let grid = &self.grid;
-        let sheet = grid.square_rows * grid.square_columns;
-        let maps = self.tracks.len() * grid.layers + self.vias.len();
+        let sheet = grid.squares();
+        let maps = self.sheets.len() + self.vias.len();
         let Changed { squares, noted, .. } = &mut self.changed;
         noted.resize((maps * sheet).div_ceil(64), 0);
         for s in spans {
             // Planes have none.
-            if self.tracks.get(s.map as usize / grid.layers).is_some_and(|t| t.floor.is_some()) {
+            if self.sheets.get(s.map as usize).is_some_and(|s| s.floor.is_some()) {
                 continue;
             }
             let row = s.map as usize * sheet + s.row as usize / SQUARE * grid.square_columns;
@@ -722,23 +737,16 @@ impl Maps {
     /// Finds out what is in the squares that were noted, and hands out what has changed.
     pub fn refresh(&mut self) -> Changed {
         let grid = &self.grid;
-        let sheet = grid.square_rows * grid.square_columns;
-        let tracks = self.tracks.len() * grid.layers;
-        // The map of a square, and its place there.
-        let place = |i: u32| match (i as usize / sheet).checked_sub(tracks) {
-            None => (i as usize / (sheet * grid.layers), i as usize % (sheet * grid.layers)),
-            Some(via) => (self.tracks.len() + via, i as usize % sheet),
-        };
+        let count = self.sheets.len();
         let look = |&i: &u32| {
-            let (map, i) = place(i);
-            let cells = self.tracks.get(map).map_or_else(|| &self.vias[map - self.tracks.len()].cells, |t| &t.cells);
+            let (map, i) = (i as usize / grid.squares(), i as usize % grid.squares());
+            let cells = self.sheets.get(map).map_or_else(|| &self.vias[map - count].cells, |s| &s.cells);
             (map, i, grid.rough(i, |cell| (cells[cell] & BLOCKED == FREE).then_some(cells[cell] >> USE_BITS)))
         };
         let new: Vec<(usize, usize, Rough)> = self.changed.squares.par_iter().with_min_len(1000).map(look).collect();
-        let count = self.tracks.len();
         for (map, i, rough) in new {
             match map.checked_sub(count) {
-                None => self.tracks[map].rough[i] = rough,
+                None => self.sheets[map].rough[i] = rough,
                 Some(via) => self.vias[via].rough[i] = rough,
             }
         }
@@ -847,6 +855,25 @@ fn across(a: Vec2, b: Vec2, reach: f64, y: f64) -> Option<(f64, f64)> {
         }
     }
     out
+}
+
+/// Gives each map a sheet for each of its layers, the same to all that are the same there.
+fn share_sheets(task: &Task, tracks: &mut [TrackMap], on_layers: &[u32]) -> Vec<TrackSheet> {
+    let count = task.classes.len();
+    let same: Vec<usize> = (0..count).map(|c| (0..c).find(|&o| task.has_same_gaps(o, c)).unwrap_or(c)).collect();
+    let mut sheets: Vec<TrackSheet> = Vec::new();
+    for (t, on_layers) in tracks.iter_mut().zip(on_layers) {
+        for layer in (0..t.on.len()).filter(|l| on_layers >> l & 1 == 1) {
+            // Where there may be no tracks, nothing else matters.
+            let (class, half) = if t.half[layer] < WIDEST { (same[t.class], t.half[layer]) } else { (0, f64::INFINITY) };
+            let known = sheets.iter().position(|s| (s.layer, s.class, s.half, s.floor) == (layer, class, half, t.floor));
+            t.on[layer] = known.unwrap_or_else(|| {
+                sheets.push(TrackSheet { layer, class, half, floor: t.floor, cells: Vec::new(), rough: Vec::new() });
+                sheets.len() - 1
+            }) as u16;
+        }
+    }
+    sheets
 }
 
 /// What tracks and vias have to stay away from.

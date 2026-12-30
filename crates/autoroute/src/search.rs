@@ -4,6 +4,7 @@ use crate::chain::Closed;
 use crate::grid::{BLOCKED, FREE, Maps, STEP_BITS, STEPS};
 use ecad_geom::Vec2;
 use crate::guide::Guide;
+use crate::joined::ByNode;
 use crate::own::Own;
 use crate::plane::Islands;
 use crate::price::{Group, Prices};
@@ -139,12 +140,40 @@ pub const SHORT_VIA_IF_FULL: f32 = 0.6;
 /// How much worse a via in a small pad is: it has to be filled and capped.
 pub const VIA_IN_PAD: f32 = 2.5;
 
+/// The nodes where a search ends, and what each costs. They are few, so a bit for each node tells right away that most
+/// are none.
+#[derive(Default)]
+struct Ends {
+    bits: Vec<u64>,
+    costs: ByNode<f32>,
+}
+
+impl Ends {
+    /// Forgets those of the last search, for one with so many nodes.
+    fn clear(&mut self, count: usize) {
+        self.costs.keys().for_each(|&i| self.bits[i as usize / 64] = 0);
+        self.costs.clear();
+        if self.bits.len() < count.div_ceil(64) {
+            self.bits.resize(count.div_ceil(64), 0);
+        }
+    }
+
+    fn set(&mut self, i: usize, cost: f32) {
+        self.bits[i / 64] |= 1 << (i % 64);
+        self.costs.insert(i as u32, cost);
+    }
+
+    #[inline]
+    fn get(&self, i: usize) -> Option<f32> {
+        if self.bits[i / 64] >> (i % 64) & 1 == 1 { self.costs.get(&(i as u32)).copied() } else { None }
+    }
+}
+
 /// Room for searches, kept from one to the next.
 #[derive(Default)]
 pub struct Scratch {
     nodes: Nodes,
-    /// The search in which a node is an end, as its mark, and its cost.
-    ends: Nodes,
+    ends: Ends,
     /// For each place and each group of vias, the least cost with which vias from there were looked at, and in which search.
     hubs: Vec<(u32, f32)>,
     heap: Queue,
@@ -241,9 +270,9 @@ struct View<'a> {
 }
 
 impl<'a> View<'a> {
-    fn of_tracks(q: &Query<'a>, map: u16) -> View<'a> {
-        let (own, bits) = (q.own, q.own.of_tracks(map as usize));
-        View { cells: &q.maps.tracks[map as usize].cells, own, bits, net: q.net, conflict: q.costs.conflict }
+    fn of_tracks(q: &Query<'a>, map: u16, layer: usize) -> View<'a> {
+        let bits = q.own.of_tracks(q.maps.number_of(map as usize, layer));
+        View { cells: q.maps.on(map as usize, layer), own: q.own, bits, net: q.net, conflict: q.costs.conflict }
     }
 
     /// The factor for a track of the net through a cell, or infinity.
@@ -265,10 +294,10 @@ impl<'a> View<'a> {
     }
 }
 
-/// The factor for a step of a net between two neighbours, and whether the track has to be thin.
-/// `d` is the direction in [`STEPS`], and the nodes count through all layers.
+/// The factor for a step of a net between two neighbours on a layer, and whether the track has to be thin.
+/// `d` is the direction in [`STEPS`].
 #[inline]
-fn step_factor((wide, neck): (View<'_>, View<'_>), thinner: f32, here: usize, there: usize, d: usize) -> (f32, bool) {
+fn step_factor((wide, neck): &(View<'_>, View<'_>), thinner: f32, here: usize, there: usize, d: usize) -> (f32, bool) {
     let mut f = f32::INFINITY;
     // Where it comes from there may only have been room for a thin track.
     if !wide.is_shut(here, there, d) {
@@ -319,9 +348,10 @@ pub struct Planes<'a> {
 }
 
 impl Query<'_> {
-    fn views(&self) -> (View<'_>, View<'_>) {
+    /// How its tracks see each layer, wide and thin.
+    fn views(&self) -> Vec<(View<'_>, View<'_>)> {
         let (wide, neck) = self.maps.of_net[self.net as usize];
-        (View::of_tracks(self, wide), View::of_tracks(self, neck))
+        (0..self.maps.grid.layers).map(|l| (View::of_tracks(self, wide, l), View::of_tracks(self, neck, l))).collect()
     }
 
     /// Of the usual and the small vias, and those that do not go through the board. Pairs only have the first two.
@@ -365,7 +395,7 @@ impl Query<'_> {
             let place = |i: usize| ((i % grid.sheet % grid.columns) as i32, (i % grid.sheet / grid.columns) as i32);
             let ((ax, ay), (bx, by)) = (place(a), place(b));
             let d = STEPS.iter().position(|&s| s == (bx - ax, by - ay));
-            d.is_some_and(|d| step_factor(views, self.maps.narrow[self.net as usize], a, b, d).1) as u8
+            d.is_some_and(|d| step_factor(&views[a / grid.sheet], self.maps.narrow[self.net as usize], a % grid.sheet, b % grid.sheet, d).1) as u8
         });
         thin.collect()
     }
@@ -400,6 +430,29 @@ impl Query<'_> {
         })
     }
 
+    /// For the log: how much can be reached from the starts.
+    pub fn reach(&self, s: &mut Scratch) -> String {
+        let before = s.visited;
+        self.search(s, None, u64::MAX);
+        let (grid, w) = (&self.maps.grid, self.window.x1 - self.window.x0);
+        let h = self.window.y1 - self.window.y0;
+        let mut out = format!("{} points", s.visited - before);
+        for layer in 0..grid.layers {
+            let mut b = ecad_geom::Rect::EMPTY;
+            let mut count = 0;
+            for i in 0..w * h {
+                if s.nodes.get(layer * w * h + i).mark >> ROUND == s.round {
+                    b = b.union(ecad_geom::Rect::of([grid.point((i / w + self.window.y0) * grid.columns + i % w + self.window.x0).round()]));
+                    count += 1;
+                }
+            }
+            if count > 0 {
+                out += &format!("; layer {layer}: {count} from ({:.1}, {:.1}) to ({:.1}, {:.1})", b.min.x as f64 / 1e6, b.min.y as f64 / 1e6, b.max.x as f64 / 1e6, b.max.y as f64 / 1e6);
+            }
+        }
+        out
+    }
+
     /// Gives up after so many points.
     fn search(&self, s: &mut Scratch, mut guide: Option<&mut Guide>, most: u64) -> Option<Way> {
         let last = s.visited.saturating_add(most);
@@ -416,16 +469,15 @@ impl Query<'_> {
         let single = w * h * grid.layers;
         let size = copies * single;
         s.nodes.reserve(size);
-        s.ends.reserve(size);
+        s.ends.clear(size);
         let groups = self.groups();
         if s.hubs.len() < w * h * groups.len() {
             s.hubs.resize(w * h * groups.len(), (0, 0.0));
         }
         s.round += 1;
         if s.round >= u32::MAX >> ROUND {
-            (s.nodes, s.ends) = Default::default();
+            s.nodes = Nodes::default();
             s.nodes.reserve(size);
-            s.ends.reserve(size);
             s.hubs.fill((0, 0.0));
             s.round = 1;
         }
@@ -441,15 +493,14 @@ impl Query<'_> {
         for e in self.ends {
             let Some(i) = local(e.node) else { continue };
             if !self.is_pair {
-                s.ends.set(i, Node { cost: e.cost, mark: round });
+                s.ends.set(i, e.cost);
                 continue;
             }
             let (same, other) = (e.side as usize, !e.side as usize);
             // Changing sides is not nice.
             for (copy, cost) in [(other, e.cost), (other + 2, e.cost), (same + 2, e.cost + self.costs.via)] {
-                let old = s.ends.get(i + copy * single);
-                if old.mark != round || cost < old.cost {
-                    s.ends.set(i + copy * single, Node { cost, mark: round });
+                if s.ends.get(i + copy * single).is_none_or(|old| cost < old) {
+                    s.ends.set(i + copy * single, cost);
                 }
             }
         }
@@ -494,8 +545,9 @@ impl Query<'_> {
         };
         start_on_planes(s, &guide, &mut squares);
 
-        let (wide, neck) = self.views();
+        let views = self.views();
         let vias = self.via_views();
+        let thinner = self.maps.narrow[self.net as usize];
         let is_hub = self.is_hub(&vias);
         let mut best = (f32::INFINITY, u32::MAX);
         let mut is_extended = false;
@@ -524,7 +576,7 @@ impl Query<'_> {
                 continue;
             }
             if i & VIAS != 0 {
-                self.look_at_vias(s, &guide, (total, (i & !VIAS) as usize), &vias, &neck, past);
+                self.look_at_vias(s, &guide, (total, (i & !VIAS) as usize), &vias, &views, past);
                 continue;
             }
             let i = i as usize;
@@ -542,11 +594,10 @@ impl Query<'_> {
             }
             s.nodes.set(i, Node { mark: node.mark | DONE, ..node });
             s.visited += 1;
-            let end = s.ends.get(i);
-            if end.mark == round {
+            if let Some(end) = s.ends.get(i) {
                 let (level, at) = (i / (w * h), i % (w * h));
                 let here = (level % grid.layers * grid.sheet + (at / w + y0) * grid.columns + at % w + x0) as u32;
-                let cost = node.cost + if self.is_pair { self.cheapest_end(here, level / grid.layers, node.mark & HOW).0 } else { end.cost };
+                let cost = node.cost + if self.is_pair { self.cheapest_end(here, level / grid.layers, node.mark & HOW).0 } else { end };
                 if cost < best.0 {
                     best = (cost, i as u32);
                 }
@@ -560,12 +611,12 @@ impl Query<'_> {
             {
                 best = (node.cost, i as u32);
             }
-            let here = layer * grid.sheet + y * grid.columns + x;
+            let (here, views) = (y * grid.columns + x, &views[layer]);
             let how = node.mark & HOW;
             let costs = &self.costs.layers[layer];
             let before_via = if self.is_pair && how >= VIA { s.nodes.get(i % (w * h) + (how - VIA) as usize * w * h).mark & HOW } else { START };
             let steps = if self.barred >> layer & 1 == 1 { &[][..] } else { &STEPS[..] };
-            let leaves = if self.is_pair && how == START { self.cheapest_start(here as u32, level / grid.layers).map_or(Port::ANY, |i| self.starts[i].leaves) } else { Port::ANY };
+            let leaves = if self.is_pair && how == START { self.cheapest_start((layer * grid.sheet + here) as u32, level / grid.layers).map_or(Port::ANY, |i| self.starts[i].leaves) } else { Port::ANY };
             for (d, &(dx, dy)) in steps.iter().enumerate() {
                 let turn = if how < 8 {
                     let t = (d as i32 - how as i32).unsigned_abs() as usize;
@@ -589,10 +640,10 @@ impl Query<'_> {
                     continue;
                 }
                 let there = (here as i64 + dy as i64 * grid.columns as i64 + dx as i64) as usize;
-                if self.closed.is_some_and(|c| c.has_track(there)) {
+                if self.closed.is_some_and(|c| c.has_track(layer * grid.sheet + there)) {
                     continue;
                 }
-                let (f, _) = step_factor((wide, neck), self.maps.narrow[self.net as usize], here, there, d);
+                let (f, _) = step_factor(views, thinner, here, there, d);
                 if f == f32::INFINITY {
                     continue;
                 }
@@ -681,7 +732,7 @@ impl Query<'_> {
 
     /// Goes on from a node to the other layers. Those from where it is much further than the search has come in all, `total`,
     /// have to wait: most are never needed, and writing them down takes longer than anything else on boards with many layers.
-    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, (total, i): (f32, usize), vias: &[(View<'_>, u32)], neck: &View<'_>, past: f32) {
+    fn look_at_vias(&self, s: &mut Scratch, guide: &Option<&mut Guide>, (total, i): (f32, usize), vias: &[(View<'_>, u32)], views: &[(View<'_>, View<'_>)], past: f32) {
         /// So much further than the search has come is still soon: at the first look, and when it comes back.
         const SOON: (f32, f32) = (2.0, 16.0);
         let (maps, grid, round) = (self.maps, &self.maps.grid, s.round);
@@ -747,7 +798,7 @@ impl Query<'_> {
             if old.mark >> ROUND == round && old.cost <= cost {
                 continue;
             }
-            let owner = neck.cells[l * grid.sheet + at] & BLOCKED;
+            let owner = views[l].1.cells[at] & BLOCKED;
             if owner != FREE && owner != self.net {
                 continue;
             }

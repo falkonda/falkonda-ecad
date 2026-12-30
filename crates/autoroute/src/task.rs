@@ -1095,6 +1095,11 @@ impl Task {
         self.between[a] == self.between[b] && self.classes[a].kept_out == self.classes[b].kept_out && self.classes[a].kept_in == self.classes[b].kept_in && self.classes[a].small_in == self.classes[b].small_in
     }
 
+    /// Whether tracks of two classes have to keep the same distances to all others and to all that does not move.
+    pub fn has_same_gaps(&self, a: usize, b: usize) -> bool {
+        self.between[a] == self.between[b] && self.between.iter().chain(&self.gaps).all(|row| row[a] == row[b])
+    }
+
     /// The widest gap that a net has to keep to any other.
     pub fn widest_gap(&self, net: u32) -> f64 {
         let class = self.nets[net as usize].class;

@@ -327,7 +327,7 @@ impl<'q> Look<'q> {
             return self.steps[i];
         }
         let (wide, neck) = maps.of_net[self.q.net as usize];
-        let rough = |slot: usize, map: u16| own.in_square(slot, i, &maps.tracks[map as usize].rough);
+        let rough = |slot: usize, map: u16| own.in_square(slot, i, || maps.rough_of(map as usize, i));
         self.q.prices.step_with(rough(0, wide), rough(1, neck), maps.narrow[self.q.net as usize], i)
     }
 
@@ -339,6 +339,6 @@ impl<'q> Look<'q> {
             return self.via_share * self.vias[i * self.groups.len() + group];
         }
         let kinds = &maps.via_of[self.q.class];
-        self.via_share * self.q.prices.via_with(self.groups[group], |k| own.in_square(2 + k, i, &maps.vias[kinds[k] as usize].rough), i)
+        self.via_share * self.q.prices.via_with(self.groups[group], |k| own.in_square(2 + k, i, || maps.vias[kinds[k] as usize].rough[i]), i)
     }
 }

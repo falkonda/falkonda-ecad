@@ -404,13 +404,13 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         router.say(|| format!("{lost} pairs need thinner lines"));
         links = slim.join_pairs();
         let mut second = Router::after(&router, &slim, watch);
-        second.plan_from(&router, &nets(&links));
+        second.plan_from(router, &nets(&links));
         router = second;
     }
     if router.is_stopped() {
         // What was planned for the other nets is better than nothing.
         let mut plain = Router::after(&router, &whole, watch);
-        plain.run_from(&router);
+        plain.run_from(router);
         return Ok((outcome(&mut plain, board, rules), 0));
     }
     router.improve_plan(&nets(&links));
@@ -493,7 +493,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         router.say(|| format!("{} are open, {} pairs less", open.len(), before - made.len()));
     }
     let mut plain = Router::after(&router, &whole, watch);
-    plain.run_from(&router);
+    plain.run_from(router);
     better(outcome(&mut plain, board, rules));
     Ok((best.unwrap(), hopeless))
 }

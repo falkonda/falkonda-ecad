@@ -162,7 +162,7 @@ impl<'a> Look<'a> {
     }
 
     fn is_free(&self, node: u32) -> bool {
-        let owner = self.maps.tracks[self.track].cells[node as usize] & BLOCKED;
+        let owner = self.maps.cell(self.track, node as usize) & BLOCKED;
         owner == FREE || owner == self.net
     }
 

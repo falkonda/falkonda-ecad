@@ -103,7 +103,7 @@ impl Prices {
         let changed = maps.refresh();
         let maps = &*maps;
         let grid = &maps.grid;
-        let (sheet, tracks) = (grid.square_rows * grid.square_columns, maps.tracks.len());
+        let sheet = grid.squares();
         let all = sheet * grid.layers;
         let of_kind: Vec<f32> = (0..self.via_kinds.iter().map(|k| k.maps.len()).max().unwrap_or(0)).map(|k| costs.of_kind(k)).collect();
         if changed.all || (self.conflict, self.via) != (costs.conflict, costs.via) || self.of_kind != of_kind {
@@ -131,11 +131,15 @@ impl Prices {
         let (mut steps, mut vias) = (std::mem::take(&mut self.steps), std::mem::take(&mut self.vias));
         let this = &*self;
         steps.par_iter_mut().zip(&this.kinds).for_each(|(steps, k)| {
-            let own = changed.squares.iter().map(|&i| (i as usize / all, i as usize % all)).filter(|(map, _)| *map == k.wide as usize || *map == k.neck as usize);
-            own.map(|s| s.1).chain(learned.iter().copied()).for_each(|i| steps[i] = this.step(maps, k, i));
+            let own = changed.squares.iter().filter_map(|&i| {
+                let (number, i) = (i as usize / sheet, i as usize % sheet);
+                let layer = maps.sheets.get(number)?.layer;
+                [k.wide, k.neck].iter().any(|&m| maps.number_of(m as usize, layer) == number).then_some(layer * sheet + i)
+            });
+            own.chain(learned.iter().copied()).for_each(|i| steps[i] = this.step(maps, k, i));
         });
         vias.par_iter_mut().zip(&this.via_kinds).for_each(|(vias, k)| {
-            let own = changed.squares.iter().filter_map(|&i| (i as usize).checked_sub(tracks * all)).filter(|i| k.maps.contains(&((i / sheet) as u16)));
+            let own = changed.squares.iter().filter_map(|&i| (i as usize).checked_sub(maps.sheets.len() * sheet)).filter(|i| k.maps.contains(&((i / sheet) as u16)));
             let count = k.groups.len();
             own.map(|i| i % sheet).chain(by_vias.iter().map(|i| i - all)).for_each(|i| this.via(maps, k, i, &mut vias[i * count..(i + 1) * count]));
         });
@@ -143,7 +147,7 @@ impl Prices {
     }
 
     fn step(&self, maps: &Maps, k: &Kind, i: usize) -> Steps {
-        self.step_with(maps.tracks[k.wide as usize].rough[i], maps.tracks[k.neck as usize].rough[i], k.narrow, i)
+        self.step_with(maps.rough_of(k.wide as usize, i), maps.rough_of(k.neck as usize, i), k.narrow, i)
     }
 
     /// The price for a net that sees something else in the way in a square of tracks.

@@ -138,23 +138,22 @@ impl Router<'_> {
         let at = ends.map(|p| self.task.pins[p as usize].center);
         let is_shared = |i: usize| at.iter().any(|&p| (grid.point(i) - p).length() < SHARED);
         let of = &self.task.nets[net as usize];
-        let wide = maps.of_net[net as usize].0 as usize * grid.layers;
-        let via = maps.tracks.len() * grid.layers + maps.via_of[of.class][0] as usize;
+        let wide = maps.of_net[net as usize].0 as usize;
+        let via = maps.number_of_via(maps.via_of[of.class][0] as usize);
         for s in ways.flat_map(|w| self.cover_wire(net, w)) {
             let row = s.row as usize * grid.columns;
             let cells = (row + s.from as usize..row + s.to as usize).filter(|&i| !is_shared(i));
             match s.map as usize {
                 m if m == via => closed.vias.extend(cells.map(|i| (i as u32, ()))),
-                m if (wide..wide + grid.layers).contains(&m) => {
-                    closed.tracks.extend(cells.map(|i| (((m - wide) * grid.sheet + i) as u32, ())));
+                m => if let Some(layer) = (0..grid.layers).find(|&l| maps.number_of(wide, l) == m) {
+                    closed.tracks.extend(cells.map(|i| ((layer * grid.sheet + i) as u32, ())));
                 }
-                _ => {}
             }
         }
         for &p in of.chain.iter().filter(|p| !ends.contains(p)) {
             let pin = &self.task.pins[p as usize];
             for (layers, solid) in &pin.copper {
-                let half = maps.tracks[wide / grid.layers].half.iter().copied().fold(0.0, f64::max);
+                let half = maps.tracks[wide].half.iter().copied().fold(0.0, f64::max);
                 let [x0, y0, x1, y1] = grid.around(&solid.bounds, half + grid.step);
                 let cells = (y0..y1).flat_map(|y| (x0..x1).map(move |x| y * grid.columns + x));
                 for i in cells.filter(|&i| !is_shared(i)) {
