@@ -133,6 +133,7 @@ impl Shell {
         let mut desk = Desk::new(size, window.scale_factor(), around, mail);
         desk.stage = Some(stage);
         desk.renew();
+        desk.open_house();
         if self.looks_only {
             desk.app.looking = Looking::Chosen;
         }

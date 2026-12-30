@@ -23,6 +23,8 @@ pub enum Question {
     Unsaved(Next),
     /// Another program has written the file.
     ChangedElsewhere(Option<Next>),
+    /// The same while there are changes here that are not saved.
+    WrittenElsewhere,
     /// The program ended before this was saved.
     Lost,
 }
@@ -138,6 +140,11 @@ impl App {
                 "Saving replaces what that program wrote. It stays under Earlier versions.",
                 &[("Save anyway", Answer::Save), ("Cancel", Answer::Cancel)],
             ),
+            Question::WrittenElsewhere => (
+                format!("{name} was changed by another program"),
+                "You have changes that are not saved. Undo brings them back.",
+                &[("Show the new one", Answer::Save), ("Keep mine", Answer::Cancel)],
+            ),
             Question::Lost => {
                 let Some(lost) = self.rescue.as_ref().and_then(|r| r.lost.first()) else {
                     self.question = None;
@@ -197,6 +204,8 @@ impl App {
         let Some(answer) = answer else { return };
         self.question = None;
         match (answer, question) {
+            (Answer::Save, Question::WrittenElsewhere) => self.wants_from_files(true),
+            (_, Question::WrittenElsewhere) => self.wants_from_files(false),
             (Answer::Cancel, Question::Lost) => self.ask_later(),
             (Answer::Leave, Question::Lost) => self.throw_away(),
             (Answer::Save, Question::Lost) => self.bring_back(),

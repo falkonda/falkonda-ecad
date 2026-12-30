@@ -104,7 +104,7 @@ impl Live {
             Doing::Runs => format!("Runs at {}", hertz(w.is.hertz)),
             Doing::Sleeps => "Sleeps".to_owned(),
             Doing::Other => "Waits for BOOT0".to_owned(),
-            Doing::Waits => "Waits for GPIO9".to_owned(),
+            Doing::Waits(pin) => format!("Waits for {pin}"),
             Doing::Lost(_) => "Failed".to_owned(),
         };
         ui.text(row.cut_right(110.0), Side::Right, &state, small);
@@ -129,12 +129,18 @@ impl Live {
             let words = "Its pin BOOT0 is high, so it waits for a new program over its serial port \
                          and doesn't run this one. Set the jumper at BOOT0 to low, then press reset.";
             note(ui, at, y, words);
-        } else if w.is.does == Doing::Waits {
-            let words = "Its pin GPIO9 was low when it started, so it waits for a new program over \
-                         a cable. Let go of the button BOOT, then press reset.";
-            note(ui, at, y, words);
+        } else if let Doing::Waits(pin) = w.is.does {
+            let button = if w.is.name == "RP2040" { "BOOTSEL" } else { "BOOT" };
+            let words = format!(
+                "Its pin {pin} was low when it started, so it waits for a new program over \
+                 a cable. Let go of the button {button}, then press reset."
+            );
+            note(ui, at, y, &words);
         } else if w.file.is_none() {
-            let words = if w.python.is_some() {
+            let words = if w.is.name == "RP2040" {
+                "Drop its program on the window, as .py, .uf2 or .elf. One in the folder of the \
+                 project is taken by itself, and again whenever you save or build it anew."
+            } else if w.python.is_some() {
                 "Drop its program on the window, as .py, .elf or .bin. One in the folder of the \
                  project is taken by itself, and again whenever you save or build it anew."
             } else {

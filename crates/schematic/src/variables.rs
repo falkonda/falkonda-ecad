@@ -7,7 +7,7 @@ use crate::{Field, Label, LabelKind, Power, Shape, Symbol};
 use ecad_project::{expand, has_variable};
 
 /// What a frame shows as the program that made it.
-const PROGRAM: &str = concat!("ecad ", env!("CARGO_PKG_VERSION"));
+const PROGRAM: &str = concat!("Falkonda ", env!("CARGO_PKG_VERSION"));
 
 const SIMULATION: [&str; 6] =
     ["SIM.DEVICE", "SIM.TYPE", "SIM.PINS", "SIM.PARAMS", "SIM.LIBRARY", "SIM.NAME"];

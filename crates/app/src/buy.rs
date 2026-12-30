@@ -1,6 +1,7 @@
 //! The parts to buy: what they cost, who has them, what is at home already, and lists to order by.
 //! No shop is asked by itself, only when a person presses the button for it.
 
+use crate::parts::FAULT;
 use crate::app::{App, Request};
 use crate::document::Document;
 use crate::input::Key;
@@ -19,7 +20,7 @@ use ecad_shops::{
     Accounts, Choice, Drawer, Memory, Need, Offer, Picks, Plan, Shop, Way, memory, order, plan, table, tme,
 };
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 const WIDE: f32 = 1040.0;
 const LINE: f32 = 18.0;
@@ -752,7 +753,13 @@ impl App {
     fn hear_shops(&mut self) {
         let Some(b) = &mut self.buying else { return };
         let Some(news) = &b.news else { return };
-        let all: Vec<News> = news.try_iter().collect();
+        let mut all = Vec::new();
+        let is_over = loop {
+            match news.try_recv() {
+                Ok(new) => all.push(new),
+                Err(e) => break e == TryRecvError::Disconnected,
+            }
+        };
         let mut said = None;
         for news in all {
             match news {
@@ -781,6 +788,9 @@ impl App {
                     }
                 }
             }
+        }
+        if is_over && b.news.take().is_some() {
+            b.trouble = vec![format!("The shops could not be asked: {FAULT}")];
         }
         b.reckon();
         if let Some(words) = said {

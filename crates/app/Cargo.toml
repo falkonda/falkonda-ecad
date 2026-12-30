@@ -42,6 +42,7 @@ ecad-migrate.workspace = true
 ecad-geom.workspace = true
 ecad-guide.workspace = true
 ecad-library = { workspace = true, features = ["net"] }
+ecad-link.workspace = true
 ecad-mend.workspace = true
 ecad-heat.workspace = true
 ecad-helper.workspace = true
@@ -52,6 +53,8 @@ ecad-outline.workspace = true
 ecad-poly.workspace = true
 ecad-project.workspace = true
 ecad-package.workspace = true
+ecad-panel.workspace = true
+ecad-pins.workspace = true
 ecad-paper.workspace = true
 ecad-parts.workspace = true
 ecad-collection.workspace = true

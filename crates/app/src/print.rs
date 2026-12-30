@@ -87,7 +87,7 @@ impl Subject {
                     style.scale = pages::filling(scene.bounds);
                 }
                 let all = match set {
-                    Some(set) => vec![pages::layers(&scene, set, *flipped, style)],
+                    Some(set) => vec![pages::layers(board, &scene, set, *flipped, style)],
                     None => pages::each_layer(board, &scene, *flipped, style),
                 };
                 // What fills a page has no room for a frame.

@@ -204,8 +204,100 @@ fn what_is_not_as_wanted_is_in_the_list() {
 
     // One finding goes when the part may stay, the other when it may be tall.
     p.presses(Key::Escape);
-    picks(&mut p, "R1");
-    assert!(p.app.set_place("here"));
+    p.app.run(Command::Check);
+    p.wait(0.5);
+    let all = p.app.checks.found().unwrap();
+    let i = all.iter().position(|f| f.kind.title() == "Part is not where it is wanted").unwrap();
+    p.app.show_finding(i);
+    p.wait(0.5);
+    p.clicks_button("Keep it here");
     found(&mut p, &["Part is too tall"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Two rows of pins for one module, with nothing else on the board. The track says that they have their places.
+fn carrier(apart: f64) -> String {
+    let row = |name: &str, y: f64| {
+        let pads: String = (0..15)
+            .map(|i| {
+                let x = 2.54 * f64::from(i);
+                // They have only their first net in common.
+                let net = if i == 0 { "GND".to_owned() } else { format!("{name}{i}") };
+                format!(r#"(pad "{}" thru_hole circle (at {x} 0) (size 1.7 1.7) (drill 1) (layers "*.Cu") (net "{net}"))"#, i + 1)
+            })
+            .collect();
+        format!(
+            r#"(footprint "S:PinSocket_1x15" (layer "F.Cu") (at 10 {y}) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS"))
+            (property "Value" "ESP32" (at 0 0) (layer "F.Fab")) (fp_rect (start -1.8 -1.8) (end 37.4 1.8) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd")) {pads})"#
+        )
+    };
+    format!(
+        r#"(kicad_pcb (version 20260206) (generator "x") (general (thickness 1.6))
+        (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+        (gr_rect (start 0 0) (end 60 50) (stroke (width 0.05) (type solid)) (fill no) (layer "Edge.Cuts"))
+        (segment (start 10 10) (end 14 14) (width 0.25) (layer "F.Cu") (net "GND")) {} {})"#,
+        row("U1A", 10.0),
+        row("U1B", 10.0 + apart),
+    )
+}
+
+/// Nobody has to know the field: the list of mistakes asks, and takes the answer.
+#[test]
+fn a_module_that_does_not_fit_is_in_the_list() {
+    const FIELD: &str = ecad_arrange::plugged::FIELD;
+    let dir = std::env::temp_dir().join(format!("ecad-module-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("carrier.kicad_pcb");
+    std::fs::write(&file, carrier(26.2)).unwrap();
+    let mut p = Person::at(Document::open(&file).unwrap());
+    let own = |p: &Person| -> Vec<usize> {
+        let titles = ["Module does not fit into its pin rows", "Size of a module is a guess"];
+        let all = p.app.checks.found().unwrap_or_default().iter();
+        all.filter_map(|f| titles.iter().position(|t| *t == f.kind.title())).collect()
+    };
+    let field = |p: &Person| {
+        let all = &p.doc().board.footprints;
+        all.iter().find(|f| f.reference() == "U1B").unwrap().field(FIELD).unwrap_or_default().to_owned()
+    };
+    let apart = |p: &Person| (place(p, "U1B").0.distance(place(p, "U1A").0) / f64::from(ecad_geom::MM) * 100.0).round() / 100.0;
+    p.waits_until("it is found", |p| own(p) == [0]);
+
+    // A new layout puts it right, and what it took for the size is asked about.
+    p.app.run(Command::Check);
+    p.wait(0.5);
+    p.app.show_finding(0);
+    p.wait(0.5);
+    p.clicks_button("New layout");
+    p.waits_until("the layouts are known", |p| p.app.layouts_wait().is_some_and(|w| w.1));
+    // It is only offered as long as the board has tracks that would go for it.
+    if p.app.layouts_wait().unwrap().0 {
+        p.app.choose_layout(0);
+    }
+    assert_eq!((apart(&p), field(&p).as_str()), (25.4, "25.4 mm from U1A, a guess"));
+    p.waits_until("the guess is found", |p| own(p) == [1]);
+
+    // Somebody measured it, and it is something else.
+    p.app.show_finding(p.app.checks.found().unwrap().iter().position(|f| f.kind.title().starts_with("Size")).unwrap());
+    p.wait(0.5);
+    p.clicks_button("Other size");
+    p.command('a');
+    p.types("22.86 from U1A");
+    p.presses(Key::Enter);
+    p.wait(0.2);
+    assert_eq!(field(&p), "22.86 mm from U1A");
+    p.waits_until("the layouts are known", |p| p.app.layouts_wait().is_some_and(|w| w.1));
+    if p.app.layouts_wait().unwrap().0 {
+        p.app.choose_layout(0);
+    }
+    assert_eq!(apart(&p), 22.86);
+    p.waits_until("all is well", |p| p.app.checks.found().is_some() && own(p).is_empty());
+
+    // Or the rows have nothing to do with each other.
+    assert!(!p.app.set_place("20 from X9"));
+    p.app.select(vec![Target::Part(p.doc().board.footprints.iter().position(|f| f.reference() == "U1B").unwrap() as u32)]);
+    assert!(p.app.set_place("20 from U1A"));
+    p.app.select(vec![Target::Part(p.doc().board.footprints.iter().position(|f| f.reference() == "U1B").unwrap() as u32)]);
+    assert!(p.app.set_place("alone"));
+    assert_eq!(field(&p), "alone");
     std::fs::remove_dir_all(dir).unwrap();
 }

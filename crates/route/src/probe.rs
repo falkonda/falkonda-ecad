@@ -183,6 +183,7 @@ fn settings(json: &Value) -> Settings {
         optimize_dragged: is("optimize_dragged_track", false),
         auto_posture: is("auto_posture", true),
         fix_all: is("fix_all_segments", true),
+        guide: None,
         corners: [
             CornerMode::Mitered45,
             CornerMode::Rounded45,

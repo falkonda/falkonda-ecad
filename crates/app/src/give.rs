@@ -36,6 +36,16 @@ pub(crate) enum Given {
 }
 
 impl Giving {
+    /// What was under way ended without an answer.
+    pub fn lose(&mut self, why: String) {
+        if let Some(gift) = self.asking.clone() {
+            self.take(gift, Err(why.clone()));
+        }
+        if std::mem::take(&mut self.is_busy) {
+            self.why = Some(why);
+        }
+    }
+
     pub fn new(store: &Store) -> Giving {
         let parts = store.names();
         let gift = parts.first().map(|p| Gift::of(store, p)).unwrap_or_default();

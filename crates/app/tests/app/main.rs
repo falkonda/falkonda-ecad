@@ -1,5 +1,6 @@
 //! Uses the app as a person would, without a window.
 
+mod aide;
 mod add_parts;
 mod analyzer;
 mod around;
@@ -16,8 +17,11 @@ mod clip;
 mod colors;
 mod draw_part;
 mod drawing;
+mod elsewhere;
+mod house;
 mod earlier;
 mod fanout;
+mod stroke;
 mod filling;
 mod film;
 mod fit_case;
@@ -33,6 +37,7 @@ mod live;
 mod looking;
 mod loose;
 mod make;
+mod many;
 mod make_part;
 mod newer;
 mod noise;
@@ -42,6 +47,7 @@ mod origin;
 mod packs;
 mod parts;
 mod person;
+mod pins;
 mod power;
 mod prefs;
 mod print;
@@ -58,6 +64,7 @@ mod sketch;
 mod space;
 #[cfg(target_os = "linux")]
 mod start;
+mod switch_on;
 mod tiny;
 mod tracks;
 mod typing;

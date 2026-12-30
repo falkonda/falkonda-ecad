@@ -150,7 +150,10 @@ impl Desk {
         if let Some(file) = recent::own_file("scripts.json", "XDG_STATE_HOME", ".local/state") {
             app.scripts.load(file);
         }
-        app.home = crate::welcome::home();
+        app.home = ecad_finish::home();
+        app.aide.folder = ecad_link::folder();
+        app.aide.server = crate::aide::server();
+        app.aide.home = std::env::home_dir();
         app.store = ecad_earlier::Store::here();
         app.rescue = recent::own_file("unsaved", "XDG_STATE_HOME", ".local/state")
             .and_then(|folder| Rescue::new(&folder).ok());
@@ -183,6 +186,13 @@ impl Desk {
         if let Some(words) = self.app.renewal.as_ref().and_then(|r| r.greeting()) {
             self.app.tell(words, false);
         }
+    }
+
+    /// Lets commands show files in this window from now on. Not for an app inside another program,
+    /// which has a door of its own for that.
+    pub fn open_house(&mut self) {
+        let post = self.mail.clone();
+        self.app.open_house(Arc::new(move || post(Call::Redraw)));
     }
 
     /// Something for the next [`Desk::turn`].
@@ -227,6 +237,9 @@ impl Desk {
     /// Lets the app work on all events up to `now`, in seconds, and does what it asks for. Gives
     /// what is left for the window.
     pub fn turn(&mut self, now: f64) -> Vec<Wish> {
+        if let Some(file) = self.app.look_at_house() {
+            self.events.push(Event::File(file));
+        }
         self.app.update(self.events.drain(..), now);
         let mut wishes = Vec::new();
         for r in std::mem::take(&mut self.app.requests) {
@@ -257,7 +270,7 @@ impl Desk {
                         .set_title("The program of the processor")
                         .add_filter(
                             "Programs",
-                            &["hex", "elf", "bin", "ihex", "py", "HEX", "ELF", "BIN"],
+                            &["hex", "elf", "bin", "uf2", "ihex", "py", "HEX", "ELF", "BIN", "UF2"],
                         );
                     let dialog = match folder {
                         Some(folder) => dialog.set_directory(folder),

@@ -32,6 +32,9 @@ pub fn run(board: &str, folder: &str, options: &[&str]) -> Outcome {
         std::fs::write(Path::new(folder).join(&f.name), &f.text)?;
         println!("{}", f.name);
     }
+    let zip = ecad_finish::archive(&job, origin);
+    std::fs::write(Path::new(folder).join(&zip.name), zip.bytes)?;
+    println!("{}  <- all that a board house wants, to upload", zip.name);
     let (odb, bytes) = ecad_exchange::odb(&job);
     std::fs::write(Path::new(folder).join(&odb), bytes)?;
     println!("{odb}");

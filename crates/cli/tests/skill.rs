@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SKILL: &str = include_str!("../../../.claude/skills/ecad/SKILL.md");
+const SKILL: &str = include_str!("../../../.agents/skills/ecad/SKILL.md");
 
 struct Folder(PathBuf);
 
@@ -80,6 +80,39 @@ fn from_an_empty_project_to_a_finished_board() {
     does(&["route", board, "-o", board]);
     assert!(does(&["drc", board]).contains("0 errors, 0 others"));
 
+    // The one file that a board house wants is among those for the factory, with all layers and holes.
+    let said = does(&["fab", board, "fabrication"]);
+    assert!(said.contains("blink-gerber.zip"), "{said}");
+    let zip = std::fs::read(folder.0.join("fabrication/blink-gerber.zip")).unwrap();
+    let has = |name: &str| zip.windows(name.len()).any(|w| w == name.as_bytes());
+    for name in ["blink-F_Cu.", "blink-L3 GND.", "blink-B_Cu.", "blink-Edge_Cuts.", ".drl"] {
+        assert!(has(name), "no {name} in it");
+    }
+
     let (is_done, said) = ecad(&folder.0, &["arrange", board, "--layers", "2"]);
     assert!(!is_done && said.contains("nobody has begun"), "{said}");
+}
+
+/// Four parts want the same edge, which is too short for them.
+#[test]
+fn a_part_that_misses_its_place_is_told() {
+    let folder = Folder(std::env::temp_dir().join(format!("ecad-cli-misses-{}", std::process::id())));
+    std::fs::create_dir_all(&folder.0).unwrap();
+    std::fs::write(folder.0.join("blink.kern"), blocks("kern")).unwrap();
+    let does = |words: &[&str]| {
+        let (is_done, said) = ecad(&folder.0, words);
+        assert!(is_done, "{words:?}: {said}");
+        said
+    };
+    let (page, board) = ("blink/blink.kicad_sch", "blink/blink.kicad_pcb");
+    does(&["new", "blink"]);
+    does(&["script", page, "blink.kern"]);
+    for part in ["J1", "U1", "R1", "C1"] {
+        does(&["fix", page, part, "left", "edge"]);
+    }
+    does(&["update", page, board, "--write"]);
+    does(&["shape", board, "26x9"]);
+    let said = does(&["arrange", board, "-o", board]);
+    assert!(said.contains("is not where its field Placement wants it: left edge"), "{said}");
+    assert!(said.contains("make the board larger"), "{said}");
 }

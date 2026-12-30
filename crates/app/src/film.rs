@@ -469,6 +469,7 @@ fn film(does: Does, turn: &str) -> Option<Film> {
         }
         Command::Track => (4.5, "Click a pad, then where it goes. V changes sides.", track),
         Command::Lengths => (3.4, "Drag along a track to make it longer.", lengths),
+        Command::Stroke => (4.6, "Draw roughly from chip to chip. Tracks follow.", stroke),
         Command::Fanout => (3.6, "Click a chip. Each pad gets its own way out.", ways_out),
         Command::Outline => (3.0, "Pull it open, or type its size.", outline),
         Command::Zone => (3.0, "Enter fills the board with copper, or click corners.", zone),
@@ -541,6 +542,58 @@ fn track(s: &mut Stage) {
     }
     s.key([56.0, 74.0], "V", 2.2);
     s.hand(&way, &[0.8, 3.6]);
+}
+
+/// A shaky line from one chip to another, and then tracks for all of their pads along it.
+fn stroke(s: &mut Stage) {
+    const PITCH: f32 = 9.0;
+    let front = layer(Layer::F_CU);
+    let (from, to) = ([24.0, 26.0], [112.0, 70.0]);
+    let way = [
+        (0.1, [60.0, 84.0]),
+        (0.7, from),
+        (0.9, from),
+        (1.3, [47.0, 23.0]),
+        (1.8, [66.0, 38.0]),
+        (2.2, [74.0, 62.0]),
+        (2.7, [92.0, 72.0]),
+        (3.0, to),
+        (4.6, to),
+    ];
+    let row = |i: usize| (i as f32 - 1.5) * PITCH;
+    let laid = s.since(3.2, 0.5);
+    for i in 0..4 {
+        let y = row(i);
+        let (a, b) = ([from[0] + 8.0, from[1] + y], [to[0] - 8.0, to[1] + y]);
+        // The outer ones turn later, so that all keep the same distance.
+        let turn = 62.0 - y * 0.42;
+        if laid > 0.0 {
+            let far = b[1] - a[1];
+            let all = [a, [turn - far / 2.0, a[1]], [turn + far / 2.0, b[1]], b];
+            let end = a[0] + (b[0] - a[0]) * laid;
+            let mut points: Vec<At> = all.iter().copied().filter(|p| p[0] <= end).collect();
+            if let Some(w) = all.windows(2).find(|w| w[0][0] <= end && end < w[1][0]) {
+                let by = (end - w[0][0]) / (w[1][0] - w[0][0]);
+                points.push([end, w[0][1] + (w[1][1] - w[0][1]) * by]);
+            }
+            s.line(&points, 2.6, front);
+        } else {
+            s.line(&[a, b], THIN, theme::QUIET);
+        }
+        s.dot(a, 3.2, front.mix(theme::TEXT, 0.35));
+        s.dot(b, 3.2, front.mix(theme::TEXT, 0.35));
+    }
+    for at in [from, to] {
+        let (w, h) = (6.0, 20.0);
+        let corners = [[-w, -h], [w, -h], [w, h], [-w, h]].map(|c| [at[0] + c[0], at[1] + c[1]]);
+        s.ring(&corners, 1.4, theme::QUIET);
+    }
+    if (0.9..3.2).contains(&s.t) {
+        let mut drawn: Vec<At> = way[2..].iter().filter(|w| w.0 < s.t).map(|w| w.1).collect();
+        drawn.push(on_way(&way, s.t));
+        s.line(&drawn, 2.4, theme::TEXT);
+    }
+    s.hand(&way, &[0.8]);
 }
 
 fn lengths(s: &mut Stage) {

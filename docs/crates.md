@@ -43,6 +43,8 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `step` | Writes the board with its parts as a STEP file |
 | `drawing` | Drawings of a board for the board house and for assembly, as a PDF |
 | `exchange` | The whole board in one file for a factory: IPC-2581 and ODB++ |
+| `pins` | Chooses the pins of a processor so that its tracks get short, changes the schematic, and writes the pins for the program |
+| `panel` | Several copies of a board on one sheet: grooves or bridges, strips, marks and holes for the machine |
 | `render3d` | Draws the board in 3D on the graphics card, with shadows; says what the pointer meets |
 | `blocks` | Turns parts of a schematic into a block with pins, uses blocks again, and keeps them for other projects in KiCad's own form. Has ready blocks with calculated values: a USB-C input and supplies |
 | `library` | All symbols and footprints of the KiCad libraries in one small file inside the program, a search that understands order numbers and typing mistakes, and the libraries of a project |
@@ -81,5 +83,6 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `pads` | Reads boards of PADS from its text files |
 | `formats` | Knows the files of other programs and turns them into projects |
 | `migrate` | Brings over whole folders of other programs: every design becomes a project, every library one of the user's own |
+| `link` | Lets an AI program on this computer work on the design that is open in a window: the protocol (MCP), the bridge that `ecad serve` is, and the door that a person opens. Knows nothing about boards |
 | `cli` | The `ecad` command |
 | `compare` | Compares our drawings, nets, design rules, connections, copper, teardrops and what the design check finds with those of the real KiCad |

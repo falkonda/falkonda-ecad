@@ -24,7 +24,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: The tag is the version in Cargo.toml
         if: github.ref_type == 'tag'
-        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+        run: |
+          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+          head -1 docs/release-notes.md | grep -qxF "<!-- ${GITHUB_REF_NAME#v} -->"
       - run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev
       - name: Get zig and cargo-zigbuild
         run: |
@@ -63,9 +65,11 @@ jobs:
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: files/*
+      # The app shows this text too, when it has fetched the version.
       - run: |
+          gh api "repos/$GH_REPO/contents/docs/release-notes.md?ref=$GITHUB_REF_NAME" -H "Accept: application/vnd.github.raw" > notes.md
           (cd files && sha256sum -- * > ../SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" files/* SHA256SUMS --draft --verify-tag --generate-notes --title "Falkonda ${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" files/* SHA256SUMS --draft --verify-tag --notes-file notes.md --title "Falkonda ${GITHUB_REF_NAME#v}"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

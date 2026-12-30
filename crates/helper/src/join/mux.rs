@@ -46,6 +46,8 @@ pub fn can(chip: &str, pin: &str) -> Can {
             &[0, 19, 20, 26, 27, 28, 29, 30, 31, 32, 43, 44, 45, 46]
         } else if chip.starts_with("ESP32-C3") {
             &[2, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        } else if chip.starts_with("ESP32-C6") && !chip.starts_with("ESP32-C61") {
+            &[4, 5, 8, 9, 12, 13, 14, 15, 16, 17, 24, 25, 26, 27, 28, 29, 30]
         } else if ["ESP32-C", "ESP32-H", "ESP32-P"].iter().any(|c| chip.starts_with(c)) {
             // Not looked up yet.
             out.free = false;

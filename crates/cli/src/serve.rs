@@ -1,19 +1,17 @@
 //! A server for language models that speaks the Model Context Protocol over standard input and
-//! output: one JSON-RPC message per line. It answers one request after another.
+//! output (`ecad_link::mcp`). It works on a file, or on a design that is open in a window.
 
 use crate::{Outcome, draw};
 use ecad_board::Board;
 use ecad_geom::{MM, Nm, Pt, pt, round};
+use ecad_link::bridge;
+use ecad_link::mcp::{self, Answer, Content, Tools, tool};
 use ecad_render::{View, look};
 use ecad_scene::Scene;
 use ecad_schematic::{Classes, Design, Nets};
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-
-/// Newest first. A client that asks for another one gets the newest.
-const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "Works on a KIND by short scripts. Call `guide` once \
 before writing the first script. `run` runs a script; each is one step that `undo` takes back, and \
@@ -23,51 +21,42 @@ with `edit`. Look at the result with `picture`. Files change only with `save`.";
 /// Pixels across a picture.
 const WIDTH: u32 = 1400;
 
-/// What a tool answers: its content, or what went wrong and how to go on.
-type Answer = Result<Value, String>;
-
-/// `ecad serve FILE`
+/// `ecad serve FILE`. If a window lets an AI work on this file, that one does the work, so that the
+/// two don't write over each other.
 pub fn run(file: &str) -> Outcome {
-    let mut server = Server::open(Path::new(file))?;
-    for line in std::io::stdin().lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        match serde_json::from_str(&line) {
-            Ok(Value::Array(all)) => {
-                let answers: Vec<Value> = all.iter().filter_map(|m| server.message(m)).collect();
-                if !answers.is_empty() {
-                    say(&answers.into())?;
-                }
-            }
-            Ok(m) => server.message(&m).map_or(Ok(()), |a| say(&a))?,
-            Err(_) => say(&error(Value::Null, -32700, "this is not JSON"))?,
-        }
+    let file = Path::new(file);
+    if let Some(folder) = ecad_link::folder().filter(|f| bridge::is_open(f, file)) {
+        bridge::run(&folder, Some(file), None)?;
+        return Ok(ExitCode::SUCCESS);
     }
+    let mut server = Server::open(file)?;
+    mcp::serve(&mut server, std::io::stdin().lock(), std::io::stdout().lock())?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn say(m: &Value) -> std::io::Result<()> {
-    let mut out = std::io::stdout().lock();
-    writeln!(out, "{m}")?;
-    out.flush()
+/// `ecad serve`: works on what is open in a window that lets an AI in.
+pub fn run_in_window() -> Outcome {
+    let folder = ecad_link::folder().ok_or("there is no home folder")?;
+    bridge::run(&folder, None, Some(bridge::Starts { kinds: &["board"], make: begin }))?;
+    Ok(ExitCode::SUCCESS)
 }
 
-fn error(id: Value, code: i32, why: &str) -> Value {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": why}})
+/// A new project where the window puts its own.
+pub fn begin(_kind: &str, name: &str) -> Result<PathBuf, String> {
+    let folder = ecad_finish::home().ok_or("there is no home folder")?;
+    ecad_finish::create(&folder.join(name))
 }
 
-fn text(t: &str) -> Value {
-    json!({"type": "text", "text": t.trim_end()})
+/// `ecad show FILE`
+pub fn show(file: &str) -> Outcome {
+    let folder = ecad_link::folder().ok_or("there is no home folder")?;
+    ecad_link::window::show(&folder, Path::new(file))?;
+    println!("{file} is in the window. It shows each change that is written to the file");
+    Ok(ExitCode::SUCCESS)
 }
 
-fn tools(work: &Work) -> Value {
+fn tools(work: &Work) -> Vec<Value> {
     let what = work.what();
-    let tool = |name: &str, what: &str, properties: Value, required: Value| {
-        let input = json!({"type": "object", "properties": properties, "required": required});
-        json!({"name": name, "description": what, "inputSchema": input})
-    };
     let string = |what: &str| json!({"type": "string", "description": what});
     let number = |what: &str| json!({"type": "number", "description": what});
     let piece = json!({"type": "object", "required": ["old", "new"], "properties": {
@@ -98,7 +87,7 @@ fn tools(work: &Work) -> Value {
             json!({}),
         ),
     };
-    json!([
+    vec![
         tool("guide", "How to write the scripts. Read it once before the first script.", json!({}), json!([])),
         tool(
             "run",
@@ -116,7 +105,7 @@ fn tools(work: &Work) -> Value {
         tool("picture", picture, view, json!([])),
         tool("save", save, target, json!([])),
         tool("reload", "Reads the files again. Changes that were not saved are lost.", json!({}), json!([])),
-    ])
+    ]
 }
 
 /// What the scripts work on.
@@ -164,29 +153,93 @@ impl Work {
             }
         }
     }
+}
 
-    /// What to draw, and the middle and width of the part that was asked for, as in the file.
-    fn scene(&self, arguments: &Value) -> Result<(Scene, Option<(Pt, f64)>), String> {
-        let number = |k: &str| arguments[k].as_f64().filter(|v| v.is_finite());
-        let middle = match (number("x"), number("y")) {
-            (Some(x), Some(y)) => Some([x, y]),
-            (None, None) => None,
-            _ => return Err("picture needs both x and y, or neither".to_owned()),
+/// The middle and width that a picture is asked for, as in scripts.
+fn asked(arguments: &Value) -> Result<(Option<[f64; 2]>, Option<f64>), String> {
+    let number = |k: &str| arguments[k].as_f64().filter(|v| v.is_finite());
+    let middle = match (number("x"), number("y")) {
+        (Some(x), Some(y)) => Some([x, y]),
+        (None, None) => None,
+        _ => return Err("picture needs both x and y, or neither".to_owned()),
+    };
+    Ok((middle, number("width")))
+}
+
+/// How many nanometres that is.
+fn wide(width: Option<f64>, usual: f64, unit: Nm) -> f64 {
+    width.unwrap_or(usual).clamp(0.1, 2000.0) * f64::from(unit)
+}
+
+/// A PNG of a board, as the tool `picture` describes it: `x`, `y`, `width` and `back`.
+pub fn picture_of_board(board: &Board, arguments: &Value) -> Answer {
+    let (middle, width) = asked(arguments)?;
+    let at = middle.map(|[x, y]| (in_file(ecad_script::origin(board), x, y), wide(width, 20.0, MM)));
+    let scene = ecad_scene::build(board);
+    let flipped = arguments["back"].as_bool().unwrap_or(false);
+    let paints = look::layers(&scene, flipped);
+    picture(&scene, at, flipped, look::BACKGROUND, &paints)
+}
+
+/// The same of a sheet: `sheet`, `x`, `y` and `width`.
+pub fn picture_of_sheet(design: &Design, arguments: &Value) -> Answer {
+    let (middle, width) = asked(arguments)?;
+    let sheet = arguments["sheet"].as_str().map_or(Ok(0), |s| ecad_script::sheet_named(design, s))?;
+    let at = middle.map(|m| ecad_script::place_on_sheet(design, sheet, m)).transpose()?;
+    let at = at.map(|p| (p, wide(width, 80.0, ecad_script::STEP)));
+    let classes = Classes::new(design, &Nets::new(design));
+    let scene = ecad_scene::build_page(design, &classes, sheet);
+    picture(&scene, at, false, look::PAPER, &look::inks(&scene))
+}
+
+fn picture(
+    scene: &Scene,
+    part: Option<(Pt, f64)>,
+    flipped: bool,
+    paper: [f32; 4],
+    paints: &[ecad_render::Paint],
+) -> Answer {
+    let mut view = match part {
+        Some((center, width)) => View {
+            center,
+            scale: f64::from(WIDTH) / width,
+            flipped: false,
+            width: WIDTH,
+            height: WIDTH * 5 / 8,
+            thinnest: 1.0,
+        },
+        None => {
+            let (w, h) = scene.bounds.size();
+            let height = f64::from(WIDTH) * h.max(1) as f64 / w.max(1) as f64;
+            let mut view = View::fit(scene.bounds, WIDTH, (height as u32).clamp(200, WIDTH));
+            view.thinnest = 1.0;
+            view
+        }
+    };
+    view.flipped = flipped;
+    let pixels = ecad_render::image(scene, &view, paper, paints);
+    let png = draw::png(&pixels, view.width, view.height).map_err(|e| format!("cannot draw here: {e}"))?;
+    Ok(Content::Picture(png))
+}
+
+/// A script with pieces of it replaced, as the tool `edit` describes it.
+pub fn edited(script: &str, edits: &Value) -> Result<String, String> {
+    let Some(edits) = edits.as_array().filter(|e| !e.is_empty()) else {
+        return Err("edits must be a list of {old,new}".to_owned());
+    };
+    let mut script = script.to_owned();
+    for (i, e) in edits.iter().enumerate() {
+        let n = i + 1;
+        let (Some(old), Some(new)) = (e["old"].as_str(), e["new"].as_str()) else {
+            return Err(format!("edit {n} needs old and new"));
         };
-        let width = |usual: f64, unit: Nm| number("width").unwrap_or(usual).clamp(0.1, 2000.0) * f64::from(unit);
-        Ok(match self {
-            Work::Board(b) => {
-                let at = middle.map(|[x, y]| (in_file(ecad_script::origin(b), x, y), width(20.0, MM)));
-                (ecad_scene::build(b), at)
-            }
-            Work::Sheets(d) => {
-                let sheet = arguments["sheet"].as_str().map_or(Ok(0), |s| ecad_script::sheet_named(d, s))?;
-                let at = middle.map(|m| ecad_script::place_on_sheet(d, sheet, m)).transpose()?;
-                let classes = Classes::new(d, &Nets::new(d));
-                (ecad_scene::build_page(d, &classes, sheet), at.map(|p| (p, width(80.0, ecad_script::STEP))))
-            }
-        })
+        match script.matches(old).count() {
+            1 if !old.is_empty() => script = script.replacen(old, new, 1),
+            0 => return Err(format!("edit {n}: the last script does not have this text\n  fix: copy it exactly, or send the script again with run")),
+            _ => return Err(format!("edit {n}: the text occurs more than once\n  fix: give more of the text around it")),
+        }
     }
+    Ok(script)
 }
 
 /// The script that was sent last.
@@ -211,55 +264,17 @@ struct Server {
     last: Option<Last>,
 }
 
-impl Server {
-    fn open(file: &Path) -> Result<Server, String> {
-        let (work, on_disk) = read(file)?;
-        Ok(Server { file: file.to_owned(), on_disk, work, last: None })
-    }
-
-    /// The answer to a message, if it wants one.
-    fn message(&mut self, m: &Value) -> Option<Value> {
-        let id = m.get("id").filter(|i| !i.is_null()).cloned();
-        let Some(method) = m["method"].as_str() else {
-            // An answer to a request; this server makes none.
-            let is_answer = m.get("result").is_some() || m.get("error").is_some();
-            let why = "this is not a request";
-            return (!is_answer).then(|| error(id.unwrap_or_default(), -32600, why));
-        };
-        let id = id?;
-        let params = &m["params"];
-        let result = match method {
-            "initialize" => {
-                let asked = params["protocolVersion"].as_str().unwrap_or_default();
-                let version = VERSIONS.into_iter().find(|v| *v == asked).unwrap_or(VERSIONS[0]);
-                json!({
-                    "protocolVersion": version,
-                    "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "ecad", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": self.instructions(),
-                })
-            }
-            "ping" => json!({}),
-            "tools/list" => json!({"tools": tools(&self.work)}),
-            "tools/call" => {
-                let tool = params["name"].as_str().unwrap_or_default();
-                match self.call(tool, &params["arguments"]) {
-                    Some(Ok(content)) => json!({"content": [content], "isError": false}),
-                    Some(Err(why)) => json!({"content": [text(&why)], "isError": true}),
-                    None => return Some(error(id, -32602, &format!("there is no tool '{tool}'"))),
-                }
-            }
-            _ => return Some(error(id, -32601, &format!("there is no method {method}"))),
-        };
-        Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
-    }
-
+impl Tools for Server {
     fn instructions(&self) -> String {
         let (kind, what) = match self.work {
             Work::Board(_) => ("printed circuit board", "board"),
             Work::Sheets(_) => ("schematic, all its sheets together,", "schematic"),
         };
         format!("{} The {what} is {}.", INSTRUCTIONS.replace("KIND", kind), name(&self.file))
+    }
+
+    fn list(&self) -> Vec<Value> {
+        tools(&self.work)
     }
 
     fn call(&mut self, tool: &str, arguments: &Value) -> Option<Answer> {
@@ -282,6 +297,13 @@ impl Server {
             "reload" => self.reload(),
             _ => return None,
         })
+    }
+}
+
+impl Server {
+    fn open(file: &Path) -> Result<Server, String> {
+        let (work, on_disk) = read(file)?;
+        Ok(Server { file: file.to_owned(), on_disk, work, last: None })
     }
 
     fn run_last(&mut self) -> Answer {
@@ -309,22 +331,7 @@ impl Server {
         let Some(last) = &mut self.last else {
             return Err("there is no script to edit\n  fix: send one with run".to_owned());
         };
-        let Some(edits) = edits.as_array().filter(|e| !e.is_empty()) else {
-            return Err("edits must be a list of {old,new}".to_owned());
-        };
-        let mut script = last.text.clone();
-        for (i, e) in edits.iter().enumerate() {
-            let n = i + 1;
-            let (Some(old), Some(new)) = (e["old"].as_str(), e["new"].as_str()) else {
-                return Err(format!("edit {n} needs old and new"));
-            };
-            match script.matches(old).count() {
-                1 if !old.is_empty() => script = script.replacen(old, new, 1),
-                0 => return Err(format!("edit {n}: the last script does not have this text\n  fix: copy it exactly, or send the script again with run")),
-                _ => return Err(format!("edit {n}: the text occurs more than once\n  fix: give more of the text around it")),
-            }
-        }
-        last.text = script;
+        last.text = edited(&last.text, edits)?;
         self.run_last()
     }
 
@@ -336,34 +343,11 @@ impl Server {
         Ok(text(&format!("took back: {label}")))
     }
 
-    fn picture(&mut self, arguments: &Value) -> Answer {
-        let (scene, part) = self.work.scene(arguments)?;
-        let mut view = match part {
-            Some((center, width)) => View {
-                center,
-                scale: f64::from(WIDTH) / width,
-                flipped: false,
-                width: WIDTH,
-                height: WIDTH * 5 / 8,
-                thinnest: 1.0,
-            },
-            None => {
-                let (w, h) = scene.bounds.size();
-                let height = f64::from(WIDTH) * h.max(1) as f64 / w.max(1) as f64;
-                let mut view = View::fit(scene.bounds, WIDTH, (height as u32).clamp(200, WIDTH));
-                view.thinnest = 1.0;
-                view
-            }
-        };
-        let is_board = matches!(self.work, Work::Board(_));
-        view.flipped = is_board && arguments["back"].as_bool().unwrap_or(false);
-        let (paper, paints) = match is_board {
-            true => (look::BACKGROUND, look::layers(&scene, view.flipped)),
-            false => (look::PAPER, look::inks(&scene)),
-        };
-        let pixels = ecad_render::image(&scene, &view, paper, &paints);
-        let png = draw::png(&pixels, view.width, view.height).map_err(|e| format!("cannot draw here: {e}"))?;
-        Ok(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}))
+    fn picture(&self, arguments: &Value) -> Answer {
+        match &self.work {
+            Work::Board(b) => picture_of_board(b, arguments),
+            Work::Sheets(d) => picture_of_sheet(d, arguments),
+        }
     }
 
     fn save(&mut self, other: &Value) -> Answer {
@@ -467,24 +451,6 @@ fn in_file(origin: Pt, x: f64, y: f64) -> Pt {
     pt(origin.x.saturating_add(nm(x)), origin.y.saturating_sub(nm(y)))
 }
 
-fn base64(data: &[u8]) -> String {
-    const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for three in data.chunks(3) {
-        let n = three.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - three.len()));
-        for k in 0..4 {
-            let sign = SIGNS[(n >> (18 - 6 * k) & 63) as usize] as char;
-            out.push(if k <= three.len() { sign } else { '=' });
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn base64_fills_up_the_end() {
-        let all: Vec<String> = ["", "f", "fo", "foo", "foob"].map(|s| super::base64(s.as_bytes())).into();
-        assert_eq!(all, ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
-    }
+fn text(t: &str) -> Content {
+    Content::Text(t.to_owned())
 }

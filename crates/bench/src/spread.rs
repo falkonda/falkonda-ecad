@@ -8,6 +8,7 @@
 
 use crate::element::{Curve, Does, Element, End};
 use crate::input::NOBODY;
+use crate::fault::Fault;
 use crate::view::View;
 use crate::{Bench, Note, State, Work, three};
 use ecad_board::NetId;
@@ -27,6 +28,8 @@ pub(crate) struct Set {
     pub is_told: bool,
     /// The parts that set it, and how much it changes if they do: both as a part of the whole.
     pub by: Vec<(u32, f64)>,
+    /// What it makes if one of them is wrong.
+    pub broken: Vec<(Fault, f64)>,
 }
 
 /// Something that may be off, with everything that it changes.

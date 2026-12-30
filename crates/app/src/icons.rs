@@ -24,6 +24,7 @@ pub enum Icon {
     Pin,
     Lengths,
     Fanout,
+    Stroke,
     Pointer,
     Text,
     Track,
@@ -31,6 +32,8 @@ pub enum Icon {
     Wire,
     Close,
     Sound,
+    /// An AI program.
+    Star,
     Silent,
     Copy,
     Cube,
@@ -65,6 +68,7 @@ impl Icon {
         match self {
             Icon::Mark => "M0 0 L23 0 L16 7 L7 7 L7 24 L0 24 Z",
             Icon::Stone => "M14.25 8.5 L20 14.25 L14.25 20 L8.5 14.25 Z",
+            Icon::Star => "M12 3.5 C12.8 8.9 15.1 11.2 20.5 12 C15.1 12.8 12.8 15.1 12 20.5 C11.2 15.1 8.9 12.8 3.5 12 C8.9 11.2 11.2 8.9 12 3.5 Z",
             Icon::After => "M9.5 6 L15.5 12 L9.5 18",
             Icon::Before => "M14.5 6 L8.5 12 L14.5 18",
             Icon::Below => "M6 9.5 L12 15.5 L18 9.5",
@@ -124,6 +128,10 @@ impl Icon {
                 "M8 8 L16 8 L16 16 L8 16 Z M10 8 L10 5.5 L7 2.8 M14 8 L14 5.5 L17 2.8 M10 16 L10 18.5 L7 21.2 \
                  M14 16 L14 18.5 L17 21.2 M8 10 L5.5 10 L2.8 7 M8 14 L5.5 14 L2.8 17 M16 10 L18.5 10 L21.2 7 \
                  M16 14 L18.5 14 L21.2 17"
+            }
+            Icon::Stroke => {
+                "M3 15 C5.5 6 9 5 11.5 9.5 C13.5 13 16.5 12.5 18 5 M6 19.5 C8 12.5 9.5 11.5 11 14.5 \
+                 C13.5 18.5 19 17.5 21 8"
             }
             Icon::Pointer => "M6 4 L18.5 12.5 L12.6 13.6 L9.5 19 Z",
             Icon::Text => "M5 7.5 L5 5 L19 5 L19 7.5 M12 5 L12 19 M9.5 19 L14.5 19",
@@ -242,7 +250,7 @@ mod tests {
         for icon in [
             After, Before, Close, Copy, Delete, Eye, EyeOff, Fit, Flip, Folder, Lock, Move, Panels,
             Part, Power, Redo, Save, Search, Turn, Undo, Check, Update, Bus, Label, Lengths,
-            Sound, Silent, Pointer, Text, Track, Unused, Wire, Pin, Fanout,
+            Sound, Silent, Pointer, Text, Track, Unused, Wire, Pin, Fanout, Stroke,
         ] {
             assert!(zeno::validate_svg(icon.path()).is_ok(), "{icon:?}");
             let p = icon.pixels(24);

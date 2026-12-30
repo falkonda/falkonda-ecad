@@ -1,6 +1,7 @@
 //! The command `ecad`: everything that the window can do, without one.
 
 mod advice;
+mod along;
 mod around;
 mod block;
 mod buy;
@@ -25,6 +26,7 @@ mod fanout;
 mod feed;
 mod files;
 mod fill;
+mod first;
 mod fix;
 mod import;
 mod info;
@@ -43,19 +45,22 @@ mod netlist;
 mod new;
 mod number;
 mod parts;
+mod pins;
 mod place;
 mod roles;
 mod route;
 mod rules;
 mod roundtrip;
 mod script;
-mod serve;
+pub mod serve;
 mod bench;
 mod live;
 mod shift;
 mod signals;
 mod simulate;
+pub mod skill;
 mod step;
+mod panel;
 mod suits;
 mod tidy;
 mod trace;
@@ -124,6 +129,10 @@ ecad: tools for KiCad boards and schematics
       --table FILE.csv          save how all supplies come up when the board is plugged in, and what
                                 happens to them when all chips take their most at once
       --all  --netlist          list every part and its model; write the netlist for SPICE
+  ecad first BOARD              the first switch-on of the real board: what to look at, where to measure, what
+                                it should be, and what is probably broken if it is not
+      +5V=5.02 +3V3=1.1         what your meter showed: names the likely causes, and where to measure next
+      --supply VIN=12           a voltage that you know better
       --netlist --over-time     that of the board when it is plugged in
   ecad live BOARD STEP...       run the board as if it lay on the table: which lights shine, what swings
       press SW1  release SW1    a button; on SW2 and off SW2 for a switch
@@ -138,9 +147,9 @@ ecad: tools for KiCad boards and schematics
       join                      join the Wi-Fi network that the board opens itself
       --wifi NAME  --password TEXT  another router than the one that the program looks for
       --internet                let the program reach the internet
-      --program [U1=]FILE.hex   the program of a processor (ATmega328P, STM32F103, ESP32-C6), also
-                                .elf, .bin or, for an ESP32-C6, main.py. Without it, the newest one
-                                near the board is taken
+      --program [U1=]FILE.hex   the program of a processor (ATmega328P, STM32F103, RP2040,
+                                ESP32-C6), also .elf, .bin, .uf2 or, for the last two, main.py.
+                                Without it, the newest one near the board is taken
       --watch A,B               only these nets; --table FILE.csv: save what they do
       --netlist                 write the netlist for SPICE
   ecad erc SCHEMATIC            find electrical mistakes
@@ -262,7 +271,8 @@ ecad: tools for KiCad boards and schematics
   ecad fix FILE [PART WHERE...]  where you want a part, on every board made from this schematic, or on a BOARD:
                                 left, right, top or bottom edge, with the millimetres from its end if
                                 you like; middle; at X Y; front, back; turned ANGLE; or free
-                                (X Y from the upper left corner, y down, to the origin of the footprint)
+                                (X Y from the upper left corner, y down, to the origin of the footprint).
+                                For two rows of pins that hold one module: 25.4 from U1A, or alone
   ecad heights FILE [front MM] [back MM]
                                 how tall parts may be on a side, and how tall they are. A rule area
                                 named \"max 5 mm\" says it for a place
@@ -319,6 +329,17 @@ ecad: tools for KiCad boards and schematics
   ecad fab BOARD FOLDER         Gerbers, drill files, part positions and test points for making a
                                 board
       --drill-origin            measure from the board's drill and place origin
+  ecad panel BOARD FOLDER       several copies on one sheet with all files for the factory. How many, and
+                                whether grooves or bridges hold them, is chosen and explained
+      --across N  --down N      how many beside and below each other
+      --score  --tabs           grooves (V-cut) to break along, or small bridges with holes
+      --no-rails                without strips at the edges for the machine that puts parts on
+  ecad pins BOARD [CHIP]        better pins for the processor, so that tracks get short and don't cross: what
+                                moves, what stays and why. The schematic lies next to the board
+      --write                   change the schematic and the board, and write pins.h and pins.py for the program
+      --code                    only write the pins as they are for the program
+      --keep 3,4  --free 7      pins that stay, and pins that may move although the schematic does not tell
+      --routed-too              also nets that have tracks already; those tracks go
   ecad roles BOARD [SCHEMATIC]  what the parts and nets are for, and what belongs together
   ecad advice BOARD             tips about signals, power and noise
   ecad names BOARD              printed names that are wrong, missing, twice or beside another part,
@@ -406,6 +427,17 @@ ecad: tools for KiCad boards and schematics
       --short-vias              vias end at the next layer for tracks, or at the one that is named, as
                                 blind, buried or laser vias; the board costs more
       -o FILE  --try            save it there, or nothing
+  ecad along BOARD FROM POINT... TO  lay tracks for all that connects two parts along a rough line,
+                                as in U1 20,8 40,8 J1, side by side, and push others aside. From
+                                a pad such as U1.3 or several such as U1.3,U1.4 only for those.
+                                \"via\" after a point changes the layer, as for tracks. Supplies and
+                                grounds are left out
+      --layer NAME              where the line starts, the front if left out
+      --near MM                 how far from the line does not matter, 1 if left out
+      --width MM                another width than the signals or currents need
+      --same-layer              leave open what has no way on the layers of the line
+      --around                  don't push anything
+      -o FILE  --try            save it there, or nothing
   ecad drag BOARD FROM TO       drag the track or via at a point, as in 120.5,80 120.5,82, and
                                 push others aside; or 120.5,80 by 0,2. Its ends stay connected
       --with POINT              and this one too, which keeps its distance; can be repeated
@@ -446,8 +478,14 @@ ecad: tools for KiCad boards and schematics
   ecad script --guide [--sheets]
                             how to write scripts for boards or schematics, also for a
                             language model
-  ecad serve FILE               a server through which a language model works on a board or a
-                            schematic (MCP)
+  ecad show FILE                show a schematic or a board in the window of Falkonda, which then
+                            goes along with each change that a command writes to the file
+  ecad serve [FILE]             a server through which a language model works on a board or a
+                            schematic (MCP). Without a file, or with one that is open in a window
+                            that lets an AI in, it works there and you see each step
+  ecad skill                for an AI: how to make boards with these commands, on one page
+      --install             tells the AI programs on this computer of it: Claude Code, Codex,
+                            Gemini CLI, Cursor; --remove takes that back
   ecad notices              whose work is in this program, and under which licences
 ";
 
@@ -485,6 +523,7 @@ pub fn run() -> ExitCode {
         ["convert", files @ ..] if !files.is_empty() => convert::run(files),
         ["new", path] => new::run(path),
         ["netlist", schematic] => netlist::run(schematic),
+        ["first", board, options @ ..] => first::run(board, options),
         ["simulate", board, options @ ..] if board.ends_with(".kicad_pcb") => bench::run(board, options),
         ["simulate", file, options @ ..] if simulate::is_netlist(file) => {
             simulate::run_netlist(file, options)
@@ -498,6 +537,8 @@ pub fn run() -> ExitCode {
         ["variants", schematic, words @ ..] => variants::run(schematic, words),
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
+        ["panel", file, folder, options @ ..] => panel::run(file, folder, options),
+        ["pins", file, options @ ..] => pins::run(file, options),
         ["factory", file] => suits::run(file, None),
         ["factory", file, name] => suits::run(file, Some(name)),
         ["odb", file, out, options @ ..] => exchange::odb(file, out, options),
@@ -531,6 +572,7 @@ pub fn run() -> ExitCode {
         ["route", words @ ..] if !words.is_empty() => route::run(words),
         ["rules", board, words @ ..] => rules::run(board, words),
         ["track", board, words @ ..] => track::run(board, words),
+        ["along", board, words @ ..] => along::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),
         ["move", board, words @ ..] => shift::run(board, words),
         ["fanout", board, words @ ..] => fanout::run(board, words),
@@ -554,7 +596,10 @@ pub fn run() -> ExitCode {
         ["block", words @ ..] => block::run(words),
         ["mistakes", schematic] => mistakes::run(schematic),
         ["trace", schematic, net, page] => trace::run(schematic, net, page),
+        ["show", file] => serve::show(file),
+        ["serve"] => serve::run_in_window(),
         ["serve", file] => serve::run(file),
+        ["skill", words @ ..] => skill::run(words),
         ["draw", board, picture, options @ ..] => draw::run(board, picture, options),
         ["notices"] => {
             print!("{}", include_str!("../../../NOTICES.txt"));

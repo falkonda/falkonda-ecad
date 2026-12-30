@@ -19,13 +19,22 @@ pub struct Python {
     sha256: &'static str,
 }
 
-const ALL: [Python; 1] = [Python {
-    chip: "ESP32-C6",
-    version: "1.29.0",
-    address: "https://micropython.org/resources/firmware/ESP32_GENERIC_C6-20260824-v1.29.0.bin",
-    size: 1_967_664,
-    sha256: "3688ba4e2c3949e639f5772e99fdb0efa1258b162a496133f78c108434195c89",
-}];
+const ALL: [Python; 2] = [
+    Python {
+        chip: "ESP32-C6",
+        version: "1.29.0",
+        address: "https://micropython.org/resources/firmware/ESP32_GENERIC_C6-20260824-v1.29.0.bin",
+        size: 1_967_664,
+        sha256: "3688ba4e2c3949e639f5772e99fdb0efa1258b162a496133f78c108434195c89",
+    },
+    Python {
+        chip: "RP2040",
+        version: "1.29.0",
+        address: "https://micropython.org/resources/firmware/RPI_PICO-20260824-v1.29.0.uf2",
+        size: 680_960,
+        sha256: "e1160e602e277d85920adb5fe741435edccba9ba6ecadc85fdab75252eeff4e9",
+    },
+];
 
 impl Python {
     pub fn of(chip: &str) -> Option<&'static Python> {
@@ -34,7 +43,8 @@ impl Python {
 
     /// The file on this computer, whether it is there or not.
     pub fn file(&self) -> Option<PathBuf> {
-        let name = format!("MicroPython-{}-{}.bin", self.version, self.chip);
+        let end = self.address.rsplit('.').next().unwrap_or("bin");
+        let name = format!("MicroPython-{}-{}.{end}", self.version, self.chip);
         Some(own_folder()?.parent()?.join("python").join(name))
     }
 

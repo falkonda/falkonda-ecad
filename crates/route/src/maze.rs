@@ -6,12 +6,14 @@
 
 use crate::chain::Chain;
 use crate::dir::{CornerMode, Dir, Turn, is_one_of};
+use crate::guide::{Guide, Squares};
 use crate::item::Item;
 use crate::line::Line;
 use crate::seg::distance_sq;
 use crate::world::{NodeId, Search, World};
 use ecad_geom::{Nm, Pt, Rect, pt};
 use ecad_poly::Segment;
+use rayon::prelude::*;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -67,6 +69,8 @@ pub struct Maze<'a> {
     blocked: Vec<bool>,
     /// How much more each place costs, if anything is there that would rather not be.
     extra: Vec<u32>,
+    /// The same for a second try if there is no way with those.
+    second: Vec<u32>,
     /// How many steps it goes straight on after a turn, level and diagonal.
     runs: [i32; 2],
 }
@@ -89,6 +93,70 @@ struct Link {
     dir: Dir,
     chain: Chain,
     cost: u32,
+}
+
+/// Where a line can be, without what lies there.
+struct Room<'a> {
+    squares: Squares,
+    blocked: &'a [bool],
+}
+
+impl Room<'_> {
+    /// What the way to the ends costs at least from each place, without the turns. A search that
+    /// knows this looks at little else than the way it takes. None if there is no way at all.
+    fn left_to_end(&self, links: &Links, extra: &[u32]) -> Option<Vec<u32>> {
+        let Squares { step, across, down, .. } = self.squares;
+        let is_inside = |x: i32, y: i32| (0..across).contains(&x) && (0..down).contains(&y);
+        let cell_at = |x: i32, y: i32| is_inside(x, y).then_some((y * across + x) as usize);
+        let mut left = vec![u32::MAX; self.blocked.len()];
+        let mut open = BinaryHeap::new();
+        for link in &links.into {
+            if link.cost < left[link.cell] {
+                left[link.cell] = link.cost;
+                open.push(Reverse((link.cost, link.cell)));
+            }
+        }
+        // Once all starts are known, the rest costs no less than the last one of them.
+        let mut starts: Vec<usize> = links.from.iter().map(|l| l.cell).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let mut most = u32::MAX;
+        while let Some(Reverse((cost, cell))) = open.pop() {
+            if cost == left[cell]
+                && let Ok(i) = starts.binary_search(&cell)
+            {
+                starts.remove(i);
+                if starts.is_empty() {
+                    most = cost;
+                    break;
+                }
+            }
+            // What it costs to come here.
+            let here = extra.get(cell).copied().unwrap_or(0);
+            if cost > left[cell] || here == u32::MAX {
+                continue;
+            }
+            let (x, y) = (cell as i32 % across, cell as i32 / across);
+            for dir in 0..DIRS {
+                let v = Dir::numbered(dir).vector();
+                let Some(next) = cell_at(x + v.x, y + v.y).filter(|&c| !self.blocked[c]) else {
+                    continue;
+                };
+                let step = step as u32;
+                let long = if dir % 2 == 1 { step * 1415 / 1000 } else { step };
+                let cost = cost.saturating_add(long).saturating_add(here);
+                if cost < left[next] {
+                    left[next] = cost;
+                    open.push(Reverse((cost, next)));
+                }
+            }
+        }
+        let is_linked = links.from.iter().any(|l| left[l.cell] < u32::MAX);
+        if most < u32::MAX {
+            left.iter_mut().for_each(|l| *l = (*l).min(most));
+        }
+        is_linked.then_some(left)
+    }
 }
 
 impl<'a> Maze<'a> {
@@ -126,6 +194,7 @@ impl<'a> Maze<'a> {
             down: size.y / step + 1,
             blocked: Vec::new(),
             extra: Vec::new(),
+            second: Vec::new(),
             runs: [run / step + 1, run * 10 / 14 / step + 1],
         };
         maze.blocked = vec![false; (maze.across * maze.down) as usize];
@@ -164,6 +233,16 @@ impl<'a> Maze<'a> {
     pub fn set_extra(&mut self, extra: &[u32]) {
         self.extra.clear();
         self.extra.extend_from_slice(extra);
+    }
+
+    /// Keeps ways near to what a person has drawn.
+    pub fn follow(&mut self, guide: &Guide) {
+        let guide = guide.for_width(self.line.width);
+        [self.extra, self.second] = guide.extra(self.squares());
+    }
+
+    pub fn squares(&self) -> Squares {
+        Squares { origin: self.origin, step: self.step, across: self.across, down: self.down }
     }
 
     pub fn size(&self) -> usize {
@@ -289,45 +368,36 @@ impl<'a> Maze<'a> {
         Links { from, into, is_near_end, ends, left: Vec::new() }
     }
 
-    /// Prepares for looking many times for a way between the same places, while the costs change.
-    /// None if there is no way at all.
-    pub fn prepare(&self, starts: &[Port], ends: &[Port]) -> Option<Links> {
-        let mut links = self.links_between(starts, ends);
-        // How far it is to the ends if nothing costs more. A search that knows this looks at
-        // little else than the way it takes.
-        let mut left = vec![u32::MAX; self.blocked.len()];
-        let mut open = BinaryHeap::new();
-        for link in &links.into {
-            if link.cost < left[link.cell] {
-                left[link.cell] = link.cost;
-                open.push(Reverse((link.cost, link.cell)));
-            }
-        }
-        while let Some(Reverse((cost, cell))) = open.pop() {
-            if cost > left[cell] {
-                continue;
-            }
-            let (x, y) = (cell as i32 % self.across, cell as i32 / self.across);
-            for dir in 0..DIRS {
-                let v = Dir::numbered(dir).vector();
-                let Some(next) = self.cell(x + v.x, y + v.y).filter(|&c| !self.blocked[c]) else {
-                    continue;
-                };
-                let step = self.step as u32;
-                let cost = cost + if dir % 2 == 1 { step * 1415 / 1000 } else { step };
-                if cost < left[next] {
-                    left[next] = cost;
-                    open.push(Reverse((cost, next)));
-                }
-            }
-        }
-        links.left = left;
-        let is_linked = links.from.iter().any(|l| links.left[l.cell] < u32::MAX);
-        is_linked.then_some(links)
+    /// Prepares for looking many times for ways between the same places, while the costs change:
+    /// for each of the mazes from its starts to its ends. None if there is no way at all for one.
+    /// `extra` is what each place always costs more, if not empty.
+    pub fn prepare(mazes: &[Maze], ports: &[[Vec<Port>; 2]], extra: &[u32]) -> Option<Vec<Links>> {
+        let links = mazes.iter().zip(ports).map(|(m, [from, into])| m.links_between(from, into));
+        let all: Vec<(Room, Links)> = mazes.iter().map(Maze::room).zip(links).collect();
+        let whole = all.into_par_iter().map(|(room, mut links)| {
+            links.left = room.left_to_end(&links, extra)?;
+            Some(links)
+        });
+        whole.collect()
+    }
+
+    fn room(&self) -> Room<'_> {
+        Room { squares: self.squares(), blocked: &self.blocked }
     }
 
     /// As [`Maze::find`], but between places that were prepared.
     pub fn find_between(&self, links: &Links, to: Pt) -> Option<Path> {
+        if self.second.is_empty() {
+            return self.find_with(links, to, &self.extra, &links.left);
+        }
+        // Along a drawn line there is a way to the end or none.
+        [&self.extra, &self.second].into_iter().find_map(|extra| {
+            let left = self.room().left_to_end(links, extra)?;
+            self.find_with(links, to, extra, &left).filter(|path| path.end.is_some())
+        })
+    }
+
+    fn find_with(&self, links: &Links, to: Pt, extra: &[u32], known: &[u32]) -> Option<Path> {
         let turn_cost = self.turn_cost();
         let Links { from, into, is_near_end, .. } = links;
 
@@ -339,7 +409,7 @@ impl<'a> Maze<'a> {
             })
         });
         let left = |cell: usize| {
-            if let Some(&left) = links.left.get(cell) {
+            if let Some(&left) = known.get(cell) {
                 return left;
             }
             let (Some(r), p) = (goal, self.place(cell)) else { return 0 };
@@ -348,7 +418,7 @@ impl<'a> Maze<'a> {
             // The diagonal is a little shorter than it is, so this is never too long.
             (x.max(y) + x.min(y) * 41 / 100) as u32
         };
-        let mut flood = Flood::new(self, from, &left);
+        let mut flood = Flood::new(self, from, &left, extra);
         let mut nearest: Option<(i64, usize)> = None;
         let mut found: Option<(u32, usize, usize)> = None;
         while let Some((sum, cost, state)) = flood.next() {
@@ -416,7 +486,7 @@ impl<'a> Maze<'a> {
     pub fn exits(&self, starts: &[Port], wide: &Maze, run: Nm) -> Vec<Path> {
         const LONGER: u32 = 3;
         let from = self.links_from(starts);
-        let mut flood = Flood::new(self, &from, &|_| 0);
+        let mut flood = Flood::new(self, &from, &|_| 0, &self.extra);
         let mut found = Vec::new();
         let mut is_known = [false; DIRS];
         let mut most = u32::MAX;
@@ -453,6 +523,7 @@ struct Flood<'a> {
     from: &'a [Link],
     /// How far it is from a place to the goal, at least.
     left: &'a dyn Fn(usize) -> u32,
+    extra: &'a [u32],
     best: Vec<u32>,
     /// The state before, or the link that leads there.
     before: Vec<u32>,
@@ -461,10 +532,15 @@ struct Flood<'a> {
 }
 
 impl<'a> Flood<'a> {
-    fn new(maze: &'a Maze<'a>, from: &'a [Link], left: &'a dyn Fn(usize) -> u32) -> Flood<'a> {
+    fn new(
+        maze: &'a Maze<'a>,
+        from: &'a [Link],
+        left: &'a dyn Fn(usize) -> u32,
+        extra: &'a [u32],
+    ) -> Flood<'a> {
         let count = maze.blocked.len() * DIRS;
         let (best, before) = (vec![u32::MAX; count], vec![NOWHERE; count]);
-        let mut flood = Flood { maze, from, left, best, before, open: BinaryHeap::new() };
+        let mut flood = Flood { maze, from, left, extra, best, before, open: BinaryHeap::new() };
         for (i, link) in from.iter().enumerate() {
             // A port right on the grid may have no direction yet.
             for dir in (0..DIRS).filter(|&d| link.dir.number().is_none_or(|own| own == d)) {
@@ -506,7 +582,7 @@ impl<'a> Flood<'a> {
             let cell = |i: i32| maze.cell(x + i * v.x, y + i * v.y).filter(|&c| !maze.blocked[c]);
             let mut extra = 0;
             let there = (1..=steps).map(cell).try_fold(0, |_, c| {
-                let more = c.and_then(|c| maze.extra.get(c)).copied().unwrap_or(0);
+                let more = c.and_then(|c| self.extra.get(c)).copied().unwrap_or(0);
                 extra = more.saturating_add(extra);
                 c
             });

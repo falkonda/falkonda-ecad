@@ -97,6 +97,11 @@ const PLACE: &[Entry] = &[
         "Bring over what changed in the schematic",
         "New parts wait beside the board",
     ),
+    run(
+        Command::Pins,
+        "Better pins for the processor",
+        "Which ones are free to choose, so that tracks get short. Writes them down for the program",
+    ),
     run(Command::Usual, "Choose the usual footprints", "For all parts that have none yet"),
     run(
         Command::Outline,
@@ -130,6 +135,11 @@ const ROUTE: &[Entry] = &[
     ),
     run(Command::Pair, "Lay a pair by hand", "Two lines side by side, as USB needs them"),
     run(
+        Command::Stroke,
+        "Draw a line for many tracks",
+        "From one part to another. All that connects them goes along your line",
+    ),
+    run(
         Command::Lengths,
         "Match the lengths of tracks",
         "For signals that have to arrive together",
@@ -158,6 +168,11 @@ const CHECK: &[Entry] = &[
         "Do clocks ring, does fast data arrive, and how loud is it for FCC and CE",
     ),
     run(Command::What, "What is this, and why?", "For the part, track or place under the pointer"),
+    run(
+        Command::Many,
+        "Several boards on one sheet",
+        "A panel, with strips and marks for the machine, to break apart later",
+    ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
 ];
 
@@ -176,6 +191,11 @@ const MAKE: &[Entry] = &[
         Command::Make,
         "Make the files for the board house",
         "Copper, holes, mask and part places in one folder",
+    ),
+    run(
+        Command::FirstOn,
+        "First switch-on",
+        "The real board is here: where to measure, and what is broken",
     ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
     run(
@@ -206,6 +226,7 @@ const MORE: [(&str, &[Command]); 4] = [
             Command::Reload,
             Command::Bring,
             Command::Script,
+            Command::Aide,
             Command::Look,
             Command::Units,
             Command::Colors,

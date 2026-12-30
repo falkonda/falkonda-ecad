@@ -36,6 +36,7 @@ Falkonda's own.
 | `Alt F8` | smaller, cheaper or cooler boards |
 | `F9` | scripts |
 | `F10` | power and heat |
+| `Shift F10` | first switch-on of the real board |
 | `F11` | switch the board on |
 | `F12` | network analyzer |
 | `Ctrl M` | files for the factory |

@@ -1,6 +1,6 @@
 ---
 name: ecad
-description: Make, change, check and simulate circuit boards without a window, using the `ecad` command and its scripts. Use for any request to design a PCB or schematic, or to place, route, review or simulate a KiCad project.
+description: Use when somebody wants a circuit board (PCB) or a schematic designed, changed, placed, routed, checked, simulated or made ready for a factory (Gerber), or asks about a KiCad file (.kicad_sch, .kicad_pcb, .kicad_pro) or a design from Altium, Eagle, OrCAD, Allegro, PADS or EasyEDA. Works without a window through the command `ecad` of Falkonda.
 ---
 
 # Boards without a window
@@ -9,7 +9,8 @@ description: Make, change, check and simulate circuit boards without a window, u
 symbols and footprints of KiCad inside. `ecad help` lists every command and option; where it differs
 from this page, it is right.
 
-**Get it:** `command -v ecad`. The download of the app for Linux brings it as `~/.local/bin/ecad`. If it is missing, build it with Rust (about 10 minutes):
+**Get it:** `command -v ecad`. [Falkonda](https://github.com/falkonda/falkonda/releases/latest) brings it, on Linux as
+`~/.local/bin/ecad`. `ecad skill` prints this page as it fits that version. If it is missing, build it with Rust (about 10 minutes):
 
 ```sh
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
@@ -80,8 +81,10 @@ overlaps()
 - A supply that comes in by a connector needs a `PWR_FLAG` on it and on GND, as above. Behind a switch or a
   fuse it is another net: the flag goes there, where the chips are. Pins left open need `nc(pin)`.
 - Ready circuits with calculated values: `ecad block FILE.kicad_sch ready usb-c`, `... ready supply --in 5 --out 3.3 --current 0.5`.
-  Each gets a sheet of its own. Join the pins of its box in a script: `box=sheets()[1]`, `box.pins` lists them, `power("+5V",box.pins[0])`.
+  Each gets a sheet of its own. Join the pins of its box in a script: `box=sheets()[1]` (0 is the main page, 2 the second block), `box.pins` lists them, `power("+5V",box.pins[0])`.
   A script can't move that box: read where it is (`box`) and draw around it.
+- Another footprint for a part, also one inside a ready circuit: `part("J1").footprint("Library:Name")`. Read the pads
+  of the new one first, they need the same numbers.
 - Screw holes are parts too: `add("Mechanical:MountingHole","H?",x,y,footprint="MountingHole:MountingHole_3.2mm_M3")`,
   then `ecad fix X.kicad_sch H1 at 3.5 3.5` and so on for the others.
 - A part that no library has: `ecad parts read SHEET.pdf` makes it from its data sheet. Compare pins and sizes
@@ -100,7 +103,9 @@ ecad draw FILE.kicad_sch schematic.png
 
 ## 2. Board, one step at a time
 
-Placing moves only parts, routing lays only tracks. Look at the result in between.
+Placing moves only parts, routing lays only tracks. Look at the result in between. If `arrange` says that a part
+**is not where it wants it**, the part stands somewhere else, a plug perhaps in the middle of the board, though
+`judge` may still give many points: mend that before you route.
 
 ```sh
 ecad update X.kicad_sch X.kicad_pcb --write     # brings the parts onto the board
@@ -114,6 +119,8 @@ ecad draw X.kicad_pcb front.png; ecad draw X.kicad_pcb back.png --back
 What the person wants goes in **before** `arrange`:
 
 - Shape: `ecad shape X.kicad_pcb "40x30 r3"`, also `circle 50` or a DXF drawing of the case.
+- Do the plugs fit beside the screw holes? With its room an M2 hole takes about 5 mm of an edge and an M3 hole 7,
+  a USB-C socket 11 to 14, a pin header 2.54 for each pin and 1 more.
 - Parts at certain places: `ecad fix X.kicad_sch J1 left edge`, or `at X Y turned 0`, then `update` and `arrange`
   again. X Y are millimetres from the upper left corner of the board (of the square around a round one),
   **y down**, to the origin of the footprint, often pin 1. `top` is the back edge, `bottom` the front one. In scripts y goes up. On round boards an edge may
@@ -121,13 +128,16 @@ What the person wants goes in **before** `arrange`:
 - `arrange` thinks of tracks, heat and noise only. Light, sound, the hand and the case are yours: keep a light
   sensor away from the lamp, and put knobs, switches and displays where people need them.
 - Words to print go beside parts, not under their bodies, where nobody sees them later.
-- Copper layers: `ecad layers X.kicad_sch` says what is best and why; `arrange --layers 4` decides it.
+- Copper layers: `ecad layers X.kicad_sch` says what is best and why; `arrange --layers 4` decides it, the first time only.
 
 Commands keep what they write over: `ecad earlier FILE` lists it, `--back N` brings it back.
 
+Does the person sit at this computer? `ecad show X.kicad_pcb` opens it in the window of Falkonda, which goes along with each
+change that a command writes from then on. If the person changed something there and has not saved it, the window asks them.
+
 After a change of the schematic: `update --write`, then `arrange` and `route` again. `arrange` leaves
-connectors on the board where they are, unless `--all`. To lay all tracks anew: `route --again`.
-Single things by hand: `ecad track`, `ecad drag`, `ecad fanout X.kicad_pcb U1` (leads all pads of a chip out), or a script for boards (`ecad script --guide`).
+connectors on the board where they are: after a new wish for one, add `--all`. To lay all tracks anew: `route --again`.
+Single things by hand: `ecad track`, `ecad along X.kicad_pcb U1 20,8 40,8 J1` (all that connects two parts, along a rough line), `ecad drag`, `ecad fanout X.kicad_pcb U1` (leads all pads of a chip out), or a script for boards (`ecad script --guide`).
 
 **All in one go:** `ecad make X.kicad_sch` does all of this and writes the factory files, if nothing is
 left to do. `ecad layouts X.kicad_sch` makes several finished boards: smallest, cheapest, coolest. Large
@@ -137,7 +147,7 @@ boards take minutes; `--seconds N` ends placing and routing earlier.
 
 ```sh
 ecad drc X.kicad_pcb           # design rules, and whether it matches the schematic
-ecad names X.kicad_pcb         # printed names and pin 1 marks; --fix
+ecad names X.kicad_pcb         # printed names and pin 1 marks; --fix prints what is missing, look at it afterwards
 ecad advice X.kicad_pcb        # signals, power, noise
 ecad why X.kicad_pcb U1        # why a part, net or track is as it is
 ```
@@ -145,7 +155,8 @@ ecad why X.kicad_pcb U1        # why a part, net or track is as it is
 `ecad repair X.kicad_pcb` mends what tracks and vias can mend. Before `route`, `drc` lists all connections as missing; that is normal. Connections still open: `route` again with
 more room (a larger `shape`, or more layers). Fast signals (USB, Ethernet, memory): `ecad signals X.kicad_pcb`
 and `ecad eye X.kicad_pcb`; clocks and other logic that ring: `ecad edge X.kicad_pcb`. Antennas: `ecad vna X.kicad_pcb`.
-Noise against FCC and CE limits: `ecad noise X.kicad_pcb` (an estimate; never call it a pass).
+Noise against FCC and CE limits: `ecad noise X.kicad_pcb` (an estimate; never call it a pass). If it is over a limit, say so when you hand over, with the net that it
+names, and look at what `advice` proposes for it.
 
 Ground on both sides hangs together only where a part or a via joins it. If the picture shows few such
 places, add vias with a script for boards, `via([x,y],net="GND")`, then `ecad fill` and `drc`.
@@ -159,17 +170,21 @@ If a KiCad is there, ask it too: `kicad-cli pcb drc --severity-error X.kicad_pcb
 
 ```sh
 ecad simulate X.kicad_pcb --picture warm.png       # voltages, currents, heat, what happens when it is plugged in
+ecad simulate X.kicad_pcb --load +3V3=0.5          # with what hangs on it; without this a supply only idles
 ecad live X.kicad_pcb press SW1 wait 0.5           # runs the board: buttons, knobs, lights, chips
 ecad live X.kicad_pcb --watch OUT --table out.csv wait 3
 ```
+
+When the real board is there, `ecad first X.kicad_pcb` says step by step where to measure and what it should be, and
+`ecad first X.kicad_pcb +5V=5.02 +3V3=1.1` what is probably broken. It is a simulation, no proof: never call a board safe because of it.
 
 What a part takes is guessed by its size where nobody knows it. Its field `Load` tells it: `2A`, `5W`, `1A 3A`
 (normally and at most), or `+1V0=3A +1V8=1A` for each supply. On a transistor `2.6W` is its
 heat, on a connector `+5V=2A` is what hangs on it.
 
 `live` shows the lights at the **last** moment only, so for something that blinks look at the table. An
-ATmega328P, STM32F103 or ESP32-C6 runs its real program: `--program FILE.hex` (or
-`.elf`, `.bin`; on an ESP32-C6 also `.py`, for which MicroPython is loaded once from its site).
+ATmega328P, STM32F103, RP2040 or ESP32-C6 runs its real program: `--program FILE.hex` (or
+`.elf`, `.bin`, `.uf2`; on an RP2040 or ESP32-C6 also `.py`, for which MicroPython is loaded once from its site).
 
 Wi-Fi of an ESP32-C6 works without setup: a simulated router takes the name and password that the program has.
 `ecad live X.kicad_pcb serve 60` lets the board run for a minute and prints where its web page is. `join serve 60`
@@ -202,13 +217,23 @@ lasts from the data sheets.
 
 ## 5. Factory files
 
-`ecad fab X.kicad_pcb fabrication` writes Gerbers, drill files, positions and the parts list. It writes them
+`ecad fab X.kicad_pcb fabrication` writes everything a factory may ask for. The person uploads one file,
+`X-gerber.zip`; `X-all-pos.csv` and `X-parts.csv` go with it if the factory also puts the parts on. It writes them
 also if something is unfinished: then it says `Not finished` and ends with an error. Don't hand those over
-as done. It also names parts without an order number: set them in the schematic with
-`part("U1").set("MPN","...")`, then `update --write`. Only numbers that you know, never made up ones; name the rest.
+as done. It also names parts without an order number: `ecad parts buy X.kicad_sch --fill` finds them for plain
+resistors and capacitors, the others you set in the schematic with `part("U1").set("MPN","...")`. Then `update --write`. Only numbers that you know, never made up ones; name the rest.
+
+`ecad factory X.kicad_pcb` says which factories can make the board and what costs extra, and `ecad parts buy X.kicad_sch` adds up what the parts cost
+and what is missing; it ends with an error as long as something is. With `--ask` it asks shops over the internet: ask the person first.
+
+## A case around it
+
+`ecad step X.kicad_pcb X.step` gives the board with its parts to other CAD programs. Falkonda itself makes a case that fits,
+with openings for the plugs and a lid: `ecad skill falkonda` tells how, if it is installed.
 
 ## Hand over
 
-The folder with the project, a picture of both sides, and in a few lines: size and layers, what the checks
+The folder with the project, a picture of both sides (it shows copper and prints in colours of a drawing, not how
+the board will look; Falkonda's window shows it in 3D), and in a few lines: size and layers, what the checks
 found, what the simulation says, what was guessed, and what a person has to check before ordering: pins and
 footprints against the data sheets, and the connectors.

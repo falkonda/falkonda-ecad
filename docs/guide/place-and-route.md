@@ -30,6 +30,41 @@ best new one has over yours, such as *8 % smaller, but 3 more vias*, or that you
 board too, with how many parts go there and what soldering both sides costs more. Plugs, buttons, lamps and large parts
 stay on top. *Top only* hides it.
 
+## A module on two rows of pins
+
+An ESP32 board, a Pico or a Nano often sits on two headers. Falkonda sees that from their names, such as `U1A` and
+`U1B`, or from the nets at their pins. It puts them as far apart as the module needs, keeps plugs, buttons and tall
+parts out from under it, and makes it one of the mistakes if a module does not fit.
+
+Boards called only "ESP32" are sold in several widths. Then the list of mistakes (`F7`) says *Size of a module is a
+guess* and draws a line where to measure. Measure your module from the middle of one row of pins to that of the other:
+
+- **It is right** if the number is the same.
+- **Other size** takes yours, such as `22.86 from U1A`. If tracks are there already, it looks for new layouts at once.
+- **No module** if the two headers have nothing to do with each other.
+
+As a command, before the board is made: `ecad fix my-board.kicad_sch U1B 25.4 from U1A`.
+
+## Better pins for the processor
+
+Most jobs of a processor can be done by many of its pins. From the right ones, tracks are short and don't cross.
+
+1. Place the parts first, because where they are decides which pins are best.
+2. Open **Place** and take **Better pins for the processor**.
+3. Look at the lines from the processor to the other parts. **Now** and **With better pins** switch between them.
+4. Take the tick away from a net that has to stay. A net below "These stay, unless you say any pin will do" moves too
+   if you tick it. That is for nets where the schematic doesn't tell what they need.
+5. Click the button at the bottom right. It says how many pins change. The schematic and the board change together. Then lay the tracks (`Shift W`).
+6. Click **Write them for the program**. `pins.h` (C, Arduino) and `pins.py` (MicroPython) are then in the folder
+   `program-pins` next to the board.
+
+Only what surely works on the other pin moves: I2C goes only where the chip has I2C, a voltage is measured only where it
+can be measured, and a lamp that may be dimmed stays on a pin that can do so. Pins for USB, loading the program, the start of the
+chip and its crystal stay. Each net that stays says why. The app knows STM32, RP2040, RP2350, ESP32 (also S2, S3, C3 and C6), nRF52832,
+nRF52840 and ATmega328.
+
+As a command: `ecad pins my-board.kicad_pcb` shows it, and `--write` does it.
+
 ## How good is it?
 
 While it searches, it says which try it is ("Try 3 of at most 12") and how long it takes at most. You can take a layout
@@ -67,11 +102,21 @@ Widths, gaps, vias and net classes have [a page of their own](routing-rules.md).
 ## By hand
 
 - `W` lays a track, `Alt W` a pair. Others are pushed aside.
+- `Q` lays many at once: hold the mouse button and draw a rough line from one part to another.
+  Everything that connects the two gets a track along your line, side by side. `V` on the way goes
+  on on the other side. To lay only one, zoom in and start on its pad. If the result is not
+  what you meant, change the width or what may be pushed in the panel, and it is laid again.
 - `M` moves a part with its tracks.
 - `L` makes tracks equally long.
 - `X` leads all pads of a chip out.
 - `P` draws a copper area, `B` fills all of them again.
 - `J` goes to the next open connection.
+
+Drawing a line works as a command, too. The places between the two parts are the line:
+
+```text
+$ ecad along my-board.kicad_pcb U1 20,8 40,8 J1
+```
 
 On a board with four layers or more, a via can end at the next layer instead of going through the whole board: *To the
 next layer* in the panel beside the track. Falkonda takes a laser or a drilled hole, whichever fits. Such boards cost
