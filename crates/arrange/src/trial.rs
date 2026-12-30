@@ -190,6 +190,8 @@ fn search_on(
     let mut spills = options.spills;
     // How many layouts of this size came after the first.
     let mut stays = 0;
+    // Layouts where a part has no room, for when nothing else is there at the end.
+    let mut crowded = Vec::new();
     // Which proportions are tried. What fits depends on the parts, such as one long connector.
     let mut shape = 0;
     let aspects = [options.aspect, ASPECTS[2], ASPECTS[1]];
@@ -214,7 +216,11 @@ fn search_on(
         let is_complete = |all: &[Trial]| all.first().is_some_and(Trial::is_good);
         // Tracks take the most time, and are no use where a part has no room. The last try before giving up shows what there is.
         if is_new && (is_complete(&all) || round + 1 < rounds.min(ROUNDS)) {
-            layouts.retain(|l| l.no_room.is_empty());
+            let (free, full): (Vec<_>, Vec<_>) = layouts.into_iter().partition(|l| l.no_room.is_empty());
+            layouts = free;
+            if all.is_empty() && layouts.is_empty() {
+                crowded = full;
+            }
         }
         let mut is_other = true;
         if is_complete(&all) {
@@ -271,6 +277,9 @@ fn search_on(
         if is_other && !all.is_empty() {
             better(&all[..all.len().min(most)]);
         }
+    }
+    if all.is_empty() && !crowded.is_empty() {
+        all = try_soon(board, Some(roles), crowded, None, compute, watch, prepare)?;
     }
     take_time(&mut all, compute, watch)?;
     all.truncate(most);
