@@ -284,7 +284,7 @@ fn way_out(kind: Kind, pins: &[PinShape], copper: Rect, via: Nm) -> Vec<Rect> {
         let along: Vec<Nm> = on_side.map(|(at, _)| at.y).collect();
         let (Some(&low), Some(&high)) = (along.iter().min(), along.iter().max()) else { continue };
         let pitch = f64::from(high - low) / (along.len().max(2) - 1) as f64;
-        if along.len() >= 4 && pitch > 0.0 && pitch < FINE * f64::from(MM) {
+        if along.len() >= 3 && pitch > 0.0 && pitch < FINE * f64::from(MM) {
             let deep = (f64::from(via) * f64::from(via) / pitch) as Nm;
             let strip = Rect { min: pt(edge, low), max: pt(edge + deep, high) };
             out.push(turned(strip, (4 - quarter as usize) % 4));
@@ -1218,20 +1218,23 @@ mod tests {
 
     #[test]
     fn fine_pins_get_room_for_vias() {
-        // Eight pins on the left and on the right, and three at the top.
+        // Eight pins on the left and on the right, three at the top and two at the bottom.
         let sides = |pitch: f64| -> Vec<PinShape> {
             let of = |x: f64| (0..8).map(move |i| pin(x, pitch * f64::from(i), (0.4, 0.1)));
-            of(-2.0).chain(of(2.0)).chain((-1..2).map(|i| pin(f64::from(i) * 0.4, -1.0, (0.1, 0.4)))).collect()
+            let row = |n: i32, y: f64| (0..n).map(move |i| pin(f64::from(i) * 0.4, y, (0.1, 0.4)));
+            of(-2.0).chain(of(2.0)).chain(row(3, -1.0)).chain(row(2, 10.0)).collect()
         };
         let pins = sides(0.4);
         let room = way_out(Kind::Chip, &pins, around(&pins), 600_000);
         // A via of 0.6 mm for each 0.4 mm takes 0.9 mm.
         let near = |a: Nm, b: Nm| (a - b).abs() < 1_000;
-        assert_eq!(room.len(), 2);
+        assert_eq!(room.len(), 3);
+        // The one in the middle of three has no other way out either.
+        assert!(room.iter().any(|r| near(r.max.y, -1_400_000) && near(r.min.y, -2_300_000)), "{room:?}");
         assert!(room.iter().any(|r| near(r.min.x, 2_400_000) && near(r.max.x, 3_300_000) && near(r.max.y, 2_800_000)), "{room:?}");
         assert!(room.iter().any(|r| near(r.max.x, -2_400_000) && near(r.min.x, -3_300_000) && near(r.min.y, 0)), "{room:?}");
         let pins = sides(1.27);
-        assert!(way_out(Kind::Chip, &pins, around(&pins), 600_000).is_empty());
+        assert_eq!(way_out(Kind::Chip, &pins, around(&pins), 600_000).len(), 1, "only at the top");
 
         let pins = [pin(-0.5, 0.0, (0.25, 0.3)), pin(0.5, 0.0, (0.25, 0.3))];
         let room = way_out(Kind::Resistor, &pins, around(&pins), 600_000);
