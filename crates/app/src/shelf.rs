@@ -205,6 +205,12 @@ pub fn libraries(folder: &Path, own: Option<&Path>) -> Libraries {
 }
 
 impl Shelf {
+    /// For libraries that could not be read because of a mistake in this program.
+    pub(crate) fn unread() -> Shelf {
+        let failed = vec!["The libraries can't be read, as this program has a fault there".to_owned()];
+        Shelf { failed, ..Shelf::default() }
+    }
+
     /// Reads all that these libraries have.
     pub fn read(mut all: Libraries) -> Shelf {
         let libraries: Vec<Library> = std::mem::take(&mut all.symbols)

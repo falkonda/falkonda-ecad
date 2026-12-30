@@ -37,6 +37,8 @@ pub(crate) struct Advice {
     pub tips: Vec<Tip>,
     /// What the last tips are about, or will be.
     about: Weak<Own>,
+    /// Work on this board ended with a fault. The same would happen again.
+    is_lost: bool,
 }
 
 impl Advice {
@@ -49,7 +51,7 @@ impl Advice {
         let Some(work) = &self.work else { return false };
         match work.try_recv() {
             Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => {}
+            Err(TryRecvError::Disconnected) => self.is_lost = true,
             Ok(Found::Advisor(a)) => {
                 self.advisor = Some(a);
                 self.fresh.clear();
@@ -96,6 +98,7 @@ impl Advice {
         let now = Arc::downgrade(board);
         if !self.board.ptr_eq(&now) {
             self.board = now;
+            self.is_lost = false;
             let (board, before) = (board.clone(), self.advisor.clone().or_else(|| guide.advisor()));
             return self.begin(compute, wake, move || {
                 let rules = Rules::load(&board, &Places::new(&board));
@@ -105,7 +108,7 @@ impl Advice {
                 }))
             });
         }
-        let Some(advisor) = self.advisor.clone() else { return };
+        let Some(advisor) = self.advisor.clone().filter(|_| !self.is_lost) else { return };
         if let Some((net, layer)) = net.filter(|n| !self.fresh.contains(n)) {
             return self.begin(compute, wake, move || {
                 Found::Sizing(net, layer, advisor.sizes(net, layer))

@@ -266,8 +266,7 @@ impl App {
         }
 
         if has_jobs {
-            // Left of the tools, which stay under the pointer when it comes, goes or has other words.
-            // Beside the tools, so that it keeps its place, too, when the next step comes, goes or has other words.
+            // Beside the tools, so that both keep their place when the next step comes, goes or has other words.
             // The search gives the room for it. The jobs may stand closer for it, but keep their names.
             let next = self.next_room();
             let whole = row.w;

@@ -94,6 +94,12 @@ pub(crate) const DIMMED: f32 = 0.28;
 /// Gets the window to draw another frame. May be called from any thread.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
+/// The threads for work in the background, which wake the window when something there goes wrong.
+fn watched(choice: Choice, wake: &Wake) -> Compute {
+    let wake = wake.clone();
+    Compute::watched(choice, move || wake())
+}
+
 /// Something only the window can do.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Request {
@@ -515,6 +521,8 @@ pub struct App {
     pub(crate) cards: Option<Vec<Card>>,
     /// What heavy work runs on.
     pub compute: Compute,
+    /// How many times work in the background ended with a fault.
+    pub faults: u32,
     /// Pixels in a point, as the system wants it.
     system_scale: f32,
     pub review: Option<Review>,
@@ -684,7 +692,8 @@ impl App {
             picked_offers: Default::default(),
             color_places: Default::default(),
             cards: None,
-            compute: Compute::new(Choice::default()),
+            compute: watched(Choice::default(), &wake),
+            faults: 0,
             system_scale: scale as f32,
             review: None,
             making: None,
@@ -789,7 +798,7 @@ impl App {
     /// Works by these preferences from now on.
     pub fn set_prefs(&mut self, prefs: Prefs) {
         if prefs.compute != self.prefs.compute {
-            self.compute = Compute::new(prefs.compute);
+            self.compute = watched(prefs.compute, &self.wake);
         }
         if let Some(renewal) = &self.renewal {
             renewal.looks_alone(prefs.renew);
@@ -953,6 +962,16 @@ impl App {
         if title != self.title {
             self.title.clone_from(&title);
             self.requests.push(Request::Title(title));
+        }
+    }
+
+    /// Work in the background that ended with a fault leaves something out, and one should know.
+    fn hear_of_faults(&mut self) {
+        let new = self.compute.take_faults();
+        self.faults += new;
+        if new > 0 && self.notice.as_ref().is_none_or(|n| !n.error) {
+            let text = "This program has a fault, and something could not be worked out. Your work is still here.";
+            self.tell(text.to_owned(), true);
         }
     }
 
@@ -1445,6 +1464,8 @@ impl App {
         self.wear();
         let dt = (now - self.now).clamp(0.0, 0.05);
         self.now = now;
+        // Before those who waited for an answer, as they know better what is missing now.
+        self.hear_of_faults();
         self.finish_loading();
         self.finish_loading_other();
         self.fit_to_case();

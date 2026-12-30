@@ -64,6 +64,7 @@ impl App {
     }
 
     /// Cuts the sign from the right end of `row`. It has words if what is left then `is_enough` for the rest.
+    /// What stands at its right must never change by itself: the sign and what hangs from it would slip away from a click.
     pub(crate) fn ready_sign(&mut self, row: &mut Area, is_enough: impl Fn(&mut App, f32) -> bool) {
         self.ready.place = Area::default();
         let Some(version) = self.ready.shown else { return };
@@ -140,13 +141,16 @@ impl App {
         }).collect();
         let lines: usize = news.iter().map(Vec::len).sum();
         let busy = self.at_work();
-        let fate = busy.unwrap_or(match self.doc {
+        let calm = match self.doc {
             Some(_) => "Your design opens again. You are asked first about what is not saved.",
             None => "Falkonda opens again in a moment.",
-        });
-        let fate = self.ui.wrapped(fate, room, 3, quiet);
+        };
+        // As high for both, so that the buttons stay under the pointer when the work ends.
+        let most = self.ui.wrapped(calm, room, 3, quiet).len();
+        let fate = self.ui.wrapped(busy.unwrap_or(calm), room, 3, quiet);
+        let most = most.max(fate.len());
         let list = if lines == 0 { 0.0 } else { lines as f32 * LINE + (news.len() - 1) as f32 * 4.0 + 10.0 };
-        let h = 14.0 + 24.0 + 6.0 + list + 26.0 + 8.0 + fate.len() as f32 * LINE + 14.0 + 30.0 + 16.0;
+        let h = 14.0 + 24.0 + 6.0 + list + 26.0 + 8.0 + most as f32 * LINE + 14.0 + 30.0 + 16.0;
         let under = self.ready.place;
         let x = (under.right() - w).min(window.w - 6.0 - w).max(6.0);
         let y = under.bottom() + 6.0;

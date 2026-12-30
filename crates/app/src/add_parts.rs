@@ -1,6 +1,7 @@
 //! Parts from part sites and from libraries of other programs. Their files are dropped on the
 //! window or chosen, go into the user's own library, and a single part hangs on the pointer then.
 
+use crate::parts::{FAULT, answered};
 use crate::app::{App, Request, Wake};
 use crate::input::Key;
 use crate::shelf::Sample;
@@ -347,7 +348,8 @@ impl App {
                 }
             }
         }
-        let Some(Ok(outcome)) = self.adding.coming.as_ref().map(Receiver::try_recv) else { return };
+        let Some(outcome) = self.adding.coming.as_ref().and_then(answered) else { return };
+        let outcome = outcome.unwrap_or_else(|| Err(format!("This could not be added: {FAULT}")));
         self.adding.coming = None;
         if let Some(a) = self.adding.awaited.as_mut().filter(|a| a.is_reading) {
             a.is_reading = false;

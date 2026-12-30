@@ -13,7 +13,7 @@ use ecad_earlier::Version;
 use ecad_schematic::{Design, Page};
 use ecad_sexpr::Style;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::SystemTime;
 
 const ROW: f32 = 92.0;
@@ -158,8 +158,14 @@ impl App {
 
     pub(crate) fn show_earlier(&mut self, window: Area) {
         let Some(page) = &mut self.earlier else { return };
-        for (i, seen) in page.read.try_iter() {
-            page.rows[i].seen = Some(seen);
+        let is_over = loop {
+            match page.read.try_recv() {
+                Ok((i, seen)) => page.rows[i].seen = Some(seen),
+                Err(e) => break e == TryRecvError::Disconnected,
+            }
+        };
+        for row in page.rows.iter_mut().filter(|r| is_over && r.seen.is_none()) {
+            row.seen = Some(Seen { mini: None, facts: "This one cannot be read".to_owned() });
         }
         self.ui.covered = true;
         self.ui.fill(window, 0.0, Color::hex(0).fade(0.45));

@@ -172,6 +172,11 @@ fn buttons(tip: &Tip, i: usize) -> Vec<(String, Click)> {
 }
 
 impl App {
+    /// The room that [`App::next_button`] takes, with the gaps at its sides, also while there is none.
+    pub(crate) fn next_room(&mut self) -> f32 {
+        self.next_wide("") + 14.0
+    }
+
     /// What comes next at the right of the jobs, one click away while the line above the foot is closed.
     /// Only if `others` stays for what is beside it.
     pub(crate) fn next_button(&mut self, rest: &mut Area, others: f32) {
@@ -191,16 +196,10 @@ impl App {
         }
     }
 
-    /// How much of a row that button takes, with its gaps, if there is one.
-    pub(crate) fn next_room(&mut self) -> f32 {
-        self.next_words().map_or(0.0, |(label, _)| self.next_wide(label) + 14.0)
-    }
-
     /// As wide for all words as for the longest, so that what is beside it keeps its place.
     fn next_wide(&mut self, label: &str) -> f32 {
         let style = text(theme::BODY, theme::TEXT).semibold();
-        let longest = self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style));
-        longest.max(self.ui.width(label, style)) + 28.0
+        self.ui.width("Show the mistakes", style).max(self.ui.width("Show what to fix", style)).max(self.ui.width(label, style)) + 28.0
     }
 
     /// What that button says and does.

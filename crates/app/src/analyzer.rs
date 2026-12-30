@@ -693,8 +693,9 @@ impl App {
         }
         let Some(doc) = &self.doc else { return };
         let of = &mut self.analyzer;
-        if let Some(known) = of.learning.as_ref().and_then(|l| l.try_recv().ok()) {
-            of.learning = None;
+        let learned = of.learning.as_ref().and_then(crate::parts::answered);
+        of.learning.take_if(|_| learned.is_some());
+        if let Some(known) = learned.flatten() {
             let known = Arc::new(known);
             // What takes long is kept, and said to be old.
             of.seen.retain(|s| known.has(&s.place) && known.is_slow(&s.place));

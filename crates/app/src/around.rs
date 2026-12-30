@@ -180,7 +180,11 @@ impl App {
         if let Some(asked) = &self.around.asked {
             match asked.result.try_recv() {
                 Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => self.around.asked = None,
+                // Kept as nothing found, or it would be asked again for ever.
+                Err(TryRecvError::Disconnected) => {
+                    let Some(Asked { nets, chips, .. }) = self.around.asked.take() else { return };
+                    self.around.known = Some(Known { nets, chips, found: Found::Parts(Vec::new()) });
+                }
                 Ok(found) => {
                     let Some(Asked { nets, chips, .. }) = self.around.asked.take() else { return };
                     self.around.known = Some(Known { nets, chips, found });
