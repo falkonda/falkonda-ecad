@@ -37,6 +37,7 @@ Base: hierarchical blocks, plus views on top. Order: tidy-up, one signal through
 - `make(design, sheet, &nodes, title)`, `put(design, sheet, page, title, near)`, `Shelf::{usual, list, keep, put}` (folder in the form of KiCad's design blocks). Each one undo step; refused if a connection would change. `ecad block SCHEMATIC make|again|keep|put`.
 - `EditAll::add_page` adds a page; undo leaves it in `Design::pages`, so saving must skip pages where `Design::is_used` is false.
 - 35 demos: 134 of 139 blocks made, 5 refused as the page is full; KiCad 11: no net changed. Check again with example `carve` (env `AGAIN` also uses each twice).
+- A block that is kept takes its finished layout along: [reuse-layouts](reuse-layouts.md).
 - Not there: taking a block apart (only undo).
 
 ## Ready blocks (PR 120, `ecad_blocks::ready`)

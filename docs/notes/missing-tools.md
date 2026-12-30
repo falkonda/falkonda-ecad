@@ -14,7 +14,6 @@ Worked off from the top. One is finished, with window, command, guide and tests,
 | 3 | Drawings that one can change: more views, own sizes and notes | Altium (Draftsman), Allegro | Factory and assembly drawings are made by themselves; nothing on them can be moved or added |
 | 7 | Several different boards on one sheet | Altium, Allegro, Xpedition | Copies of one board work (`ecad panel`); different boards on one sheet don't |
 | 10 | Swap gates and pairs, and pins of any chip, and tell the schematic | all | Pins of processors are chosen by themselves (`ecad pins`); gates, FPGAs and resistor arrays aren't |
-| 11 | Layout used again together with its circuit | all | Equal circuits are laid out alike by themselves; blocks keep no layout |
 | 12 | Places for test probes: chosen, and how much they reach | Altium, Allegro | Test points are written out, not planned |
 | 13 | Copper spread evenly over a layer | Altium, Allegro | Missing. Rows of vias are done (`ecad vias`) |
 | 14 | Holes drilled back, set in the window | Altium, Allegro, Xpedition | Read, checked and written; can't be set |

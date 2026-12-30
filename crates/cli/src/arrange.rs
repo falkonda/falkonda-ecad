@@ -155,8 +155,16 @@ fn tell(f: &Proposal, why: bool) {
     if why {
         let mut moves: Vec<_> = f.moves.iter().collect();
         moves.sort_by_key(|m| (m.reference.len(), &m.reference));
-        for m in moves {
-            println!("  {} goes {}", m.reference, m.reason);
+        // Parts of a finished circuit all have the same reason.
+        let mut said: Vec<&str> = Vec::new();
+        for m in &moves {
+            let alike: Vec<String> = moves.iter().filter(|o| o.reason == m.reason).map(|o| o.reference.clone()).collect();
+            if alike.len() < 4 {
+                println!("  {} goes {}", m.reference, m.reason);
+            } else if !said.contains(&m.reason.as_str()) {
+                println!("  {} go {}", ecad_repeat::listed(&alike), m.reason);
+                said.push(&m.reason);
+            }
         }
     }
 }

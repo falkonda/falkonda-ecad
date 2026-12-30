@@ -19,7 +19,7 @@ mod wiring;
 mod words;
 
 pub use circuits::{Look, repeated};
-pub use clear::hanging;
+pub use clear::{hanging, loose_ends};
 pub use equal::copies;
 use equal::copies as copies_of;
 pub use lay::{Laid, Motion, Source};

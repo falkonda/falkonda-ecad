@@ -9,7 +9,7 @@ use ecad_geom::{MM, Nm, Pt, Rect, pt};
 use ecad_poly::{Segment, ring_contains};
 use ecad_rules::Item;
 use ecad_sexpr::NodeId;
-use ecad_shape::item::{drawing, ring_of};
+use ecad_shape::item::{Outlines, drawing, ring_of};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Two things this near to each other are in the same place.
@@ -247,6 +247,21 @@ pub fn hanging(network: &Network, parts: &[usize]) -> Vec<NodeId> {
     let is_own = |(_, c): &(usize, &ecad_connect::Conductor)| matches!(c.item, Item::Pad(f, _) if nodes.contains(&f.node));
     let gone = network.contacts.items.iter().enumerate().filter(is_own).map(|(i, _)| i as u32).collect();
     loose_without(network, &Planes::new(board), &gone, &HashSet::new())
+}
+
+/// Those of these tracks and vias that lead nowhere. A layout that is cut out of its board has such ends where it
+/// went on, and whoever connects it may begin somewhere else.
+pub fn loose_ends(board: &Board, own: &HashSet<NodeId>) -> Vec<NodeId> {
+    let outlines = Outlines::without_rules(board, take::MAX_ERROR);
+    let network = Network::new(&outlines);
+    let planes = Planes::new(board);
+    let items = &network.contacts.items;
+    let is_own = |c: &ecad_connect::Conductor| c.item.node().is_some_and(|n| own.contains(&n));
+    let ends = (0..items.len() as u32).filter(|&i| is_own(&items[i as usize])).collect();
+    // Others stay in any case, and what lies in an area of its net leads there.
+    let is_kept = |c: &&ecad_connect::Conductor| !is_own(c) || matches!(c.item, Item::Track(_)) && !planes.of(c.item).is_empty();
+    let keep = items.iter().filter(is_kept).filter_map(|c| c.item.node()).collect();
+    loose(&network, &planes, &HashSet::new(), ends, &keep)
 }
 
 /// Tracks and vias that hang on nothing but one thing when these items are gone.

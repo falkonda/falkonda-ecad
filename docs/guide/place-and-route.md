@@ -65,6 +65,33 @@ nRF52840 and ATmega328.
 
 As a command: `ecad pins my-board.kicad_pcb` shows it, and `--write` does it.
 
+## Use a finished layout again
+
+Many boards have the same circuit several times: four channels, six drivers, two regulators. Finish one of them, and
+the others get the same places, tracks, vias, areas and names. You need no rooms and no setup, as Falkonda sees by itself which
+circuits are equal.
+
+- **On one board:** select any part of the finished circuit and click **Lay out 3 others like CH1** at the right. `Ctrl Z`
+  takes it back.
+- **One more channel:** use its sheet again in the schematic (`Ctrl D`) and press `F8`. The new one goes on in the
+  row of the others, with its tracks.
+- **In the next project:** keep the block with `Shift B`. Its layout goes along, and comes back with the block.
+- **On a new board** each finished circuit gets its place as one piece, and everything else is laid around it.
+
+If something is in the way, or a copy has other parts, the rest is laid out and a line says what is open. A locked main part
+keeps its place, and the others go to it.
+
+```text
+$ ecad repeat mixer.kicad_pcb IC5
+CH4: 26 parts, all connected
+CH1: where it stands
+CH2: where it stands
+CH3: where it stands
+```
+
+`ecad repeat mixer.kicad_pcb` alone lists the circuits that are there several times. `--to IC2` changes only that one, and `--try`
+changes nothing. `ecad update` and `ecad make` do it by themselves; `--no-layouts` keeps them from it.
+
 ## How good is it?
 
 While it searches, it says which try it is ("Try 3 of at most 12") and how long it takes at most. You can take a layout

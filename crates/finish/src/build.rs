@@ -128,7 +128,7 @@ pub fn build_with(
     let nodes = board.footprints.iter().map(|f| f.node);
     let new: HashSet<NodeId> = nodes.filter(|n| !there.contains(n)).collect();
     let mut printed = new.clone();
-    let mut gets_ground = false;
+    let (mut gets_ground, mut taken) = (false, HashSet::new());
     if !new.is_empty() {
         (wish.show)(&board);
         let is_new = there.is_empty();
@@ -193,6 +193,7 @@ pub fn build_with(
         layers = ready.layers.clone();
         signals = ready.signals.clone();
         gets_ground = ready.gets_ground;
+        taken = fresh.iter().flat_map(|f| f.others.iter().copied()).collect();
         // All of them are on the board now.
         fresh.iter_mut().filter(|f| f.place == ecad_repeat::Place::Beside).for_each(|f| f.place = ecad_repeat::Place::Free);
         notes.extend(Some(ecad_repeat::told(&fresh)).filter(|t| !t.is_empty()));
@@ -208,7 +209,13 @@ pub fn build_with(
     if !printed.is_empty() && !signs::labelled(&board).is_empty() {
         print_words(&mut board, &printed)?;
     }
-    let (board, homeless) = complete(board, &printed, gets_ground, compute, watch)?;
+    let (mut board, homeless) = complete(board, &printed, gets_ground, compute, watch)?;
+    let ends = ecad_repeat::loose_ends(&board, &taken);
+    if !ends.is_empty() {
+        board.edit("Leave out loose ends", |e| e.delete(&ends))?;
+        let poured = ecad_fill::refill(board.clone());
+        board.edit("Fill zones", |e| poured.store(e))?;
+    }
 
     watch.begin("checking the board");
     let mut all: Vec<Doubt> = missing_doubt(&missing_parts(&update)).into_iter().collect();

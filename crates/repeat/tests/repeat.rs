@@ -1,9 +1,9 @@
 mod channels;
 
 use channels::{Channel, NEAT, board, from, heap, named, neat};
-use ecad_board::Board;
+use ecad_board::{Board, Layer};
 use ecad_drc::Kind;
-use ecad_repeat::{Circuit, Done, Place, Step, Wiring, Wish, are_done, circuit_of, circuits, copies, lay_out, wholes};
+use ecad_repeat::{Circuit, Done, Place, Step, Wiring, Wish, are_done, circuit_of, circuits, copies, lay_out, open_inside, wholes};
 use ecad_roles::Roles;
 use ecad_sexpr::Style;
 
@@ -108,4 +108,22 @@ fn finished_circuits_that_wait_are_found() {
     assert_eq!(names(&board(&all, Some((80.0, 50.0)))), [("CH2".to_owned(), 3, 3, 0)]);
     assert_eq!(names(&board(&all, None)), [("CH1".to_owned(), 3, 3, 0), ("CH2".to_owned(), 3, 3, 0)]);
     assert!(names(&board(&[heap(10.0, 10.0), heap(30.0, 10.0)], None)).is_empty());
+}
+
+#[test]
+fn a_copy_on_the_other_side_is_laid_out_there() {
+    let mut start = board(&[neat(15.0, 10.0), Channel { has_tracks: false, ..neat(15.0, 30.0) }], Some((60.0, 50.0)));
+    let parts = ["U2", "R2", "C2"].map(|n| named(&start, n).node);
+    let at = named(&start, "U2").transform.translate;
+    start.edit("Flip", |e| e.flip(&parts, at)).unwrap();
+    let done = laid(&start, "U1", Wish::Best);
+    assert_eq!(done.copies[0].as_ref().unwrap().0.place, Place::Here);
+    assert_eq!(named(&done.board, "R2").transform, named(&start, "R2").transform);
+    let back = done.board.tracks.iter().filter(|t| t.layer == Layer::B_CU).count();
+    assert_eq!((back, done.board.tracks.len(), faults(&done.board)), (3, 6, 0));
+    assert!(is_done(&done.board, "U1"));
+    let w = Roles::of(&done.board);
+    let w = Wiring::new(&done.board, &w);
+    let (_, others) = like(&w, "U1");
+    assert_eq!(open_inside(&done.board, &others[0].all().collect::<Vec<_>>()), 0);
 }
