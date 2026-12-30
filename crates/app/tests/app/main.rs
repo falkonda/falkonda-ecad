@@ -57,6 +57,7 @@ mod print;
 mod project;
 mod quick;
 mod repair;
+mod repeats;
 mod replace;
 mod table;
 mod rescue;
