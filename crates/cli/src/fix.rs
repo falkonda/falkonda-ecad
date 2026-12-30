@@ -1,3 +1,4 @@
+use ecad_arrange::plugged::{self, ALONE, Apart};
 use ecad_arrange::tall::{limit, limits};
 use ecad_arrange::{FIELD, Wish, broken};
 use ecad_board::Board;
@@ -8,7 +9,8 @@ use std::process::ExitCode;
 /// What takes a wish back.
 const FREE: &str = "free";
 
-/// `ecad fix FILE [PART WHERE...]`: where a person wants a part, on a schematic or a board.
+/// `ecad fix FILE [PART WHERE...]`: where a person wants a part, on a schematic or a board. Or how far a row of
+/// pins is from the other one that holds the same module.
 pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
     let path = Path::new(path);
     let is_board = path.extension().is_some_and(|e| e == "kicad_pcb");
@@ -16,17 +18,30 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         return if is_board { of_board(path) } else { of_schematic(path) };
     };
     let place = place.join(" ");
-    let wish = match place.as_str() {
-        "" => return Err(format!("say where {part} has to be, or `{FREE}`: left, right, top, bottom, middle, at X Y, front, back, turned ANGLE").into()),
-        FREE => Wish::default(),
-        text => text.parse::<Wish>()?,
+    let as_row = place.parse::<Apart>().ok().filter(|a| a.from.is_some());
+    let (name, text) = match place.as_str() {
+        "" => return Err(format!("say where {part} has to be, or `{FREE}`: left, right, top, bottom, middle, at X Y, front, back, turned ANGLE. Or for a row of pins that holds a module: 25.4 from U1A, or `{ALONE}` if it holds none").into()),
+        FREE => (FIELD, String::new()),
+        ALONE => (plugged::FIELD, ALONE.to_owned()),
+        text => match as_row {
+            Some(row) => (plugged::FIELD, row.to_string()),
+            None => (FIELD, text.parse::<Wish>()?.to_string()),
+        },
     };
-    let text = wish.to_string();
     if is_board {
         let mut board = Board::open(path)?;
         let f = board.footprint(part).ok_or(format!("there is no {part} on this board"))?;
+        if let Some(from) = place.parse::<Apart>().ok().and_then(|a| a.from).filter(|_| name == plugged::FIELD) {
+            board.footprint(&from).filter(|o| o.node != f.node).ok_or(format!("there is no other part {from} on this board"))?;
+        }
         let (node, is_locked) = (f.node, f.locked);
-        board.edit("Say where a part has to be", |e| e.set_field(node, FIELD, &text))?;
+        let was_row = place == FREE && f.field(plugged::FIELD).is_some();
+        board.edit("Say where a part has to be", |e| {
+            if was_row {
+                e.set_field(node, plugged::FIELD, "")?;
+            }
+            e.set_field(node, name, &text)
+        })?;
         crate::files::save(&board, path)?;
         if is_locked {
             eprintln!("{part} is locked on this board, so it stays where it is until it is unlocked");
@@ -43,7 +58,13 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         let mut others: Vec<String> = design.parts.iter().filter(is_same).map(|p| p.reference.clone()).collect();
         others.retain(|r| !r.eq_ignore_ascii_case(part));
         for (page, node) in all {
-            design.edit(page, "Say where a part has to be", |e| e.set_field(node, FIELD, &text))?;
+            let was_row = place == FREE && design.pages[page].1.symbols.iter().any(|s| s.node == node && s.field(plugged::FIELD).is_some());
+            design.edit(page, "Say where a part has to be", |e| {
+                if was_row {
+                    e.set_field(node, plugged::FIELD, "")?;
+                }
+                e.set_field(node, name, &text)
+            })?;
         }
         crate::around::save(&design, &old)?;
         if !others.is_empty() {
@@ -56,21 +77,25 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
 
 fn of_schematic(path: &Path) -> crate::Outcome {
     let design = Design::load(path)?;
-    let mut all: Vec<(String, String)> = Vec::new();
+    let mut all: Vec<(&str, String, String)> = Vec::new();
     for p in &design.parts {
         let symbol = &design.page(p.sheet).symbols[p.symbol];
-        let text = symbol.field(FIELD).filter(|t| !t.is_empty());
-        all.extend(text.map(|t| (p.reference.clone(), t.to_owned())));
+        let texts = [FIELD, plugged::FIELD].into_iter().filter_map(|n| Some((n, symbol.field(n).filter(|t| !t.is_empty())?)));
+        all.extend(texts.map(|(n, t)| (n, p.reference.clone(), t.to_owned())));
     }
     all.dedup();
     if all.is_empty() {
         println!("Nobody said where a part has to be, so all go where they fit best");
     }
     let mut is_good = true;
-    for (part, text) in all {
-        let read = text.parse::<Wish>();
+    for (name, part, text) in all {
+        let read = match name {
+            FIELD => text.parse::<Wish>().map(|w| w.to_string()),
+            _ if text == ALONE => Ok(text.clone()),
+            _ => text.parse::<Apart>().map(|a| a.to_string()),
+        };
         is_good &= read.is_ok();
-        println!("{part}: {}", read.map_or_else(|e| format!("\"{text}\" cannot be read: {e}"), |w| w.to_string()));
+        println!("{part}: {}", read.unwrap_or_else(|e| format!("\"{text}\" cannot be read: {e}")));
     }
     Ok(if is_good { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
@@ -78,7 +103,7 @@ fn of_schematic(path: &Path) -> crate::Outcome {
 fn of_board(path: &Path) -> crate::Outcome {
     let board = Board::open(path)?;
     for f in &board.footprints {
-        if let Some(text) = f.field(FIELD).filter(|t| !t.is_empty()) {
+        for text in [FIELD, plugged::FIELD].into_iter().filter_map(|n| f.field(n)).filter(|t| !t.is_empty()) {
             println!("{}: {text}", f.reference());
         }
     }

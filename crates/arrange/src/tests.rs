@@ -693,6 +693,20 @@ fn the_smallest_board_is_smaller_and_still_connected() {
 }
 
 #[test]
+fn who_stops_early_gets_a_layout_though_parts_have_no_room() {
+    let board = heap((0.0, 0.0), false, 24, "");
+    let (roles, compute) = (Roles::of(&board), ecad_compute::Compute::new(Default::default()));
+    // The parts take 108 mm².
+    let options = Options { area: Some(60.0), ..Options::default() };
+    let first = arrange(&board, roles.clone(), &options, &|_| true);
+    assert!(!first.is_empty() && first.iter().all(|p| !p.no_room.is_empty()));
+    let watch = ecad_compute::Watch::default();
+    watch.stop();
+    let all = crate::place_and_route_from(&board, &roles, &options, first, &compute, &watch, &|_| Ok(()), &mut |_| ()).unwrap();
+    assert!(!all.is_empty());
+}
+
+#[test]
 fn a_smaller_board_with_parts_on_the_back_is_offered_beside_the_others() {
     let board = heap((0.0, 0.0), false, 40, "");
     let (roles, compute) = (Roles::of(&board), ecad_compute::Compute::new(Default::default()));

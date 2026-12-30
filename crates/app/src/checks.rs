@@ -12,6 +12,7 @@ use crate::repair::{self, State};
 use crate::theme;
 use crate::ui::{Area, Side, Ui, id, text};
 use crate::unread::unwritten;
+use ecad_arrange::plugged::{ALONE, Misfit, misfits};
 use ecad_arrange::tall::too_tall;
 use ecad_arrange::wish::misplaced;
 use ecad_board::Board;
@@ -22,6 +23,7 @@ use ecad_geom::{Pt, Rect};
 use ecad_guide::{Level, Tip};
 use ecad_helper::join::{self, Slip};
 use ecad_scene::Source;
+use ecad_sexpr::NodeId;
 use ecad_schematic::{Audience, Component, Design, Nets, natural_order};
 use std::ops::Range;
 use std::cmp::Reverse;
@@ -45,6 +47,12 @@ pub enum Kind {
 pub enum Unmet {
     Place,
     Height,
+    /// A module that is plugged into rows of pins does not go into them.
+    Rows,
+    /// How far apart these rows are is only a guess.
+    Guess,
+    /// Something is under the module that must not be there.
+    Under,
 }
 
 impl Kind {
@@ -55,6 +63,9 @@ impl Kind {
             Kind::Board(k) => plain::on_board(k),
             Kind::Wish(Unmet::Place) => "Part is not where it is wanted",
             Kind::Wish(Unmet::Height) => "Part is too tall",
+            Kind::Wish(Unmet::Rows) => "Module does not fit into its pin rows",
+            Kind::Wish(Unmet::Guess) => "Size of a module is a guess",
+            Kind::Wish(Unmet::Under) => "Part is hidden under a module",
         }
     }
 
@@ -190,6 +201,14 @@ pub enum Decision {
     Keep(usize),
     /// Shows how tall parts may be.
     Heights,
+    /// The distance between two rows of pins is right.
+    Right(usize),
+    /// Lets one type that distance.
+    Apart(usize),
+    /// This row of pins holds no module.
+    Alone(usize),
+    /// Looks for another layout of the whole board.
+    Anew,
     /// Takes the repair that is shown.
     Repair,
     /// Another command settles it.
@@ -399,16 +418,25 @@ fn has_no_edge(f: &Finding) -> bool {
     f.kind == Kind::Board(OnBoard::InvalidOutline) && f.message.contains("no edges found")
 }
 
-/// The parts that are not where a person wants them, or taller than they may be.
+/// The parts that are not where a person wants them, or taller than they may be, and modules that don't fit.
 fn unmet(board: &Board) -> impl Iterator<Item = Finding> {
-    let places = misplaced(board).into_iter().map(|b| (Unmet::Place, b));
-    let all = places.chain(too_tall(board).into_iter().map(|b| (Unmet::Height, b)));
-    all.filter_map(|(kind, b)| {
-        let f = board.footprints.iter().find(|f| f.node == b.node)?;
+    let places = misplaced(board).into_iter().map(|b| (Unmet::Place, b.node, b.text, None));
+    let heights = too_tall(board).into_iter().map(|b| (Unmet::Height, b.node, b.text, None));
+    let modules = misfits(board).into_iter().map(|m| {
+        let kind = match m.why {
+            Misfit::Rows => Unmet::Rows,
+            Misfit::Guess => Unmet::Guess,
+            Misfit::Under => Unmet::Under,
+        };
+        (kind, m.node, m.text, m.line)
+    });
+    places.chain(heights).chain(modules).filter_map(|(kind, node, text, line)| {
+        let f = board.footprints.iter().find(|f| f.node == node)?;
         let at = f.transform.translate;
-        let mut finding = Finding::new(Kind::Wish(kind), Severity::Error, b.text, at);
+        let mut finding = Finding::new(Kind::Wish(kind), Severity::Error, text, at);
         let name = f.reference().to_owned();
-        finding.items.push(Involved { node: b.node, uuid: String::new(), sheet: None, at, name });
+        finding.path = line.into_iter().flatten().collect();
+        finding.items.push(Involved { node, uuid: String::new(), sheet: None, at, name });
         Some(finding)
     })
 }
@@ -445,7 +473,7 @@ fn remedy(kind: Kind) -> Option<&'static str> {
         Kind::Page(k) => k,
         Kind::Join(k) => return Some(k.remedy()),
         Kind::Board(k) => return remedy_on_board(k),
-        Kind::Wish(Unmet::Place) => return None,
+        Kind::Wish(Unmet::Place | Unmet::Rows | Unmet::Guess | Unmet::Under) => return None,
         Kind::Wish(Unmet::Height) => {
             return Some(
                 "Take a lower part, put it on the other side, or allow more height at the board's edge (O).",
@@ -819,7 +847,12 @@ impl App {
             self.checks.list_mut().shown = Some(i);
             return;
         }
-        let targets: Vec<Target> = f.items.iter().filter_map(|n| doc.item_at(n.node)).collect();
+        let part = |n: NodeId| {
+            let i = doc.board.footprints.iter().position(|f| f.node == n)?;
+            Some(Target::Part(i as u32))
+        };
+        let targets = f.items.iter().filter_map(|n| doc.item_at(n.node).or_else(|| part(n.node)));
+        let targets: Vec<Target> = targets.collect();
         let place = Rect::of(f.path.iter().copied().chain([f.at])).grown(NEAR);
         self.leave_space();
         self.checks.list_mut().shown = Some(i);
@@ -844,13 +877,17 @@ impl App {
     /// Brings together where a part is and where it is wanted.
     fn settle_wish(&mut self, what: Decision) {
         match what {
-            Decision::Put(i) | Decision::Keep(i) => {
+            Decision::Anew => self.new_layout(),
+            Decision::Put(i) | Decision::Keep(i) | Decision::Right(i) | Decision::Apart(i) | Decision::Alone(i) => {
                 self.show_finding(i);
                 if self.picked().is_empty() {
                     return;
                 }
                 match what {
                     Decision::Put(_) => self.put_there(),
+                    Decision::Right(_) => self.apart_is_right(),
+                    Decision::Apart(_) => self.type_apart(),
+                    Decision::Alone(_) => drop(self.set_apart(ALONE)),
                     _ => drop(self.set_place(keep::HERE)),
                 }
             }
@@ -1179,6 +1216,20 @@ impl App {
                             ("Keep it here", Decision::Keep(i)),
                         ],
                         Kind::Wish(Unmet::Height) => &[("Free height", Decision::Heights)],
+                        Kind::Wish(Unmet::Guess) => &[
+                            ("It is right", Decision::Right(i)),
+                            ("Other size", Decision::Apart(i)),
+                            ("No module", Decision::Alone(i)),
+                        ],
+                        Kind::Wish(Unmet::Rows) => &[
+                            ("New layout", Decision::Anew),
+                            ("Other size", Decision::Apart(i)),
+                            ("No module", Decision::Alone(i)),
+                        ],
+                        Kind::Wish(Unmet::Under) => &[
+                            ("New layout", Decision::Anew),
+                            ("Keep it here", Decision::Keep(i)),
+                        ],
                         _ => match settles(kind) {
                             Some(way) => &[way, ("This is fine", Decision::Leave(i))],
                             None => &[
@@ -1278,10 +1329,9 @@ impl App {
         if close {
             self.checks.open = false;
         }
-        if let Some(decision @ (Decision::Put(_) | Decision::Keep(_) | Decision::Heights)) =
-            decision
-        {
-            self.settle_wish(decision);
+        use Decision::*;
+        if let Some(d @ (Put(_) | Keep(_) | Heights | Right(_) | Apart(_) | Alone(_) | Anew)) = decision {
+            self.settle_wish(d);
         } else if decision == Some(Decision::Repair) {
             self.repair();
         } else if let Some(Decision::Run(command)) = decision {
