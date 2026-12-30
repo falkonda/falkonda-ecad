@@ -3,7 +3,7 @@
 use crate::builds::{MASK, Ply, is_soft};
 use crate::offer::Choice;
 use crate::order::Purpose;
-use ecad_board::{Board, Layer, set_stackup};
+use ecad_board::{Board, Layer, set_stackup, stack_word};
 use ecad_geom::{MM, Nm};
 use ecad_sexpr::{Doc, NodeId};
 
@@ -55,17 +55,6 @@ pub fn stackup(doc: &Doc, choice: &Choice) -> (String, Nm) {
     (text(doc, choice), (thickness * f64::from(MM)).round() as Nm)
 }
 
-/// What the list that a board has says about something, such as the colour of a layer.
-fn old_word(doc: &Doc, layer: Option<Layer>, name: &str) -> Option<String> {
-    let mut at = doc.find(doc.find(doc.root(), "setup")?, "stackup")?;
-    if let Some(l) = layer {
-        let is_it = |n: &NodeId| doc.arg(*n, 0).is_some_and(|a| doc.text(a) == l.name());
-        at = doc.find_all(at, "layer").find(is_it)?;
-    }
-    let word = doc.text(doc.arg(doc.find(at, name)?, 0)?).into_owned();
-    (!word.contains(['"', '\\'])).then_some(word)
-}
-
 fn text(doc: &Doc, choice: &Choice) -> String {
     let mut out = String::from("(stackup");
     let has = |l: Layer| {
@@ -75,7 +64,7 @@ fn text(doc: &Doc, choice: &Choice) -> String {
     let outside = |out: &mut String, l: Layer, kind: &str, rest: &str| {
         if has(l) {
             // Colours have nothing to do with the choice, so they stay.
-            let color = old_word(doc, Some(l), "color").map(|c| format!(" (color \"{c}\")"));
+            let color = stack_word(doc, Some(l), "color").map(|c| format!(" (color \"{c}\")"));
             let color = color.unwrap_or_default();
             *out += &format!(" (layer \"{}\" (type \"{kind}\"){color}{rest})", l.name());
         }
@@ -102,7 +91,7 @@ fn text(doc: &Doc, choice: &Choice) -> String {
     outside(&mut out, Layer::B_PASTE, "Bottom Solder Paste", "");
     outside(&mut out, Layer::B_SILK, "Bottom Silk Screen", "");
     let controlled = if choice.is_controlled { "yes" } else { "no" };
-    let finish = old_word(doc, None, "copper_finish").unwrap_or_else(|| "None".to_owned());
+    let finish = stack_word(doc, None, "copper_finish").unwrap_or_else(|| "None".to_owned());
     out + &format!(" (copper_finish \"{finish}\") (dielectric_constraints {controlled}))")
 }
 

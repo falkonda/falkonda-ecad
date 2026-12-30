@@ -1262,6 +1262,7 @@ dependencies = [
  "ecad-fab",
  "ecad-fill",
  "ecad-finish",
+ "ecad-flex",
  "ecad-formats",
  "ecad-geom",
  "ecad-guide",
@@ -1654,6 +1655,20 @@ dependencies = [
  "ecad-update",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-flex"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-draft",
+ "ecad-edit",
+ "ecad-finding",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-sexpr",
+ "ecad-shape",
 ]
 
 [[package]]

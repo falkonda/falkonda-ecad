@@ -1,4 +1,5 @@
-use ecad_board::Board;
+use ecad_b        bends.iter().for_each(|f| println!("{}: {} [{}]", f.severity.name(), f.text, f.kind.key()));
+oard::Board;
 use ecad_drc::{Decisions, Finding, Kind, Severity};
 use ecad_geom::{Angle, Pt, Transform};
 use ecad_schematic::{Audience, Component, Design, Nets};
@@ -71,6 +72,8 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
     let missing: Vec<Kind> = ecad_drc::unchecked().chain(of_schematic).collect();
     let printed = crate::names::find(&board);
     let unwanted = ecad_arrange::broken(&board);
+    // What a rule area forbids is in the list above already.
+    let bends: Vec<ecad_flex::Fault> = ecad_flex::check(&board).into_iter().filter(|f| !f.is_forbidden && (!errors_only || f.severity == Severity::Error)).collect();
     if as_json {
         let report = json!({
             "findings": found.iter().map(to_json).collect::<Vec<_>>(),
@@ -78,6 +81,7 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
             "accepted": accepted,
             "printed": printed.iter().map(|t| json!({ "kind": t.key, "message": t.title, "details": t.says })).collect::<Vec<_>>(),
             "misplaced": unwanted.iter().map(|b| json!({ "message": b.text })).collect::<Vec<_>>(),
+            "bends": bends.iter().map(crate::flex::fault_json).collect::<Vec<_>>(),
             "hidden": checked.hidden.iter().map(|k| k.key()).collect::<Vec<_>>(),
             "rule_error": checked.rule_error.as_ref().map(ToString::to_string),
             "schematic": has_schematic.then(|| schematic.display().to_string()),
@@ -119,10 +123,14 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
         let are = if unwanted.len() == 1 { "part is" } else { "parts are" };
         eprintln!("{} {are} not where or as low as wanted", unwanted.len());
     }
+    let torn = bends.iter().filter(|f| f.severity == Severity::Error).count();
+    if !bends.is_empty() {
+        eprintln!("{torn} errors, {} others where the board bends. `ecad flex BOARD fix` puts some right", bends.len() - torn);
+    }
     let done = Kind::ALL.len() - missing.len();
     let kinds = Kind::ALL.len();
     eprintln!("{errors} errors, {others} others, {accepted} accepted, in {done} of {kinds} kinds of checks");
-    let is_good = errors + misprints + unwanted.len() == 0 && checked.left_out == 0 && checked.rule_error.is_none();
+    let is_good = errors + misprints + unwanted.len() + torn == 0 && checked.left_out == 0 && checked.rule_error.is_none();
     Ok(if is_good { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
