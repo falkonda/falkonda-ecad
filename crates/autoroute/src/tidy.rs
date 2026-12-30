@@ -277,14 +277,13 @@ fn guard<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>) -> Vec<u32> {
         let faults = tidy.mend();
         let Some(worst) = faults.iter().max_by(|a, b| a.missing.total_cmp(&b.missing)) else { break };
         let net = worst.piece.net;
-        let at_via = |s: &Strand| s.net == net && s.points.contains(&worst.piece.a);
-        let strand = match worst.what {
-            What::Side(i, _) => Some(i),
-            What::Via(_) => tidy.strands.iter().position(at_via),
+        let (strand, wire) = match worst.what {
+            What::Side(i, _) => (Some(i), Some(tidy.strands[i].wire)),
+            What::Via(i) => (None, router.wire_with_via(net, tidy.vias[i].cell, tidy.vias[i].kind)),
         };
         let neck = strand.map_or(0.0, |i| router.task.nets[net as usize].neck[tidy.strands[i].layer] / 2.0);
         match strand {
-            Some(i) if matches!(worst.what, What::Side(..)) && tidy.strands[i].half > neck => {
+            Some(i) if tidy.strands[i].half > neck => {
                 tidy.lift(i);
                 tidy.strands[i].half = neck;
                 tidy.put(i);
@@ -292,7 +291,7 @@ fn guard<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>) -> Vec<u32> {
             _ => {
                 router.say(|| format!("{:.0} nm are missing for {:?}", worst.missing, worst.piece));
                 router.avoid(&worst.piece);
-                router.remove(net, strand.map_or(0, |i| tidy.strands[i].wire));
+                router.remove(net, wire.unwrap_or(0));
                 tidy.renew(router, net);
                 lost.push(net);
             }

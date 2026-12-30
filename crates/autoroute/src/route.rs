@@ -2148,6 +2148,15 @@ impl<'a> Router<'a> {
         self.routes[net as usize] = route;
     }
 
+    /// The first wire of a net that goes to another layer with a via of a kind, over one of the places of a layer.
+    pub fn wire_with_via(&self, net: u32, cell: u32, kind: u8) -> Option<usize> {
+        let sheet = self.maps.grid.sheet as u32;
+        // One through the whole board may be the usual or the small one.
+        let is_kind = |k: u8| k == kind || k < 2 && kind < 2;
+        let goes = |w: &Wire| w.nodes.windows(2).zip(&w.thin).any(|(s, &k)| s[0] / sheet != s[1] / sheet && s[0] % sheet == cell && is_kind(k));
+        self.routes[net as usize].wires.iter().position(goes)
+    }
+
     /// How many connections a net needs, not counting what is joined already.
     fn connections(&self, net: u32) -> u32 {
         let mut groups: Vec<u32> = self.task.nets[net as usize].pins.iter().map(|&p| self.task.pins[p as usize].group).collect();
