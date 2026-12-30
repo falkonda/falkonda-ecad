@@ -274,3 +274,31 @@ fn a_kept_out_area_says_what_it_forbids() {
     let last = Setting::OnLayer(left.layers.iter().next().unwrap());
     assert!(set(last, "no").unwrap_err().contains("one layer"));
 }
+
+#[test]
+fn a_size_goes_along_with_the_part_that_it_measures() {
+    let mut p = person();
+    // From the left edge to the first pad, with its line above.
+    p.app.run(Command::Measure);
+    p.clicks(0.0, 0.0);
+    p.clicks(20.0, 20.0);
+    p.clicks(10.0, -5.0);
+    p.presses(Key::Escape);
+    let size = |p: &Person| (p.doc().board.dimensions[0].start, p.doc().board.dimensions[0].end);
+    assert_eq!(size(&p), (mm(0.0, 0.0), mm(20.0, 20.0)));
+    let before = p.doc().board.doc.write(Default::default());
+
+    // While it is dragged the number goes along, and the old one is not in the way.
+    p.clicks(30.0, 20.0);
+    p.presses(Key::Letter('m'));
+    p.points(35.0, 23.0);
+    let (scene, _) = p.app.in_motion().expect("it moves");
+    assert!(!scene.sheets.is_empty());
+    let sizes = p.app.sizes_in_motion();
+    assert_eq!(sizes.iter().map(|d| (d.start, d.end)).collect::<Vec<_>>(), [(mm(0.0, 0.0), mm(25.0, 23.0))]);
+    p.clicks(35.0, 23.0);
+    p.waits_for_the_router();
+    assert_eq!(size(&p), (mm(0.0, 0.0), mm(25.0, 23.0)));
+    p.app.run(Command::Undo);
+    assert_eq!(p.doc().board.doc.write(Default::default()), before, "one step takes both back");
+}

@@ -2,6 +2,7 @@
 //! one draws on a board to explain or protect it: sizes and keep-out areas. The
 //! file stays the source: what is not understood here is kept as it is.
 
+mod follow;
 mod footprint;
 mod area;
 mod ground;
@@ -14,6 +15,7 @@ pub use footprint::{
     Drawn, DrawnPad, FootprintDraft, Join, Mounting, NewDrawing, Order, PadChange, ROOM, SHAPES, later, usual_pen,
 };
 pub use area::KeepOut;
+pub use follow::{Dragged, Follow};
 pub use ground::{is_ground, likely_net};
 pub use measure::{Look, Measure, board_edge, board_sizes, circle_near};
 pub use history::Draft;

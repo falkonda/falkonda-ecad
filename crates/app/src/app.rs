@@ -1307,7 +1307,7 @@ impl App {
             Command::Measure | Command::Note | Command::KeepOut => {}
             Command::Fit if self.in_space() => self.fit_space(),
             Command::Fit => {
-                let area = self.doc.as_ref().map_or(Rect::EMPTY, Document::outline);
+                let area = self.doc.as_ref().map_or(Rect::EMPTY, Document::to_see);
                 self.camera.fly(area, self.insets(), 1.0);
             }
             Command::ZoomToSelection => self.zoom_to_selection(),
@@ -2538,7 +2538,7 @@ impl App {
                 }
             }
             if changed.hover {
-                let following = self.moving.as_ref().and_then(Moving::following);
+                let following = self.moving.as_ref().and_then(|m| m.following(doc));
                 let shown = following.or_else(|| shapes(doc.lit().as_slice()));
                 let pushed = self.ghost().and_then(|g| g.pushed);
                 stage.set(Part::Hover, pushed.or(shown.as_ref()));

@@ -76,6 +76,7 @@ fn on_board(
     }
     trouble.iter().for_each(|t| println!("{t}"));
     let mut board = done.board;
+    ecad_draft::Follow::new(&old).go(&mut board, label)?;
     if write { save(&mut board, file) } else { Ok(ExitCode::SUCCESS) }
 }
 

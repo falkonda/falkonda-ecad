@@ -3,12 +3,15 @@
 use crate::track::save;
 use ecad_board::Board;
 use ecad_connect::Network;
+use ecad_draft::Follow;
 use ecad_geom::{MM, Pt};
 use ecad_repeat::{Circuit, Laid, Place, Spot, Step, Wiring, Wish, circuit_of, circuits, copies, lay_out, open_inside};
 use ecad_roles::Roles;
 use ecad_shape::item::Outlines;
 use std::path::Path;
 use std::process::ExitCode;
+
+const LABEL: &str = "Lay out alike";
 
 /// `ecad repeat BOARD [PART...] [--to PART...] [--row|--column|--here] [--try] [-o FILE]`
 pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
@@ -67,7 +70,8 @@ pub fn run(file: &str, words: &[&str]) -> crate::Outcome {
         return Err(format!("nothing else on the board is wired like {}", source.name).into());
     }
     println!("{}: {}", source.name, state(&old, &source));
-    let done = lay_out(&wiring, &source, &wiring, &others.iter().collect::<Vec<_>>(), wish, Step::New("Lay out alike"))?;
+    let mut done = lay_out(&wiring, &source, &wiring, &others.iter().collect::<Vec<_>>(), wish, Step::New(LABEL))?;
+    Follow::new(&old).go(&mut done.board, LABEL)?;
     for (copy, laid) in others.iter().zip(&done.copies) {
         match laid {
             Ok((spot, laid)) => println!("{}: {}{}", copy.name, place(spot), notes(laid)),

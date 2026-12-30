@@ -2,6 +2,7 @@ use crate::route::follow;
 use ecad_arrange::{Options, Proposal, Trial, arrange, old_tracks, place_and_route_with};
 use ecad_board::Board;
 use ecad_compute::{Choice, Compute, Watch};
+use ecad_draft::Follow;
 use ecad_roles::Roles;
 use ecad_sexpr::NodeId;
 use std::collections::HashSet;
@@ -87,10 +88,12 @@ pub fn run(path: &str, options: &[&str]) -> crate::Outcome {
         // Said at the end, but the board has them only now.
         let without = without(&board, &old);
         tell_locked(&board, &old);
+        let sizes = Follow::new(&board);
         board.edit("Place parts", |e| {
             e.delete(&old)?;
             f.apply(e)
         })?;
+        sizes.go(&mut board, "Place parts")?;
         // out.kicad_pcb, out-2.kicad_pcb and so on.
         let name = Path::new(out);
         let name = match i {

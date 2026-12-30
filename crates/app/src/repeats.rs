@@ -191,7 +191,7 @@ impl App {
         if names.is_empty() {
             return self.tell(why_not.join(". "), true);
         }
-        doc.take_board(done.board);
+        doc.take_moved(done.board, LABEL);
         self.after_change();
         if let Some(doc) = &self.doc {
             let new = doc.with_nodes(&nodes);
@@ -205,7 +205,7 @@ impl App {
             words += &format!(". {why}");
         }
         if done.removed > 0 || open > 0 {
-            let what = if done.removed > 0 { "Tracks that were in the way are gone" } else { "Some tracks are left out, as something is in the way" };
+            let what = if done.removed > 0 { "Tracks that were in the way are gone" } else { "Some tracks are left out, as there is not enough room" };
             words += &format!(". {what}: {} lays them anew", self.keys_for(Command::Route));
         }
         let undo = self.keys_for(Command::Undo);

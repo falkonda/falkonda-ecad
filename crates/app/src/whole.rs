@@ -436,7 +436,7 @@ impl App {
         let Some(doc) = all.find(|d| !d.is_schematic()) else { return };
         doc.selection.clear();
         let old = Board::clone(&doc.board);
-        doc.take_board(board.in_place_of(old, LABEL));
+        doc.take_moved(board.in_place_of(old, LABEL), LABEL);
         let version = doc.versions.now();
         self.whole.outcome = Some(Outcome { version, facts, is_ready: doubts.is_empty() });
         self.whole.made.push((version, again));
