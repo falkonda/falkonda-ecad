@@ -88,7 +88,7 @@ impl EditAll<'_> {
 }
 
 /// The path as [`Design::pages`] has it, also if there is no such file yet.
-fn full(path: &Path) -> PathBuf {
+pub(crate) fn full(path: &Path) -> PathBuf {
     if let Ok(path) = dunce::canonicalize(path) {
         return path;
     }

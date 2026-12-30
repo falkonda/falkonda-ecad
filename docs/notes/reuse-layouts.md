@@ -46,7 +46,7 @@ parts. A track that goes on to other parts is cut at the border (`Copper::cut`).
   where a rule allows smaller gaps in one area only.
 - KiCad's mixer without tracks in three of its four channels: all three back in 0.3 s, 30 connections open against 148.
   The real KiCad 11 finds the same 12 errors as on the finished demo, 3 in each channel.
-- A kept amplifier (29 parts) twice in a new project, `ecad make`: 28 s, both like the kept one, nothing open.
+- A kept amplifier (29 parts) twice in a new project, `ecad make`: about 30 s, both like the kept one, nothing open.
 - Three of them, a 3.3 V supply and a USB input: everything connected, on 11,016 mm². Placed anew without the kept
   layout the same parts need 5,208 mm², as KiCad's amplifier is laid out loosely. `--no-layouts` gives that board.
 - The button is worked out in the background: 0.7 s on a board with 2,079 parts and 124,541 tracks, 15 ms on the mixer.

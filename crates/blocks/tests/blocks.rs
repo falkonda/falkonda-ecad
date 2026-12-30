@@ -198,3 +198,21 @@ fn variants_go_along() {
     assert_eq!(design.sheets.iter().map(|s| s.name.as_str()).max(), Some("/Outer/Inner/"));
     assert_eq!(left_out(&design), ["R2"]);
 }
+
+#[test]
+fn a_block_finds_its_page_however_the_folder_is_written() {
+    let folder = Folder::new("written");
+    let mut design = row(&folder);
+    let parts = [node(&design, "R2"), node(&design, "R3")];
+    make(&mut design, 0, &parts, "Middle").unwrap();
+    let shelf = Shelf::new(folder.0.join("Mine.kicad_blocks"));
+    let kept = shelf.keep(&design, 1, "Middle", "", false, None).unwrap();
+    // Such as over a link, or with a short name on Windows.
+    std::fs::create_dir_all(folder.0.join("other")).unwrap();
+    let path = folder.0.join("other/../other/new.kicad_sch");
+    let mut other = Design::new(&path, Page::parse(include_str!("empty.kicad_sch")).unwrap());
+    shelf.put(&mut other, 0, &kept, None).unwrap();
+    shelf.put(&mut other, 0, &kept, None).unwrap();
+    assert_eq!((other.pages.len(), other.sheets.len()), (2, 3));
+    assert!(other.page(0).sheets.iter().all(|s| s.file == "Middle.kicad_sch"));
+}

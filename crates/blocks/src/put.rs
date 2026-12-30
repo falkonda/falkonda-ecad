@@ -94,14 +94,17 @@ fn carry_out(
     };
     let nets = Nets::new(all.design());
     let before = joined(all.design(), &nets, "");
-    let mut changed = Vec::new();
-    for (path, page) in new {
-        changed
-            .push(all.add_page(&path, page).ok_or_else(|| stop("there already is such a file"))?);
+    let (mut changed, mut block) = (Vec::new(), None);
+    for (own, page) in new {
+        let i = all.add_page(&own, page).ok_or_else(|| stop("there already is such a file"))?;
+        if own == path {
+            block = Some(i);
+        }
+        changed.push(i);
     }
     let design = all.design();
     let parent = design.sheets[sheet].page;
-    let block = design.pages.iter().position(|(p, _)| p == path);
+    let block = block.or_else(|| design.pages.iter().position(|(p, _)| p == path));
     let block = block.ok_or_else(|| stop("the page of the block is not there"))?;
     if block == parent {
         return Err(stop("a block cannot contain itself"));

@@ -150,7 +150,7 @@ impl Design {
     /// except for the project that may be next to it.
     pub fn new(path: &Path, page: Page) -> Design {
         let mut d = Design::empty(Project::beside(path));
-        d.pages.push((path.to_owned(), page));
+        d.pages.push((crate::edit_all::full(path), page));
         d.tops.push(Top { page: 0, name: "Root".to_owned(), uuid: String::new(), several: false });
         d.arrange();
         let folder = path.parent().unwrap_or(Path::new(""));
