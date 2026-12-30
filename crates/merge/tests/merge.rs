@@ -129,3 +129,11 @@ fn both_made_the_file() {
     assert_eq!(clashes(&m).len(), 1);
     assert!(merge("a.kicad_pcb", BASE, "(kicad_pcb", &BASE.replace("10k", "1"), Winner::Mine).is_err());
 }
+
+#[test]
+fn parts_of_old_boards_have_their_names_too() {
+    let base = BASE.replace("property \"Reference\"", "fp_text reference").replace("property \"Value\"", "fp_text value");
+    let m = board(&base.replacen("10k", "4k7", 1), &base.replacen("10k", "22k", 1));
+    let told: Vec<_> = m.clashes.iter().map(|c| c.what.as_str()).collect();
+    assert_eq!(told, ["R1: Value"]);
+}

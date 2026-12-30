@@ -8,7 +8,7 @@ Open the board or the schematic, then *More → What has changed*. It begins wit
 the last commit if the project is in git.
 
 - The list says in words what is different: "R1: Value 4k7 → 10k", "U3: Turned by 90°", a new track, another rule.
-- On the design, **green is new** and **red is how it was**. All else is dark.
+- On the design, what is new is green, and what was there before is red. All else is dark.
 - Click a line to go there. Click it again to see all changes.
 - The list goes along while you work, so you always see what you did since.
 - What only looks different, such as a part that moved on its page, is left out. Tick **Also what only looks different** to
@@ -30,6 +30,8 @@ You both started from the same file, and each of you changed it.
 1. Open yours, and press *More → What has changed*.
 2. Press **Compare with something else**, then **Another file**, and choose theirs.
 3. Press **Put both together**.
+
+Before you do, the list shows what is different between you: yours is green, and theirs is red.
 
 What only one of you changed is taken over: parts, wires, tracks, texts. Copper areas are filled again.
 Where both changed the same thing, yours stays, and the list says so. Click such a line and press **Take theirs** if theirs is better.

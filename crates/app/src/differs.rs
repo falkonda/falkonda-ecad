@@ -41,7 +41,7 @@ impl Base {
     /// As a title, and what more there is to know.
     fn words(&self) -> (String, String) {
         match self {
-            Base::Saved => ("As it is saved".to_owned(), "Without what you did since".to_owned()),
+            Base::Saved => ("The last save".to_owned(), "Without what you did since".to_owned()),
             Base::Version(v) => (v.age(), v.then()),
             Base::Commit(c) => {
                 (c.title.clone(), format!("{}, git {}", ecad_earlier::ago(UNIX_EPOCH + Duration::from_secs(c.when)), c.id))
@@ -731,7 +731,8 @@ impl App {
         }
         if let Some(old) = &d.old {
             let (title, more) = old.base.words();
-            says(ui, &format!("Since: {title}"), body.medium());
+            let title = if old.base.is_theirs() { format!("Compared with: {title}") } else { format!("Since: {title}") };
+            says(ui, &title, body.medium());
             if !more.is_empty() {
                 says(ui, &more, small);
             }
@@ -780,7 +781,8 @@ impl App {
         }
         let mut key = rest.cut_top(STEP).inset(14.0, 0.0);
         rest.cut_top(GAP);
-        for (color, label) in [(theme::FRESH, "New"), (theme::GONE, "As it was")] {
+        let labels = if is_theirs { ["Yours", "Theirs"] } else { ["New", "As it was"] };
+        for (color, label) in [theme::FRESH, theme::GONE].into_iter().zip(labels) {
             let dot = key.cut_left(16.0);
             ui.fill(Area::new(dot.x, dot.y + 4.0, 8.0, 8.0), 2.0, color.on_panel());
             let wide = ui.width(label, small) + 16.0;

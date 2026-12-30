@@ -286,10 +286,15 @@ fn tracks(old: &Board, new: &Board, now: &HashMap<String, String>, out: &mut Vec
         }
         let title = if net.is_empty() { "Tracks without a net".to_owned() } else { unescape(&net) };
         let vias = |n: usize| if n == 1 { "1 via".to_owned() } else { format!("{n} vias") };
+        let copper = |length: f64, n: usize| match (length > 0.0, n) {
+            (true, 0) => format!("{} of track", mm(length)),
+            (true, _) => format!("{} of track, {}", mm(length), vias(n)),
+            (false, _) => vias(n),
+        };
         let (did, words) = if a.runs.is_empty() && a.vias.is_empty() {
-            (Did::Added, format!("{} of track, {}", mm(b.length), vias(b.vias.len())))
+            (Did::Added, copper(b.length, b.vias.len()))
         } else if b.runs.is_empty() && b.vias.is_empty() {
-            (Did::Removed, format!("Had {} of track, {}", mm(a.length), vias(a.vias.len())))
+            (Did::Removed, format!("Had {}", copper(a.length, a.vias.len())))
         } else {
             (Did::Changed, way(&a, &b, &gone, &fresh))
         };

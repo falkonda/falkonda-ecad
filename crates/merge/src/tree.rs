@@ -107,7 +107,10 @@ fn property(doc: &Doc, node: NodeId, name: &str) -> Option<String> {
 }
 
 fn reference(doc: &Doc, node: NodeId) -> Option<String> {
-    property(doc, node, "Reference").filter(|r| !r.is_empty())
+    let of = |n: &NodeId| doc.arg(*n, 0).is_some_and(|a| doc.text(a) == "reference");
+    // Boards of KiCad 7 and older have a text in the place of the field.
+    let old = || Some(doc.text(doc.arg(doc.find_all(node, "fp_text").find(of)?, 1)?).into_owned());
+    property(doc, node, "Reference").or_else(old).filter(|r| !r.is_empty())
 }
 
 fn same(a: &Doc, x: NodeId, b: &Doc, y: NodeId) -> bool {
@@ -191,6 +194,8 @@ fn title(doc: &Doc, node: NodeId, above: &str) -> String {
             name.map_or("a copper area".to_owned(), |n| format!("copper area {n}"))
         }
         "label" | "global_label" | "hierarchical_label" => format!("label {}", arg(node).unwrap_or_default()),
+        "fp_text" if arg(node).as_deref() == Some("reference") => "Reference".to_owned(),
+        "fp_text" if arg(node).as_deref() == Some("value") => "Value".to_owned(),
         "gr_text" | "fp_text" | "text" => format!("text “{}”", arg(node).unwrap_or_default()),
         "pts" => "shape".to_owned(),
         _ => head.replace('_', " "),
