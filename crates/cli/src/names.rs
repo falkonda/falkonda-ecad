@@ -57,7 +57,7 @@ fn choose(path: &str, options: &[&str]) -> crate::Outcome {
     let mut board = Board::open(Path::new(path))?;
     let which = which.unwrap_or_else(|| names::wanted(&board));
     let all = board.footprints.iter().map(|f| f.node).collect();
-    let told = board.edit("Choose the printed names", |e| names::print_names(e, &all, which, &|_| true))?;
+    let told = board.edit("Choose the printed names", |e| names::print_names(e, &all, which, None))?;
     crate::files::save(&board, out)?;
     // What is chosen again is chosen the same way.
     if Path::new(out).with_extension("kicad_pro").exists() {
@@ -97,7 +97,7 @@ fn choose_one(path: &str, part: &str, how: &str) -> crate::Outcome {
     crate::fix::say_on_board(&mut board, part, label, &[(names::FIELD, text)])?;
     let Some(f) = board.footprint(part) else { return Err(format!("there is no {part} on this board").into()) };
     let (node, which) = (f.node, names::wanted(&board));
-    let told = board.edit(label, |e| names::print_names(e, &[node].into(), which, &|_| true))?;
+    let told = board.edit(label, |e| names::print_names(e, &[node].into(), which, None))?;
     crate::files::save(&board, path)?;
     println!("{part}: its name is {}", in_words(how));
     if !told.no_room.is_empty() {

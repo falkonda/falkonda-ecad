@@ -11,7 +11,7 @@ use ecad_arrange::{Form, Options, Trial, fit, names, signs, place_and_route_with
 use ecad_autoroute::wishes::Wishes;
 use ecad_autoroute::{ground_vias, route_as_wished};
 use ecad_blocks::Layouts;
-use ecad_board::{Board, EditError};
+use ecad_board::{Board, EditError, Footprint};
 use ecad_classes::Plan;
 use ecad_compute::{Compute, Watch};
 use ecad_library::Libraries;
@@ -235,6 +235,7 @@ pub fn build_with(
     all.extend(doubts(&board, false));
     notes.extend(ecad_isolation::hints(&board, &Roles::of(&board)));
     notes.extend(ecad_autoroute::short::told_of(&board));
+    notes.extend(told_of_names(&before, &board, &printed));
     Ok(Built { board, update, doubts: all, layers, signals, notes, swaps })
 }
 
@@ -301,7 +302,7 @@ pub fn complete(
     let homeless = place_art(&mut board, placed)?;
     let which = names::wanted(before);
     let shown: HashSet<NodeId> = before.footprints.iter().filter(|f| names::is_named(f)).map(|f| f.node).collect();
-    board.edit("Choose the printed names", |e| names::print_names(e, placed, which, &|n| shown.contains(&n)).map(|_| ()))?;
+    board.edit("Choose the printed names", |e| names::print_names(e, placed, which, Some(&shown)).map(|_| ()))?;
     if gets_ground && which != names::Which::None {
         print_title(&mut board)?;
     }
@@ -312,6 +313,17 @@ pub fn complete(
     let text = format!("There is no free place to print {}, so it lies where the schematic left it", names.join(", "));
     let doubt = (!homeless.is_empty()).then_some(Doubt { about: About::Outline, text, nodes: homeless });
     Ok((board, doubt))
+}
+
+/// What became of the names of small parts, if they had to go.
+fn told_of_names(before: &Board, board: &Board, placed: &HashSet<NodeId>) -> Option<String> {
+    if names::wanted(before) != names::Which::Auto {
+        return None;
+    }
+    let had: HashSet<NodeId> = before.footprints.iter().filter(|f| names::is_named(f)).map(|f| f.node).collect();
+    let is_gone = |f: &&Footprint| placed.contains(&f.node) && had.contains(&f.node) && !names::is_named(f) && names::Need::of(f) == names::Need::Small;
+    let n = board.footprints.iter().filter(is_gone).count();
+    (n >= names::HABIT).then(|| format!("The names of {n} small parts are not printed, as they stand too close together. The drawing for assembly has them all"))
 }
 
 /// Prints at some parts what to plug in where.

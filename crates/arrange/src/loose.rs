@@ -4,7 +4,7 @@
 //! but all of them before there are tracks, as they would join pads and tracks of different nets.
 
 use crate::art::{Free, Print};
-use crate::labels::{GAP, SMALL, LINES, body, gap, letters};
+use crate::labels::{GAP, LINES, ON_VIA, SMALL, body, gap, letters, vias};
 use crate::problem::{BACK, FRONT, shifted};
 use crate::proposal::PartMove;
 use crate::state::middle;
@@ -350,7 +350,13 @@ impl Taken {
 
     /// With the vias too, which print breaks up at.
     pub fn with_vias(mut self, board: &Board) -> Taken {
-        crate::labels::vias(board).for_each(|(side, room)| self.things[side].push((room, ON_PRINT)));
+        vias(board).for_each(|(side, room)| self.things[side].push((room, ON_PRINT)));
+        self
+    }
+
+    /// The same, but print that has no other place may go over them: a word with a hole in it is better than none.
+    pub fn rather_off_vias(mut self, board: &Board) -> Taken {
+        vias(board).for_each(|(side, room)| self.things[side].push((room, ON_VIA)));
         self
     }
 

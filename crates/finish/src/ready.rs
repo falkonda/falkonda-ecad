@@ -103,7 +103,8 @@ pub fn marked(board: Board) -> Board {
 /// its files for the factory say these.
 pub fn titled(board: Board, design: &Design) -> Board {
     let filled = |all: &[(String, String)]| all.iter().any(|(_, v)| !v.trim().is_empty());
-    let Some(page) = design.pages.first().filter(|p| filled(&p.title_block) && !filled(&board.title_block)) else { return board };
+    let root = design.sheets.first().and_then(|s| design.pages.get(s.page)).map(|p| &p.1);
+    let Some(page) = root.filter(|p| filled(&p.title_block) && !filled(&board.title_block)) else { return board };
     let mut doc = board.doc.clone();
     let root = doc.root();
     doc.remove_where(root, |doc, n| doc.head(n) == Some("title_block"));

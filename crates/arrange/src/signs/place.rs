@@ -342,7 +342,7 @@ pub fn print(e: &mut Edit, roles: &Roles, signs: &[Sign]) -> Result<Printed, Edi
     }
 
     let free: HashSet<NodeId> = old.footprints.iter().filter(|f| !f.locked).map(|f| f.node).collect();
-    let mut around = Around { taken: Taken::new(&old, &HashSet::new(), &free), names: Default::default(), pads: Default::default(), small: Default::default(), bodies: Default::default(), others: Default::default(), covers: Default::default() };
+    let mut around = Around { taken: Taken::new(&old, &HashSet::new(), &free).rather_off_vias(&old), names: Default::default(), pads: Default::default(), small: Default::default(), bodies: Default::default(), others: Default::default(), covers: Default::default() };
     for (f, role) in old.footprints.iter().zip(&roles.parts) {
         for t in names_of(f).filter(|_| free.contains(&f.node)) {
             around.names[side_of(t.layer).unwrap_or(0)].push((f.node, self::around(t)));

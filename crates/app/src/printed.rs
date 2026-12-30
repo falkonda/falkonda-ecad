@@ -115,7 +115,7 @@ impl App {
         let mut told = Told::default();
         let done = doc.change(LABEL, |e| {
             all.iter().try_for_each(|(node, to)| put_field(e, *node, names::FIELD, to))?;
-            told = print_names(e, &nodes, which, &|_| true)?;
+            told = print_names(e, &nodes, which, None)?;
             Ok(None)
         });
         if let Err(e) = done {
@@ -162,7 +162,7 @@ impl App {
             let mut new = Board::clone(&board);
             drop(board);
             let all = new.footprints.iter().map(|f| f.node).collect();
-            let told = new.edit(LABEL, |e| print_names(e, &all, which, &|_| true));
+            let told = new.edit(LABEL, |e| print_names(e, &all, which, None));
             if send.send(told.map(|t| (new, t))).is_ok() {
                 wake();
             }

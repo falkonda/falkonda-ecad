@@ -247,13 +247,13 @@ pub(crate) fn how_bad(board: &Board) -> Vec<f64> {
 /// How bad a place may be before a name looks for a better one.
 const FINE: f64 = 0.2;
 
-/// Those of these parts with a name that is cut by something, lies over other print, or is not where people look
-/// for it.
+/// Those of the printed fields of these parts that are cut by something, lie over other print, or are names that are
+/// not where people look for them.
 pub(crate) fn homeless(board: &Board, of: &HashSet<NodeId>) -> HashSet<NodeId> {
     let taken = Taken::new(board, &HashSet::new(), of).with_vias(board);
     let mut names: Vec<(NodeId, usize, Rect)> = Vec::new();
     for f in board.footprints.iter().filter(|f| of.contains(&f.node)) {
-        names.extend(names_of(f).map(|t| (f.node, usize::from(t.layer == Layer::B_SILK), item::text(t, &t.text, MAX_ERROR).bounds())));
+        names.extend(names_of(f).map(|t| (t.node, usize::from(t.layer == Layer::B_SILK), item::text(t, &t.text, MAX_ERROR).bounds())));
     }
     names.sort_by_key(|n| n.2.min.x);
     let mut out: HashSet<NodeId> = names.par_iter().filter(|n| !taken.is_clear(&n.2.grown(CLOSE - GAP / 2), n.1)).map(|n| n.0).collect();
@@ -262,7 +262,7 @@ pub(crate) fn homeless(board: &Board, of: &HashSet<NodeId>) -> HashSet<NodeId> {
         near.filter(|b| b.1 == a.1 && common(&a.2, &b.2) > 0.0).for_each(|b| out.extend([a.0, b.0]));
     }
     let bad = board.footprints.iter().zip(how_bad(board)).filter(|(f, bad)| *bad > FINE && of.contains(&f.node));
-    out.extend(bad.map(|(f, _)| f.node));
+    out.extend(bad.flat_map(|(f, _)| names_of(f).filter(|t| t.text == f.reference()).map(|t| t.node)));
     out
 }
 
@@ -274,14 +274,19 @@ pub fn labels(board: &Board, of: &HashSet<NodeId>) -> Vec<Label> {
 /// The same, but no name goes to these places on the front (0) or on the back (1). Names that find no place near
 /// their part are hidden, or go farther away with `is_last`.
 pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize, Rect)], is_last: bool) -> Vec<Label> {
+    let own = board.footprints.iter().filter(|f| of.contains(&f.node)).flat_map(names_of);
+    places_for(board, &own.map(|t| t.node).collect(), taken, is_last)
+}
+
+/// The same for these printed fields alone. Others of their parts stay where they are.
+pub(crate) fn places_for(board: &Board, texts: &HashSet<NodeId>, taken: &[(usize, Rect)], is_last: bool) -> Vec<Label> {
     // What is in the way on the front and on the back.
     let mut things: [Vec<(NodeId, Rect, f64)>; 2] = Default::default();
     taken.iter().for_each(|(side, room)| things[*side].push((board.doc.root(), *room, ON_NAME)));
     let edge = board_area(board, MAX_ERROR);
     let mut rooms = Vec::new();
     for f in &board.footprints {
-        let moves = of.contains(&f.node);
-        let own_names: Vec<NodeId> = names_of(f).map(|t| t.node).filter(|_| moves).collect();
+        let own_names: Vec<NodeId> = names_of(f).map(|t| t.node).filter(|n| texts.contains(n)).collect();
         let mut room = Rect::EMPTY;
         for p in &f.pads {
             for (side, layer) in [Layer::F_CU, Layer::B_CU].into_iter().enumerate() {
@@ -340,8 +345,9 @@ pub(crate) fn labels_beside(board: &Board, of: &HashSet<NodeId>, taken: &[(usize
     let bodies: Vec<(Option<&str>, [Rect; 2])> = board.footprints.iter().map(|f| (letters(f.reference()), body(f))).collect();
     let least = ecad_rules::Settings::of(board).setup.text_height.max(SMALL);
     let mut names: Vec<Name> = Vec::new();
-    let movable = board.footprints.iter().zip(rooms).enumerate().filter(|(_, (f, r))| of.contains(&f.node) && !r.is_empty());
-    for (i, f, own, t) in movable.flat_map(|(i, (f, r))| names_of(f).map(move |t| (i, f, r, t))) {
+    let movable = board.footprints.iter().zip(rooms).enumerate().filter(|(_, (_, r))| !r.is_empty());
+    let movable = movable.flat_map(|(i, (f, r))| names_of(f).map(move |t| (i, f, r, t)));
+    for (i, f, own, t) in movable.filter(|m| texts.contains(&m.3.node)) {
         let is_back = t.layer == Layer::B_SILK;
         let small = (t.size.y > least).then(|| {
             let wide = i64::from(t.size.x) * i64::from(least) / i64::from(t.size.y);

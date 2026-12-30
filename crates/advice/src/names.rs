@@ -308,10 +308,10 @@ fn missing(board: &Board, p: &Picture) -> Option<Tip> {
     let of: HashSet<NodeId> = without.iter().map(|&i| p.parts[i].f.node).collect();
     let tip = Tip::new("no-name", Level::Advice, title).says(says).about(without.iter().map(|&i| p.parts[i].f.node));
     let mut after = board.clone();
-    let told = after.edit("Print names", |e| print_names(e, &of, Which::All, &|_| true));
+    let told = after.edit("Print names", |e| print_names(e, &of, Which::All, None));
     match told.is_ok_and(|t| t.printed > 0) {
         false => Some(tip),
-        true => Some(tip.fix(Fix::board("Print them where there is room", move |e| print_names(e, &of, Which::All, &|_| true).map(|_| ())))),
+        true => Some(tip.fix(Fix::board("Print them where there is room", move |e| print_names(e, &of, Which::All, None).map(|_| ())))),
     }
 }
 

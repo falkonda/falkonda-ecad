@@ -40,7 +40,7 @@ fn printed(b: &Board) -> Vec<&str> {
 
 fn choose(b: &mut Board, which: Which) -> Told {
     let all = b.footprints.iter().map(|f| f.node).collect();
-    b.edit("Names", |e| print_names(e, &all, which, &|_| true)).unwrap()
+    b.edit("Names", |e| print_names(e, &all, which, None)).unwrap()
 }
 
 #[test]
@@ -139,4 +139,20 @@ fn the_board_says_which_one_it_is() {
     assert_eq!(b.texts.len(), 1);
     // Without a name there is nothing to print.
     assert!(!print_title(&mut parse(&one, "")).unwrap());
+}
+
+#[test]
+fn other_words_stay_where_a_person_put_them() {
+    // The value is printed beside the plug, right on a via, and the name is hidden.
+    let value = r#"(property "Value" "USB" (at 0 -4 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))"#;
+    let part = part("J1", (20.0, 15.0), 2.0, value, r#"(layer "F.SilkS") (hide yes)"#);
+    let mut b = parse(&(part + r#"(via (at 20 11) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu"))"#), "");
+    let place = |b: &Board| b.footprints[0].texts.iter().find(|t| t.text == "USB").map(|t| (t.position, t.angle.0)).unwrap();
+    let before = place(&b);
+    choose(&mut b, Which::Auto);
+    assert_eq!((printed(&b), place(&b)), (vec!["J1"], before));
+    // Of a new part nobody has put it there.
+    let new = [b.footprints[0].node].into();
+    b.edit("Names", |e| print_names(e, &new, Which::Auto, Some(&new))).unwrap();
+    assert_ne!(place(&b), before);
 }

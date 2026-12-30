@@ -14,7 +14,7 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 | `no-words` | tip | Connectors, buttons and LEDs at which nothing is printed | Prints + and -, BAT, GND, TX, RESET and so on |
 | `name-beside-other` | tip | A name nearer to another part with the same letters than to its own | Moves it with `ecad_arrange`'s names |
 | `name-unseen` | tip | A name under another part, or over 4 mm from its own and beside another one | Moves it, if there is a better place |
-| `no-name` | tip | Parts without a printed name, on boards where most have one | none |
+| `no-name` | tip | Parts without a printed name, on boards where most have one | Prints those that have room |
 
 - `name-unseen` on 40 boards of professionals and KiCad: 17 have such names, of the mixer R10 is 53 mm from its part, of the tinytapeout board J18 25 mm. A module that lies over the part itself does not count.
 - Few false alarms count more than every odd case. So left out: names beside parts with other letters, plus signs drawn as two lines, dots of packages whose pin 1 is in the middle of a side.
@@ -39,6 +39,16 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 - A word for a whole part, such as BOOT, has to be twice as near to its own part as to any other that people touch (`CLEARLY` in `signs/place.rs`). It was printed between two buttons before.
 - The word of a lamp makes names go somewhere else, but is left out sooner than that a name has no place. New boards keep 1.5 mm along each lamp and button free for it (`signs::lamps`).
 
+## Which names are printed (`crates/arrange/src/names.rs`)
+- Finished boards print the names of all small parts of a side or of none (example `named`, 37 boards of professionals). So there is no choice part by part: `Need` sorts parts into those that people touch (plugs, switches, test points, batteries), other parts, small ones (R, C, L, FB, RN up to 8 mm², a 1206) and those that nobody looks for (holes, fiducials, logos, single pads).
+- `print_names` places all names on a copy and looks how many of the small parts found no good place (`how_bad`). Over a quarter (`CROWDED`), all small parts of that side go without. If one side is crowded, the other one follows from an eighth on.
+- On a board with parts of a person, new small parts follow the others of their side (`habit`), and a name that was hidden before stays hidden. `complete` in `ecad-finish` does this for new boards and new parts.
+- What a person says: for the board the text variable `PRINTED_NAMES` of the project (`all`, `larger`, `none`; not there means automatic), for a part the field `Print name` (`always`, `never`), on the board and in the schematic. An update from the schematic obeys the field (`obey`). A name that somebody asked for is printed even where nothing is free, and the window says so.
+- Names keep off vias (`vias`), as the letters break up at the holes. Words at connectors only rather do (`rather_off_vias`): one with a hole in it is better than none.
+- Names that are fine stay where they are (`homeless`). Hidden names stay in the file, and the drawing for assembly (`ecad drawing`) shows them all.
+- The tip `no-name` leaves out parts whose name is missing on purpose.
+- The name of the board and its revision are printed on new boards (`title.rs`), as `${TITLE}  Rev ${REVISION}`, so a later revision does not carry an old number. A new board takes the title block of its schematic (`ecad_finish::titled`).
+
 ## Names of parts (`crates/arrange/src/labels.rs`)
 - All names are placed together: each has up to 160 places (`choices`), and a search (`choose`) finds the best set, first with chance and then without. One after the other, the last ones ended up far away. 920 names on 15 boards of professionals, placed again: farther than 2 mm 29 before and 15 now, than 4 mm 17 and 6, nearer to another part with the same letters 44 and 12. The people who made them: 16, 0 and 30. It takes 0.1 s for a board. A name that finds nothing among its 160 best places looks at all of them, and up to two others move for it (`rescue`). While words are printed that is the last resort, after words that only help are left out: as an earlier step it put 8 of 275 names farther than 2 mm away instead of 3.
 - When a new board is made smaller, each name that is hidden, far from its part or under another part, where the body covers it once the board is built, counts like 2 % more area (`astray`, and `NAMES` in `trial.rs`). Five new boards from their schematics, 275 names: under another part 25 before and 3 now, farther than 4 mm 9 and 5, nearer to another part with the same letters 20 and 16. A part that itself lies under a module on pins has its name there too (`lies_in`). So does a part without any word, and a missing plus or minus twice: the words are printed on a copy of each finished layout to see that (`printed` in `trial.rs`, `Printed.lost`).
@@ -47,6 +57,7 @@ Why: a board can pass ERC and DRC and still be soldered wrong, because C1 is pri
 - The rooms of the pins and the members of groups are worked out once per part and once per file (`PinRooms`, `ecad_edit::Members`). On the largest demo board (Jetson) the names are checked in 1.8 s, 5.3 s before.
 
 ## How to check
+- `cargo run --release -p ecad-arrange --example print_names -- [auto|all|larger|none] [--write FOLDER] BOARDS` chooses the names anew and compares that with what people printed.
 - `cargo run --release -p ecad-arrange --example name_places -- BOARDS` measures how far names are from their parts (`KEEP=1` as they are, `TELL=1` lists the bad ones, `ANY=1` counts parts with other letters too).
 - `cargo run --release -p ecad-arrange --example signs -- [--print FOLDER] BOARDS` lists the words and compares them with what people printed. On 104 boards 2,099 words, 1,280 of them have room (most of the others are test points and LEDs on full boards), and no plus or minus without a place.
 - `cargo run --release -p ecad-advice --example names -- [--fix] BOARDS`. On 81 finished boards: 3 marks at the wrong end, all in KiCad's demos and true (sonde xilinx D1 and D2, video D6), 15 boards with names beside others, 17 with missing names, 3 with names twice, no wrong name. No word at a wrong pin on 104 boards.

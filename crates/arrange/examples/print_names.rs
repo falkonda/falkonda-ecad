@@ -22,7 +22,7 @@ fn main() {
         };
         let before = board.clone();
         let start = Instant::now();
-        let told = board.edit("Names", |e| print_names(e, &all, which, &|_| true)).unwrap();
+        let told = board.edit("Names", |e| print_names(e, &all, which, None)).unwrap();
         let time = start.elapsed().as_secs_f64();
         let name = std::path::Path::new(&path).file_stem().unwrap().to_string_lossy().into_owned();
         for (i, side) in [Layer::F_CU, Layer::B_CU].into_iter().enumerate() {

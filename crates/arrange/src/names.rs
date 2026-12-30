@@ -5,7 +5,7 @@
 //! A few names among many that are missing would only look like a mistake. The drawing for assembly has all names
 //! in any case.
 
-use crate::labels::{self, Label, body, how_bad, labels, letters};
+use crate::labels::{self, Label, body, how_bad, letters};
 use ecad_board::{Board, Edit, EditError, Footprint, Layer, Text};
 use ecad_geom::MM;
 use ecad_sexpr::NodeId;
@@ -25,7 +25,7 @@ const SMALL: f64 = 8.0;
 /// If a larger share of the names of small parts has no good place on a side, all of them are left out there.
 const CROWDED: f64 = 0.25;
 /// Fewer small parts than this say nothing about what a person wants for the others.
-const HABIT: usize = 5;
+pub const HABIT: usize = 5;
 
 /// How much the name of a part is needed on the board itself.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -193,11 +193,12 @@ impl Plan {
     }
 }
 
-/// Decides for these parts whether their names are printed, and gives those that are a good place. `may_show` says
-/// of which ones hidden names may be shown again; what a person said about a part holds in any case.
-pub fn print_names(
-    e: &mut Edit, of: &HashSet<NodeId>, which: Which, may_show: &dyn Fn(NodeId) -> bool,
-) -> Result<Told, EditError> {
+/// Decides for these parts whether their names are printed, and gives those that are a good place. Names that are fine
+/// where they are stay there, and so do other fields, as somebody put them there. `new` is for parts that nobody saw
+/// yet: only these of them had a name that was not hidden, and their other fields find better places too. What a person
+/// said about a part holds in any case.
+pub fn print_names(e: &mut Edit, of: &HashSet<NodeId>, which: Which, new: Option<&HashSet<NodeId>>) -> Result<Told, EditError> {
+    let may_show = |n: NodeId| new.is_none_or(|new| new.contains(&n));
     let board = &e.refresh().clone();
     let small = match which {
         Which::All => [true; 2],
@@ -224,9 +225,12 @@ pub fn print_names(
         }
         after.edit("Names", |e| plan.apply(e))?;
         let shown: HashSet<NodeId> = after.footprints.iter().filter(|f| of.contains(&f.node) && !f.locked && is_named(f)).map(|f| f.node).collect();
-        // Names that are fine as they are stay there.
-        let homeless = labels::homeless(&after, &shown);
-        plan.labels = labels(&after, &homeless);
+        let mut homeless = labels::homeless(&after, &shown);
+        if new.is_none() {
+            let all: HashSet<NodeId> = after.footprints.iter().flat_map(names).map(|t| t.node).collect();
+            homeless.retain(|n| all.contains(n));
+        }
+        plan.labels = labels::places_for(&after, &homeless, &[], true);
         // Who asks for a name sees it, and can drag it to where it is good.
         let asked = after.footprints.iter().filter(|f| said(f) == Some(true)).flat_map(names).map(|t| t.node);
         let asked: HashSet<NodeId> = asked.collect();
@@ -272,7 +276,7 @@ pub fn obey(e: &mut Edit) -> Result<(), EditError> {
     if of.is_empty() {
         return Ok(());
     }
-    print_names(e, &of, Which::Auto, &|_| true).map(|_| ())
+    print_names(e, &of, Which::Auto, None).map(|_| ())
 }
 
 fn side(f: &Footprint) -> usize {
