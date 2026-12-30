@@ -106,6 +106,8 @@ pub struct Power {
     /// The state of the board that was looked at last.
     seen: Weak<Board>,
     running: Option<Receiver<Result<Report, String>>>,
+    /// Whether the board has changed, but its copper or a move isn't finished yet.
+    waits: bool,
     conditions: Conditions,
     /// The project that they belong to.
     project: PathBuf,
@@ -149,7 +151,7 @@ impl Power {
 
     /// Whether the answer for the board that is shown is still to come.
     pub fn is_busy(&self) -> bool {
-        self.running.is_some()
+        self.running.is_some() || self.waits
     }
 
     /// The name of the supply that is shown over time.
@@ -388,7 +390,9 @@ impl App {
         }
         let Some(doc) = &self.doc else { return };
         let is_same = std::ptr::eq(self.power.seen.as_ptr(), Arc::as_ptr(&doc.board));
-        if is_same || self.moving.is_some() || self.copper_is_coming() || self.auto.is_busy() {
+        let is_early = self.moving.is_some() || self.copper_is_coming() || self.auto.is_busy();
+        self.power.waits = !is_same && is_early;
+        if is_same || is_early {
             return;
         }
         let settings = self.power.settings(doc);
@@ -584,7 +588,7 @@ impl Power {
         let mut goal = None;
         let mut rest = area;
         let top = rest.cut_top(theme::HEAD_ROW);
-        let note = if self.running.is_some() { "Working…" } else { "" };
+        let note = if self.is_busy() { "Working…" } else { "" };
         if ui.closable(top, "Power and heat", note, "close power") {
             self.open = false;
         }
