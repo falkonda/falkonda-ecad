@@ -383,11 +383,14 @@ fn a_board_can_be_flexible_all_over() {
 #[test]
 fn stiffeners_must_not_be_in_the_way() {
     let edge = "(gr_rect (start 0 0) (end 60 10) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))";
-    let mut b = board(2, edge, &(part("R1", 10.0, 5.0, "F") + &part("J1", 50.0, 5.0, "B")));
+    let mut b = board(2, edge, &(part("R1", 10.0, 5.0, "F").replacen("(pad", "(fp_rect (start -3 -2) (end 3 2) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.Fab\")) (pad", 1) + &part("J1", 50.0, 5.0, "B")));
     let plan = make_whole(&b, FILMS[1]);
     doit(&mut b, Ok(plan));
     let plan = stiffen(&b, 0);
     doit(&mut b, plan);
+    // Without a courtyard it goes by the drawn body, which is 6 mm wide here and 2 mm more with its rim.
+    let size = Flex::of(&b).stiffeners[0].drawn.bounds().size();
+    assert_eq!(size, (i64::from(8 * MM), i64::from(6 * MM)));
     let plan = add_stiffener(&b, &[at(45.0, 0.0), at(60.0, 10.0)], Layer::B_CU, Material::Steel, 200_000);
     doit(&mut b, plan);
     let found = check(&b);
@@ -432,4 +435,14 @@ fn an_area_in_the_middle_has_a_ring_around_it() {
     let inside = flex.edges.iter().any(|e| e.drawn.contains(at(30.0, 20.0)));
     assert!(!inside);
     assert!(across(&flex, at(30.0, 20.0), None, &Way::default()).is_none(), "it is held all around");
+}
+
+#[test]
+fn a_board_without_an_outline_is_told_so() {
+    let mut b = board(2, "", &part("R1", 10.0, 5.0, "F"));
+    let plan = make_whole(&b, FILMS[1]);
+    doit(&mut b, Ok(plan));
+    let found = check(&b);
+    assert_eq!((found.len(), found[0].severity), (1, Severity::Warning));
+    assert!(found[0].text.starts_with("The board has no closed outline yet"), "{}", found[0].text);
 }

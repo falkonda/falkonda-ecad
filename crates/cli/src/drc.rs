@@ -128,11 +128,13 @@ pub fn run(board: &str, options: &[&str]) -> crate::Outcome {
     }
     let torn = bends.iter().filter(|f| f.severity == Severity::Error).count();
     if !bends.is_empty() {
-        eprintln!("{torn} errors, {} others where the board bends. `ecad flex BOARD fix` puts some right", bends.len() - torn);
+        let help = if bends.iter().any(|f| f.repair.is_some()) { ". `ecad flex BOARD fix` puts some right" } else { "" };
+        eprintln!("{torn} errors, {} others where the board bends{help}", bends.len() - torn);
     }
     let in_the_way = touching.iter().filter(|t| t.0 == Severity::Error).count();
     if in_the_way > 0 {
-        eprintln!("{in_the_way} things are in the way when the board is folded");
+        let are = if in_the_way == 1 { "thing is" } else { "things are" };
+        eprintln!("{in_the_way} {are} in the way when the board is folded");
     }
     let done = Kind::ALL.len() - missing.len();
     let kinds = Kind::ALL.len();

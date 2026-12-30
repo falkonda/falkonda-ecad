@@ -84,6 +84,6 @@ fn a_whole_board_of_film_gets_stiffeners() {
     let (is_fine, says) = flex(&["fix"]);
     assert!(is_fine && says.contains("Stiffener 2"), "{says}");
     let (is_fine, says) = flex(&["change", "Stiffener 2", "--of", "steel", "--thickness", "0.2"]);
-    assert!(is_fine && says.contains("steel 0.2 mm"), "{says}");
+    assert!(is_fine && says.contains("Steel 0.2 mm"), "{says}");
     std::fs::remove_dir_all(folder).unwrap();
 }

@@ -112,10 +112,8 @@ fn layers(board: &Board, flex: &Flex, areas: &[&Area]) -> Option<Table> {
     let place = |l: &Layer| flex.sheets.iter().position(|s| s.layer == Some(*l));
     let (from, to) = (place(first.kept.first()?)?, place(first.kept.last()?)?);
     let mut rows = Vec::new();
-    let film = |side: &str| vec![String::new(), format!("Film, {side}"), "Coverlay".to_owned(), String::new()];
-    if first.node.is_some() {
-        rows.push(film("front"));
-    }
+    let film = |side: &str, thick: Nm| vec![String::new(), format!("Film, {side}"), "Coverlay with glue".to_owned(), mm(of(thick))];
+    rows.push(film("front", layup.covers[0]));
     let mut number = flex.sheets[..from].iter().filter(|s| s.layer.is_some_and(Layer::is_copper)).count();
     for s in &flex.sheets[from..=to] {
         number += usize::from(s.layer.is_some());
@@ -126,10 +124,8 @@ fn layers(board: &Board, flex: &Flex, areas: &[&Area]) -> Option<Table> {
             mm(of(s.thickness)),
         ]);
     }
-    if first.node.is_some() {
-        rows.push(film("back"));
-    }
-    rows.push(vec![String::new(), "All of it".to_owned(), "with the film that covers it".to_owned(), mm(of(layup.thickness))]);
+    rows.push(film("back", layup.covers[1]));
+    rows.push(vec![String::new(), "All of it".to_owned(), String::new(), mm(of(layup.thickness))]);
     let names: Vec<String> = areas.iter().map(|a| a.name()).collect();
     Some(Table { title: format!("{}, from the front", names.join(", ")), head: vec!["", "Layer", "Made of", "Thick"], rows })
 }

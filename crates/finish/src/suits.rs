@@ -186,7 +186,7 @@ fn stiffener(factory: &Factory, s: &Stiffener) -> Option<Point> {
         return None;
     }
     let all: Vec<String> = has.iter().map(f64::to_string).collect();
-    point(format!("{} is {} mm thick. Of {} it has {} mm", s.name(), short(is), s.material.name(), all.join(", ")))
+    point(format!("{} is {} mm thick. Of {} it has {} mm", s.name(), short(is), s.material.in_words(), all.join(", ")))
 }
 
 fn judge(factory: Factory, m: &Measured) -> Suits {

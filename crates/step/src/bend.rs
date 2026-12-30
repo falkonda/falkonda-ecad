@@ -20,7 +20,7 @@ pub fn curved(f: &mut File, s: &Strip, base: &Motion, thickness: f64, how: f64, 
     let angle = s.angle * how;
     let radius = s.length / angle.abs();
     let half = thickness / 2.0;
-    if angle.abs() < 1e-3 || radius <= half + NEAR {
+    if radius <= half + NEAR {
         return None;
     }
     let [low, high] = s.span(origin, NEAR)?;

@@ -153,7 +153,9 @@ fn a_bend_is_round_and_as_long_as_the_film() {
     assert_eq!((bent.bends, count(&bent.text, "=CYLINDRICAL_SURFACE(")), (1, 2));
     // The film in the middle keeps its length, so there is as much of it as before.
     let (a, b) = (volume(&flat_solid), volume(&solid));
-    assert!((a - b).abs() / a < 2e-3, "{a} {b}");
+    assert!((a - b).abs() / a < 1e-4, "{a} {b}");
+    // The bend is one body also when it is flat: two halves and what is between them.
+    assert_eq!([&flat, &bent].map(|w| count(&w.text, "=MANIFOLD_SOLID_BREP(")), [3, 3]);
     // One half lies, the other one stands.
     let [min, max] = solid.bounds().unwrap();
     let [low, high] = flat_solid.bounds().unwrap();

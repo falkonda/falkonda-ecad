@@ -10,8 +10,9 @@ const TOLERANCE: f64 = 5_000.0;
 
 /// Draws them into the scene, as shapes of their zones.
 pub(crate) fn add(board: &Board, scene: &mut Scene) {
-    let mut wanted: Vec<(Source, &Zone)> =
-        (0..).map(Source::Zone).zip(&board.zones).filter(|(_, z)| is_bare(z)).collect();
+    // Those around a flexible part are made by themselves, and more lines there only confuse.
+    let own = (0..).map(Source::Zone).zip(&board.zones);
+    let mut wanted: Vec<(Source, &Zone)> = own.filter(|(_, z)| is_bare(z) && !ecad_flex::is_edge(&z.name)).collect();
     for (f, footprint) in (0..).zip(&board.footprints) {
         for (z, zone) in (0..).zip(&footprint.zones).filter(|(_, z)| is_bare(z)) {
             wanted.push((Source::FootprintZone { footprint: f, zone: z }, zone));
@@ -56,7 +57,7 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
                 let bars = lines.filter_map(|(a, b)| bar(a, b, *item));
                 sheet.bars.extend(bars);
                 // One's own are told from other lines by ticks inside.
-                // Those of a part that bends are many and lie in each other, and have names on their own page.
+                // Those of a part that bends have names on their own page.
                 let is_flexible = ecad_flex::explain(&zone.name).is_some();
                 if zone.keepout.is_some() && !of_part && !is_flexible {
                     sheet.bars.extend(ticks(&points).into_iter().filter_map(|(a, b)| bar(a, b, *item)));

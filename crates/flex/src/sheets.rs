@@ -61,6 +61,8 @@ pub(crate) fn is_all_film(sheets: &[Sheet]) -> bool {
 pub struct Layup {
     /// With the film that covers it.
     pub thickness: Nm,
+    /// That film, with its glue, on the front and on the back.
+    pub covers: [Nm; 2],
     /// Its own front and back, in millimetres above the middle of the rigid board.
     pub top: f64,
     pub bottom: f64,
@@ -103,6 +105,7 @@ impl Layup {
         }
         Some(Layup {
             thickness: solid + covers[0] + covers[1],
+            covers,
             top,
             bottom,
             is_film: inside.iter().filter(|s| s.layer.is_none()).all(Sheet::is_film),

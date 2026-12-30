@@ -31,6 +31,7 @@ Crate `ecad-flex`, command `ecad flex`, page `crates/app/src/bends.rs` (`Command
   glue (bondply, coverlay: 3.4 and 0.02) are from memory; JLCPCB says 3.0 to 4.0 for glue.
 
 ## Factory files
+- What `check` calls an error is asked about before the files are made (`About::Bends` in `crates/finish/src/doubts.rs`).
 - Gerber: `crates/fab/src/gerber/flex.rs`. The function of these files is `Other,…`, as Gerber knows no names for them.
 - Drawing: `crates/drawing/src/bends.rs`, a sheet of its own.
 - ODB++: film has `FORM=FLEX`. Version 8.1 also knows areas, bends and stiffeners as kinds of layers, but that part of its

@@ -80,7 +80,7 @@ fn neck() -> Board {
     let mut board = Board::parse(text.to_owned()).unwrap();
     let mm = |x: i32, y: i32| ecad_geom::pt(x * 1_000_000, y * 1_000_000);
     let corners = [mm(20, 0), mm(40, 0), mm(40, 20), mm(20, 20)];
-    let mut take = |plan: Result<ecad_flex::Plan, String>, board: &mut Board| {
+    let take = |plan: Result<ecad_flex::Plan, String>, board: &mut Board| {
         let plan = plan.unwrap();
         board.edit(plan.label, |e| plan.apply(e)).unwrap();
     };

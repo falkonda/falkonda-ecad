@@ -235,8 +235,21 @@ impl Folded {
         place(&self.fold.motion_at(&self.fold.stand(how), how, at))
     }
 
+    /// One of [`Fold::strips`] as a single plate and not as slats, for a board that lies flat. Mostly it is one.
+    pub fn unbent(&self, board: &Board, space: &Space, strip: usize) -> Vec<Plate> {
+        let s = &self.fold.strips[strip];
+        let of = self.flex.bends[s.bend].area.map(|a| &self.flex.areas[a]);
+        let mut m = Maker { board, space, rigid: PolySet::new(), flex: &self.flex, out: Vec::new() };
+        m.soft(s.area.clone(), of, Home::Strip(strip, s.length / 2.0));
+        m.out
+    }
+
     /// Where each plate is.
     pub fn stand(&self, how: How) -> Vec<Stand> {
+        self.stand_of(&self.plates, how)
+    }
+
+    pub fn stand_of(&self, plates: &[Plate], how: How) -> Vec<Stand> {
         let pieces = self.fold.stand(how);
         let one = |p: &Plate| {
             let up = Motion { shift: [0.0, 0.0, p.lift], ..Motion::NONE };
@@ -253,7 +266,7 @@ impl Folded {
             };
             Stand { place, curve }
         };
-        self.plates.iter().map(one).collect()
+        plates.iter().map(one).collect()
     }
 
     /// For each footprint what it goes along with, and from where it is on the flat board to where it is now.

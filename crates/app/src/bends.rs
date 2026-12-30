@@ -415,6 +415,20 @@ impl App {
         nodes.all(|n| n == Some(first)).then_some(first)
     }
 
+    /// Whether what is selected can be changed on the page, and the page is not open.
+    pub(crate) fn has_bend(&self) -> bool {
+        let is_it = |z: &ecad_board::Zone, n: NodeId| z.node == n && z.keepout.is_some() && ecad_flex::heading(&z.name).is_some();
+        let Some(node) = self.chosen_node().filter(|_| !self.bends.open) else { return false };
+        self.doc.as_ref().is_some_and(|d| !d.is_schematic() && d.board.zones.iter().any(|z| is_it(z, node)))
+    }
+
+    /// The button beside it that opens the page.
+    pub(crate) fn offer_bends(&mut self, row: Area) {
+        if self.ui.side_button("change how it bends", row, "Change how it bends") {
+            self.run(Command::Flex);
+        }
+    }
+
     pub(crate) fn show_bends(&mut self, area: Area) {
         if area.w <= 0.0 || !self.shows_bends() {
             return;
@@ -626,7 +640,7 @@ impl Page<'_> {
         let flex = &self.known.flex;
         let mut pens = vec![("Bend".to_owned(), Some(Pen::Bend)), ("Stiffener".to_owned(), Some(Pen::Stiffener))];
         if !flex.is_whole {
-            pens.insert(0, ("Flexible part".to_owned(), Some(Pen::Area)));
+            pens.insert(0, ("Flexible".to_owned(), Some(Pen::Area)));
         }
         let row = flow.row(theme::BUTTON + 4.0);
         if let Some(Some(pen)) = flow.ui.one_of("pen", row, &pens, self.pen) {
@@ -681,7 +695,7 @@ impl Page<'_> {
     fn line(&mut self, flow: &mut Flow, node: NodeId, name: &str, note: &str) -> bool {
         let row = flow.rest.cut_top(theme::ROW);
         let is_chosen = self.chosen == Some(node);
-        let r = flow.ui.sense(id(("flexible", name)), row);
+        let r = flow.ui.sense(id(&*format!("flexible {name}")), row);
         if is_chosen || r.hovered {
             flow.ui.fill(row, 0.0, if is_chosen { theme::PRESSED } else { theme::HOVER });
         }

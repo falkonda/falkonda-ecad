@@ -173,7 +173,7 @@ fn one(f: &mut File, zero: Id, board: &Board, space: &Space, shelf: &Shelf, shif
     let plates = match &folded {
         Some(folded) => {
             out.bends = if o.fold > 0.0 { folded.flex.bends.len() } else { 0 };
-            bent(f, zero, board, folded, o)
+            bent(f, zero, board, space, folded, o)
         }
         None => {
             let look = &space.look;
@@ -261,6 +261,9 @@ fn one(f: &mut File, zero: Id, board: &Board, space: &Space, shelf: &Shelf, shif
     whole
 }
 
+/// A bend that turns by less, in radians, is none.
+const FLAT: f64 = 1e-3;
+
 /// A product of the board itself, and where it is.
 type Bare = (String, Product, Place);
 
@@ -272,13 +275,19 @@ fn painted(f: &mut File, zero: Id, name: &str, solids: Vec<Id>, look: &Look, pla
 }
 
 /// The parts of a board that is folded: what is flat, the bends and the stiffeners.
-fn bent(f: &mut File, zero: Id, board: &Board, folded: &Folded, o: Options) -> Vec<Bare> {
+fn bent(f: &mut File, zero: Id, board: &Board, space: &Space, folded: &Folded, o: Options) -> Vec<Bare> {
     let how = |_: usize| o.fold;
     let pieces = folded.fold.stand(&how);
     let mut out = Vec::new();
-    // Bends that are plain strips are round. All others are made of the flat slats.
+    let mut plates = folded.plates.clone();
+    // Bends that are plain strips are round, and flat ones one plate. All others are made of the flat slats.
     let mut round = vec![false; folded.fold.strips.len()];
     for (i, s) in folded.fold.strips.iter().enumerate() {
+        if (s.angle * o.fold).abs() < FLAT {
+            plates.retain(|p| p.strip() != Some(i));
+            plates.extend(folded.unbent(board, space, i));
+            continue;
+        }
         let bend = &folded.flex.bends[s.bend];
         let area = bend.area.and_then(|a| folded.flex.areas[a].layup.as_ref());
         let (Some(layup), Some((from, _))) = (area, s.from) else { continue };
@@ -290,7 +299,7 @@ fn bent(f: &mut File, zero: Id, board: &Board, folded: &Folded, o: Options) -> V
         let place = Place { axes: m.axes.map(|a| a.map(|v| v as f32)), origin: m.shift.map(|v| v as f32) };
         out.push(painted(f, zero, &bend.name(), vec![c.item], &slat.space.look, place));
     }
-    for (p, stand) in folded.plates.iter().zip(folded.stand(&how)) {
+    for (p, stand) in plates.iter().zip(folded.stand_of(&plates, &how)) {
         if p.strip().is_some_and(|i| round[i]) {
             continue;
         }

@@ -1,7 +1,7 @@
 //! What is on a board against what factories make.
 
 use ecad_board::{BLANK, Board, Layer};
-use ecad_finish::{Suits, suits};
+use ecad_finish::{About, Suits, doubts, suits};
 
 /// A board of 40 x `wide` mm with two pads joined by a track, and `more`.
 fn board(wide: f64, track: f64, more: &str) -> Board {
@@ -114,4 +114,21 @@ fn film_has_limits_of_its_own() {
     let has = |name: &str, what: &str| of(&b, name).no.iter().any(|p| p.text.contains(what));
     assert!(has("JLCPCB", "Stiffener 1 is 0.5 mm thick. Of FR4 it has 0.1, 0.2, 0.4"), "{:?}", of(&b, "JLCPCB").no);
     assert!(has("OSH Park", "It glues on no plates") && !has("PCBWay", "Stiffener"));
+}
+
+#[test]
+fn a_bend_that_cracks_is_told_before_the_files_are_made() {
+    let film = "(setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.012)) (layer \"dielectric 1\" (type \"core\") \
+        (thickness 0.025) (material \"Polyimide\")) (layer \"B.Cu\" (type \"copper\") (thickness 0.012)))";
+    let text = board(20.0, 0.25, "").doc.write(ecad_sexpr::Style::Normal);
+    let told = |radius: i32| -> Vec<String> {
+        let mut b = Board::parse(text.replacen("(setup", film, 1)).unwrap();
+        let line = [(20, -1), (20, 21)].map(|(x, y)| ecad_geom::pt(x * 1_000_000, y * 1_000_000));
+        let plan = ecad_flex::add_bend(&b, line, ecad_flex::Way { angle: 90.0, radius: Some(radius), moves: false }).unwrap();
+        b.edit(plan.label, |e| plan.apply(e)).unwrap();
+        doubts(&b, false).into_iter().filter(|d| d.about == About::Bends).map(|d| d.text).collect()
+    };
+    assert_eq!(told(1_000_000), [""; 0]);
+    let all = told(200_000);
+    assert!(all.len() == 1 && all[0].starts_with("Bend 1 is too sharp: its radius is 0.2 mm"), "{all:?}");
 }

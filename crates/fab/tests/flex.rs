@@ -36,14 +36,14 @@ fn what_bends_has_files_of_its_own() {
     }
     let files = files(&board);
     let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
-    let own = ["a-Flexible.gbr", "a-Bends.gbr", "a-Stiffener_Back_polyimide_0.2mm.gbr"];
+    let own = ["a-Flexible.gbr", "a-Bends.gbr", "a-Stiffener_Back_Polyimide_0.2mm.gbr"];
     assert_eq!(files.len(), before + 3, "{names:?}");
     let text = |name: &str| &files.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("{name} in {names:?}")).text;
     // Filled areas, one for the neck and one for each plate. Bends are lines.
     assert_eq!(own.map(|n| text(n).matches("G36*").count()), [1, 0, 2]);
     assert!(text(own[1]).contains("X30000000Y0D02*") || text(own[1]).contains("X30000000Y-20000000D02*"), "{}", text(own[1]));
     let list = &files.last().unwrap().text;
-    for (name, function) in own.iter().zip(["Other,Flexible parts", "Other,Bend lines", "Other,Stiffener Back polyimide 0.2 mm"]) {
+    for (name, function) in own.iter().zip(["Other,Flexible parts", "Other,Bend lines", "Other,Stiffener Back Polyimide 0.2 mm"]) {
         assert!(text(name).contains(&format!("%TF.FileFunction,{function}*%")), "{function}");
         assert!(list.contains(name) && list.contains(function), "{list}");
     }

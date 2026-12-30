@@ -5,7 +5,7 @@ short: Film instead of the stiff sheet makes a board flexible. It joins rigid bo
 box board 20,30 96,18 2
 box board 204,30 96,18 2
 box mask 100,36 120,6 1
-line copper 24,39 296,39 2
+line copper 2 24,39 296,39
 frame accent 146,24 28,30 3
 dot paper 40,39 3
 dot paper 280,39 3

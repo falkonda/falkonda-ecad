@@ -4,7 +4,7 @@ use crate::flex::{Area, Bend, ERROR, Flex, NOTHING, Stiffener, copper, cut, less
 use crate::limits::{FROM_EDGE_COPPER, FROM_EDGE_HOLES};
 use crate::names::{Free, Material, Meaning, Way, write};
 use crate::stacks::{Film, STIFF, all_film, part_film};
-use ecad_board::{Board, Edit, EditError, Footprint, Keepout, Layer, LayerSet, PadKind};
+use ecad_board::{Board, Edit, EditError, Footprint, Geometry, Keepout, Layer, LayerSet, PadKind};
 use ecad_draft::KeepOut;
 use ecad_edit::values::quoted;
 use ecad_geom::{Angle, MM, Nm, Pt, Rect, Vec2, format_mm, pt};
@@ -412,13 +412,35 @@ pub fn set_stiffener(s: &Stiffener, side: Layer, material: Material, thickness: 
     Plan { label: "Change a stiffener", stack: None, steps }
 }
 
+/// Points that a drawing lies between.
+fn ends(g: &Geometry) -> Vec<Pt> {
+    let corners = |r: Rect| vec![r.min, pt(r.max.x, r.min.y), r.max, pt(r.min.x, r.max.y)];
+    match g {
+        Geometry::Line(a, b) => vec![*a, *b],
+        Geometry::Rect { a, b, angle, .. } => {
+            let d = *b - *a;
+            let far = [(0, 0), (d.x, 0), (d.x, d.y), (0, d.y)];
+            far.map(|(x, y)| (a.vec() + pt(x, y).vec().rotated(*angle)).round()).to_vec()
+        }
+        Geometry::Circle { center, radius } => corners(Rect::of([*center]).grown(*radius)),
+        Geometry::Arc(a) => corners(a.bounds()),
+        Geometry::Polygon(c) => c.flat(f64::from(ERROR)),
+        Geometry::Bezier(p) => p.to_vec(),
+        Geometry::Ellipse { center, major, minor, .. } => corners(Rect::of([*center]).grown(*major.max(minor))),
+    }
+}
+
 /// The corners of a part with some room around it, turned as the part is.
 fn around(f: &Footprint, room: Nm) -> Option<Ring> {
     let turn = f.transform.rotate;
     let flat = |p: Pt| (p - f.transform.translate).vec().rotated(Angle(-turn.0)).round();
-    let side = if f.side == Layer::B_CU { Layer::B_COURTYARD } else { Layer::F_COURTYARD };
+    let (side, body) = if f.side == Layer::B_CU { (Layer::B_COURTYARD, Layer::B_FAB) } else { (Layer::F_COURTYARD, Layer::F_FAB) };
     let yard = ecad_shape::closed::courtyard(f, side).area;
     let mut all = Rect::of(yard.rings().flatten().map(|p| flat(*p)));
+    if all.is_empty() {
+        let drawn = f.shapes.iter().filter(|s| s.layers.contains(body)).flat_map(|s| ends(&s.geometry));
+        drawn.for_each(|p| all.add(flat(p)));
+    }
     for p in &f.pads {
         let size = p.stack.on(f.side).size;
         let half = Vec2::new(f64::from(size.x) / 2.0, f64::from(size.y) / 2.0);

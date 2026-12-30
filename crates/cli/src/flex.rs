@@ -57,7 +57,7 @@ fn read<'a>(board: &Board, words: &[&'a str]) -> Result<(Vec<&'a str>, Options<'
             }
             "--of" => {
                 let given = value()?;
-                let names = || Material::ALL.map(|m| m.name().to_lowercase()).join(", ");
+                let names = || Material::ALL.map(Material::in_words).join(", ");
                 o.material = Some(Material::from_name(given).ok_or_else(|| format!("{given} is no stiffener: say one of {}", names()))?);
             }
             other if other.starts_with("--") => return Err(format!("ecad flex does not know {other}")),

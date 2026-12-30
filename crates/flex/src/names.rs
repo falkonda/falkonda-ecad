@@ -20,6 +20,16 @@ impl Material {
     pub fn name(self) -> &'static str {
         match self {
             Material::Fr4 => "FR4",
+            Material::Polyimide => "Polyimide",
+            Material::Steel => "Steel",
+            Material::Aluminium => "Aluminium",
+        }
+    }
+
+    /// The same inside of a sentence.
+    pub fn in_words(self) -> &'static str {
+        match self {
+            Material::Fr4 => "FR4",
             Material::Polyimide => "polyimide",
             Material::Steel => "steel",
             Material::Aluminium => "aluminium",
@@ -138,6 +148,28 @@ pub fn explain(name: &str) -> Option<(String, &'static str)> {
             "The layers that end here have to keep their copper back a little.",
         ),
     })
+}
+
+/// The same in as few words as a heading has room for: what it is, and which one.
+pub fn heading(name: &str) -> Option<(&'static str, String)> {
+    let (number, meaning) = read(name)?;
+    let (kind, title) = match meaning {
+        Meaning::Area => ("Flexible part", "Flex"),
+        Meaning::Bend(_) => ("Bend of the board", "Bend"),
+        Meaning::Stiffener(..) => ("Plate on the film", "Stiffener"),
+        Meaning::Edge(_) => ("Kept up to date by the program", "Edge of Flex"),
+    };
+    Some((kind, format!("{title} {number}")))
+}
+
+/// Whether a rule area of this name makes a part of a rigid board flexible.
+pub fn is_area(name: &str) -> bool {
+    matches!(read(name), Some((_, Meaning::Area)))
+}
+
+/// Whether it is one of those around a flexible part that the program draws and keeps up to date by itself.
+pub fn is_edge(name: &str) -> bool {
+    matches!(read(name), Some((_, Meaning::Edge(_))))
 }
 
 fn way<'a>(words: impl Iterator<Item = &'a str>) -> Way {

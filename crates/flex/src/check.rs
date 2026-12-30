@@ -196,6 +196,12 @@ pub fn check(board: &Board) -> Vec<Fault> {
     if flex.is_none() {
         return Vec::new();
     }
+    if flex.board.is_empty() {
+        let text = "The board has no closed outline yet, so nobody can tell how it bends";
+        let drawn = flex.areas.iter().find(|a| !a.drawn.is_empty());
+        let at = drawn.map_or(Pt::default(), |a| center(&a.drawn));
+        return vec![fault(Kind::Layers, Severity::Warning, text.to_owned(), at, Vec::new())];
+    }
     let mut out = Vec::new();
     if is_unsettled(board) {
         let at = flex.board.bounds().min;

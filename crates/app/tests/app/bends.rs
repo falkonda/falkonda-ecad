@@ -16,11 +16,13 @@ const BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "test")
   (footprint "Plug" (layer "F.Cu") (at 8 10)
     (property "Reference" "J1" (at 0 -4) (layer "F.SilkS") (effects (font (size 1 1))))
     (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.1) (type solid)) (layer "F.Fab"))
-    (pad "1" smd rect (at -2 0) (size 1 1) (layers "F.Cu") (net 1 "A")))
+    (pad "1" smd rect (at -2 0) (size 1 1) (layers "F.Cu") (net 1 "A"))
+    (pad "2" smd rect (at -2 2) (size 1 1) (layers "F.Cu")))
   (footprint "Plug" (layer "F.Cu") (at 52 10)
     (property "Reference" "J2" (at 0 -4) (layer "F.SilkS") (effects (font (size 1 1))))
     (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.1) (type solid)) (layer "F.Fab"))
-    (pad "1" smd rect (at 2 0) (size 1 1) (layers "F.Cu") (net 1 "A")))
+    (pad "1" smd rect (at 2 0) (size 1 1) (layers "F.Cu") (net 1 "A"))
+    (pad "2" smd rect (at 2 2) (size 1 1) (layers "F.Cu")))
   (gr_rect (start 0 0) (end 60 20) (stroke (width 0.1) (type solid)) (fill none) (layer "Edge.Cuts"))
 )"#;
 
@@ -145,4 +147,21 @@ fn folds_in_space_and_comes_back_flat() {
     p.app.run(Command::Space);
     p.wait(3.0);
     assert!(!p.app.in_space());
+}
+
+#[test]
+fn a_bend_that_is_selected_leads_to_its_page() {
+    let mut p = person();
+    p.clicks_button("Draw a flexible part");
+    pulls(&mut p, mm(20.0, -2.0), mm(40.0, 22.0));
+    p.clicks_button("pen Bend");
+    clicks(&mut p, mm(30.0, 10.0));
+    assert_eq!(p.has(), ["Bend of the board  Bend 1"]);
+    // On its page there is no need for the button.
+    assert!(p.app.place_of_button("change how it bends").is_none());
+    p.app.run(Command::Flex);
+    p.wait(0.3);
+    p.clicks_button("change how it bends");
+    p.clicks_button("Angle more");
+    assert!(flex(&p).bends[0].way.angle.abs() > 90.0);
 }

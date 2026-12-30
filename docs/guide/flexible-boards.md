@@ -1,7 +1,7 @@
 # Boards that bend
 
 A camera on a hinge, a watch, a board that is folded into a small case: instead of two boards with a cable between them, one
-board can have a part of thin film in its middle that bends. That is called **rigid-flex**. Or all of the board is film, which
+board can have a part of thin film in its middle that bends. That is called rigid-flex. Or all of the board is film, which
 costs much less, and gets plates glued on where its parts are.
 
 ## A flexible part in a rigid board
@@ -12,8 +12,8 @@ costs much less, and gets plates glued on where its parts are.
 4. Click **Bend**, then the place where the board is to be folded. The strip that you see is as wide as the bend needs.
 5. Click **See it folded**. The slider folds it further or less.
 
-Click a bend in the list to set its angle, its radius, whether it goes to the front or to the back, and whether it **bends
-again and again in use**, like in a hinge. That needs a far larger radius, which is then chosen for you.
+Click a bend in the list to set its angle, its radius, whether it goes to the front or to the back, and tick **Bends again and
+again in use** if it is a hinge. That needs a far larger radius, which is then chosen for you.
 
 Tracks go through the film like anywhere else, also those of the autorouter. It keeps holes and the outer layers away from
 where the film begins.
@@ -21,8 +21,9 @@ where the film begins.
 ## A board that is film all over
 
 Click **Make all of it flexible** and choose how thick the film is. Then click **Stiffener** and the parts: each gets a plate
-on the other side of the film, so that it does not break off when the board bends. For a tail that goes into a plug for flat
-cables, pull a stiffener of polyimide open that makes it as thick as the plug wants, mostly 0.3 mm in all.
+on the other side of the film, so that it does not break off when the board bends. If the end of the film
+itself goes into a socket for flat cables, click its contacts: they get polyimide behind them that makes the film 0.3 mm thick in
+all, as most sockets want it.
 
 ## What is checked
 
