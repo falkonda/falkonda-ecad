@@ -91,7 +91,7 @@ pub fn split<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>, links: &[Link]) -
         let lost: Vec<u32> = left.iter().map(|l| l.net).filter(|&n| router.missing_of(n) > 0).collect();
         if !lost.is_empty() && !router.is_stopped() {
             let loose: Vec<u32> = router.nets().into_iter().filter(|&n| out.iter().all(|(l, _): &(Link, Lines)| l.net != n)).collect();
-            router.make_room(&loose, &lost, 0, true);
+            router.make_room(&loose, &lost, 0, crate::route::GivesUp::InVain);
             loose.iter().for_each(|&n| tidy.renew(router, n));
             tidy::draw(router, tidy, &left.iter().map(|l| l.net).collect::<Vec<_>>());
         }
