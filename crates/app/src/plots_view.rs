@@ -41,6 +41,42 @@ fn says(ui: &mut Ui, at: Area, y: &mut f32, words: &str, color: Color) {
     *y += ui.paragraph(place, words, STEP, text(theme::SMALL, color)) + GAP;
 }
 
+fn lines(ui: &mut Ui, at: Area, y: &mut f32, all: &[String], color: Color) {
+    for words in all {
+        says(ui, at, y, words, color);
+        *y -= GAP - 2.0;
+    }
+    *y += GAP;
+}
+
+/// Parts of which the same is said, on one line: `D1, D2: a common silicon diode`.
+fn by_reason(all: &[String]) -> Vec<String> {
+    const SEEN: usize = 12;
+    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+    for words in all {
+        let (part, why) = words.split_once(": ").unwrap_or(("", words));
+        match groups.iter_mut().find(|g| g.0 == why) {
+            Some(group) => group.1.push(part),
+            None => groups.push((why, vec![part])),
+        }
+    }
+    let line = |(why, mut parts): (&str, Vec<&str>)| {
+        parts.sort_by_key(|p| {
+            let letters = p.trim_end_matches(|c: char| c.is_ascii_digit());
+            (letters.to_owned(), p[letters.len()..].parse::<u64>().unwrap_or(0))
+        });
+        let why = why.strip_prefix("it has ").unwrap_or(why);
+        let more = parts.len().saturating_sub(SEEN);
+        parts.truncate(SEEN);
+        match (parts[..] == [""], more) {
+            (true, _) => why.to_owned(),
+            (_, 0) => format!("{}: {why}", parts.join(", ")),
+            _ => format!("{} and {more} more: {why}", parts.join(", ")),
+        }
+    };
+    groups.into_iter().map(line).collect()
+}
+
 fn head(ui: &mut Ui, at: Area, y: &mut f32, words: &str) {
     let area = Area::new(at.x, *y, at.w, theme::ROW).inset(14.0, 0.0);
     ui.text(area, Side::Left, words, text(theme::SMALL, theme::QUIET).medium());
@@ -220,6 +256,7 @@ impl Plots {
             }
             *y += theme::BUTTON + 4.0;
         }
+        self.supplies(ui, at, y);
         self.also(ui, at, y);
         self.signals(ui, at, y, goal);
         let Some(f) = &self.found else { return };
@@ -234,14 +271,41 @@ impl Plots {
         }
         if !f.left_out.is_empty() {
             head(ui, at, y, "Not simulated");
-            f.left_out.iter().take(12).for_each(|words| {
-                says(ui, at, y, words, theme::WARNING);
-                *y -= GAP - 2.0;
-            });
-            if f.left_out.len() > 12 {
-                says(ui, at, y, &format!("and {} more", f.left_out.len() - 12), theme::QUIET);
+            lines(ui, at, y, &by_reason(&f.left_out), theme::WARNING);
+        }
+        if !f.usual.is_empty() {
+            head(ui, at, y, "Usual models, as these have none");
+            lines(ui, at, y, &by_reason(&f.usual), theme::QUIET);
+        }
+    }
+
+    /// Nets that get a voltage from outside, as through a plug.
+    fn supplies(&mut self, ui: &mut Ui, at: Area, y: &mut f32) {
+        let is_dead = self.found.as_ref().is_some_and(Found::is_dead);
+        let picked = self.picked_net.clone().filter(|n| self.ask.supplies.iter().all(|s| s.0 != *n));
+        if is_dead && picked.is_none() {
+            says(ui, at, y, "Nothing feeds this circuit. Click a wire on the page to give it a voltage.", theme::WARNING);
+        }
+        let mut gone = None;
+        for (i, (net, _)) in self.ask.supplies.clone().into_iter().enumerate() {
+            let button = Area::new(at.x + 8.0, *y, 22.0, theme::BUTTON);
+            let words = format!("Feeds {}", crate::facts::connected(&net));
+            self.field(ui, Area { x: at.x + 20.0, w: at.w - 20.0, ..at }, y, &words, Spot::Supply(i));
+            if ui.icon_button(&format!("no supply {i}"), button, crate::icons::Icon::Close, false) {
+                gone = Some(i);
             }
-            *y += GAP;
+        }
+        if let Some(i) = gone {
+            self.typing = None;
+            self.ask.supplies.remove(i);
+        }
+        if let Some(net) = picked {
+            let button = Area::new(at.x, *y, at.w, theme::BUTTON).inset(14.0, 0.0);
+            let words = format!("Feed {} with a voltage", crate::facts::connected(&net));
+            if ui.side_button("feed picked", button, &words) {
+                self.ask.supplies.push((net, 5.0));
+            }
+            *y += theme::BUTTON + 4.0;
         }
     }
 
@@ -518,6 +582,9 @@ impl Plots {
         parts.sort_by(|a, b| b.2.unwrap_or(0.0).abs().total_cmp(&a.2.unwrap_or(0.0).abs()));
         let small = text(theme::SMALL, theme::QUIET).medium();
         let body = text(theme::BODY, theme::TEXT);
+        // Side by side, or below each other where that is too narrow.
+        let is_narrow = area.w < 400.0;
+        let has_power = is_narrow || area.w > 540.0;
         let mut rest = area;
         let half = ((rest.w - 24.0) / 2.0).min(380.0);
         let (left, _, right) = (rest.cut_left(half), rest.cut_left(24.0), rest.cut_left(half));
@@ -539,8 +606,7 @@ impl Plots {
             })
         };
         let has_cases = !found.runs.cases.is_empty();
-        let list = title(ui, left, ["Net", "", "Voltage"]);
-        ui.scrolled("nets at rest", list, |ui, at| {
+        let write_nets = |ui: &mut Ui, at: Area, goal: &mut Option<Goal>| {
             let mut y = at.y;
             for (signal, v) in &nets {
                 let (mut inner, clicked) = row(ui, Area { x: at.x - 8.0, w: at.w + 2.0, ..at }, &mut y, theme::ROW, ("net at rest", signal));
@@ -557,15 +623,16 @@ impl Plots {
                 }
             }
             y - at.y
-        });
-        let list = title(ui, right, ["Part", "Current", "Power"]);
-        ui.scrolled("parts at rest", list, |ui, at| {
+        };
+        let write_parts = |ui: &mut Ui, at: Area, goal: &mut Option<Goal>| {
             let mut y = at.y;
             for (name, current, power, signal) in &parts {
                 let (mut inner, clicked) = row(ui, Area { x: at.x - 8.0, w: at.w + 2.0, ..at }, &mut y, theme::ROW, ("part at rest", signal));
                 inner = Area { x: at.x, w: at.w - 8.0, ..inner };
                 let write = |v: &Option<f64>, unit| v.map(|v| rounded(v, unit)).unwrap_or_default();
-                ui.text(inner.cut_right(76.0), Side::Right, &write(power, Unit::WATT), body);
+                if has_power {
+                    ui.text(inner.cut_right(84.0), Side::Right, &write(power, Unit::WATT), body);
+                }
                 ui.text(inner.cut_right(84.0), Side::Right, &write(current, Unit::AMPERE), body);
                 ui.text(inner, Side::Left, name, body);
                 if clicked {
@@ -573,7 +640,21 @@ impl Plots {
                 }
             }
             y - at.y
-        });
+        };
+        let heads = if has_power { ["Part", "Current", "Power"] } else { ["Part", "", "Current"] };
+        if is_narrow {
+            ui.scrolled("all at rest", area, |ui, at| {
+                let list = title(ui, at, ["Net", "", "Voltage"]);
+                let first = write_nets(ui, list, goal) + theme::ROW + GAP;
+                let list = title(ui, Area { y: at.y + first, ..at }, heads);
+                first + theme::ROW + write_parts(ui, list, goal)
+            });
+            return;
+        }
+        let list = title(ui, left, ["Net", "", "Voltage"]);
+        ui.scrolled("nets at rest", list, |ui, at| write_nets(ui, at, goal));
+        let list = title(ui, right, heads);
+        ui.scrolled("parts at rest", list, |ui, at| write_parts(ui, at, goal));
     }
 }
 
@@ -647,3 +728,15 @@ fn values(curve: &Curve, is_phase: bool) -> Vec<f64> {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_with_the_same_reason_are_on_one_line() {
+        let all = ["J10: it has no simulation model", "D1: a light", "J2: it has no simulation model", "odd"];
+        let lines = by_reason(&all.map(str::to_owned));
+        assert_eq!(lines, ["J2, J10: no simulation model", "D1: a light", "odd"]);
+    }
+}

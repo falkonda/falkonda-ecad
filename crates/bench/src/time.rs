@@ -14,7 +14,7 @@ use crate::input::{NOBODY, looks};
 use crate::view::is_called;
 use crate::{Bench, State};
 use ecad_board::NetId;
-use ecad_roles::{Kind, NetKind, PadRef};
+use ecad_roles::{Kind, NetKind, PadRef, amps};
 use ecad_schematic::PinKind;
 use ecad_sim::{Error, Method, Probe, Samples, Simulation};
 use ecad_spice::{Dialect, Netlist};
@@ -487,7 +487,9 @@ impl Bench<'_> {
                     e.write(i, false, false, &n, &mut out);
                 }
                 Does::Amplifier if is_live => {
-                    crate::live::amplifier(i, &view.names(e.part), &n, &mut out);
+                    let own = amps::find(&view.names(e.part)).unwrap_or(amps::USUAL);
+                    let [plus, minus, output, high, low] = &n[..] else { continue };
+                    own.write(&i.to_string(), [plus, minus, output, high, low], &mut out);
                 }
                 Does::Load { normal, most, volts } => {
                     let _ = writeln!(

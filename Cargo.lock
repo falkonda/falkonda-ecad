@@ -2221,6 +2221,7 @@ dependencies = [
  "dunce",
  "ecad-library",
  "ecad-project",
+ "ecad-roles",
  "ecad-schematic",
  "ecad-sim",
  "ecad-spice",

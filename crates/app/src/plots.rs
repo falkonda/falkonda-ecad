@@ -39,6 +39,8 @@ pub(crate) enum Spot {
     Values,
     DriveVolts,
     DriveHertz,
+    /// One of the nets that get a voltage from outside.
+    Supply(usize),
 }
 
 struct Running {
@@ -176,6 +178,7 @@ impl Plots {
             Spot::Part => self.part.clone(),
             Spot::Values => self.values.clone(),
             Spot::DriveVolts => drive.map(|d| Unit::VOLT.write(d.volts)).unwrap_or_default(),
+            Spot::Supply(i) => self.ask.supplies.get(i).map(|s| Unit::VOLT.write(s.1)).unwrap_or_default(),
             Spot::DriveHertz => drive.map(|d| Unit::HERTZ.write(d.hertz)).unwrap_or_default(),
         }
         .replace(" u", " µ")
@@ -219,6 +222,11 @@ impl Plots {
                     d.volts = v;
                 }
             }
+            Spot::Supply(i) => match (self.ask.supplies.get_mut(i), number) {
+                (Some(s), Some(v)) => s.1 = v,
+                (Some(_), None) if words.is_empty() => _ = self.ask.supplies.remove(i),
+                _ => {}
+            },
             Spot::DriveHertz => {
                 if let (Some(d), Some(v)) = (&mut self.ask.drive, above) {
                     d.hertz = v;

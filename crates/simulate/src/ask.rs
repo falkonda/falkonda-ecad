@@ -67,6 +67,8 @@ pub struct Ask {
     pub ends: Option<[f64; 2]>,
     pub also: Also,
     pub drive: Option<Drive>,
+    /// Nets that get a steady voltage from outside.
+    pub supplies: Vec<(String, f64)>,
     /// Such as `V(/out)`, in the order they are shown in.
     pub signals: Option<Vec<String>>,
 }
@@ -90,6 +92,8 @@ pub struct Found {
     pub parts: Vec<Vary>,
     /// What is not in the circuit, and why.
     pub left_out: Vec<String>,
+    /// Parts without a model of their own that got a usual one, such as `D1: a common silicon diode`.
+    pub usual: Vec<String>,
     /// Supplies that got their voltage by their name.
     pub fed: Vec<(String, f64)>,
     /// Some nets had no path to ground, so that each got one of 1 TΩ.
@@ -148,11 +152,13 @@ impl Found {
         progress: &(dyn Fn(f64) -> bool + Sync),
     ) -> Result<Found, String> {
         let sources = Sources::of(design);
-        let mut circuit = Circuit::new(design, nets, &sources);
+        let mut circuit = Circuit::with_usual(design, nets, &sources);
         let left_out = circuit.problems.iter().filter(|p| p.is_left_out).map(|p| p.text.clone()).collect();
+        let stand_ins = circuit.usual.iter().map(|(i, says)| format!("{}: {says}", design.parts[*i].reference)).collect();
         if circuit.items.is_empty() {
             return Err("no part on these pages can be simulated".to_owned());
         }
+        ask.supplies.iter().for_each(|(net, volts)| circuit.supply(net, *volts));
         let fed = circuit.feed(nets, volts);
         if let Some(drive) = &ask.drive {
             circuit.drive(drive);
@@ -187,6 +193,7 @@ impl Found {
             has: Vec::new(),
             parts,
             left_out,
+            usual: stand_ins,
             fed,
             is_loose,
             runs: Runs::default(),
@@ -332,6 +339,16 @@ impl Found {
             found.ranges = found.signals.iter().map(|s| found.runs.ranges(&found.parts, s)).collect();
         }
         Ok(found)
+    }
+
+    /// Whether no net has any voltage, as nothing feeds the circuit.
+    pub fn is_dead(&self) -> bool {
+        let is_still = |c: &Curve| match &c.samples {
+            Samples::Real(v) => v.iter().all(|v| v.abs() < 1e-9),
+            Samples::Complex(_) => false,
+        };
+        let mut volts = self.rest.curves.iter().filter(|c| c.name.starts_with("V(")).peekable();
+        volts.peek().is_some() && volts.all(is_still)
     }
 
     pub fn curve(&self, signal: &str) -> Option<&Curve> {

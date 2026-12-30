@@ -19,6 +19,8 @@ pub struct Changes<'a> {
     pub input: Option<&'a str>,
     /// `/in=0.1,1k`
     pub signal: Option<&'a str>,
+    /// `/VIN=12`
+    pub supplies: Vec<&'a str>,
 }
 
 impl<'a> Changes<'a> {
@@ -50,6 +52,10 @@ impl<'a> Changes<'a> {
                 self.signal = Some(what);
                 rest
             }
+            ["--supply", what, rest @ ..] => {
+                self.supplies.push(what);
+                rest
+            }
             _ => return Ok(false),
         };
         Ok(true)
@@ -57,6 +63,19 @@ impl<'a> Changes<'a> {
 
     pub fn is_empty(&self) -> bool {
         self.step.is_none() && self.spread.is_none() && !self.worst
+    }
+
+    /// The nets that get a steady voltage.
+    pub fn supplies(&self) -> Result<Vec<(&'a str, f64)>, String> {
+        let read = |text: &&'a str| {
+            let wrong = || format!("expected a net and volts: --supply /VIN=12, not {text}");
+            let (net, volts) = text.split_once('=').ok_or_else(wrong)?;
+            match Case::values(volts)?[..] {
+                [volts] => Ok((net, volts)),
+                _ => Err(wrong()),
+            }
+        };
+        self.supplies.iter().map(read).collect()
     }
 
     /// The sine that is put in at a net.

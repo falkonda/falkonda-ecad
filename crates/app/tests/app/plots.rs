@@ -137,6 +137,26 @@ fn a_signal_is_put_in_at_the_selected_wire() {
 }
 
 #[test]
+fn a_circuit_that_nothing_feeds_gets_a_voltage() {
+    let parts = [("R1", "10k", ["IN", "MID"]), DIVIDER[1], DIVIDER[2]];
+    let (mut p, dir) = open("feed", &parts);
+    p.opens_plots();
+    assert!(p.found().is_dead());
+    p.clicks(67.0, 45.0);
+    p.wait(0.1);
+    p.clicks_button("feed picked");
+    p.waits_for_plots();
+    let mid = |p: &Person| p.found().at_rest("V(/MID)").map(|v| v.0);
+    assert_eq!(mid(&p), Some(5.0));
+    p.fills_plot("Supply(0)", "3.3 V");
+    assert_eq!(mid(&p), Some(3.3));
+    p.clicks_button("no supply 0");
+    p.waits_for_plots();
+    assert!(p.found().is_dead());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn other_values_and_tolerances_are_tried() {
     let (mut p, dir) = open("cases", &DIVIDER);
     p.opens_plots();

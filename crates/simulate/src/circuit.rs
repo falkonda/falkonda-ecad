@@ -13,6 +13,7 @@ use crate::nodes::{fill, node_name};
 use crate::run::Study;
 use crate::several::{shared_pins, wrap};
 use crate::sources::Sources;
+use crate::stand_in;
 use ecad_schematic::{
     Design, DrawingKind, Item as OnNet, Nets, PinKind, Simulated, natural_order, stacked_numbers, unescape,
 };
@@ -67,6 +68,8 @@ pub struct Circuit {
     /// Texts on the pages that are meant for SPICE.
     pub directives: Vec<String>,
     pub problems: Vec<Problem>,
+    /// The parts that got a usual model as they had none, and what it is in words.
+    pub usual: Vec<(usize, String)>,
     /// Libraries inside the schematic, which nobody else could open.
     embedded: Vec<(PathBuf, String)>,
 }
@@ -74,6 +77,15 @@ pub struct Circuit {
 impl Circuit {
     pub fn new(design: &Design, nets: &Nets, sources: &Sources) -> Circuit {
         let mut reader = Reader::new(design, nets, sources);
+        reader.read();
+        reader.out
+    }
+
+    /// The same, but common parts without a model get a usual one, which KiCad doesn't do. [`Circuit::usual`]
+    /// tells which.
+    pub fn with_usual(design: &Design, nets: &Nets, sources: &Sources) -> Circuit {
+        let mut reader = Reader::new(design, nets, sources);
+        reader.adds_usual = true;
         reader.read();
         reader.out
     }
@@ -106,11 +118,41 @@ impl Circuit {
         fed.extend(lines.flat_map(str::split_whitespace).map(str::to_owned));
         let nets: BTreeSet<&str> = self.items.iter().flat_map(|i| &i.nodes).map(|(_, n)| &**n).collect();
         let of = |n: &str| volts(n.rsplit('/').next().unwrap_or(n)).filter(|v| *v != 0.0).map(|v| (n.to_owned(), v));
-        let all: Vec<(String, f64)> = nets.into_iter().filter(|n| !fed.contains(*n)).filter_map(of).collect();
+        // Nothing resists a steady current in a coil, so two sources at its ends would be a short.
+        let mut same: HashMap<&str, &str> = HashMap::new();
+        let end = |same: &HashMap<&str, &'_ str>, n: &str| -> String {
+            let mut n = n;
+            while let Some(next) = same.get(n) {
+                n = next;
+            }
+            n.to_owned()
+        };
+        for item in self.items.iter().filter(|i| i.model.kind.letter == "L") {
+            if let [(_, a), (_, b)] = &item.nodes[..] {
+                let [a, b] = [a, b].map(|n| nets.get(&*end(&same, n)).copied());
+                if let (Some(a), Some(b)) = (a, b) && a != b {
+                    same.insert(a, b);
+                }
+            }
+        }
+        let mut done: HashSet<String> = fed.iter().map(|n| end(&same, n)).collect();
+        let mut all: Vec<(String, f64)> = Vec::new();
+        for (net, volts) in nets.iter().filter(|n| !n.contains("Net-_")).filter_map(|n| of(n)) {
+            if done.insert(end(&same, &net)) {
+                all.push((net, volts));
+            }
+        }
         for (i, (net, volts)) in all.iter().enumerate() {
             self.directives.push(format!("Vfalkonda_supply{} {net} 0 {volts}", i + 1));
         }
         all
+    }
+
+    /// Feeds a net with a steady voltage, as a battery at a plug would. Comes before [`Circuit::feed`], which
+    /// leaves such nets alone.
+    pub fn supply(&mut self, net: &str, volts: f64) {
+        let count = self.directives.iter().filter(|t| t.starts_with("Vfalkonda_plug")).count();
+        self.directives.push(format!("Vfalkonda_plug{} {} 0 {volts}", count + 1, node_name(net)));
     }
 
     /// Nets whose parts are not simulated hang in the air, and nothing could be said about the whole circuit
@@ -181,6 +223,10 @@ struct Reader<'a> {
     more: BTreeSet<PathBuf>,
     /// The names in the netlist, in small letters.
     names: HashSet<String>,
+    /// Parts without a model get a usual one.
+    adds_usual: bool,
+    /// What the usual models of the parts are, in words.
+    says: HashMap<usize, String>,
     out: Circuit,
 }
 
@@ -225,6 +271,8 @@ impl<'a> Reader<'a> {
             libraries: BTreeMap::new(),
             more: BTreeSet::new(),
             names: HashSet::new(),
+            adds_usual: false,
+            says: HashMap::new(),
             out: Circuit::default(),
         }
     }
@@ -251,7 +299,10 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 match self.item(i, &mut free) {
-                    Ok(item) => self.out.items.push(item),
+                    Ok(item) => {
+                        self.out.usual.extend(self.says.remove(&i).map(|says| (i, says)));
+                        self.out.items.push(item);
+                    }
                     Err(text) => self.out.problems.push(Problem {
                         part: Some(i),
                         text: format!("{}: {text}", part.reference),
@@ -324,6 +375,11 @@ impl<'a> Reader<'a> {
         let mut fields = Fields(ours.map(|f| (f.name.clone(), shown(&f.value))).collect());
         if renewed.is_none() {
             fields.set("Value", unescape(&part.value));
+        }
+        let is_bare = [DEVICE, LIBRARY, PARAMS, PINS].iter().all(|name| fields.get(name).is_empty());
+        if self.adds_usual && is_bare && let Some(own) = stand_in::of(self.design, index) {
+            own.fields.into_iter().for_each(|(name, value)| fields.set(name, value));
+            self.says.insert(index, own.says);
         }
         fields
     }
@@ -468,7 +524,11 @@ impl<'a> Reader<'a> {
         own.sort();
         infer(fields, &prefix(&part.reference), &own);
 
-        let numbers = self.numbers(index);
+        let mut numbers = self.numbers(index);
+        if self.says.contains_key(&index) {
+            // Its pins are all named, and what else there is goes to nothing.
+            numbers.truncate(read_pins(fields.get(PINS))?.len());
+        }
         let kind = Kind::of_fields(fields.get(DEVICE), fields.get(SUBTYPE));
         let base_name = fields.get(NAME).to_owned();
         let library = fields.get(LIBRARY);

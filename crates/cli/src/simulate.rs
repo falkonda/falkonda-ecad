@@ -67,7 +67,9 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     let design = crate::variants::design(schematic, variant)?;
     let nets = Nets::new(&design);
     let sources = Sources::of(&design);
-    let mut circuit = Circuit::new(&design, &nets, &sources);
+    // KiCad's netlist is what other programs know, so that one has only what the schematic says.
+    let read = if options.only_netlist { Circuit::new } else { Circuit::with_usual };
+    let mut circuit = read(&design, &nets, &sources);
     for warning in &design.warnings {
         eprintln!("warning: {warning}");
     }
@@ -78,6 +80,12 @@ pub fn run(schematic: &str, options: &[&str]) -> crate::Outcome {
     if options.only_netlist {
         print!("{}", circuit.to_spice());
         return Ok(ExitCode::SUCCESS);
+    }
+    for (part, says) in &circuit.usual {
+        eprintln!("{} has no model, so it is taken as {says}", design.parts[*part].reference);
+    }
+    for (net, volts) in options.changes.supplies()? {
+        circuit.supply(net, volts);
     }
     for (net, volts) in circuit.feed(&nets, ecad_intent::volts) {
         eprintln!("no source feeds {net}, so it is taken as {} by its name", Unit::VOLT.write(volts));

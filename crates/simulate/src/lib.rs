@@ -18,6 +18,7 @@ mod run;
 mod several;
 mod signal;
 mod sources;
+mod stand_in;
 mod sum;
 mod unit;
 mod value;

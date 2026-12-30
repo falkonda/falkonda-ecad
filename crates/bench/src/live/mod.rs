@@ -5,7 +5,6 @@
 //! real program if they get one that can be run here. Until then, their pins do what a person says.
 
 mod air;
-mod analog;
 mod brain;
 mod build;
 mod find;
@@ -34,7 +33,6 @@ pub use python::{Lack, Program, Python, Script, changed as program_changed, is_p
 
 pub use sound::{Heard, RATE, together};
 
-pub(crate) use analog::amplifier;
 
 use crate::element::End;
 use crate::known::{self, ChipKind};

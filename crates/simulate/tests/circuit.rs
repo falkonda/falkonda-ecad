@@ -337,3 +337,113 @@ fn each_view_chooses_what_fits() {
     let ask = Ask { sweep: Some("C1".to_owned()), view: Some(View::Sweep), ..Ask::default() };
     assert!(asked(&divider(), &ask).unwrap_err().contains("can't be swept"));
 }
+
+/// A page with symbols as KiCad's libraries have them: the name of the symbol, its description, the units with
+/// their pins (name, kind), then the parts with their value and the nets of their pins.
+type Kind<'a> = (&'a str, &'a str, &'a [&'a [(&'a str, &'a str)]]);
+
+fn usual_page(parts: &[(&str, &str, Kind, &[&str])], sources: &str) -> String {
+    let (mut library, mut symbols) = (String::new(), String::new());
+    for (i, (reference, value, (name, about, units), nets)) in parts.iter().enumerate() {
+        let (mut bodies, mut k) = (String::new(), 0);
+        let short = name.rsplit(':').next().unwrap();
+        for (u, unit) in units.iter().enumerate() {
+            let (x, u) = (25.4 * (i + 1) as f64, u + 1);
+            let y = 40.0 * u as f64;
+            let mut pins = String::new();
+            for (n, (pin, kind)) in unit.iter().enumerate() {
+                let down = 2.54 * n as f64;
+                k += 1;
+                let _ = write!(pins, "(pin {kind} line (at 0 -{down} 0) (length 1.27) (name \"{pin}\") (number \"{k}\"))");
+                let _ = write!(symbols, "(global_label \"{}\" (shape input) (at {x} {} 0))", nets[k - 1], y + down);
+            }
+            let _ = write!(bodies, "(symbol \"{short}_{u}_1\" {pins})");
+            let _ = write!(
+                symbols,
+                "(symbol (lib_id \"{name}\") (at {x} {y} 0) (unit {u}) (exclude_from_sim no) (in_bom yes)
+                 (on_board yes) (uuid \"{i:08}-0000-0000-0000-00000000000{u}\")
+                 (property \"Reference\" \"{reference}\" (at 0 0 0)) (property \"Value\" \"{value}\" (at 0 0 0))
+                 (instances (project \"t\" (path \"/a\" (reference \"{reference}\") (unit {u})))))"
+            );
+        }
+        let about = format!("(property \"Description\" \"{about}\" (at 0 0 0))");
+        let _ = write!(library, "(symbol \"{name}\" {about} {bodies})");
+    }
+    format!(
+        "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"a\") (paper \"A4\")
+         (lib_symbols {library}) {symbols} (text \"{sources}\" (exclude_from_sim no) (at 10 10 0))
+         (sheet_instances (path \"/\" (page \"1\"))))"
+    )
+}
+
+#[test]
+fn common_parts_need_no_model() {
+    let folder = Folder::new("usual");
+    let p = "passive";
+    let diode: &[(&str, &str)] = &[("K", p), ("A", p)];
+    let half: &[(&str, &str)] = &[("~", "output"), ("-", "input"), ("+", "input")];
+    let resistor: Kind = ("Device:R", "Resistor", &[&[("~", p), ("~", p)]]);
+    let parts = [
+        ("R1", "1k", resistor, &["vcc", "a"][..]),
+        ("D1", "LED", ("Device:LED", "Light emitting diode", &[diode][..]), &["GND", "a"]),
+        ("R2", "1k", resistor, &["vcc", "z"]),
+        ("D2", "BZX84C5V1", ("Device:D_Zener", "Zener diode", &[diode]), &["z", "GND"]),
+        ("Q1", "BC547", ("Transistor_BJT:BC547", "NPN Transistor", &[&[("C", p), ("B", "input"), ("E", p)]]), &["c", "b", "GND"]),
+        ("R3", "100k", resistor, &["z", "b"]),
+        ("R4", "10k", resistor, &["vcc", "c"]),
+        ("Q2", "BSS84", ("Transistor_FET:BSS84", "P-Channel MOSFET", &[&[("G", "input"), ("S", p), ("D", p)]]), &["c", "vcc", "d"]),
+        ("R5", "10k", resistor, &["d", "GND"]),
+        // The second half follows the first, which has a gain of 3.
+        (
+            "U1",
+            "LM358",
+            ("Amplifier_Operational:LM358", "Dual Operational Amplifiers", &[half, half, &[("V-", "power_in"), ("V+", "power_in")]]),
+            &["o", "f", "two", "p", "p", "o", "GND", "vcc"],
+        ),
+        ("R6", "20k", resistor, &["o", "f"]),
+        ("R7", "10k", resistor, &["f", "GND"]),
+        (
+            "U2",
+            "LM7805_TO220",
+            ("Regulator_Linear:LM7805_TO220", "Positive Linear Regulator, Fixed Output 5V", &[&[("VI", "power_in"), ("GND", "power_in"), ("VO", "power_out")]]),
+            &["vcc", "GND", "five"],
+        ),
+        ("R8", "1k", resistor, &["five", "GND"]),
+        ("U3", "LM393", ("Comparator:LM393", "Comparator", &[&[("~", "open_collector"), ("-", "input"), ("+", "input"), ("V+", "power_in"), ("V-", "power_in")]]), &["q", "z", "two", "vcc", "GND"]),
+        ("R9", "10k", resistor, &["five", "q"]),
+        ("J1", "Conn", ("Connector:Conn_01x02", "Connector", &[&[("Pin_1", p), ("Pin_2", p)]]), &["vcc", "GND"]),
+    ];
+    let page = usual_page(&parts, ".op\\nV1 vcc 0 12\\nV2 two 0 2");
+    let path = folder.0.join("t.kicad_sch");
+    std::fs::write(&path, page).unwrap();
+    let design = Design::load(&path).unwrap();
+    let (nets, sources) = (Nets::new(&design), Sources::of(&design));
+    let without = Circuit::new(&design, &nets, &sources);
+    assert!(without.usual.is_empty() && without.items.iter().all(|i| i.reference.starts_with('R')));
+
+    let circuit = Circuit::with_usual(&design, &nets, &sources);
+    let problems: Vec<&str> = circuit.problems.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(problems, ["J1: it has no simulation model"]);
+    let mut usual: Vec<&str> = circuit.usual.iter().map(|(i, _)| design.parts[*i].reference.as_str()).collect();
+    usual.sort_unstable();
+    assert_eq!(usual, ["D1", "D2", "Q1", "Q2", "U1", "U2", "U3"]);
+
+    let study = Study::new(&circuit, &sources, Some(".op")).unwrap();
+    let rest = study.run(".op", &study.signals(".op").unwrap(), &mut |_| true).unwrap();
+    let at = |net: &str| match &rest.curve(&format!("V({net})")).unwrap().samples {
+        ecad_sim::Samples::Real(v) => v[0],
+        ecad_sim::Samples::Complex(_) => panic!("not a voltage"),
+    };
+    let about = |net: &str, volts: f64, near: f64| {
+        assert!((at(net) - volts).abs() < near, "{net} is at {}, not {volts}", at(net));
+    };
+    about("a", 1.9, 0.1);
+    about("z", 5.1, 0.1);
+    // The transistor is on, which turns the other one on.
+    about("c", 0.1, 0.1);
+    about("d", 12.0, 0.05);
+    about("p", 6.0, 0.01);
+    about("five", 5.0, 0.01);
+    // 2 V is less than the 5.1 V of the diode, so the comparator pulls down.
+    about("q", 0.0, 0.05);
+}
