@@ -39,7 +39,7 @@
 
 `cargo run -p xtask -- linux-download` makes the file; for a GitHub release, always under the same
 name (`ecad-linux.tar.xz`), as the README and the guide link to the newest one.
-v0.1.0 (Linux) and v0.1.1 (Linux and Windows, `Falkonda-Setup.exe`) are online. Try a new one before you publish it:
+Which versions are online: `gh release list`. Try a new one before you publish it:
 install it into an empty home folder and open a board in a real window (`xvfb-run`, needs `libxkbcommon-x11-0`).
 
 Each release has the command alone too, for computers without a screen: `ecad-headless-linux.tar.xz` and

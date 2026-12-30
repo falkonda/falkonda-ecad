@@ -230,7 +230,8 @@ fn course_of(report: &Report, net: NetId) -> Option<(&Story, &Course)> {
 }
 
 fn degrees(celsius: f64) -> String {
-    format!("{celsius:.0} °C")
+    // Beyond what is real, the number says nothing.
+    ecad_bench::degrees(celsius).replace("about ", "").replace("over ", "> ")
 }
 
 fn on_scale(celsius: f64, (low, high): (f64, f64)) -> Color {
@@ -262,6 +263,7 @@ impl App {
             (self.ruled.open, Command::Rules),
             (self.power.open, Command::Simulate),
             (self.live.open, Command::Live),
+            (self.switch_on.open, Command::FirstOn),
             (self.analyzer.open, Command::Analyzer),
             (self.signals.open, Command::Signals),
         ];
@@ -273,6 +275,7 @@ impl App {
         self.checks.open &= keep == Command::Check;
         self.wanted.open &= keep == Command::Wanted;
         self.ruled.open &= keep == Command::Rules;
+        self.switch_on.open &= keep == Command::FirstOn;
         if self.power.open && keep != Command::Simulate {
             self.power_up_or_not();
         }
@@ -449,7 +452,7 @@ impl App {
         }
     }
 
-    fn go_to_warm(&mut self, target: Target) {
+    pub(crate) fn go_to_warm(&mut self, target: Target) {
         let Some(doc) = &self.doc else { return };
         let Target::Part(part) = target else { return };
         if part as usize >= doc.board.footprints.len() {
@@ -751,14 +754,20 @@ impl Power {
         let mut place = Area::new(at.x, *y, at.w, h).inset(14.0, 2.0);
         *y += h;
         let field = Area { h: theme::BUTTON - 4.0, ..place.cut_right(FIELD) };
-        let middle = [field.x + field.w / 2.0, field.y + field.h / 2.0];
-        self.places.push((net.clone(), middle.map(|v| f64::from(v * ui.scale))));
         let value = format!("{} V", three(known.unwrap_or(f.volts)));
-        self.field(ui, field, Spot::Volts(net.clone()), &value);
+        // The USB socket on a ready board always has the same voltage.
+        let is_usb = f.net == NetId::NONE;
+        if is_usb {
+            ui.text(field, Side::Right, &value, text(theme::BODY, theme::TEXT));
+        } else {
+            let middle = [field.x + field.w / 2.0, field.y + field.h / 2.0];
+            self.places.push((net.clone(), middle.map(|v| f64::from(v * ui.scale))));
+            self.field(ui, field, Spot::Volts(net.clone()), &value);
+        }
         place.cut_right(8.0);
         let from = f.part.filter(|&p| (p as usize) < doc.board.footprints.len());
         let from = from.map(|p| doc.board.footprints[p as usize].reference().to_owned());
-        let shown = doc.net_shown(f.net);
+        let shown = if is_usb { "USB".to_owned() } else { doc.net_shown(f.net) };
         let name = match &from {
             Some(part) if shown.starts_with(&format!("{part} pin ")) => shown,
             Some(part) => format!("{shown} at {part}"),

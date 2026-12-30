@@ -15,6 +15,7 @@ use super::world::{Device, Giver, Load};
 use crate::{Bench, State};
 use crate::element::{Curve, Does, End};
 use crate::known::{self, ChipKind};
+use crate::ready;
 use crate::relay::{self, Rest};
 use crate::sounder::{self, Sort};
 use crate::stand::RESISTORS;
@@ -202,6 +203,10 @@ impl<'a> Plan<'a> {
             if plan.works.contains(&part) {
                 continue;
             }
+            if plan.view.ready(part).is_some() {
+                plan.lamps(part);
+                continue;
+            }
             if matches!(kind, Kind::Chip | Kind::Connector | Kind::Led) && plan.device(part) {
                 plan.works.push(part);
                 continue;
@@ -224,9 +229,10 @@ impl<'a> Plan<'a> {
         plan.plugs();
         plan.voices(&parts);
         for &part in &parts {
-            let is_chip = plan.view.part_kind(part) == Kind::Chip && !plan.works.contains(&part);
+            let is_chip = plan.view.part_kind(part) == Kind::Chip || plan.view.ready(part).is_some();
+            let is_chip = is_chip && !plan.works.contains(&part);
             if is_chip && plan.voices.iter().all(|w| w.part != part) {
-                match Processor::of(&plan.view.names(part)) {
+                match plan.view.processor(part) {
                     Some(chip) => plan.brain(part, chip, wakers),
                     None => plan.free_pins(part, wakers),
                 }
@@ -416,13 +422,8 @@ impl<'a> Plan<'a> {
 
     /// Whether a pin holds a processor in reset or tells it how to start.
     fn is_reset(&self, pad: PadRef) -> bool {
-        let Some(chip) = Processor::of(&self.view.names(pad.part)) else { return false };
-        let pads = self.view.by_number(pad.part);
-        let by_number = || {
-            let number = self.view.roles.pad(pad).number.parse().ok()?;
-            chip.numbered(number, pads.len())
-        };
-        let leg = chip.leg(&self.view.pin(pad)).or_else(by_number);
+        let Some(chip) = self.view.processor(pad.part) else { return false };
+        let leg = self.view.leg(chip, pad, self.view.by_number(pad.part).len());
         matches!(leg, Some(Leg::Reset | Leg::Boot | Leg::Reference))
     }
 
@@ -1244,8 +1245,10 @@ impl<'a> Plan<'a> {
             own.filter(|(_, e)| e.part == part && matches!(e.does, Does::Diode(Curve::Light(_))));
         let own: Vec<usize> = own.map(|e| e.0).collect();
         let about = self.view.about(part);
+        let ready = self.view.ready(part);
         for (i, &element) in own.iter().enumerate() {
             let colour = match own.len() {
+                _ if let Some(own) = ready => own.lamps[i].colour,
                 3 => [[255, 60, 40], [60, 255, 90], [60, 110, 255]][i],
                 _ => colour(&about),
             };
@@ -1355,12 +1358,16 @@ impl<'a> Plan<'a> {
         }
         let start = held.or(is_waker.then_some(Drive::High)).unwrap_or_default();
         let node = self.at(pad);
-        let k = self.outputs.len();
-        self.resistor(&format!("Ro{k}f"), &node, &power.low, HOLDS_LOW);
-        let (high, low) = ((&*power.high, ohms, 0), (&*power.low, ohms, 0));
-        let output = self.output(&node, Some(high), Some(low), start);
+        let output = self.free_node(&node, power, ohms, start);
         self.pins.push(Free { pad, output });
         output
+    }
+
+    fn free_node(&mut self, node: &str, power: &Power, ohms: f64, start: Drive) -> usize {
+        let k = self.outputs.len();
+        self.resistor(&format!("Ro{k}f"), node, &power.low, HOLDS_LOW);
+        let (high, low) = ((&*power.high, ohms, 0), (&*power.low, ohms, 0));
+        self.output(node, Some(high), Some(low), start)
     }
 
     /// A processor whose program can be run here.
@@ -1370,7 +1377,12 @@ impl<'a> Plan<'a> {
         let facts = chip.facts();
         let pads = v.by_number(part);
         let has_names = pads.iter().any(|r| matches!(chip.leg(&v.pin(*r)), Some(Leg::Pin(_))));
+        let ready = v.ready(part);
         let leg = |r: PadRef| match has_names {
+            _ if let Some(own) = ready => own.leg(&v.pin(r), &v.roles.pad(r).number).or_else(|| {
+                // Only those that have no names at all are counted.
+                chip.numbered(v.roles.pad(r).number.parse().ok()?, pads.len()).filter(|_| v.pin(r).is_empty())
+            }),
             true => chip.leg(&v.pin(r)),
             false => chip.numbered(v.roles.pad(r).number.parse().ok()?, pads.len()),
         };
@@ -1413,7 +1425,7 @@ impl<'a> Plan<'a> {
         let mut brain = Brain {
             part,
             chip,
-            quartz: hz,
+            quartz: hz.or(ready.map(|r| r.quartz())),
             power: Sense {
                 node: supply,
                 scale: Scale::Volts,
@@ -1431,6 +1443,7 @@ impl<'a> Plan<'a> {
             load,
             meal: Default::default(),
             is_sudden: false,
+            lacks: ready.map_or("", |r| r.lacks),
             run: None,
             core: None,
             is_alone: true,
@@ -1438,7 +1451,8 @@ impl<'a> Plan<'a> {
         };
         for &pad in &pads {
             let Some(leg) = leg(pad) else { continue };
-            let is_used = self.is_moved(part, v.net(pad)) || wakers.contains(&pad);
+            let has_lamp = ready.is_some_and(|own| own.lamps.iter().any(|l| Leg::Pin(l.pin) == leg));
+            let is_used = self.is_moved(part, v.net(pad)) || wakers.contains(&pad) || has_lamp;
             if !is_used || clocks(&pad) {
                 continue;
             }
@@ -1449,13 +1463,9 @@ impl<'a> Plan<'a> {
                     let _ = writeln!(self.text, "Rr{part}x{k} {} {node} {:e}", power.high, facts.reset);
                     brain.reset = Some(sense(self.nodes.at(&node)));
                 }
-                Leg::Pin(pin) if v.kind(pad) == NetKind::Signal => {
+                Leg::Pin(pin) if v.kind(pad) == NetKind::Signal || v.net(pad) == NetId::NONE => {
                     let output = self.free_pin(pad, &power, wakers, facts.pin);
-                    let up = (&*power.high, facts.pull, 0);
-                    let pull = self.output(&node, Some(up), None, Drive::Off);
-                    let has_down = !matches!(chip, Processor::Avr(_));
-                    let down = (&*power.low, facts.pull, 0);
-                    let pull_down = has_down.then(|| self.output(&node, None, Some(down), Drive::Off));
+                    let (pull, pull_down) = self.pulls(&node, chip, &power);
                     let node = self.nodes.at(&node);
                     brain.joints.push(Joint { pin, sense: sense(node), output, pull, pull_down });
                     if let Some(k) = chip.channel(leg) {
@@ -1481,7 +1491,27 @@ impl<'a> Plan<'a> {
                 }
             }
         }
+        // Lamps of a ready board at pins that don't come out.
+        for (k, lamp) in ready.iter().flat_map(|own| own.lamps.iter().enumerate()) {
+            if brain.joints.iter().any(|j| j.pin == lamp.pin) {
+                continue;
+            }
+            let node = self.node(ready::inside(part, k)[1]);
+            let output = self.free_node(&node, &power, facts.pin, Drive::default());
+            let (pull, pull_down) = self.pulls(&node, chip, &power);
+            let node = self.nodes.at(&node);
+            brain.joints.push(Joint { pin: lamp.pin, sense: sense(node), output, pull, pull_down });
+        }
         self.brains.push(brain);
+    }
+
+    /// The weak resistors of a pin, to the supply and, if it has one, to ground.
+    fn pulls(&mut self, node: &str, chip: Processor, power: &Power) -> (usize, Option<usize>) {
+        let ohms = chip.facts().pull;
+        let up = self.output(node, Some((&*power.high, ohms, 0)), None, Drive::Off);
+        let has_down = !matches!(chip, Processor::Avr(_));
+        let down = has_down.then(|| self.output(node, None, Some((&*power.low, ohms, 0)), Drive::Off));
+        (up, down)
     }
 
 }

@@ -83,6 +83,9 @@ pub fn read(bytes: &[u8]) -> Result<Firmware, Trouble> {
     if bytes.starts_with(b"\x7FELF") {
         return elf(bytes);
     }
+    if bytes.starts_with(b"UF2\n") {
+        return uf2(bytes);
+    }
     let start = bytes.iter().position(|b| !b.is_ascii_whitespace());
     match start.map(|k| bytes[k]) {
         None => trouble("The file is empty."),
@@ -140,6 +143,43 @@ fn beside(path: &Path) -> Option<Vec<(u32, Vec<u8>)>> {
         out.push((0x8000, table));
     }
     Some(out)
+}
+
+/// Pieces of 256 bytes, each with its place and the kind of chip that it is for.
+fn uf2(bytes: &[u8]) -> Result<Firmware, Trouble> {
+    const RP2040: u32 = 0xE48B_FF56;
+    let mut out = Firmware::default();
+    let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let mut blocks = bytes.chunks_exact(512);
+    let mut seen = 0;
+    let mut wants = 0;
+    for (k, b) in (&mut blocks).enumerate() {
+        if [word(b, 0), word(b, 4), word(b, 508)] != [0x0A32_4655, 0x9E5D_5157, 0x0AB1_6F30] {
+            return trouble(format!("Block {} of the file is damaged.", k + 1));
+        }
+        let (flags, at, size) = (word(b, 8), word(b, 12), word(b, 16) as usize);
+        let family = if flags & 0x2000 != 0 { word(b, 28) } else { RP2040 };
+        if flags & 1 != 0 {
+            continue;
+        }
+        if family != RP2040 {
+            // A file may hold programs for several kinds.
+            continue;
+        }
+        if size > 476 {
+            return trouble(format!("Block {} of the file is damaged.", k + 1));
+        }
+        out.machine = Some(40);
+        out.put(at, &b[32..32 + size]);
+        (seen, wants) = (seen + 1, word(b, 24));
+    }
+    if seen == 0 {
+        return trouble("This program is for another kind of processor than RP2040.");
+    }
+    if !blocks.remainder().is_empty() || seen < wants {
+        return trouble("The file is cut off.");
+    }
+    Ok(out)
 }
 
 fn hex(bytes: &[u8]) -> Result<Firmware, Trouble> {

@@ -8,7 +8,8 @@
 | **Routing** | Whole boards by themselves; by hand with push and shove, pairs, buses, length tuning, and all pads of a chip led out at once; widths, gaps, vias and net classes with the limits of four factories |
 | **Fast signals** | Layer stack chosen with its reason; widths for each impedance; eye diagrams; a network analyzer for antennas; an estimate of radio noise against FCC and CE limits (never a pass) |
 | **Checks** | KiCad's design rules and more, repairs with a preview, gaps for mains voltage |
-| **Simulation** | Whole boards without setup: supplies, heat, start-up, buttons, lamps, displays, sensors, motors and sound; programs for ATmega328P, STM32F103 and ESP32-C6, with MicroPython and Wi-Fi on the last one; SPICE |
+| **Simulation** | Whole boards without setup: supplies, heat, start-up, buttons, lamps, displays, sensors, motors and sound; programs for ATmega328P, STM32F103, RP2040 and ESP32-C6, with MicroPython on the last two and Wi-Fi on the ESP32-C6; SPICE |
+| **First switch-on** | Where to measure on the real board, step by step, what it should be, and which part is probably broken if it is not |
 | **3D** | Real bodies with colours, in any colour of solder mask |
 | **Import** | Altium, Eagle, EasyEDA (Standard and Pro), Allegro, OrCAD, PADS boards, and KiCad back to version 4 |
 | **Factory** | Gerbers, drill files, part positions, parts list, electrical test, PDF, which factories can make the board, and several boards on one sheet |

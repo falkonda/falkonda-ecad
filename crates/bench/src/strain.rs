@@ -292,7 +292,8 @@ impl Bench<'_> {
         for state in states {
             let at = |end: End| end.net(&view).map_or(0.0, |n| state.volts[n.0 as usize]);
             for e in self.elements.iter().filter(|e| matches!(e.does, Does::Capacitor { .. })) {
-                if view.capacitor_volts(e.part).is_none() {
+                // Those on a ready module are chosen by its maker.
+                if view.ready(e.part).is_none() && view.capacitor_volts(e.part).is_none() {
                     let own = needs.entry(e.part).or_default();
                     *own = own.max((at(e.ends[0]) - at(e.ends[1])).abs());
                 }

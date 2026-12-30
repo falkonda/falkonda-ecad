@@ -11,12 +11,13 @@
 use crate::carry::taps;
 use crate::chain::Chain;
 use crate::dir::{CornerMode, Dir};
+use crate::guide::{Guide, Squares};
 use crate::item::{Item, Kinds, LOCKED, Layers, Net, Thing};
 use crate::joints::{Cluster, Island, Joints, here, is_fixed, place_of, split_at};
 use crate::tips::{trim, was_loose};
 use crate::line::Line;
 use crate::optimize::{Effort, Optimizer};
-use crate::seg::{between, box_of, distance, dot, seg};
+use crate::seg::{between, distance, dot, seg};
 use crate::world::{Along, ItemId, NodeId, Search, World};
 use ecad_board::ViaKind;
 use ecad_geom::{Nm, Pt, Rect, pt};
@@ -24,6 +25,7 @@ use ecad_poly::Segment;
 use ecad_shape::Shape;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Something that a piece of a net has to stay joined to.
@@ -93,6 +95,8 @@ pub struct Mend {
     pub corners: CornerMode,
     /// Whether it may take up what belongs to other nets.
     pub may_take: bool,
+    /// What a person has drawn, to go along it.
+    pub guide: Option<Arc<Guide>>,
     /// How often tracks of a net were taken up.
     taken: HashMap<Net, u32>,
     demands: VecDeque<Demand>,
@@ -113,6 +117,8 @@ const OVER: u32 = 4;
 const MOST_TAKEN: u32 = 200;
 /// Steps in one direction.
 const SIDE: Nm = 320;
+/// The same along a drawn line, which goes further than straight from one end to the other.
+const DRAWN_SIDE: Nm = 640;
 /// What is there is looked up for squares with so many steps.
 const TILE: i32 = 16;
 
@@ -126,6 +132,7 @@ impl Mend {
             joints,
             corners,
             may_take: true,
+            guide: None,
             taken: HashMap::new(),
             demands: VecDeque::new(),
             tips: Vec::new(),
@@ -169,9 +176,17 @@ impl Mend {
     }
 
     /// Joins two parts of a net. The branch is only good if this gives true.
-    pub fn join(&mut self, world: &mut World, node: NodeId, net: Net, near: Pt, ends: [Anchor; 2]) -> bool {
+    pub fn join(
+        &mut self,
+        world: &mut World,
+        node: NodeId,
+        net: Net,
+        near: Pt,
+        ends: [Anchor; 2],
+        width: Option<Nm>,
+    ) -> bool {
         self.start();
-        let Some(width) = self.usual_width(world, net) else { return false };
+        let Some(width) = width.or_else(|| self.usual_width(world, net)) else { return false };
         let from = ends.iter().filter_map(|a| if let Anchor::Thing(id) = a { Some(*id) } else { None });
         let from: Vec<ItemId> = from.collect();
         let least = self.joints.thinnest(world, node, &from).map_or(width, |w| w.min(width));
@@ -772,6 +787,10 @@ impl Grid {
         is_inside.then_some((y * self.across + x) as usize)
     }
 
+    fn squares(&self) -> Squares {
+        Squares { origin: self.origin, step: self.step, across: self.across, down: self.down }
+    }
+
     fn size(&self) -> usize {
         (self.across * self.down) as usize
     }
@@ -801,8 +820,14 @@ impl Look<'_, '_> {
             floors: (0..self.mend.layers).map(|_| None).collect(),
             drills: self.floor(&grid, 0),
         };
+        // Along a drawn line, at first without a way across from one leg of it to another.
+        let drawn = match &self.mend.guide {
+            Some(guide) => guide.extra(grid.squares()).to_vec(),
+            None => vec![Vec::new()],
+        };
         for _ in 0..TRIES {
-            let way = self.find_with(&grid, &mut maps, ports, goals, &no_via)?;
+            let mut ways = drawn.iter().filter_map(|d| self.find_with(&grid, &mut maps, ports, goals, &no_via, d));
+            let way = ways.next()?;
             // Holes are only looked at here, as that takes longer.
             let bad = way.vias.iter().filter(|&&p| !self.has_room_for_via(p));
             let old = no_via.len();
@@ -821,6 +846,7 @@ impl Look<'_, '_> {
         ports: &[Port],
         goals: &Goals,
         no_via: &[Pt],
+        drawn: &[u32],
     ) -> Option<Way> {
         let (goals, islands) = (&goals.ports, &goals.islands);
         let to_plane = !islands.is_empty();
@@ -947,7 +973,8 @@ impl Look<'_, '_> {
                 }
                 let Some(next) = grid.cell(x + v.x, y + v.y) else { continue };
                 let extra = cost_at(floors, layer, next);
-                if extra == CLOSED {
+                let off = drawn.get(next).copied().unwrap_or(0);
+                if extra == CLOSED || off == CLOSED {
                     continue;
                 }
                 let long = grid.step as u32;
@@ -957,7 +984,8 @@ impl Look<'_, '_> {
                     1 => self.demand.width as u32 / 2,
                     _ => 2 * self.demand.width as u32,
                 };
-                let cost = cost.saturating_add(long * floors[layer].as_ref().map_or(1, |f| f.times) + turn).saturating_add(extra);
+                let long = long * floors[layer].as_ref().map_or(1, |f| f.times);
+                let cost = cost.saturating_add(long + turn).saturating_add(extra).saturating_add(off);
                 let next_state = layer * count + next;
                 if cost < best[next_state] {
                     best[next_state] = cost;
@@ -1069,11 +1097,17 @@ impl Look<'_, '_> {
                 }
             }
         }
-        let area = box_of(pair.1, pair.2);
+        let guide = self.mend.guide.as_ref();
+        let drawn = guide.map_or(&[][..], |g| g.points());
+        let area = Rect::of(drawn.iter().copied().chain([pair.1, pair.2]));
         let size = area.max - area.min;
-        let margin = (size.x.max(size.y) / 2).max(2_000_000).max(10 * width) * self.wider;
+        let margin = match guide {
+            Some(_) => 2_000_000.max(10 * width) * self.wider,
+            None => (size.x.max(size.y) / 2).max(2_000_000).max(10 * width) * self.wider,
+        };
+        let side = if guide.is_some() { DRAWN_SIDE } else { SIDE };
         let size = pt(size.x + 2 * margin, size.y + 2 * margin);
-        let step = (width / 3).max(size.x.max(size.y) / SIDE).max(1000);
+        let step = (width / 3).max(size.x.max(size.y) / side).max(1000);
         // The start is on the grid.
         let before = |from: Nm, first: Nm| first - (first - from + margin) / step * step;
         Some(Grid {

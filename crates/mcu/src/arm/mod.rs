@@ -4,7 +4,7 @@
 //! Like the [`Avr`](crate::Avr) it runs ahead of the circuit until one of its pins changes or it has to
 //! know a voltage, and whoever runs it can go back to a copy.
 
-mod interrupts;
+pub(crate) mod interrupts;
 mod memory;
 mod model;
 mod ops;

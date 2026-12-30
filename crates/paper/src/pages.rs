@@ -64,8 +64,14 @@ pub fn sheet<'a>(
     }
 }
 
+/// What the makers of the board call a layer, or else its usual name.
+fn name_of(board: &Board, layer: Layer) -> String {
+    let own = board.layers.iter().find(|l| l.layer == layer).and_then(|l| l.user_name.clone());
+    own.unwrap_or_else(|| layer.name())
+}
+
 /// One page with these layers of a board, the last on top.
-pub fn layers<'a>(scene: &'a Scene, set: &[Layer], flipped: bool, style: Style) -> Page<'a> {
+pub fn layers<'a>(board: &Board, scene: &'a Scene, set: &[Layer], flipped: bool, style: Style) -> Page<'a> {
     let mut surfaces: Vec<Surface> = set.iter().map(|l| Surface::Layer(*l)).collect();
     if let Some(last) = set.iter().rposition(|l| l.is_copper()) {
         surfaces.splice(last + 1..last + 1, [Surface::PlatedHoles, Surface::BareHoles]);
@@ -74,7 +80,7 @@ pub fn layers<'a>(scene: &'a Scene, set: &[Layer], flipped: bool, style: Style) 
         let is_layer = matches!(s, Surface::Layer(_));
         (s, if style.is_black && is_layer { [0.0, 0.0, 0.0, 1.0] } else { color(s) })
     };
-    let names: Vec<String> = set.iter().map(|l| l.name()).collect();
+    let names: Vec<String> = set.iter().map(|l| name_of(board, *l)).collect();
     Page {
         scene,
         paints: surfaces.into_iter().map(paint).collect(),
@@ -102,8 +108,8 @@ pub fn each_layer<'a>(board: &Board, scene: &'a Scene, back: bool, style: Style)
     let all = all.into_iter().filter(|l| *l != Layer::EDGE);
     let page = |l: Layer| {
         // Layers of the back are drawn as one sees them, so that their text can be read.
-        let page = layers(scene, &[l, Layer::EDGE], back || l.name().starts_with("B."), style);
-        Page { title: l.name(), ..page }
+        let page = layers(board, scene, &[l, Layer::EDGE], back || l.name().starts_with("B."), style);
+        Page { title: name_of(board, l), ..page }
     };
     all.map(page).collect()
 }
@@ -222,7 +228,7 @@ mod tests {
         let right = left + 160;
         let text = format!(
             r#"(kicad_pcb (version 20260710) (paper "A3" portrait)
-            (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (17 "Dwgs.User" user) (25 "Edge.Cuts" user))
+            (layers (0 "F.Cu" signal "Top Layer") (2 "B.Cu" signal) (17 "Dwgs.User" user) (25 "Edge.Cuts" user))
             (gr_rect (start {left} 90) (end {right} 320) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))
             (segment (start {left} 100) (end {right} 100) (width 0.2) (layer "F.Cu") (net 0))
             (gr_line (start {left} 20) (end {end} 20) (stroke (width 0.1) (type solid)) (layer "Dwgs.User")))"#
@@ -248,6 +254,7 @@ mod tests {
         // Half of it is beside its paper: the board goes to the middle, a wide note gets a wider paper.
         let found = pages(-80, 350);
         assert_eq!(found.len(), 2);
+        assert_eq!((&*found[0].0, &*found[1].0), ("Top Layer", "Dwgs.User"), "as the board names them");
         assert!(found.iter().all(|p| p.2), "{found:?}");
         assert_eq!(mm(found[0].1)[0], -149);
         assert_eq!(mm(found[1].1)[2] - mm(found[1].1)[0], 594);

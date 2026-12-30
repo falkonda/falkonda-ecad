@@ -204,6 +204,10 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Track, &[EasyEda], &["Single Routing"]),
     (Command::Track, &[OrCad], &["Add Connect"]),
     (Command::Track, &[Pads], &["Add Route"]),
+    (Command::Stroke, &[], &["Sketch", "Bus routing", "Guided routing", "Route a bus"]),
+    (Command::Stroke, &[Altium], &["ActiveRoute", "Route Guide"]),
+    (Command::Stroke, &[OrCad], &["Auto-interactive Trunk Route", "Route Vision"]),
+    (Command::Stroke, &[Pads], &["Sketch Router", "Sketch Plan"]),
     (Command::Lengths, &[], &["Length tuning", "Delay", "Skew", "Meander", "Serpentine"]),
     (
         Command::Lengths,
@@ -266,6 +270,11 @@ const WORDS: &[(Command, &[Origin], &[&str])] = &[
     (Command::Simulate, &[KiCad], &["Simulator"]),
     (Command::Simulate, &[Altium], &["Power Analyzer", "PDN"]),
     (Command::Simulate, &[OrCad], &["PSpice", "IR Drop"]),
+    (
+        Command::FirstOn,
+        &[],
+        &["Bring-up", "Bringup", "Test the board", "Debug the board", "Fault finding", "Troubleshoot", "Multimeter", "Test points", "Board is dead", "Repair a board"],
+    ),
     (
         Command::Live,
         &[],

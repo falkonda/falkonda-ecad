@@ -135,6 +135,11 @@ const ROUTE: &[Entry] = &[
     ),
     run(Command::Pair, "Lay a pair by hand", "Two lines side by side, as USB needs them"),
     run(
+        Command::Stroke,
+        "Draw a line for many tracks",
+        "From one part to another. All that connects them goes along your line",
+    ),
+    run(
         Command::Lengths,
         "Match the lengths of tracks",
         "For signals that have to arrive together",
@@ -186,6 +191,11 @@ const MAKE: &[Entry] = &[
         Command::Make,
         "Make the files for the board house",
         "Copper, holes, mask and part places in one folder",
+    ),
+    run(
+        Command::FirstOn,
+        "First switch-on",
+        "The real board is here: where to measure, and what is broken",
     ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
     run(

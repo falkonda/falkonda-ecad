@@ -87,11 +87,21 @@ Widths, gaps, vias and net classes have [a page of their own](routing-rules.md).
 ## By hand
 
 - `W` lays a track, `Alt W` a pair. Others are pushed aside.
+- `Q` lays many at once: hold the mouse button and draw a rough line from one part to another.
+  Everything that connects the two gets a track along your line, side by side. `V` on the way goes
+  on on the other side. To lay only one, zoom in and start on its pad. If the result is not
+  what you meant, change the width or what may be pushed in the panel, and it is laid again.
 - `M` moves a part with its tracks.
 - `L` makes tracks equally long.
 - `X` leads all pads of a chip out.
 - `P` draws a copper area, `B` fills all of them again.
 - `J` goes to the next open connection.
+
+Drawing a line works as a command, too. The places between the two parts are the line:
+
+```text
+$ ecad along my-board.kicad_pcb U1 20,8 40,8 J1
+```
 
 On a board with four layers or more, a via can end at the next layer instead of going through the whole board: *To the
 next layer* in the panel beside the track. Falkonda takes a laser or a drilled hole, whichever fits. Such boards cost

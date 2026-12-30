@@ -691,6 +691,10 @@ impl Legs for Placer {
 }
 
 impl Lay for Placer {
+    fn is_guided(&self) -> bool {
+        self.settings.guide.is_some()
+    }
+
     fn lead(&mut self, world: &mut World, to: Pt, target: Option<ItemId>) -> bool {
         self.find_way(world, to, target)
     }

@@ -46,7 +46,7 @@ placed by hand. A line at the bottom always says what is still open, why it matt
 <td width="50%" valign="top"><img src="docs/pictures/pick-a-board.webp" alt="Finished boards side by side at the same scale, with what the smallest one costs more"><br>
 <b>Placing.</b> Several finished boards to choose from, each at its true size: smallest, cheapest, coolest. In any shape, also from a drawing of your case.</td>
 <td width="50%" valign="top"><img src="docs/pictures/tracks-around-a-chip.webp" alt="Tracks around a chip, laid by the autorouter"><br>
-<b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses and length tuning.</td>
+<b>Routing.</b> The whole board at once, or by hand with push and shove, pairs, buses, length tuning, and whole buses along a line you draw.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/pictures/why-it-is-there.webp" alt="A note at a chip says what it does here and why its capacitor is close enough"><br>
@@ -62,7 +62,7 @@ placed by hand. A line at the bottom always says what is still open, why it matt
 
 This board has never been built. Here it runs its real STM32 program: the display shows what the sensors
 measure, and the sliders are the weather. Press its buttons, pull its plug, change the program.
-ATmega328P, STM32F103 and ESP32-C6 run the same file that you would flash.
+ATmega328P, STM32F103, RP2040 (Raspberry Pi Pico) and ESP32-C6 run the same file that you would flash.
 
 ### It shows what you will hold
 
@@ -105,9 +105,12 @@ board whose own pads break its rules. [How it was measured](docs/notes/autoroute
 
 ## Quick start
 
+> **Which one?** [Falkonda](https://github.com/falkonda/falkonda/releases/latest) is the main app: circuit boards and 3D parts, such as the case, in one
+> window. This one has the same circuit boards alone, and is smaller.
+
 [**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
-(47 MB), unpack it, and double-click **Install Falkonda**. Or
-[**download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe) (54 MB) and open it.
+(48 MB), unpack it, and double-click **Install Falkonda**. Or
+[**download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe) (56 MB) and open it.
 Neither asks for a password. Windows warns about an unknown publisher: click *More info*, then *Run anyway*.
 New versions [come by themselves](docs/guide/install.md#new-versions).
 There is [the command alone](docs/guide/install.md#without-a-window) too, for servers.
@@ -155,10 +158,10 @@ ecad-app work/blink/blink.kicad_pro             # look at it
 - **Windows** was only tried on test machines so far, not on a real PC. **macOS** has never been tried.
 - **Very large boards:** on a 12-layer board with 5,028 connections, with the parts where people placed them, the router
   leaves 35 open after 42 minutes. From the schematic alone, with parts that Falkonda placed itself, 624 are open. That is far from done.
-- **Processors:** STM32F4, RP2040 and nRF52 don't run their programs yet; chips we don't know only draw current.
+- **Processors:** STM32F4 and nRF52 don't run their programs yet; chips we don't know only draw current.
 - **Blind, buried and laser vias:** the autorouter takes them where a connection has no room otherwise. It doesn't use them
   yet to make a board smaller or to save layers, and pairs of fast lines stay without.
-- **Next:** buses laid as one, equal circuits laid alike, tolerances in the simulation, more import formats.
+- **Next:** buses laid as one, equal circuits laid alike, more import formats.
   [CLAUDE.md](CLAUDE.md#in-work-and-next) has the whole list.
 
 ## How to help

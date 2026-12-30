@@ -50,6 +50,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Space => (4.0, "Turn it with the mouse.", space),
         Command::Live => (4.6, "Press its buttons and see what happens.", live),
         Command::Simulate => (3.6, "The brighter, the hotter.", heat),
+        Command::FirstOn => (4.4, "Measure where it says. If it is wrong, it names the part.", first_on),
         Command::Analyzer => (3.8, "How well an antenna takes its frequency.", analyzer),
         Command::Make => (3.8, "One file for each layer, all in one folder.", make),
         Command::Pins => (3.6, "Each net starts where its part is, so fewer of them cross.", compare),
@@ -627,6 +628,25 @@ fn heat(s: &mut Stage) {
     }
     let degrees = 25.0 + 43.0 * warm;
     s.words([52.0, 78.0], &format!("{degrees:.0} °C"), 11.0, theme::TEXT);
+}
+
+/// The two tips of a meter find a voltage that is wrong, and the part that is the cause lights up.
+fn first_on(s: &mut Stage) {
+    board(s, BOARD);
+    for (i, p) in PLACES.iter().enumerate() {
+        put(s, i, p.0);
+    }
+    let down = s.since(0.4, 0.8);
+    let away = 26.0 * (1.0 - down);
+    let [a, b] = [PLACES[1].0, PLACES[2].0];
+    s.dot([a[0], a[1] - away], 5.0, Color::hex(0xE5484D));
+    s.dot([b[0], b[1] - away], 5.0, Color::hex(0x101214));
+    if s.t > 1.4 {
+        s.words([20.0, 80.0], "0.9 V", 12.0, theme::ERROR);
+        s.words([64.0, 80.0], "should be 3.3 V", 9.0, theme::QUIET);
+    }
+    let found = s.since(2.4, 0.5);
+    s.dot(PLACES[0].0, 11.0, theme::ERROR.fade(0.55 * found));
 }
 
 fn analyzer(s: &mut Stage) {

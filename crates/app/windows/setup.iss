@@ -46,6 +46,16 @@ Source: "{#Programs}\ecad.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "..\..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\..\NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; What the Falkonda with the CAD in it has here and this one does not. While `cad-exchange.exe` is here, `InitializeSetup` asks.
+Type: files; Name: "{app}\cad-exchange.exe"; Check: Replaces
+Type: filesandordirs; Name: "{app}\licences"; Check: Replaces
+; What that one fetched and kept to renew itself is not for this one.
+Type: filesandordirs; Name: "{app}\next"; Check: Replaces
+Type: filesandordirs; Name: "{app}\before"; Check: Replaces
+Type: files; Name: "{app}\news.json"; Check: Replaces
+Type: files; Name: "{app}\renewal*"; Check: Replaces
+
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\Falkonda.exe"; Comment: "Draw schematics, make circuit boards and try them out"
 Name: "{autodesktop}\{#Name}"; Filename: "{app}\Falkonda.exe"; Tasks: desktop
@@ -85,9 +95,33 @@ const
   Settings = 'Environment';
   { So long the program has to end, in quarters of a second. }
   Patience = 120;
+  Installed = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B6B0C3E4-52D7-4C0B-9C6E-6F1E3F0A7D21}_is1';
 
 var
   IsDone: Boolean;
+  TakesOver: Boolean;
+
+function Replaces: Boolean;
+begin
+  Result := TakesOver;
+end;
+
+{ The Falkonda with the CAD in it has the same place. It is only replaced if somebody wants that: never silently,
+  unless `/ALONE=1` says so. }
+function MayReplace: Boolean;
+var
+  Home: String;
+begin
+  Result := True;
+  if not RegQueryStringValue(HKCU, Installed, 'Inno Setup: App Path', Home) then
+    exit;
+  TakesOver := FileExists(AddBackslash(Home) + 'cad-exchange.exe');
+  if TakesOver and (ExpandConstant('{param:ALONE|0}') <> '1') then
+    Result := SuppressibleMsgBox('The Falkonda on this PC has circuit boards and 3D parts in one.' + #13#10 +
+      'This one is for circuit boards alone and would take its place.' + #13#10#13#10 +
+      'Do you want that? Your designs stay either way.',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+end;
 
 function Reopens: Boolean;
 begin
@@ -124,9 +158,9 @@ var
   Own: String;
   I: Integer;
 begin
-  Result := True;
+  Result := MayReplace;
   Own := ExpandConstant('{param:RENEW|}');
-  if Own = '' then
+  if (Own = '') or not Result then
     exit;
   for I := 1 to Patience do
   begin

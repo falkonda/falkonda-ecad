@@ -18,6 +18,7 @@ mod draw_part;
 mod drawing;
 mod earlier;
 mod fanout;
+mod stroke;
 mod filling;
 mod film;
 mod fit_case;
@@ -60,6 +61,7 @@ mod sketch;
 mod space;
 #[cfg(target_os = "linux")]
 mod start;
+mod switch_on;
 mod tiny;
 mod tracks;
 mod typing;

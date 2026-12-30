@@ -67,3 +67,20 @@ fn placing_from_the_schematic_lays_no_tracks() {
     assert_eq!(places(&p), placed);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_fault_in_the_background_is_told_and_nothing_is_lost() {
+    let (mut p, _) = Person::with_schematic("fault");
+    let before = p.doc().path.clone();
+    p.app.compute.pool.spawn(|| panic!("on purpose, for this test"));
+    while p.app.faults == 0 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        p.now += 0.01;
+        p.app.update([], p.now);
+    }
+    let notice = p.app.notice.as_ref().expect("one is told");
+    assert!(notice.error && notice.text.contains("Your work is still here"), "{}", notice.text);
+    assert_eq!(p.doc().path, before);
+    assert_eq!(p.app.compute.pool.install(|| 1), 1, "work goes on");
+    p.app.faults = 0;
+}
