@@ -30,7 +30,7 @@ Being built elsewhere: a page for the rules and net classes.
 ## Areas with work of their own
 Each is worked on by itself; take away here what is done.
 - **Simulation:** expected lifetime of parts (Allegro has it).
-- **Part library:** one library for a team, an editor for footprints (that for symbols is there).
+- **Part library:** one library for a team.
 - **Routing by hand:** whole buses when a big chip moves, tracks that follow a rough sketch, curved tracks everywhere, zigzag against the weave of the glass.
 - **Fast signals:** how one line of a pair lags along its way, dielectrics that change with frequency in the stack.
 

@@ -176,3 +176,30 @@ fn a_symbol_changed_by_hand() {
     let (ok, _, err) = parts(home, &["edit", "My_Parts:AP2112K-3.3", "--pin", "3", "--number", "1"]);
     assert!(!ok && err.contains("Pin 1 is there already"), "{err}");
 }
+
+#[test]
+fn a_footprint_drawn_by_hand() {
+    let home = std::env::temp_dir().join(format!("ecad-cli-pads-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let home = Folder(home);
+    let home = home.0.as_path();
+    let row = "pads Hand8 --new --add-pad --size 1.5 0.6 --at -2.7 -1.905 --copies 3 0 1.27 --room";
+    let (ok, out, err) = parts(home, &row.split(' ').collect::<Vec<_>>());
+    assert!(ok && out.contains("My_Parts:Hand8"), "{out}{err}");
+    let (ok, out, err) = parts(home, &["pads", "My_Parts:Hand8"]);
+    assert!(ok, "{err}");
+    let last = out.lines().find(|l| l.starts_with("4\t")).unwrap();
+    assert!(last.contains("-2.7") && last.contains("1.905"), "{out}");
+
+    // One of the library is copied, and what was not named stays.
+    let one = "pads Package_SO:SOIC-8_3.9x4.9mm_P1.27mm --pad 1 --size 2.2 0.6 --rename Wide8";
+    let (ok, out, err) = parts(home, &one.split(' ').collect::<Vec<_>>());
+    assert!(ok && out.contains("My_Parts:Wide8"), "{out}{err}");
+    let (_, out, _) = parts(home, &["pads", "My_Parts:Wide8"]);
+    let size = |n: &str| out.lines().find(|l| l.starts_with(&format!("{n}\t"))).unwrap().contains("2.2");
+    assert_eq!([size("1"), size("2")], [true, false], "{out}");
+
+    // A pad that isn't there changes nothing.
+    let (ok, _, err) = parts(home, &["pads", "My_Parts:Wide8", "--pad", "99", "--size", "1", "1"]);
+    assert!(!ok && err.contains("99"), "{err}");
+}

@@ -39,6 +39,28 @@ end in the open, so they keep the old symbol, and Falkonda tells you which.
 $ ecad parts edit AP2112K-3.3 --pin 3 --name ON --add-pin --name SENSE --kind input
 ```
 
+## Draw or change a footprint
+
+Select a part on the board and press *Change its pads*, or choose *Schematic → Draw or change a footprint* to
+start with an empty one. If your part comes in a usual package, *Make a part from its datasheet* is
+faster.
+
+- **Move and change:** drag a pad, or type its place, size, hole and form on the right. What you type goes to all
+  pads that you selected. A single line has points at its ends to drag.
+- **Rows:** draw one pad, select it, say how many copies and how far apart, and press *Copy, and count on*.
+- **Numbers:** *As a chip* counts down the left side and up the right one, *Row by row* also takes `A1`. *As chosen*
+  follows the order in which you selected the pads.
+- **Pads of any form:** draw a *Shape* on *Copper* over a pad, select both and press *Join with the pad*.
+- *Draw the free room for me* draws the line inside which no other part may stand.
+
+Pads that would touch or a hole that eats its pad are said in red. Saved, the footprint is a part of your own, and all
+parts on the board that had the old one get it, in the schematic too. Locked parts keep the old one.
+
+```text
+$ ecad parts pads Package_SO:SOIC-8_3.9x4.9mm_P1.27mm --pad all --size 2.2 0.6 --rename SOIC-8-Hand
+$ ecad parts pads Sensor --new --add-pad --size 1.5 0.6 --at -2.7 -1.9 --copies 3 0 1.27 --room
+```
+
 ## Buy the parts
 
 *Make → Parts to buy* lists every part with what it costs and who has it, for as many boards as you like.
