@@ -216,6 +216,21 @@ impl<'a> World<'a> {
 
     /// The same for something that is in here itself.
     pub fn missing_but(&self, p: &Piece, all: bool, own: Option<Handle>) -> f64 {
+        self.look_beside(p, all, own, |_, _| ())
+    }
+
+    /// What a piece is too close to, for people who look for the reason.
+    pub fn say_beside(&self, p: &Piece, own: Option<Handle>) -> String {
+        let mut worst = (SLACK, String::new());
+        self.look_beside(p, true, own, |missing, what| {
+            if missing > worst.0 {
+                worst = (missing, what());
+            }
+        });
+        worst.1
+    }
+
+    fn look_beside(&self, p: &Piece, all: bool, own: Option<Handle>, mut tell: impl FnMut(f64, &dyn Fn() -> String)) -> f64 {
         let task = self.task;
         let class = task.nets[p.net as usize].class;
         let is_via = p.drill > 0.0;
@@ -239,6 +254,7 @@ impl<'a> World<'a> {
                 return true;
             }
             worst = worst.max(need - far);
+            tell(need - far, &|| format!("a thing of net {} on layers {}, {need:.0} needed", t.net, t.layers));
             all || worst <= SLACK
         });
         if worst > SLACK && !all {
@@ -249,13 +265,16 @@ impl<'a> World<'a> {
                 let h = &task.holes[i];
                 let need = h.radius + p.drill / 2.0 + h.gap;
                 worst = worst.max(need - side_to_side(p.a, p.b, h.a, h.b));
+                tell(need - side_to_side(p.a, p.b, h.a, h.b), &|| format!("a hole, {need:.0} needed"));
                 all || worst <= SLACK
             });
             self.pads.visit(&near.grown(p.half as Nm + 1), |i| {
                 let pin = &task.pins[self.pad_pins[i] as usize];
                 if pin.net == p.net {
                     let short = (p.layers + 1 != 1 << task.layers.len()).then_some(p.layers);
-                    worst = worst.max(pin.misses(p.a, ViaSize { width: 2.0 * p.half, drill: p.drill }, short));
+                    let misses = pin.misses(p.a, ViaSize { width: 2.0 * p.half, drill: p.drill }, short);
+                    worst = worst.max(misses);
+                    tell(misses, &|| format!("its own pad at {:?} on layers {}", pin.center, pin.layers()));
                 }
                 all || worst <= SLACK
             });
@@ -296,6 +315,7 @@ impl<'a> World<'a> {
                             continue;
                         }
                         worst = worst.max(need - far);
+                        tell(need - far, &|| format!("{o:?}, {need:.0} needed"));
                         if !all && worst > SLACK {
                             return worst;
                         }

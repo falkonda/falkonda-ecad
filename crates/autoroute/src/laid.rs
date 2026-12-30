@@ -63,6 +63,16 @@ pub const NEAR: f64 = 3_000_000.0;
 /// Makes lines of all pairs that were routed.
 pub fn lay(router: &mut Router<'_>, links: &[Link]) -> Vec<Laid> {
     let nets: Vec<u32> = links.iter().map(|l| l.net).collect();
+    if std::env::var_os("SHOWJOIN").is_some() { for l in links {
+        let sheet = router.maps.grid.sheet;
+        let at = |n: u32| { let p = router.maps.place(n as usize / sheet, n as usize % sheet); (n as usize / sheet, (p.x / 1e4).round() / 100.0, (p.y / 1e4).round() / 100.0) };
+        for w in &router.routes[l.net as usize].wires {
+            let turns: Vec<_> = w.nodes.windows(2).filter(|s| s[0] as usize / sheet != s[1] as usize / sheet).map(|s| (at(s[0]), at(s[1]).0)).collect();
+            eprintln!("  planned {:?}: {:?} {turns:?} {:?}", router.task.pairs[l.pair].nets, w.nodes.first().map(|&n| at(n)), w.nodes.last().map(|&n| at(n)));
+        }
+        router.show_gates(l.net);
+        for g in router.gates_of(&router.routes[l.net as usize].wires) { eprintln!("   gate layer {} at {:?} way {:?} open {} rest {}", g.layer, g.at, g.way, g.is_open(), g.rest); }
+    } }
     let mut tidy = tidy::drawn(router, &nets);
     let made = split::split(router, &mut tidy, links);
     router.say(|| format!("{} of {} pairs lie side by side", made.len(), links.len()));

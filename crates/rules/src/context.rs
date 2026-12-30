@@ -28,6 +28,29 @@ pub(crate) struct Context<'c, 'a> {
     pub layer: Option<Layer>,
     /// Which part of `a` it is about.
     pub part: Part,
+    /// What [`Context::rest`] takes as known.
+    pub knows: Knows,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Knows {
+    /// The sorts of the items, see [`crate::sort::Sort`].
+    Sorts,
+    /// Which areas they are in.
+    Places,
+}
+
+enum Rest {
+    Sure(bool),
+    Open(Expr),
+}
+
+/// When a rule holds for two items of known sorts.
+#[derive(Clone, Debug)]
+pub(crate) enum Orders {
+    Any,
+    /// What has to hold for them in one order, or for the other.
+    If([Option<Expr>; 2]),
 }
 
 impl<'a> Context<'_, 'a> {
@@ -45,37 +68,77 @@ impl<'a> Context<'_, 'a> {
             Expr::Number(v, _) => *v,
             Expr::Not(x) => f64::from(u8::from(self.number(x) == 0.0)),
             Expr::Binary(op, sides) => self.binary(*op, &sides.0, &sides.1),
+            Expr::Named(named) => {
+                let net = |i: Item<'a>| i.net_field().map(Option::unwrap_or_default);
+                match named.holds(net(self.a), self.b.and_then(net)) {
+                    Some(holds) => f64::from(u8::from(holds)),
+                    None => self.number(&named.expr),
+                }
+            }
             _ => self.value(e).number(),
         }
     }
 
-    /// The number if it is the same for all items of these sorts, see [`crate::sort::Sort`].
-    pub fn sure_number(&self, e: &'a Expr) -> Option<f64> {
-        let truth = |b: bool| f64::from(u8::from(b));
+    /// What has to be asked still once the sorts of the items are known, or their places.
+    fn rest_of(&self, e: &'a Expr) -> Rest {
         match e {
-            Expr::Not(x) => self.sure_number(x).map(|v| truth(v == 0.0)),
+            Expr::Not(x) => match self.rest_of(x) {
+                Rest::Sure(holds) => Rest::Sure(!holds),
+                Rest::Open(x) => Rest::Open(Expr::Not(Box::new(x))),
+            },
             Expr::Binary(op @ (Op::And | Op::Or), sides) => {
-                let is = |e| self.sure_number(e).map(|v| v != 0.0);
                 let decides = *op == Op::Or;
-                match (is(&sides.0), is(&sides.1)) {
-                    (Some(l), _) if l == decides => Some(truth(decides)),
-                    (_, Some(r)) if r == decides => Some(truth(decides)),
-                    (Some(_), Some(_)) => Some(truth(!decides)),
-                    _ => None,
+                let first = self.rest_of(&sides.0);
+                if matches!(first, Rest::Sure(holds) if holds == decides) {
+                    return first;
+                }
+                match (first, self.rest_of(&sides.1)) {
+                    (Rest::Sure(holds), other) | (other, Rest::Sure(holds)) => if holds == decides { Rest::Sure(holds) } else { other },
+                    (Rest::Open(l), Rest::Open(r)) => Rest::Open(Expr::Binary(*op, Box::new((l, r)))),
                 }
             }
-            _ => e.is_about_sorts().then(|| self.number(e)),
+            _ if match self.knows { Knows::Sorts => e.is_about_sorts(), Knows::Places => e.is_about_places() } => Rest::Sure(self.number(e) != 0.0),
+            _ => Rest::Open(e.clone()),
         }
     }
 
-    /// Whether a condition holds for all items of these sorts, or for none.
-    pub fn surely_holds(&self, condition: &'a Expr) -> Option<bool> {
-        let is = |cx: &Context<'_, 'a>| cx.sure_number(condition).map(|v| v != 0.0);
-        let Some(b) = self.b else { return is(self) };
-        match (is(self), is(&Context { a: b, b: Some(self.a), ..*self })) {
-            (Some(true), _) | (_, Some(true)) => Some(true),
-            (Some(false), Some(false)) => Some(false),
-            _ => None,
+    /// The same for the items in one order and the other. `None` if it can't hold for items of these sorts.
+    pub fn rest(&self, condition: &'a Expr) -> Option<Orders> {
+        let turned = self.b.map(|b| Context { a: b, b: Some(self.a), ..*self });
+        let orders = [Some(self.rest_of(condition)), turned.map(|cx| cx.rest_of(condition))];
+        if orders.iter().any(|o| matches!(o, Some(Rest::Sure(true)))) {
+            return Some(Orders::Any);
+        }
+        let mut open = orders.map(|o| if let Some(Rest::Open(e)) = o { Some(e) } else { None });
+        // Mostly it does not matter which of the two items is `A`, so asking once is enough.
+        if let [Some(own), Some(turned)] = &open
+            && own.is_mirrored(turned, &mut 32)
+        {
+            open[1] = None;
+        }
+        open.iter().any(Option::is_some).then_some(Orders::If(open))
+    }
+
+    /// What is left of what was left once more is known.
+    pub fn rest_in(&self, orders: &'a Orders) -> Option<Orders> {
+        let Orders::If([own, turned]) = orders else { return Some(Orders::Any) };
+        let other = self.b.map(|b| Context { a: b, b: Some(self.a), ..*self });
+        let left = [own.as_ref().map(|e| self.rest_of(e)), turned.as_ref().zip(other).map(|(e, cx)| cx.rest_of(e))];
+        if left.iter().any(|o| matches!(o, Some(Rest::Sure(true)))) {
+            return Some(Orders::Any);
+        }
+        let left = left.map(|o| if let Some(Rest::Open(e)) = o { Some(e) } else { None });
+        left.iter().any(Option::is_some).then_some(Orders::If(left))
+    }
+
+    /// Whether what was left of a condition holds.
+    pub fn holds_in(&self, orders: &'a Orders) -> bool {
+        match orders {
+            Orders::Any => true,
+            Orders::If([own, turned]) => {
+                own.as_ref().is_some_and(|e| self.number(e) != 0.0)
+                    || turned.as_ref().zip(self.b).is_some_and(|(e, b)| Context { a: b, b: Some(self.a), ..*self }.number(e) != 0.0)
+            }
         }
     }
 
@@ -102,7 +165,7 @@ impl<'a> Context<'_, 'a> {
 
     fn value(&self, e: &'a Expr) -> Value<'a> {
         match e {
-            Expr::Number(..) | Expr::Not(_) | Expr::Binary(..) => Value::Number(self.number(e)),
+            Expr::Number(..) | Expr::Not(_) | Expr::Binary(..) | Expr::Named(_) => Value::Number(self.number(e)),
             Expr::Text { text, pattern } => Value::Name { text: Cow::Borrowed(text), pattern: *pattern },
             Expr::Null => Value::Null,
             Expr::Layer => Value::Layer(self.layer),

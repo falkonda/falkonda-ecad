@@ -6,6 +6,7 @@ use ecad_geom::Vec2;
 use crate::guide::Guide;
 use crate::joined::ByNode;
 use crate::own::Own;
+use crate::pocket::Pocket;
 use crate::plane::Islands;
 use crate::price::{Group, Prices};
 
@@ -87,7 +88,7 @@ struct Node {
 /// Nodes as whole numbers. The system gives room that is all zero only once it is written to, so that
 /// searches of a whole board take no more than they look at.
 #[derive(Default)]
-struct Nodes(Vec<u64>);
+pub struct Nodes(Vec<u64>);
 
 impl Nodes {
     #[inline]
@@ -100,8 +101,20 @@ impl Nodes {
         self.0[i] = (n.cost.to_bits() as u64) << 32 | n.mark as u64;
     }
 
+    /// The same as a cost and any number.
+    #[inline]
+    pub fn pair(&self, i: usize) -> (f32, u32) {
+        let n = self.get(i);
+        (n.cost, n.mark)
+    }
+
+    #[inline]
+    pub fn set_pair(&mut self, i: usize, (cost, mark): (f32, u32)) {
+        self.set(i, Node { cost, mark });
+    }
+
     /// Makes room for so many, all from no search, if there is not enough.
-    fn reserve(&mut self, count: usize) {
+    pub fn reserve(&mut self, count: usize) {
         if self.0.len() < count {
             // The old room is given back first.
             let more = count.max(self.0.len() * 3 / 2);
@@ -136,8 +149,11 @@ const TURN_AT_VIAS: [f32; 5] = [0.0, 0.5, 3.0, 12.0, 20.0];
 /// How much further the rough look goes each time that a search gets to where it ended, as a factor
 /// and in steps.
 const MORE: (f32, f32) = (1.02, 2.0);
+/// After so many points it begins to look from the end, too, and then again each time that there were so many times more.
+const FIRST_LOOK: u64 = 100_000;
+const MORE_LOOKS: u64 = 3;
 /// No board has more kinds of vias.
-const KINDS: usize = 16;
+pub const MAX_KINDS: usize = 16;
 /// How much worse a small via is than the usual one.
 pub const SMALL_VIA: f32 = 1.3;
 /// The same for a via that does not go through the board: each step more at the factory makes the whole board
@@ -187,6 +203,7 @@ pub struct Scratch {
     hubs: Vec<(u32, f32)>,
     heap: Queue,
     pub guide: Guide,
+    pocket: Pocket,
     round: u32,
     /// How many points were looked at so far.
     pub visited: u64,
@@ -197,12 +214,28 @@ pub struct Scratch {
 }
 
 impl Scratch {
+    /// What it still costs at least to get to the end from a point of the window, which `i` counts through all copies of
+    /// its layers.
+    #[inline]
+    fn rest(&self, guide: &Option<&mut Guide>, i: usize, layer: usize, x: usize, y: usize) -> f32 {
+        let rough = guide.as_ref().map_or(0.0, |g| g.left(layer, x, y));
+        if self.pocket.is_on { rough.max(self.pocket.left(i, x, y)) } else { rough }
+    }
+
+    /// The same for the best of all layers.
+    #[inline]
+    fn least(&self, guide: &Option<&mut Guide>, x: usize, y: usize) -> f32 {
+        let rough = guide.as_ref().map_or(0.0, |g| g.least(x, y));
+        if self.pocket.is_on { rough.max(self.pocket.least(x, y)) } else { rough }
+    }
+
     /// Gives the room for nodes back from time to time. A few looks at a whole large board would otherwise keep gigabytes that
     /// all others hardly touch, and to take it again costs little next to so many points.
     pub fn give_back(&mut self) {
         const MANY: u64 = 20_000_000;
         if self.visited - self.given_back > MANY {
             self.nodes = Nodes::default();
+            self.pocket.give_back();
             self.given_back = self.visited;
         }
     }
@@ -229,7 +262,7 @@ impl Default for Queue {
 impl Queue {
     const COUNT: usize = 1024;
     /// How much of the cost goes into one bucket.
-    const WIDTH: f32 = 0.25;
+    pub const WIDTH: f32 = 0.25;
 
     pub fn clear(&mut self) {
         if self.left > 0 {
@@ -285,8 +318,8 @@ impl Queue {
 
 /// The cells of a map as one net sees them, to which its own copper is no obstacle.
 #[derive(Clone, Copy)]
-struct View<'a> {
-    cells: &'a [u32],
+pub struct View<'a> {
+    pub cells: &'a [u32],
     own: &'a Own,
     /// Where the bits of the map start in `own`.
     bits: usize,
@@ -302,7 +335,7 @@ impl<'a> View<'a> {
 
     /// The factor for a track of the net through a cell, or infinity.
     #[inline]
-    fn factor(&self, i: usize) -> f32 {
+    pub fn factor(&self, i: usize) -> f32 {
         let cell = self.cells[i];
         let owner = cell & BLOCKED;
         if owner != FREE && owner != self.net {
@@ -322,7 +355,7 @@ impl<'a> View<'a> {
 /// The factor for a step of a net between two neighbours on a layer, and whether the track has to be thin.
 /// `d` is the direction in [`STEPS`].
 #[inline]
-fn step_factor((wide, neck): &(View<'_>, View<'_>), thinner: f32, here: usize, there: usize, d: usize) -> (f32, bool) {
+pub fn step_factor((wide, neck): &(View<'_>, View<'_>), thinner: f32, here: usize, there: usize, d: usize) -> (f32, bool) {
     let mut f = f32::INFINITY;
     // Where it comes from there may only have been room for a thin track.
     if !wide.is_shut(here, there, d) {
@@ -515,10 +548,10 @@ impl Query<'_> {
                 }
             }
         }
-        /// What it still costs to get to the end from a point of the window.
-        fn guess(guide: &Option<&mut Guide>, layer: usize, x: usize, y: usize) -> f32 {
-            guide.as_ref().map_or(0.0, |g| g.left(layer, x, y))
-        }
+        s.pocket.clear();
+        // From planes there is an end nearly everywhere.
+        let ends_at_points = guide.is_some() && !self.planes.is_some_and(|p| p.ends.contains(&true));
+        let mut next_look = if ends_at_points { FIRST_LOOK } else { u64::MAX };
         let start = |s: &mut Scratch, guide: &Option<&mut Guide>, node: u32, cost: f32, side: bool| {
             let Some(i) = local(node) else { return true };
             let (layer, x, y) = (i / (w * h), i % w, i / w % h);
@@ -529,7 +562,7 @@ impl Query<'_> {
             let node = s.nodes.get(i);
             if node.mark >> ROUND != round || cost < node.cost {
                 s.nodes.set(i, Node { cost, mark: round << ROUND | START });
-                s.heap.push((cost + guess(guide, layer, x, y), i as u32));
+                s.heap.push((cost + s.rest(guide, i, layer, x, y), i as u32));
             }
             true
         };
@@ -589,6 +622,20 @@ impl Query<'_> {
                 past = *now;
                 continue;
             }
+            if s.visited - first >= next_look {
+                s.heap.push((total, i));
+                let mut pocket = std::mem::take(&mut s.pocket);
+                if !pocket.is_on {
+                    pocket.begin(self, size, s.ends.costs.iter().map(|(&i, &cost)| (i as usize, cost)));
+                }
+                let before = pocket.visited;
+                pocket.extend(self, &all_views, &vias, next_look);
+                s.visited += pocket.visited - before;
+                s.pocket = pocket;
+                next_look = MORE_LOOKS * (s.visited - first);
+                is_extended = true;
+                continue;
+            }
             if i & VIAS != 0 {
                 self.look_at_vias(s, &guide, (total, (i & !VIAS) as usize), &vias, &all_views, past);
                 continue;
@@ -600,7 +647,7 @@ impl Query<'_> {
             }
             if is_extended {
                 // It may be further than was known.
-                let now = past * node.cost + guess(&guide, i / (w * h) % grid.layers, i % w, i / w % h);
+                let now = past * node.cost + s.rest(&guide, i, i / (w * h) % grid.layers, i % w, i / w % h);
                 if now > total + 0.5 {
                     s.heap.push((now, i as u32));
                     continue;
@@ -667,7 +714,7 @@ impl Query<'_> {
                 let cost = node.cost + long * costs[axis] * f * (1.0 + history) + turn;
                 if old.mark >> ROUND != round || cost < old.cost {
                     s.nodes.set(n, Node { cost, mark: round << ROUND | d as u32 });
-                    s.heap.push((past * cost + guess(&guide, layer, nx as usize, ny as usize), n as u32));
+                    s.heap.push((past * cost + s.rest(&guide, n, layer, nx as usize, ny as usize), n as u32));
                 }
             }
             if how >= VIA && hops >> layer & 1 == 1 && !self.no_vias {
@@ -690,7 +737,7 @@ impl Query<'_> {
                     }
                 }
                 // Most are never worth a look, so for now it only notes the least that they may cost.
-                let least = guide.as_ref().map_or(0.0, |g| g.least(lx, ly));
+                let least = s.least(&guide, lx, ly);
                 s.heap.push((past * node.cost + self.costs.via + least, i as u32 | VIAS));
             }
         }
@@ -779,13 +826,13 @@ impl Query<'_> {
         let history = maps.history[maps.history_at(grid.layers, x, y)];
         let is_in_pad = maps.is_in_pad(at);
         // Those that go on from this layer, the best first: how good they are, what is spent with them, and what they join.
-        let mut kinds = [(f32::INFINITY, f32::INFINITY, 0, 0); KINDS];
+        let mut kinds = [(f32::INFINITY, f32::INFINITY, 0, 0); MAX_KINDS];
         let mut count = 0;
         let groups = self.groups();
         let hubs = (ly * w + lx) * groups.len();
         // Where a cheaper way came along on another layer, its vias are better.
         let is_beaten = |joins: u32| !self.is_pair && !is_hub && groups.iter().zip(&s.hubs[hubs..]).any(|(g, hub)| g.layers == joins && hub.0 == round && hub.1 < node.cost);
-        for (k, (view, joins)) in vias.iter().enumerate().filter(|v| v.1.1 >> layer & 1 == 1 && !is_beaten(v.1.1)).take(KINDS) {
+        for (k, (view, joins)) in vias.iter().enumerate().filter(|v| v.1.1 >> layer & 1 == 1 && !is_beaten(v.1.1)).take(MAX_KINDS) {
             let f = self.costs.of_kind(k) * view.factor(at);
             if f < f32::INFINITY {
                 // A short one is filled anyway.
@@ -802,7 +849,7 @@ impl Query<'_> {
         if cheapest == f32::INFINITY {
             return;
         }
-        let least = guide.as_ref().map_or(0.0, |g| g.least(lx, ly));
+        let least = s.least(guide, lx, ly);
         let is_again = total > past * node.cost + self.costs.via + least + 0.5;
         let enough = total + if is_again { SOON.1 } else { SOON.0 };
         let mut later = f32::INFINITY;
@@ -812,15 +859,15 @@ impl Query<'_> {
         }
         let after = if self.is_pair { copy | 2 } else { copy };
         // Whether each of them is far enough from the net's other vias.
-        let mut may = [None; KINDS];
+        let mut may = [None; MAX_KINDS];
         for l in (0..grid.layers).filter(|&l| l != layer && (self.barred >> l & 1 == 0 || is_in_pad)) {
             let Some((which, &(_, cost, joins, k))) = kinds.iter().enumerate().find(|(_, k)| k.2 >> l & 1 == 1) else { continue };
-            let all = past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly));
+            let n = i % (w * h) + (l + after * grid.layers) * w * h;
+            let all = past * cost + s.rest(guide, n, l, lx, ly);
             if all > enough {
                 later = later.min(all);
                 continue;
             }
-            let n = i % (w * h) + (l + after * grid.layers) * w * h;
             let old = s.nodes.get(n);
             if old.mark >> ROUND == round && old.cost <= cost {
                 continue;
@@ -920,7 +967,7 @@ impl Query<'_> {
                         }
                         let n = (l * h + y) * w + x;
                         s.nodes.set(n, Node { cost, mark: round << ROUND | (HOP + ((steps * 8 + d) * 32 + layer) as u32) });
-                        s.heap.push((past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, x, y)), n as u32));
+                        s.heap.push((past * cost + s.rest(guide, n, l, x, y), n as u32));
                     }
                 }
             }

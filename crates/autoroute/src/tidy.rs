@@ -303,7 +303,10 @@ fn guard<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>) -> Vec<u32> {
                     tidy.put(i);
                 }
                 _ => {
-                    router.say(|| format!("{:.0} nm are missing for {piece:?}", f.missing));
+                    router.say(|| {
+                        let own = if let What::Via(i) = what { tidy.vias[i].handle } else { None };
+                        format!("{:.0} nm are missing for {piece:?} beside {}", f.missing, tidy.world.say_beside(&piece, own))
+                    });
                     router.avoid(&piece);
                     router.remove(net, wire.unwrap_or(0));
                     tidy.renew(router, net);
@@ -658,6 +661,7 @@ impl<'a> Tidy<'a> {
                         let last = self.strands[i].points.len() - 2;
                         self.push_side(i, side, f.missing)
                             || self.bend(i, side, f.missing)
+                            || self.ease(i, side, f.missing)
                             || side == 0 && self.move_joint(f.piece.net, a, f.missing)
                             || side == last && self.move_joint(f.piece.net, b, f.missing)
                     }
@@ -732,6 +736,46 @@ impl<'a> Tidy<'a> {
         }
         self.put(i);
         found.is_some()
+    }
+
+    /// Moves the ends of a side each on its own, until it fits. Between two pads there may be only one line that does, and
+    /// points of the grid are not quite on it.
+    fn ease(&mut self, i: usize, side: usize, missing: f64) -> bool {
+        const LEAST: f64 = 50.0;
+        self.lift(i);
+        let s = &self.strands[i];
+        let mut points = s.points.clone();
+        let last = points.len() - 1;
+        let sides = side.saturating_sub(1)..(side + 2).min(last);
+        let off = |points: &[Vec2]| -> f64 {
+            points[sides.start..=sides.end].windows(2).map(|w| self.world.missing(&track_piece(s, w[0], w[1]), true).max(0.0)).sum()
+        };
+        let inner: Vec<usize> = [side, side + 1].into_iter().filter(|&k| k > 0 && k < last).collect();
+        let (mut now, mut step) = (off(&points), missing.max(4.0 * LEAST));
+        while now > SLACK / 2.0 && step > LEAST {
+            let before = now;
+            for &k in &inner {
+                let from = points[k];
+                let mut best = (now, from);
+                for turn in 0..8 {
+                    points[k] = from + Vec2::new(1.0, 0.0).rotated(Angle(45.0 * turn as f64)).scaled(step);
+                    let new = off(&points);
+                    if new < best.0 - 1.0 {
+                        best = (new, points[k]);
+                    }
+                }
+                (now, points[k]) = best;
+            }
+            if now >= before {
+                step /= 2.0;
+            }
+        }
+        let is_good = !inner.is_empty() && self.fits(s, &points);
+        if is_good {
+            self.strands[i].points = points;
+        }
+        self.put(i);
+        is_good
     }
 
     pub(crate) fn is_plane_end(&self, net: u32, at: Vec2) -> bool {

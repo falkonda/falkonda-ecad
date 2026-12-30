@@ -412,7 +412,6 @@ impl Splitter<'_> {
             let places = [(at + way).round().vec(), (at - way).round().vec()];
             let via = |line: usize| Piece { net: self.pair.nets[line], layers: every, a: places[line], b: places[line], half: size.width / 2.0, drill: size.drill };
             if !(0..2).all(|line| self.world.fits(&via(line))) {
-                if std::env::var("SHOWJOIN").is_ok() { eprintln!("  join {at:?} turn {turn}: vias miss {:?}", [0, 1].map(|l| self.world.missing(&via(l), true))); }
                 continue;
             }
             // For each of both legs, a way for each line that keeps clear of the other one.
@@ -450,11 +449,18 @@ impl Splitter<'_> {
                     }
                 }
             }
-            if std::env::var("SHOWJOIN").is_ok() { eprintln!("  join {at:?} wide {is_wide} turn {turn}: ways {:?}", both.each_ref().map(|b| b.is_some())); }
             let [Some(a), Some(b)] = both else { continue };
             let cost = a.0 + b.0;
             if best.as_ref().is_none_or(|b| cost < b.0) {
                 best = Some((cost, places, [a.1, b.1]));
+            }
+        }
+        if best.is_none() && std::env::var("SHOWJOIN").is_ok() {
+            eprintln!("  join {at:?} {layers:?} size {size:?} vias {} via {}", clearance.vias, clearance.via);
+            for (k, line) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let half = self.pair.width[layers[k]] / 2.0;
+                let of = |w: &[Vec2]| (w[0], w[1], self.world.missing(&self.piece(line, layers[k], half, w[0], w[1]), true));
+                eprintln!("    leg {k} line {line} half {half}: {:?}", paths[line][i + k].windows(2).map(of).collect::<Vec<_>>());
             }
         }
         let (_, places, ways) = best?;

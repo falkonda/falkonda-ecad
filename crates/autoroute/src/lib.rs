@@ -34,6 +34,7 @@ pub mod pairs;
 mod parts;
 pub mod short;
 pub mod plane;
+mod pocket;
 pub mod price;
 pub mod quiet;
 pub mod polish;

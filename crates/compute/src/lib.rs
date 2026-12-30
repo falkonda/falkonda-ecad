@@ -209,6 +209,12 @@ impl Watch {
         self.is_over(|t| t.late)
     }
 
+    /// How much time there is until it is [late](Watch::is_late), if there is an end at all.
+    pub fn left(&self) -> Option<Duration> {
+        let late = self.own.line().filter_map(|c| Some(c.time.lock().unwrap().as_ref()?.late)).min()?;
+        Some(late.saturating_duration_since(Instant::now()))
+    }
+
     fn is_over(&self, end: impl Fn(&Time) -> Instant) -> bool {
         let is_slow = |c: &Counts| c.limit.as_ref().is_some_and(|l| c.steps.load(Relaxed) > l.load(Relaxed));
         let is_over = |c: &Counts| c.time.lock().unwrap().is_some_and(|t| Instant::now() >= end(&t));

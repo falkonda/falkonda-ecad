@@ -25,6 +25,7 @@ mod item;
 mod kind;
 mod known;
 mod local;
+mod named;
 mod netclass;
 mod pattern;
 mod property;
@@ -38,7 +39,7 @@ mod value;
 
 pub use context::side;
 pub use dru::RuleError;
-pub use engine::{Checker, Rules};
+pub use engine::{Checker, Looks, Rules};
 pub use expr::{Expr, ExprError, Units};
 pub use function::Function;
 pub use item::Item;
