@@ -245,6 +245,7 @@ commands! {
     Stroke "Lay tracks along a line" "Q",
     Lengths "Match the lengths of tracks" "L",
     Fanout "Lead all pads of a chip out" "X",
+    Rows "Rows of vias, as a wall or all over an area" "",
     Outline "Draw the board's outline" "O",
     Zone "Fill an area with copper" "P",
     Line "Draw a line" "D",
@@ -253,6 +254,9 @@ commands! {
     Circle "Draw a circle" "C",
     Polygon "Draw a filled shape" "G",
     BoardText "Write a text" "T",
+    Measure "Write a size, with arrows" "Shift S",
+    Note "Write a note with an arrow" "",
+    KeepOut "Keep an area free of tracks and copper" "Shift O",
     Fit "Show the whole board" "Home",
     ZoomToSelection "Zoom to selection" "Z",
     Closer "Zoom in" "+",
@@ -340,7 +344,7 @@ impl Command {
         use Command::*;
         matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
-            || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill)
+            || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Rows | Route | NextLoose | Loose | Make | Fill)
             || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Signals)
     }
 
@@ -437,6 +441,7 @@ impl Command {
             Command::Track => Tool::Track,
             Command::Lengths => Tool::Lengths,
             Command::Fanout => Tool::Fanout,
+            Command::Rows => Tool::Rows,
             Command::Stroke => Tool::Stroke,
             Command::Outline => Tool::Outline,
             Command::Zone => Tool::Zone,
@@ -446,6 +451,9 @@ impl Command {
             Command::Circle => Tool::Circle,
             Command::Polygon => Tool::Polygon,
             Command::BoardText => Tool::BoardText,
+            Command::Measure => Tool::Measure,
+            Command::Note => Tool::Note,
+            Command::KeepOut => Tool::KeepOut,
             _ => return None,
         })
     }
@@ -1286,11 +1294,13 @@ impl App {
             Command::Label | Command::Unused | Command::Text => {}
             Command::Outline | Command::Zone | Command::Line | Command::Arc => {}
             Command::Track | Command::Pair | Command::Lengths | Command::Fanout => {}
+            Command::Rows => {}
             Command::Stroke => {}
             Command::Rectangle | Command::Circle | Command::Polygon | Command::BoardText => {}
+            Command::Measure | Command::Note | Command::KeepOut => {}
             Command::Fit if self.in_space() => self.fit_space(),
             Command::Fit => {
-                let area = self.doc.as_ref().map_or(Rect::EMPTY, Document::outline);
+                let area = self.doc.as_ref().map_or(Rect::EMPTY, Document::to_see);
                 self.camera.fly(area, self.insets(), 1.0);
             }
             Command::ZoomToSelection => self.zoom_to_selection(),
@@ -1584,6 +1594,7 @@ impl App {
         self.hear_router();
         self.hear_matcher();
         self.hear_fanout();
+        self.hear_rows();
         self.hear_stroke();
         self.look_for_advice();
         self.hear_why();
@@ -2065,9 +2076,11 @@ impl App {
             (_, Key::Letter('i')) if mods.shift && !self.on_schematic() => Command::Rules,
             (_, Key::Letter('i')) if !self.on_schematic() => Command::Wanted,
             (_, Key::Letter('o')) if self.on_schematic() => Command::Fields,
+            (_, Key::Letter('o')) if mods.shift => Command::KeepOut,
             (_, Key::Letter('o')) => Command::Outline,
             (_, Key::Letter('d')) => Command::Line,
             (_, Key::Letter('s')) if self.on_schematic() => Command::Signal,
+            (_, Key::Letter('s')) if mods.shift => Command::Measure,
             (_, Key::Letter('s')) => Command::Rectangle,
             (_, Key::Letter('c')) => Command::Circle,
             (_, Key::Letter('g')) => Command::Polygon,
@@ -2517,7 +2530,7 @@ impl App {
                 }
             }
             if changed.hover {
-                let following = self.moving.as_ref().and_then(Moving::following);
+                let following = self.moving.as_ref().and_then(|m| m.following(doc));
                 let shown = following.or_else(|| shapes(doc.lit().as_slice()));
                 let pushed = self.ghost().and_then(|g| g.pushed);
                 stage.set(Part::Hover, pushed.or(shown.as_ref()));
@@ -2557,7 +2570,8 @@ impl App {
                 paints.iter().map(light).collect()
             };
             let matched = self.matching().is_some_and(Matching::is_focused)
-                || self.fanout().is_some_and(Fanout::is_focused);
+                || self.fanout().is_some_and(Fanout::is_focused)
+                || self.rows().is_some_and(crate::rows::Rows::is_focused);
             let focused = matched || !self.focus().is_empty();
             let mut selected = lit(if focused { 0.12 } else { 0.55 }, 1.0);
             if self.ghost().is_some_and(|g| !g.is_ok) {

@@ -202,7 +202,7 @@ impl App {
         let old: Arc<Board> = doc.board.clone();
         let before = doc.board_to_join();
         let bumps = bumps(&old, &done.board, &lining.nodes);
-        doc.take_board(done.board);
+        doc.take_moved(done.board, lining.label);
         doc.join_again_later(before);
         self.after_change();
         self.keep_up(lining.label, lining.held);

@@ -99,7 +99,7 @@ fn read<'a>(board: &Board, words: &[&'a str]) -> Result<Asked<'a>, String> {
 }
 
 /// A size such as `0.45/0.2`.
-fn via(word: &str) -> Result<(Nm, Nm), String> {
+pub fn via(word: &str) -> Result<(Nm, Nm), String> {
     let sizes = word.split_once('/').and_then(|(d, h)| Some((parse_mm(d)?, parse_mm(h)?)));
     let sizes = sizes.filter(|&(d, h)| h > 0 && d > h);
     sizes.ok_or(format!("expected a diameter and a hole in mm such as 0.45/0.2, not {word}"))

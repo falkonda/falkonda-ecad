@@ -55,6 +55,10 @@ pub(crate) fn add(board: &Board, scene: &mut Scene) {
                 });
                 let bars = lines.filter_map(|(a, b)| bar(a, b, *item));
                 sheet.bars.extend(bars);
+                // One's own are told from other lines by ticks inside.
+                if zone.keepout.is_some() && !of_part {
+                    sheet.bars.extend(ticks(&points).into_iter().filter_map(|(a, b)| bar(a, b, *item)));
+                }
             }
         }
         if sheet.bars.len() > before {
@@ -71,6 +75,42 @@ fn is_thin(within: Rect, area: Rect) -> bool {
     let w = within.max.x.min(area.max.x) - within.min.x.max(area.min.x);
     let h = within.max.y.min(area.max.y) - within.min.y.max(area.min.y);
     f64::from(w.min(h)) < 2.0 * WIDTH
+}
+
+/// Short slanted lines from an outline inwards.
+fn ticks(outline: &[Pt]) -> Vec<(Pt, Pt)> {
+    let (w, h) = Rect::of(outline.iter().copied()).size();
+    // Large areas get no more than small ones.
+    let apart = (w.max(h) / 60).max(1_200_000);
+    let long = (apart * 4 / 5) as i32;
+    let on = |p: Pt| i64::from(p.x) + i64::from(p.y);
+    let ends = outline.iter().map(|&p| on(p));
+    let (Some(lo), Some(hi)) = (ends.clone().min(), ends.max()) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut at = lo + apart / 2;
+    while at < hi {
+        let mut hits: Vec<Pt> = Vec::new();
+        for (i, &p) in outline.iter().enumerate() {
+            let q = outline[(i + 1) % outline.len()];
+            let (a, b) = (on(p) - at, on(q) - at);
+            if (a < 0) != (b < 0) {
+                let along = a as f64 / (a - b) as f64;
+                hits.push((p.vec() + (q.vec() - p.vec()).scaled(along)).round());
+            }
+        }
+        hits.sort_by_key(|p| p.x);
+        for pair in hits.chunks_exact(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if b.x - a.x <= 2 * long {
+                out.push((a, b));
+            } else {
+                out.push((a, pt(a.x + long, a.y - long)));
+                out.push((pt(b.x - long, b.y + long), b));
+            }
+        }
+        at += apart * 2;
+    }
+    out
 }
 
 /// The part of a line that is in the box.
@@ -126,6 +166,20 @@ mod tests {
         let doc = crate::document::Document::new("a.kicad_pcb".into(), Board::parse(text).unwrap());
         let sheet = doc.scene.sheet(Surface::Layer(Layer::F_CU)).unwrap();
         sheet.bars.iter().map(Bar::bounds).collect()
+    }
+
+    #[test]
+    fn ticks_stay_inside() {
+        let mm = |x: i32, y: i32| pt(x * 1_000_000, y * 1_000_000);
+        // Two rooms and a narrow way between them.
+        let area = [mm(0, 0), mm(10, 0), mm(10, 4), mm(20, 4), mm(20, 0), mm(30, 0), mm(30, 10), mm(20, 10), mm(20, 5), mm(10, 5), mm(10, 10), mm(0, 10)];
+        let found = ticks(&area);
+        assert!(found.len() > 30, "{}", found.len());
+        for (a, b) in found {
+            let m = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+            assert!(!(10_000_000..=20_000_000).contains(&m.x) || (4_000_000..=5_000_000).contains(&m.y), "{a:?} {b:?}");
+            assert!((0..=30_000_000).contains(&m.x) && (0..=10_000_000).contains(&m.y));
+        }
     }
 
     #[test]

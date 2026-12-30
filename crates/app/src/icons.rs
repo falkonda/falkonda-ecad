@@ -18,12 +18,16 @@ pub enum Icon {
     Ring,
     Ell,
     Zone,
+    KeepOut,
+    Measure,
+    Note,
     Check,
     Update,
     Label,
     Pin,
     Lengths,
     Fanout,
+    Rows,
     Stroke,
     Pointer,
     Text,
@@ -117,6 +121,11 @@ impl Icon {
                 "M4 4 L20 4 L20 20 L4 20 Z M4 10 L10 4 M4 16 L16 4 M5 20 L20 5 M11 20 L20 11 \
                  M17 20 L20 17"
             }
+            Icon::KeepOut => "M4 4 L20 4 L20 20 L4 20 Z M8 8 L16 16 M16 8 L8 16",
+            Icon::Measure => {
+                "M4 5 L4 19 M20 5 L20 19 M4 12 L20 12 M7.5 9 L4 12 L7.5 15 M16.5 9 L20 12 L16.5 15"
+            }
+            Icon::Note => "M4 20 L10 13 M4 15.5 L4 20 L8.5 20 M11 4 L20 4 L20 13 L11 13 Z",
             Icon::Bus => "M4 7 L13 7 L13 20 M4 11 L9 11 L9 20 M17 4 L20 7 M13 12 L17 8 L20 8",
             Icon::Check => "M5 12.5 L10 17.5 L19 7",
             Icon::Newer => {
@@ -131,6 +140,9 @@ impl Icon {
             Icon::Lengths => {
                 "M2.5 17 L5 17 L5 8 C5 5.4 8.5 5.4 8.5 8 L8.5 14.5 C8.5 17.1 12 17.1 12 14.5 L12 8 \
                  C12 5.4 15.5 5.4 15.5 8 L15.5 14.5 C15.5 17.1 19 17.1 19 14.5 L19 8 L21.5 8"
+            }
+            Icon::Rows => {
+                "M3 12 L21 12 M5 7 A1.6 1.6 0 1 0 5 3.8 A1.6 1.6 0 1 0 5 7 M12 7 A1.6 1.6 0 1 0 12 3.8 A1.6 1.6 0 1 0 12 7 M19 7 A1.6 1.6 0 1 0 19 3.8 A1.6 1.6 0 1 0 19 7 M5 20.2 A1.6 1.6 0 1 0 5 17 A1.6 1.6 0 1 0 5 20.2 M12 20.2 A1.6 1.6 0 1 0 12 17 A1.6 1.6 0 1 0 12 20.2 M19 20.2 A1.6 1.6 0 1 0 19 17 A1.6 1.6 0 1 0 19 20.2"
             }
             Icon::Fanout => {
                 "M8 8 L16 8 L16 16 L8 16 Z M10 8 L10 5.5 L7 2.8 M14 8 L14 5.5 L17 2.8 M10 16 L10 18.5 L7 21.2 \

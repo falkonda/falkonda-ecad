@@ -2,9 +2,10 @@
 
 use crate::document::{Document, Goal, Target, layer_in_words, layer_title, track_length};
 use crate::keep;
-use ecad_board::{BarcodeKind, Layer, LayerSet, NetId, PadKind, PadShape, Text, ViaKind};
+use crate::settings::Setting;
+use ecad_board::{BarcodeKind, DimensionKind, Layer, LayerSet, NetId, PadKind, PadShape, Text, ViaKind};
 use ecad_geom::Nm;
-use ecad_scene::Source;
+use ecad_scene::{DimensionDrawing, Source};
 use std::borrow::Cow;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -140,7 +141,7 @@ impl Document {
             Target::Net(n) => self.net_facts(n, unit),
             Target::Item(i) => {
                 let item = *self.item(i);
-                let mut facts = self.item_facts(item.source, unit);
+                let mut facts = self.item_facts(i, item.source, unit);
                 if item.net != NetId::NONE {
                     facts.links_title = "Net".to_owned();
                     facts.links.insert(0, self.net_link(item.net));
@@ -201,6 +202,12 @@ impl Document {
         }
     }
 
+    /// What can only be on or off about a thing, and whether it is.
+    fn ticks_of(&self, t: Target, unit: Unit) -> Vec<(String, String)> {
+        let all = self.settings(t).into_iter().filter(|(_, s)| s.is_tick());
+        all.map(|(name, s)| (name, self.setting(t, &s, unit))).collect()
+    }
+
     /// The pads on a net, with their parts.
     fn pads_on(&self, n: NetId) -> impl Iterator<Item = (String, String)> + '_ {
         self.net_items(n).iter().filter_map(|&i| match self.item(i).source {
@@ -250,7 +257,7 @@ impl Document {
         }
     }
 
-    fn item_facts(&self, source: Source, unit: Unit) -> Facts {
+    fn item_facts(&self, item: u32, source: Source, unit: Unit) -> Facts {
         let board = &self.board;
         let part = |f: u32| {
             let fp = &board.footprints[f as usize];
@@ -337,8 +344,19 @@ impl Document {
                     ..Facts::default()
                 }
             }
+            Source::Zone(i) if board.zones[i as usize].keepout.is_some() => {
+                let z = &board.zones[i as usize];
+                Facts {
+                    kind: "Keep-out area".to_owned(),
+                    title: if z.name.is_empty() { "Keep-out area".to_owned() } else { z.name.clone() },
+                    fields: self.ticks_of(Target::Item(item), unit),
+                    ..Facts::default()
+                }
+            }
             Source::Zone(i) => {
                 let z = &board.zones[i as usize];
+                let ticks = self.ticks_of(Target::Item(item), unit);
+                let layers = ("Layers", self.layer_names(z.layers));
                 let net = match z.net {
                     NetId::NONE => crate::settings::NO_NET.to_owned(),
                     net => self.net_shown(net),
@@ -350,13 +368,16 @@ impl Document {
                     } else {
                         z.name.clone()
                     },
-                    rows: vec![
+                    rows: [
                         ("Net", net),
-                        ("Layers", self.layer_names(z.layers)),
-                        ("Priority", z.priority.to_string()),
+                                                ("Priority", z.priority.to_string()),
                         ("Clearance", unit.length(z.clearance as f64)),
                         ("Thinnest part", unit.length(z.min_thickness as f64)),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(ticks.is_empty().then_some(layers))
+                    .collect(),
+                    fields: ticks,
                     ..Facts::default()
                 }
             }
@@ -431,10 +452,25 @@ impl Document {
             }
             Source::Dimension(i) => {
                 let d = &board.dimensions[i as usize];
+                let is_note = matches!(d.kind, DimensionKind::Leader { .. });
+                let mut rows = vec![("Layer", self.layer_name(d.text.layer))];
+                if d.kind != DimensionKind::Center {
+                    rows.push(("Letters", unit.size_of(d.text.size.x, d.text.size.y)));
+                }
+                if !is_note && d.kind != DimensionKind::Center {
+                    let now = |s: Setting| self.setting(Target::Item(item), &s, unit);
+                    rows.push(("Units", now(Setting::Units)));
+                    rows.push(("Digits", now(Setting::Digits)));
+                    rows.push(("Before it", now(Setting::Before)));
+                    rows.push(("After it", now(Setting::After)));
+                }
                 Facts {
-                    kind: "Dimension".to_owned(),
-                    title: unit.length(d.start.distance(d.end).round()),
-                    rows: vec![("Layer", self.layer_name(d.text.layer))],
+                    kind: if is_note { "Note" } else { "Size" }.to_owned(),
+                    title: match d.kind {
+                        DimensionKind::Center => "Middle".to_owned(),
+                        _ => DimensionDrawing::new(d, str::to_owned).text.text,
+                    },
+                    rows,
                     ..Facts::default()
                 }
             }

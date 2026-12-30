@@ -54,3 +54,22 @@ fn reads_thieving_and_teardrops() {
     assert_eq!(b.zones[1].teardrop, Some(Teardrop::Track));
     assert_eq!((b.zones[1].pour.clone(), b.zones[1].islands), (Pour::Solid, Islands::Keep));
 }
+
+#[test]
+fn an_area_goes_to_other_layers() {
+    let copper = |layer: &str| {
+        format!("(filled_polygon (layer \"{layer}\") (pts (xy 0 0) (xy 9 0) (xy 9 9)))")
+    };
+    let mut b = board(&format!("(zone (layer \"F.Cu\") {} (uuid \"z\"))", copper("F.Cu")));
+    let zone = b.zones[0].node;
+    b.edit("Layers", |e| e.set_layers(zone, &[Layer::F_CU, Layer::B_CU])).unwrap();
+    assert!(b.zones[0].layers.iter().eq([Layer::F_CU, Layer::B_CU]));
+    assert_eq!(b.zones[0].fills.len(), 1);
+    // The copper of a layer goes with it.
+    let zone = b.zones[0].node;
+    b.edit("Layers", |e| e.set_layers(zone, &[Layer::B_CU])).unwrap();
+    assert!(b.zones[0].layers.iter().eq([Layer::B_CU]));
+    assert!(b.zones[0].fills.is_empty());
+    let zone = b.zones[0].node;
+    assert!(b.edit("Layers", |e| e.set_layers(zone, &[])).is_err());
+}

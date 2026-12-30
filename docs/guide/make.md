@@ -129,6 +129,23 @@ change, do it again: Falkonda writes over its own file, and never over one from 
 
 As a command: `ecad step board.kicad_pcb board.step`. `--no-parts` gives the bare board, `--vias` also the holes of vias.
 
+## Write sizes on the board
+
+`Shift S` measures and leaves the size on the board, with arrows:
+
+- Click two places, then where the line goes. Above or below them it says how far they are apart sideways, beside them
+  how far up and down, and otherwise the straight way.
+- Click a circle or a hole for its radius.
+- `Enter` writes the size of the whole board, and where its screw holes are.
+
+**Write a note with an arrow** (under **Make**) points at a place and says something about it. Both go on the layer for
+drawings, which is not printed. Another layer, the units and the digits are at the right when you select one, and KiCad
+can change them too. As a command: `ecad measure my-board.kicad_pcb`.
+
+Sizes follow the board. When you drag a part, the sizes that begin or end on it go along and show the new number while
+you drag, so you can put a plug exactly 12 mm from the edge. Give the board another shape, and its sizes say the new
+ones. The commands `ecad move`, `line-up`, `place` and `shape` take them along too.
+
 ## Print
 
 `Ctrl P` prints, or makes a PDF. As a command: `ecad print my-board.kicad_sch out.pdf`. Boards are printed in their

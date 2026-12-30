@@ -60,6 +60,7 @@ mod repair;
 mod replace;
 mod table;
 mod rescue;
+mod rows;
 mod schematic;
 mod ruled;
 mod scripts;

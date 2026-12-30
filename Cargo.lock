@@ -1413,11 +1413,13 @@ name = "ecad-draft"
 version = "0.2.0"
 dependencies = [
  "ecad-board",
+ "ecad-edit",
  "ecad-geom",
  "ecad-library",
  "ecad-package",
  "ecad-poly",
  "ecad-rules",
+ "ecad-scene",
  "ecad-sexpr",
  "ecad-shape",
  "rayon",

@@ -10,6 +10,7 @@ use crate::joins::Rewired;
 use crate::line::Line;
 use crate::matcher::How;
 use crate::fanout::Fanout;
+use crate::rows::Rows;
 use crate::stroke::{Along, Drawn};
 use crate::matching::Matching;
 use crate::moving::{REST, Step};
@@ -59,12 +60,20 @@ pub enum Tool {
     Lengths,
     /// Leads all pads of a chip out.
     Fanout,
+    /// Walls of vias.
+    Rows,
     /// Lays tracks along a line drawn by hand.
     Stroke,
     /// The edge of the board, as a rectangle.
     Outline,
     /// An area of copper.
     Zone,
+    /// How far things are apart, with arrows.
+    Measure,
+    /// Words with an arrow.
+    Note,
+    /// An area where things are forbidden.
+    KeepOut,
     /// Where vias may end inside the board. It goes to the wishes and not on the board.
     ViaArea,
 }
@@ -81,6 +90,8 @@ pub(crate) struct Drawing {
     pub matching: Option<Matching>,
     /// Pads that are led out.
     pub fanout: Option<Fanout>,
+    /// A row of vias.
+    pub rows: Option<Rows>,
     /// A line that tracks are to go along.
     pub drawn: Option<Drawn>,
     /// The corners of a wire so far.
@@ -215,6 +226,7 @@ impl Drawing {
             laying: None,
             matching: None,
             fanout: None,
+            rows: None,
             drawn: None,
             points: Vec::new(),
             at: None,
@@ -244,6 +256,10 @@ impl Drawing {
 
     pub fn fanning(fanout: Fanout) -> Drawing {
         Drawing { fanout: Some(fanout), ..Drawing::new(Tool::Fanout) }
+    }
+
+    pub fn rowing(rows: Rows) -> Drawing {
+        Drawing { rows: Some(rows), ..Drawing::new(Tool::Rows) }
     }
 
     pub fn stroking(drawn: Drawn) -> Drawing {
@@ -483,6 +499,9 @@ impl App {
         if tool == Tool::Fanout {
             return self.take_fanout();
         }
+        if tool == Tool::Rows {
+            return self.take_rows();
+        }
         if tool == Tool::Stroke {
             return self.take_stroke();
         }
@@ -532,7 +551,7 @@ impl App {
         if let Some(drawn) = had.as_ref().and_then(|d| d.drawn.as_ref()) {
             self.end_stroke(drawn);
         }
-        if had.as_ref().is_some_and(|d| d.fanout.is_some()) {
+        if had.as_ref().is_some_and(|d| d.fanout.is_some() || d.rows.is_some()) {
             self.changed.all();
         }
         had.is_some()
@@ -541,7 +560,7 @@ impl App {
     /// Forgets what is begun, and keeps the tool.
     pub(crate) fn drop_begun(&mut self) {
         // What was found is for the board as it was.
-        if self.fanout().is_some() {
+        if self.fanout().is_some() || self.rows().is_some() {
             self.drop_tool();
         }
         let Some(d) = &mut self.drawing else { return };
@@ -626,6 +645,9 @@ impl App {
         if self.fanout().is_some() {
             return self.fan_to(p);
         }
+        if self.rows().is_some() {
+            return self.row_to(p);
+        }
         if self.drawn().is_some() {
             return self.stroke_to(p);
         }
@@ -698,6 +720,9 @@ impl App {
         if self.fanout().is_some() {
             return self.fan_down(p);
         }
+        if self.rows().is_some() {
+            return self.row_down(p);
+        }
         if self.drawn().is_some() {
             return self.stroke_down(p);
         }
@@ -730,6 +755,9 @@ impl App {
         }
         if self.fanout().is_some() {
             return;
+        }
+        if self.rows().is_some() {
+            return self.row_up();
         }
         if self.drawn().is_some() {
             return self.stroke_up();
@@ -851,7 +879,7 @@ impl App {
             return true;
         }
         let is_plain =
-            |d: &&mut Drawing| d.sketch.is_none() && d.matching.is_none() && d.fanout.is_none() && d.drawn.is_none();
+            |d: &&mut Drawing| d.sketch.is_none() && d.matching.is_none() && d.fanout.is_none() && d.rows.is_none() && d.drawn.is_none();
         let Some(d) = self.drawing.as_mut().filter(is_plain) else { return false };
         let bends = d.is_busy();
         match &mut d.part {
@@ -876,6 +904,9 @@ impl App {
         }
         if self.fanout().is_some() {
             return self.fan_key(key);
+        }
+        if self.rows().is_some() {
+            return self.row_key(key);
         }
         if self.drawn().is_some() {
             return self.stroke_key(key);
@@ -935,6 +966,9 @@ impl App {
         if self.fanout().is_some() {
             return self.fan_mark();
         }
+        if self.rows().is_some() {
+            return self.row_mark();
+        }
         if self.drawn().is_some() {
             return self.stroke_mark();
         }
@@ -979,6 +1013,9 @@ impl App {
         }
         if d.fanout.is_some() {
             return Some(self.fan_note());
+        }
+        if d.rows.is_some() {
+            return Some(self.row_note());
         }
         if d.drawn.is_some() {
             return Some(self.stroke_note());
@@ -1174,14 +1211,18 @@ impl App {
             (Icon::Stroke, Tool::Stroke, Command::Stroke),
             (Icon::Lengths, Tool::Lengths, Command::Lengths),
             (Icon::Fanout, Tool::Fanout, Command::Fanout),
+            (Icon::Rows, Tool::Rows, Command::Rows),
             (Icon::Outline, Tool::Outline, Command::Outline),
             (Icon::Zone, Tool::Zone, Command::Zone),
+            (Icon::KeepOut, Tool::KeepOut, Command::KeepOut),
             (Icon::Line, Tool::Line, Command::Line),
             (Icon::Arc, Tool::Arc, Command::Arc),
             (Icon::Rectangle, Tool::Rectangle, Command::Rectangle),
             (Icon::Circle, Tool::Circle, Command::Circle),
             (Icon::Polygon, Tool::Polygon, Command::Polygon),
             (Icon::Text, Tool::BoardText, Command::BoardText),
+            (Icon::Measure, Tool::Measure, Command::Measure),
+            (Icon::Note, Tool::Note, Command::Note),
         ];
         let tools: &[_] = if self.on_schematic() { &tools } else { &for_boards };
         let mut rest = area;

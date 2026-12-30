@@ -436,6 +436,11 @@ impl Document {
         self.keep_look(&before, self.active);
     }
 
+    /// Shows a layer that may be hidden.
+    pub(crate) fn show_layer(&mut self, surface: Surface) {
+        self.layers.iter_mut().filter(|r| r.surface == surface).for_each(|r| r.visible = true);
+    }
+
     /// Shows the same layers as before.
     pub fn keep_look(&mut self, before: &[LayerRow], active: Option<Surface>) {
         for r in &mut self.layers {
@@ -488,9 +493,22 @@ impl Document {
         }
     }
 
+    /// The board with the sizes and notes beside it, as far as they are shown. For schematics the page.
+    pub fn to_see(&self) -> Rect {
+        let all = self.outline();
+        if self.is_schematic() || self.board.dimensions.is_empty() {
+            return all;
+        }
+        let boxes = self.scene.items.iter().zip(&self.index.boxes).filter(|(i, _)| match i.source {
+            Source::Dimension(d) => self.is_visible(Surface::Layer(self.board.dimensions[d as usize].text.layer)),
+            _ => false,
+        });
+        boxes.fold(all, |r, (_, b)| r.union(*b))
+    }
+
     /// What one sees first. On an empty page that is its middle, close enough to work on.
     pub fn first_view(&self) -> Rect {
-        let all = self.outline();
+        let all = self.to_see();
         if !self.is_schematic() || !self.parts.is_empty() {
             return all;
         }
@@ -1047,6 +1065,11 @@ fn extract(s: &Sheet, items: &[u32]) -> Sheet {
     out
 }
 
+/// Whether somebody wrote sizes or notes there, which are to be seen at once.
+fn has_sizes(board: &Board, on: Surface) -> bool {
+    board.dimensions.iter().any(|d| Surface::Layer(d.text.layer) == on)
+}
+
 /// The net whose copper fills more than half of a layer.
 fn role(board: &Board, scene: &Scene, layer: Layer) -> String {
     let edge = scene.sheet(Surface::Layer(Layer::EDGE)).map_or(&[][..], |s| &s.bars);
@@ -1079,7 +1102,7 @@ fn rows(board: &Board, scene: &Scene, all: bool) -> Vec<LayerRow> {
                 Some(LayerRow {
                     surface: s.surface,
                     name: def.and_then(|d| d.user_name.clone()).unwrap_or_else(|| l.name()),
-                    visible: start.iter().any(|p| p.surface == s.surface),
+                    visible: start.iter().any(|p| p.surface == s.surface) || has_sizes(board, s.surface),
                     role: role(board, scene, l),
                 })
             }

@@ -40,8 +40,10 @@ mod names;
 mod print;
 mod join;
 mod judge;
+mod keep_out;
 mod layers;
 mod layouts;
+mod measure;
 mod merge;
 mod mistakes;
 mod netlist;
@@ -75,6 +77,7 @@ mod tune;
 mod update;
 pub mod upgrade;
 mod variants;
+mod vias;
 mod shape;
 mod why;
 mod widths;
@@ -486,6 +489,26 @@ ecad: tools for KiCad boards and schematics
       --same-layer              leave open what has no way on the layers of the line
       --around                  don't push anything
       -o FILE  --try            save it there, or nothing
+  ecad measure BOARD            write the sizes of the board on it, with arrows: how wide and high it is, and
+                                where its screw holes are from the lower left corner. Or:
+      --between U1.3 120.5,80   how far two pads or points are apart; --way across|down|straight, and
+              [--beside MM]     how far beside them the line is, below zero above or to the left
+      --radius X,Y              of the circle, arc or round hole there
+      --note X,Y X,Y WORDS      words at the second place, with an arrow to the first
+      --board  --no-holes       the board again, beside the others, and without its holes
+      --units mm|inch|mil  --digits 3  --height MM --layer notes   how they are written
+      -o FILE  --try            save it there, or nothing
+  ecad keep-out BOARD           the areas that forbid something
+  ecad keep-out BOARD X,Y X,Y [X,Y...]   keep an area free: two corners across, or all of them
+      --no tracks,vias,copper   what is forbidden there: these three if left out; also pads, parts
+      --layer F.Cu,B.Cu         only on these layers, all copper layers if left out
+      --name NAME  -o FILE  --try
+  ecad vias BOARD beside NET... rows of vias on both sides of tracks, or: edge  inside the edge of the board;
+                                along X,Y X,Y...  on a line; in X,Y X,Y...  all over an area
+      --net GND                 which net they are on, ground if left out
+      --apart MM | --up-to GHZ  how far apart, or for which frequency they are a wall
+      --gap MM  --via 0.6/0.3   how far from the tracks or the edge, and their size and hole
+      -o FILE  --try            save it there, or nothing
   ecad drag BOARD FROM TO       drag the track or via at a point, as in 120.5,80 120.5,82, and
                                 push others aside; or 120.5,80 by 0,2. Its ends stay connected
       --with POINT              and this one too, which keeps its distance; can be repeated
@@ -625,9 +648,12 @@ pub fn run() -> ExitCode {
         ["route", words @ ..] if !words.is_empty() => route::run(words),
         ["rules", board, words @ ..] => rules::run(board, words),
         ["track", board, words @ ..] => track::run(board, words),
+        ["measure", board, words @ ..] => measure::run(board, words),
+        ["keep-out", board, words @ ..] => keep_out::run(board, words),
         ["along", board, words @ ..] => along::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),
         ["move", board, words @ ..] => shift::run(board, words),
+        ["vias", board, words @ ..] => vias::run(board, words),
         ["fanout", board, words @ ..] => fanout::run(board, words),
         ["tune", board, words @ ..] => tune::run(board, words),
         ["intent", board] => intent::run(board),

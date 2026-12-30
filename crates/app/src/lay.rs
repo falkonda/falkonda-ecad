@@ -1156,7 +1156,7 @@ impl App {
         }
         let Some(doc) = &mut self.doc else { return };
         let old = Board::clone(&doc.board);
-        doc.take_board(choice.board().clone().in_place_of(old, "Place parts"));
+        doc.take_moved(choice.board().clone().in_place_of(old, "Place parts"), "Place parts");
         choice.version = doc.versions.now();
         let moved: Vec<NodeId> = choice.proposal().moves.iter().map(|m| m.node).collect();
         let unmet = ecad_arrange::wish::misplaced(&doc.board).into_iter();
