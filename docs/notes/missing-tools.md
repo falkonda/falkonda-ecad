@@ -16,7 +16,7 @@ Worked off from the top. One is finished, with window, command, guide and tests,
 | 10 | Swap gates and pairs, and pins of any chip, and tell the schematic | all | Pins of processors are chosen by themselves (`ecad pins`); gates, FPGAs and resistor arrays aren't |
 | 11 | Layout used again together with its circuit | all | Equal circuits are laid out alike by themselves; blocks keep no layout |
 | 12 | Places for test probes: chosen, and how much they reach | Altium, Allegro | Test points are written out, not planned |
-| 13 | Rows of vias along a line or edge; copper spread evenly over a layer | Altium, Allegro | Ground vias come with the router only |
+| 13 | Copper spread evenly over a layer | Altium, Allegro | Missing. Rows of vias are done (`ecad vias`) |
 | 14 | Holes drilled back, set in the window | Altium, Allegro, Xpedition | Read, checked and written; can't be set |
 | 15 | Rigid-flex: zones with their own layers, bends, bending radius | Altium, Allegro, Xpedition | Missing |
 | 16 | Several boards in one product, and the cables between | Altium, Xpedition | Missing |

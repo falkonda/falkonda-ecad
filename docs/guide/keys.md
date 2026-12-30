@@ -74,6 +74,7 @@ Falkonda's own.
 | `X` | lead all pads of a chip out |
 | `L` | match the lengths of tracks |
 | `P`, `B` | draw a copper area, fill all again |
+| `Shift O` | keep an area free of tracks and copper |
 | `I` | what I want of the tracks |
 | `Shift I` | widths, gaps, vias and net classes |
 | `O` | shape and size of the board |
@@ -86,3 +87,4 @@ Falkonda's own.
 | `Page Up`, `Page Down` | work on the front, on the back |
 | `Alt 3` | the board in 3D |
 | `D`, `S`, `C`, `G`, `Shift D` | line, rectangle, circle, polygon, arc |
+| `Shift S` | write a size, with arrows |

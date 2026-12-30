@@ -150,6 +150,11 @@ const ROUTE: &[Entry] = &[
         "Lead all pads of a chip out",
         "For chips with rows of pads below them. Then the rest is easy to route",
     ),
+    run(
+        Command::Rows,
+        "Rows of vias",
+        "A wall beside a fast track or at the board's edge, or all over an area",
+    ),
     run(Command::Zone, "Fill an area with copper", "Mostly for ground"),
     run(
         Command::KeepOut,

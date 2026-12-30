@@ -471,6 +471,7 @@ fn film(does: Does, turn: &str) -> Option<Film> {
         Command::Lengths => (3.4, "Drag along a track to make it longer.", lengths),
         Command::Stroke => (4.6, "Draw roughly from chip to chip. Tracks follow.", stroke),
         Command::Fanout => (3.6, "Click a chip. Each pad gets its own way out.", ways_out),
+        Command::Rows => (3.2, "Click a track. Vias on both sides keep its waves in.", rows),
         Command::Outline => (3.0, "Pull it open, or type its size.", outline),
         Command::Zone => (3.0, "Enter fills the board with copper, or click corners.", zone),
         Command::Line => (4.2, "Click each corner, double click to end.", lines),
@@ -703,6 +704,27 @@ fn zone(s: &mut Stage) {
     }
     s.pad(ground, front);
     s.key([96.0, 72.0], "Enter", 1.0);
+}
+
+fn rows(s: &mut Stage) {
+    let line = [[14.0, 60.0], [44.0, 60.0], [68.0, 36.0], [124.0, 36.0]];
+    let front = layer(Layer::F_CU);
+    s.field([8.0, 8.0], [130.0, 88.0], 2.0, front.fade(0.35));
+    s.line(&line, TRACK + 7.0, theme::GROUND);
+    s.line(&line, TRACK, front);
+    let vias: [At; 10] = [
+        [20.0, 47.0], [38.5, 47.0], [51.0, 34.5], [64.0, 23.0], [83.0, 23.0], [102.0, 23.0], [30.0, 73.0],
+        [50.0, 72.0], [63.0, 59.0], [76.0, 49.0],
+    ];
+    let more: [At; 2] = [[95.0, 49.0], [114.0, 49.0]];
+    for (i, v) in vias.into_iter().chain(more).enumerate() {
+        let there = s.since(1.2 + 0.06 * i as f32, 0.15);
+        if there > 0.0 {
+            s.dot(v, 4.2 * there, layer(Layer::F_MASK).fade(there));
+            s.dot(v, 1.9 * there, theme::GROUND);
+        }
+    }
+    s.hand(&[(0.1, [90.0, 74.0]), (0.8, [60.0, 44.0])], &[0.9]);
 }
 
 fn keep_out(s: &mut Stage) {

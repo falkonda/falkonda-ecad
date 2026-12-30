@@ -765,6 +765,10 @@ impl Edit<'_> {
             self.changed.insert(item);
             return Ok(());
         }
+        // The words of a size are a text inside of it.
+        if let Some(d) = self.board.dimensions.iter().find(|d| d.text.node == node && d.node != node) {
+            return self.touch(d.node);
+        }
         self.known.searches += 1;
         if self.known.searches == FEW_SEARCHES {
             let doc = &self.board.doc;

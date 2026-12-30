@@ -49,6 +49,7 @@ impl Tool {
             Track
                 | Lengths
                 | Fanout
+                | Rows
                 | Stroke
                 | Line
                 | Arc
@@ -614,6 +615,8 @@ impl App {
         }
         let new: Vec<String> = all.iter().map(|m| m.text(&look)).collect();
         self.put_sketch(Tool::Measure, look.layer, "", &new, &[]);
+        // They lie around the board.
+        self.run(crate::app::Command::Fit);
     }
 
     /// Covers all of the board with copper.

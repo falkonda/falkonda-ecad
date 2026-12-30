@@ -3,7 +3,7 @@
 use crate::app::{App, Command};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
-use ecad_autoroute::wishes::{Sum, Wishes};
+use ecad_autoroute::wishes::{ShortVias, Sum, Wishes};
 use ecad_autoroute::{Open, Why, loose_copper, route_as_wished, strip};
 use ecad_board::{Board, EditError, NetId};
 use ecad_compute::Compute;
@@ -24,6 +24,18 @@ const AROUND: i32 = 3_000_000;
 const STEP: f32 = 19.0;
 /// What the change is called.
 const LABEL: &str = "Route all";
+const NORMAL: &str = "Normal vias";
+
+/// Vias that end inside the board.
+pub struct Short {
+    /// How many, why, and what that costs.
+    pub says: String,
+    /// The board that the tracks were laid on, to lay them with other vias.
+    start: Arc<Board>,
+    /// Whether its old tracks were taken off first.
+    again: bool,
+    wishes: Wishes,
+}
 
 struct Found {
     board: Board,
@@ -38,7 +50,9 @@ struct Found {
     /// Which pads areas join well, if any.
     strong: Option<String>,
     /// Why vias end inside the board, if any do.
-    short_vias: Option<String>,
+    short_vias: Option<Short>,
+    /// It took the place of a board with such vias.
+    is_normal: bool,
     /// Why there are areas of copper for supplies.
     areas: Option<String>,
     /// Copper areas came with the tracks.
@@ -88,7 +102,8 @@ pub struct Outcome {
     /// Which pads areas join well, if any.
     pub strong: Option<String>,
     /// Why vias end inside the board, if any do.
-    pub short_vias: Option<String>,
+    pub short_vias: Option<Short>,
+    is_normal: bool,
     pub areas: Option<String>,
     cost: Cost,
     /// The one that was gone to last.
@@ -130,6 +145,8 @@ struct Job {
     /// Takes the old tracks off first.
     again: bool,
     wishes: Wishes,
+    /// Begins with this board instead of the one that is shown, and takes its place.
+    start: Option<Arc<Board>>,
 }
 
 #[derive(Default)]
@@ -149,12 +166,14 @@ impl Auto {
 /// Routes a copy of the board. With `again` from the start, without the tracks that it has.
 fn work(
     own: Arc<Board>,
-    Job { again, mut wishes, design }: Job,
+    Job { again, mut wishes, design, start: other }: Job,
     compute: &Compute,
     watch: &Watch,
 ) -> Result<Found, EditError> {
     let start = Instant::now();
-    let mut board = Arc::unwrap_or_clone(own);
+    let first = other.clone().unwrap_or_else(|| own.clone());
+    let wished = wishes.clone();
+    let mut board = Board::clone(&first);
     // Nobody began with the copper, so it begins with ground, as that is what tracks go by. No
     // part moves.
     let areas = |b: &Board| b.zones.iter().filter(|z| z.keepout.is_none()).count();
@@ -206,7 +225,12 @@ fn work(
     if let Some(was) = was {
         board = board.in_place_of(was, LABEL);
     }
+    let is_normal = other.is_some();
+    if is_normal {
+        board = board.in_place_of(Arc::unwrap_or_clone(own), NORMAL);
+    }
     let short_vias = ecad_autoroute::short::told(&board, &found.short_vias);
+    let short_vias = short_vias.map(|says| Short { says, start: first, again, wishes: wished });
     Ok(Found {
         board,
         before: bare,
@@ -218,6 +242,7 @@ fn work(
         notes: found.notes,
         strong: strong_note,
         short_vias,
+        is_normal,
         areas,
         has_ground,
         lengths,
@@ -309,7 +334,20 @@ impl App {
     pub(crate) fn begin_routing(&mut self, again: bool, wishes: Option<Wishes>) {
         let wishes = wishes.unwrap_or_else(|| self.wishes().clone());
         let design = self.halves().find_map(|d| d.pages.as_ref()).map(|p| p.design.clone());
-        self.auto = Auto { due: Some(Job { again, wishes, design }), ..Auto::default() };
+        self.begin_job(Job { again, wishes, design, start: None });
+    }
+
+    /// Lays the same tracks once more, with all vias through the whole board.
+    fn route_with_normal_vias(&mut self) {
+        let Some(Outcome { short_vias: Some(short), .. }) = self.auto.outcome.take() else { return };
+        let design = self.halves().find_map(|d| d.pages.as_ref()).map(|p| p.design.clone());
+        let short_vias = ShortVias { never: true, ..short.wishes.short_vias.clone() };
+        let wishes = Wishes { short_vias, ..short.wishes };
+        self.begin_job(Job { again: short.again, wishes, design, start: Some(short.start) });
+    }
+
+    fn begin_job(&mut self, job: Job) {
+        self.auto = Auto { due: Some(job), ..Auto::default() };
         self.select(Vec::new());
         self.panels = true;
         self.look_at_auto();
@@ -415,6 +453,7 @@ impl App {
             notes: found.notes,
             strong: found.strong,
             short_vias: found.short_vias,
+            is_normal: found.is_normal,
             areas: found.areas,
             cost,
             shown: None,
@@ -480,7 +519,10 @@ impl App {
         let mut more: Vec<(String, Color)> =
             o.notes.iter().map(|n| (format!("{n}."), theme::WARNING)).collect();
         more.extend(o.strong.iter().map(|n| (format!("{n}."), theme::QUIET)));
-        more.extend(o.short_vias.iter().map(|n| (format!("{n}."), theme::TEXT)));
+        if o.is_normal {
+            let keys = self.keys_for(Command::Undo);
+            more.push((format!("All vias go through the whole board. {keys} brings the others back."), theme::TEXT));
+        }
         more.extend(o.areas.iter().map(|n| (format!("{n}."), theme::QUIET)));
         if o.wanted == 0 && !self.doc.as_ref().is_some_and(|d| has_nets(&d.board)) {
             more.push(("Wires in the schematic say which do.".to_owned(), theme::QUIET));
@@ -526,6 +568,14 @@ impl App {
                 more.push((words.to_owned(), theme::QUIET));
             }
             Cost::Known(words) => more.push((format!("{words}."), theme::TEXT)),
+        }
+        let mut normal = false;
+        if let Some(short) = &o.short_vias {
+            let words = format!("{}.", short.says);
+            let used = self.ui.paragraph(rest, &words, 18.0, text(theme::SMALL, theme::TEXT));
+            rest.cut_top(used + 6.0);
+            normal = self.ui.side_button("normal vias", rest.cut_top(theme::BUTTON), "The same with normal vias");
+            rest.cut_top(10.0);
         }
         for (words, color) in more {
             let used = self.ui.paragraph(rest, &words, 18.0, text(theme::SMALL, color));
@@ -580,6 +630,8 @@ impl App {
         }
         if again {
             self.begin_routing(true, None);
+        } else if normal {
+            self.route_with_normal_vias();
         } else if wish {
             self.run(Command::Wanted);
         } else if done {

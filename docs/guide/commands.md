@@ -12,6 +12,9 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad rules BOARD` | widths, gaps, vias, net classes, and who can make them |
 | `ecad route BOARD` | lay the missing tracks |
 | `ecad along BOARD U1 20,8 40,8 J1` | lay all tracks between two parts along a rough line |
+| `ecad vias BOARD beside NET` | a wall of vias beside tracks; also at the `edge`, `along` a line or all over an area (`in`) |
+| `ecad keep-out BOARD X,Y X,Y` | an area without tracks, vias and copper; without places it lists those there are |
+| `ecad measure BOARD` | writes the sizes of the board on it, or how far any two places are apart |
 | `ecad erc SCHEMATIC`, `ecad drc BOARD` | check; `--json` for programs |
 | `ecad repair BOARD` | repair what tracks and vias can repair |
 | `ecad upgrade` | gets the newest Falkonda; `--look` only says what is new, `--back` goes back to the version before |

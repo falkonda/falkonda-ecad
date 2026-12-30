@@ -245,6 +245,7 @@ commands! {
     Stroke "Lay tracks along a line" "Q",
     Lengths "Match the lengths of tracks" "L",
     Fanout "Lead all pads of a chip out" "X",
+    Rows "Rows of vias, as a wall or all over an area" "",
     Outline "Draw the board's outline" "O",
     Zone "Fill an area with copper" "P",
     Line "Draw a line" "D",
@@ -343,7 +344,7 @@ impl Command {
         use Command::*;
         matches!(self, Lock | Keep | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
-            || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Route | NextLoose | Loose | Make | Fill)
+            || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Rows | Route | NextLoose | Loose | Make | Fill)
             || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Signals)
     }
 
@@ -440,6 +441,7 @@ impl Command {
             Command::Track => Tool::Track,
             Command::Lengths => Tool::Lengths,
             Command::Fanout => Tool::Fanout,
+            Command::Rows => Tool::Rows,
             Command::Stroke => Tool::Stroke,
             Command::Outline => Tool::Outline,
             Command::Zone => Tool::Zone,
@@ -1292,6 +1294,7 @@ impl App {
             Command::Label | Command::Unused | Command::Text => {}
             Command::Outline | Command::Zone | Command::Line | Command::Arc => {}
             Command::Track | Command::Pair | Command::Lengths | Command::Fanout => {}
+            Command::Rows => {}
             Command::Stroke => {}
             Command::Rectangle | Command::Circle | Command::Polygon | Command::BoardText => {}
             Command::Measure | Command::Note | Command::KeepOut => {}
@@ -1591,6 +1594,7 @@ impl App {
         self.hear_router();
         self.hear_matcher();
         self.hear_fanout();
+        self.hear_rows();
         self.hear_stroke();
         self.look_for_advice();
         self.hear_why();
@@ -2566,7 +2570,8 @@ impl App {
                 paints.iter().map(light).collect()
             };
             let matched = self.matching().is_some_and(Matching::is_focused)
-                || self.fanout().is_some_and(Fanout::is_focused);
+                || self.fanout().is_some_and(Fanout::is_focused)
+                || self.rows().is_some_and(crate::rows::Rows::is_focused);
             let focused = matched || !self.focus().is_empty();
             let mut selected = lit(if focused { 0.12 } else { 0.55 }, 1.0);
             if self.ghost().is_some_and(|g| !g.is_ok) {

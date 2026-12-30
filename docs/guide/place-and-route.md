@@ -130,6 +130,32 @@ tracks* has the choice: never, at most so many, only at some parts, or only in a
 Around the pads and tracks of a supply it lays an area of copper on the outer layers where there is room for one. That
 carries more current and stays cooler. It goes away with the tracks, and *Areas of copper for supplies* switches it off.
 
+## Rows of vias
+
+A row of ground vias keeps radio waves where they belong, and joins the ground of all layers. Take **Rows of vias**
+(at the left, or under **Route**), then:
+
+- Click a track: it gets vias on both sides, all the way. Both lines of a pair count as one.
+- Click along a line and end it with a double click, or pull an area open to fill it.
+- `Enter` goes all around the board's edge.
+
+The vias are only shown at first. The panel says how many there are, where there was no room, and up to which
+frequency they are a wall. Change how far apart they are and how large, then put them on the board with `Enter`.
+They need ground on two layers to join: draw it with `P` first.
+
+```text
+$ ecad vias my-board.kicad_pcb beside RF_IN --up-to 5GHz
+$ ecad vias my-board.kicad_pcb edge
+```
+
+## Keep an area free
+
+`Shift O` draws an area without tracks, vias and copper, such as below an antenna. Pull it open or click its corners.
+At the right you choose what it forbids, also pads or whole parts, and on which layers. As a command:
+`ecad keep-out my-board.kicad_pcb 100,60 120,80`.
+
+A copper area has the same ticks for its layers, so one area can fill several of them.
+
 ## Line up parts
 
 Select two or more parts. At the right, below their number, is a row of buttons. The first six bring them to one line: left, middle,

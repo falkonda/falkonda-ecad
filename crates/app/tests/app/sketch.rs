@@ -225,6 +225,10 @@ fn sizes_are_written_with_arrows() {
     doc.set(&[size], &Setting::Size, "2", Unit::Millimetre).unwrap();
     assert_eq!(doc.facts(size, Unit::Millimetre).title, "0.79 in max.");
     assert_eq!(doc.setting(size, &Setting::Size, Unit::Millimetre), "2 mm");
+    // The words go to another layer with the lines.
+    doc.set(&[size], &Setting::Layer, "Front print", Unit::Millimetre).unwrap();
+    let d = doc.board.dimensions.iter().find(|d| d.format.suffix == " max.").unwrap();
+    assert_eq!(d.text.layer, Layer::F_SILK);
     assert!(doc.set(&[size], &Setting::Digits, "9", Unit::Millimetre).is_err());
 }
 
