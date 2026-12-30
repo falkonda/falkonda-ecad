@@ -9,7 +9,7 @@ use crate::mini::Mini;
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
 use ecad_board::Board;
-use ecad_earlier::Version;
+use ecad_earlier::{Store, Version};
 use ecad_schematic::{Design, Page};
 use ecad_sexpr::Style;
 use std::path::{Path, PathBuf};
@@ -247,19 +247,7 @@ impl App {
                 Ok(format!("The board as it was {age}. Undo brings back yours"))
             }
             State::Pages(design, names) => {
-                // Pages cannot be undone all at once, so the state of now becomes a version.
-                if let Some(store) = &self.store {
-                    let now = doc.texts();
-                    let kept =
-                        store.keep_as(&doc.path, &now, SystemTime::now(), &[LABEL.to_owned()]);
-                    kept.map_err(|e| format!("what you have now could not be kept: {e}"))?;
-                }
-                let mut new = Document::schematic(doc.path.clone(), design);
-                new.versions = Versions::unsaved();
-                new.versions.page_stamps = new.page_stamps();
-                let pages = new.pages.iter().flat_map(|p| &p.design.pages).enumerate();
-                new.touched = pages.filter(|(_, p)| names.contains(&p.0)).map(|p| p.0).collect();
-                *doc = new;
+                doc.take_pages(design, &names, self.store.as_ref(), LABEL)?;
                 Ok(format!("The schematic as it was {age}. Yours is in the same list"))
             }
         });
@@ -277,8 +265,24 @@ impl App {
 }
 
 impl Document {
+    /// Goes on with another state of all pages, of which these are to be written. Pages cannot be undone all at
+    /// once, so the state of now becomes a version.
+    pub(crate) fn take_pages(&mut self, design: Design, names: &[PathBuf], store: Option<&Store>, label: &str) -> Result<(), String> {
+        if let Some(store) = store {
+            let kept = store.keep_as(&self.path, &self.texts(), SystemTime::now(), &[label.to_owned()]);
+            kept.map_err(|e| format!("what you have now could not be kept: {e}"))?;
+        }
+        let mut new = Document::schematic(self.path.clone(), design);
+        new.versions = Versions::unsaved();
+        new.versions.page_stamps = new.page_stamps();
+        let pages = new.pages.iter().flat_map(|p| &p.design.pages).enumerate();
+        new.touched = pages.filter(|(_, p)| names.contains(&p.0)).map(|p| p.0).collect();
+        *self = new;
+        Ok(())
+    }
+
     /// What its files would say now.
-    fn texts(&self) -> Vec<ecad_earlier::Content> {
+    pub(crate) fn texts(&self) -> Vec<ecad_earlier::Content> {
         let Some(pages) = &self.pages else {
             return vec![(self.path.clone(), self.board.doc.write(Style::Normal).into_bytes())];
         };

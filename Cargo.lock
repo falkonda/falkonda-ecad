@@ -978,11 +978,13 @@ dependencies = [
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-diff",
  "ecad-draft",
  "ecad-drc",
  "ecad-earlier",
  "ecad-edit",
  "ecad-erc",
+ "ecad-even",
  "ecad-fab",
  "ecad-fill",
  "ecad-finding",
@@ -998,6 +1000,7 @@ dependencies = [
  "ecad-library",
  "ecad-link",
  "ecad-mend",
+ "ecad-merge",
  "ecad-migrate",
  "ecad-neat",
  "ecad-noise",
@@ -1013,6 +1016,7 @@ dependencies = [
  "ecad-render",
  "ecad-render3d",
  "ecad-renew",
+ "ecad-replace",
  "ecad-roles",
  "ecad-route",
  "ecad-rules",
@@ -1026,6 +1030,7 @@ dependencies = [
  "ecad-space",
  "ecad-stackup",
  "ecad-step",
+ "ecad-table",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1235,11 +1240,13 @@ dependencies = [
  "ecad-compute",
  "ecad-connect",
  "ecad-datasheet",
+ "ecad-diff",
  "ecad-draft",
  "ecad-drawing",
  "ecad-drc",
  "ecad-earlier",
  "ecad-erc",
+ "ecad-even",
  "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
@@ -1255,6 +1262,7 @@ dependencies = [
  "ecad-library",
  "ecad-link",
  "ecad-mend",
+ "ecad-merge",
  "ecad-migrate",
  "ecad-neat",
  "ecad-noise",
@@ -1267,6 +1275,7 @@ dependencies = [
  "ecad-project",
  "ecad-render",
  "ecad-renew",
+ "ecad-replace",
  "ecad-roles",
  "ecad-route",
  "ecad-rules",
@@ -1282,6 +1291,7 @@ dependencies = [
  "ecad-space",
  "ecad-stackup",
  "ecad-step",
+ "ecad-table",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1384,6 +1394,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-diff"
+version = "0.2.0"
+dependencies = [
+ "dunce",
+ "ecad-board",
+ "ecad-geom",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "ecad-shape",
+ "ecad-table",
+ "serde_json",
+]
+
+[[package]]
 name = "ecad-draft"
 version = "0.2.0"
 dependencies = [
@@ -1482,6 +1506,20 @@ dependencies = [
  "ecad-sexpr",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-even"
+version = "0.2.0"
+dependencies = [
+ "ecad-arrange",
+ "ecad-board",
+ "ecad-edit",
+ "ecad-geom",
+ "ecad-route",
+ "ecad-rules",
+ "ecad-sexpr",
+ "ecad-shape",
 ]
 
 [[package]]
@@ -1788,6 +1826,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-merge"
+version = "0.2.0"
+dependencies = [
+ "ecad-sexpr",
+ "serde_json",
+]
+
+[[package]]
 name = "ecad-migrate"
 version = "0.2.0"
 dependencies = [
@@ -2005,6 +2051,15 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "ureq",
+]
+
+[[package]]
+name = "ecad-replace"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-schematic",
+ "ecad-sexpr",
 ]
 
 [[package]]
@@ -2230,6 +2285,15 @@ dependencies = [
  "ecad-solid",
  "ecad-space",
  "rayon",
+]
+
+[[package]]
+name = "ecad-table"
+version = "0.2.0"
+dependencies = [
+ "ecad-edit",
+ "ecad-schematic",
+ "ecad-sexpr",
 ]
 
 [[package]]

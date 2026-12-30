@@ -16,6 +16,7 @@
 - [Check and repair](guide/check.md)
 - [Run your board](guide/run.md)
 - [Files for the factory](guide/make.md)
+- [Compare two versions](guide/compare.md)
 
 # Look up
 

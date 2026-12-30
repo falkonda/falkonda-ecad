@@ -443,6 +443,33 @@ impl Edit<'_> {
             let id = doc.new_from_text(&id)?;
             doc.append(node, id);
         }
+        self.put(node);
+        Ok(node)
+    }
+
+    /// Puts items of an earlier state of this board back, with their own ids. What has their ids now has to be
+    /// deleted before.
+    pub fn restore(&mut self, from: &Board, nodes: &[NodeId]) -> Result<Vec<NodeId>, EditError> {
+        // Up to KiCad 9 a net is a number, and each file has its own.
+        let numbers = |doc: &Doc| -> Vec<String> {
+            let all = doc.find_all(doc.root(), "net");
+            all.map(|n| doc.args(n).map(|a| doc.text(a)).collect::<Vec<_>>().join(" ")).collect()
+        };
+        if numbers(&from.doc) != numbers(&self.board.doc) {
+            return Err(EditError::Unsupported(from.doc.root(), "its nets have other numbers, as the file is from another version"));
+        }
+        let mut out = Vec::new();
+        for item in from.doc.args(from.doc.root()).filter(|n| nodes.contains(n)) {
+            let node = self.board.doc.import(&from.doc, item);
+            self.put(node);
+            out.push(node);
+        }
+        Ok(out)
+    }
+
+    /// Puts a new item behind the last one.
+    fn put(&mut self, node: NodeId) {
+        let doc = &mut self.board.doc;
         match self.known.last_item {
             Some(last) => doc.insert_after(last, node),
             None => doc.append(doc.root(), node),
@@ -453,7 +480,6 @@ impl Edit<'_> {
         }
         self.changed.insert(node);
         self.know(node);
-        Ok(node)
     }
 
     /// Puts an item into the group that `like` is in, if there is one.

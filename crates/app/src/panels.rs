@@ -94,6 +94,8 @@ impl App {
             || self.new_part.open
             || self.numbering.is_some()
             || self.naming.is_some()
+            || self.replace.is_some()
+            || self.table.is_some()
             || self.followed.is_some()
             || self.blocks.is_some()
             || self.variants.is_some()
@@ -137,6 +139,7 @@ impl App {
             self.show_wanted(rooms.checks);
             self.show_aide(rooms.checks);
             self.show_ruled(rooms.checks);
+            self.show_differs(rooms.checks);
         }
         if !self.is_at_start() {
             let rooms = self.rooms(window);
@@ -178,6 +181,8 @@ impl App {
         self.show_new_part(window);
         self.show_numbering(window);
         self.show_naming(window);
+        self.show_replace(window);
+        self.show_table(window);
         self.show_followed(window);
         self.show_blocks(window);
         self.show_variants(window);
@@ -395,6 +400,13 @@ impl App {
         }
         tools.push((Icon::Delete, !locked, false, Command::Delete));
         tools.push((Icon::What, true, self.asked.is_some(), Command::What));
+        self.tools(row.inset(6.0, 5.0), &tools);
+    }
+
+    /// Lines up what is selected.
+    pub(crate) fn line_tools(&mut self, row: Area) {
+        let is_free = !self.is_lining_up();
+        let tools = crate::even::TOOLS.map(|(icon, command)| (icon, is_free, false, command));
         self.tools(row.inset(6.0, 5.0), &tools);
     }
 

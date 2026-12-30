@@ -131,6 +131,7 @@ What the person wants goes in **before** `arrange`:
 - Copper layers: `ecad layers X.kicad_sch` says what is best and why; `arrange --layers 4` decides it, the first time only.
 
 Commands keep what they write over: `ecad earlier FILE` lists it, `--back N` brings it back.
+`ecad diff FILE` tells in words what has changed since the last commit or save, `ecad diff OLD NEW` between two files.
 
 Does the person sit at this computer? `ecad show X.kicad_pcb` opens it in the window of Falkonda, which goes along with each
 change that a command writes from then on. If the person changed something there and has not saved it, the window asks them.

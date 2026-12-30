@@ -180,14 +180,7 @@ impl Version {
 
     /// How long ago it was saved, in words.
     pub fn age(&self) -> String {
-        let minutes = age(self.when) / 60;
-        let (n, unit) = match minutes {
-            0 => return "Less than a minute ago".to_owned(),
-            m if m < 60 => (m, "minute"),
-            m if m < 48 * 60 => (m / 60, "hour"),
-            m => (m / 60 / 24, "day"),
-        };
-        format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+        ago(self.when)
     }
 
     /// What was done to it afterwards, in a few words. Empty if that is not known.
@@ -204,6 +197,18 @@ impl Version {
             n => format!("Before: {}, and {} more", seen[..2].join(", "), n - 2),
         }
     }
+}
+
+/// How long ago that was, in words.
+pub fn ago(when: SystemTime) -> String {
+    let minutes = age(when) / 60;
+    let (n, unit) = match minutes {
+        0 => return "Less than a minute ago".to_owned(),
+        m if m < 60 => (m, "minute"),
+        m if m < 48 * 60 => (m / 60, "hour"),
+        m => (m / 60 / 24, "day"),
+    };
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
 }
 
 fn age(t: SystemTime) -> u64 {
