@@ -9,7 +9,7 @@ use crate::own::Own;
 use crate::leads::{self, Both, Lead, Leads};
 use crate::pairs::{Gate, GateId};
 use crate::price::Prices;
-use crate::search::{Costs, Planes, Port, Query, SHORT_VIA, SHORT_VIA_IF_FULL, Scratch, Way, Window};
+use crate::search::{Costs, OwnVia, Planes, Port, Query, SHORT_VIA, SHORT_VIA_IF_FULL, Scratch, Way, Window};
 use crate::task::{NOT_NICE, Task};
 use crate::tidy::{PlacedVia, Strand};
 use crate::world::{Piece, World};
@@ -1175,6 +1175,8 @@ impl<'a> Router<'a> {
         /// Above this, a search looks at half the board before it crosses another net. What was learned
         /// about places goes on making them dearer. Once few wires are left in conflict, they have to give in.
         const DEAREST: f32 = 20.0;
+        /// Dearer than this is never of use: a search would look at all of a large board before it crosses a net.
+        const MOST: f32 = 300.0;
         const FEW: f64 = 0.3;
         /// If nets still fight after so many rounds, there is little room, and supplies need no more be wide.
         const WAITS: usize = 8;
@@ -1210,6 +1212,9 @@ impl<'a> Router<'a> {
             if bad < best.0 {
                 best = (bad, round);
             } else if fights > 0 && round > best.1 + patience {
+                if self.log && again.len() < 60 {
+                    again.iter().filter(|a| self.fights(a.0).iter().any(|&b| b > 0)).for_each(|a| self.say(|| format!("  {}", self.where_it_fights(a.0))));
+                }
                 break;
             }
             self.is_stuck = round > best.1 + 2;
@@ -1240,7 +1245,7 @@ impl<'a> Router<'a> {
             }
             most = most.max(fights);
             if self.costs.conflict < DEAREST || (fights as f64) < FEW * most as f64 {
-                self.costs.conflict = (self.costs.conflict * 1.35).min(1e4);
+                self.costs.conflict = (self.costs.conflict * 1.35).min(MOST);
             }
             self.margin += 5;
             self.route_all(&again, true);
@@ -1423,6 +1428,31 @@ impl<'a> Router<'a> {
             bad.count() as u32 + self.gate_fights(net, w)
         };
         self.routes[net as usize].wires.iter().map(of).collect()
+    }
+
+    /// For the log: where a net fights, the first place on each layer, and how many places there are.
+    fn where_it_fights(&self, net: u32) -> String {
+        let sheet = self.maps.grid.sheet;
+        let (wide, neck) = self.maps.of_net[net as usize];
+        let mut out = format!("net {net}");
+        for w in &self.routes[net as usize].wires {
+            let mut last = None;
+            for (s, &thin) in w.nodes.windows(2).zip(&w.thin) {
+                let [a, b] = [s[0], s[1]].map(|n| self.layer(n));
+                let is_via = a != b;
+                let bad = if is_via {
+                    self.maps.of_via(self.maps.via_of[self.task.nets[net as usize].class][thin as usize] as usize)[s[0] as usize % sheet] >> USE_BITS > 1
+                } else {
+                    s.iter().any(|&n| self.maps.cell(if thin > 0 { neck } else { wide } as usize, n as usize) >> USE_BITS > 1)
+                };
+                if bad && last != Some((is_via, a)) {
+                    let p = self.maps.grid.point(s[0] as usize % sheet);
+                    out += &format!(" {}{} ({:.2}, {:.2})", if is_via { format!("via {}-", a + 1) } else { "layer ".to_string() }, b + 1, p.x / MM, p.y / MM);
+                }
+                last = bad.then_some((is_via, a));
+            }
+        }
+        out
     }
 
     /// Makes the places of conflicts more expensive for good.
@@ -1751,7 +1781,7 @@ impl<'a> Router<'a> {
                 list.extend(w.nodes.iter().map(|&node| Port { node, cost: 0.0, side: false, leaves: Port::ANY }));
                 for (s, &kind) in w.nodes.windows(2).zip(&w.thin).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet) {
                     let at = s[0] as usize % sheet;
-                    vias.push(at as u32);
+                    vias.push(OwnVia { at: at as u32, kind });
                     let joins = task.layers_of(kind);
                     list.extend((0..grid.layers).filter(|l| joins >> l & 1 == 1).map(|l| Port { node: (l * sheet + at) as u32, cost: 0.0, side: false, leaves: Port::ANY }));
                 }
@@ -1781,7 +1811,7 @@ impl<'a> Router<'a> {
                 ends: &ends,
                 window: Window { x0: 0, y0: 0, x1: 0, y1: 0 },
                 vias: &vias,
-                via_distance: task.classes[class].via.drill + task.hole_gap,
+                hole_gap: task.hole_gap,
                 planes: islands.map(|islands| Planes { islands, starts: &start_islands, ends: &end_islands }),
                 is_pair: !task.pins[pins[0] as usize].gates.is_empty(),
                 barred: task.nets[net as usize].barred,
@@ -1865,7 +1895,7 @@ impl<'a> Router<'a> {
             way = if query.is_pair || query.starts.len() + query.ends.len() < MANY {
                 Query { window, ..query }.run(scratch)
             } else {
-                let reach = (query.via_distance / grid.step) as usize + 2;
+                let reach = ((self.task.classes[query.class].via.drill + query.hole_gap) / grid.step) as usize + 2;
                 let is_in = |node: u32, more: usize| {
                     let i = node as usize % grid.sheet;
                     let (x, y) = (i % grid.columns, i / grid.columns);
@@ -1873,7 +1903,7 @@ impl<'a> Router<'a> {
                 };
                 let near = |ports: &[Port]| ports.iter().filter(|p| is_in(p.node, SQUARE)).copied().collect::<Vec<Port>>();
                 let (starts, ends) = (near(query.starts), near(query.ends));
-                let vias: Vec<u32> = query.vias.iter().copied().filter(|&v| is_in(v, reach)).collect();
+                let vias: Vec<OwnVia> = query.vias.iter().copied().filter(|v| is_in(v.at, reach)).collect();
                 Query { window, starts: &starts, ends: &ends, vias: &vias, ..query }.run(scratch)
             };
             saw_all = (x0, y0, x1, y1) == (0, 0, grid.columns, grid.rows);
@@ -2039,6 +2069,9 @@ impl<'a> Router<'a> {
             if self.clear_fights(net) {
                 open.push(net);
             }
+        }
+        if self.log && open.len() < 60 {
+            open.iter().for_each(|&n| self.say(|| format!("  no free way: net {n}")));
         }
         self.costs.conflict = f32::INFINITY;
         self.learned.clone_from(&self.maps.history);

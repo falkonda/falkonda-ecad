@@ -824,9 +824,20 @@ impl Task {
         let mut between = vec![vec![Gap::of(LEAST_GAP, LEAST_GAP); count]; count];
         for (a, row) in between.iter_mut().enumerate() {
             for (b, gap) in row.iter_mut().enumerate() {
+                // The two lines of a pair may be closer to each other than to others, so they do not stand for their classes together.
+                let is_mate = |n: NetId, o: NetId| r.checker.rules.coupled_net(n) == Some(o);
+                let others = |class: usize, but: NetId| (0..nets.len()).filter(move |&n| n as u32 != but.0).filter(|&n| !nets[n].pins.is_empty() && nets[n].class == class).map(|n| NetId(n as u32)).next();
+                let (mut one, mut two) = (r.samples[a], r.samples[b]);
+                if is_mate(one, two) {
+                    match (others(b, two), others(a, one)) {
+                        (Some(net), _) => two = net,
+                        (None, Some(net)) => one = net,
+                        _ => {}
+                    }
+                }
                 for &layer in &r.layers {
                     let (at, away) = (Pt::default(), Pt::default());
-                    let ((track, via), (other, _)) = (r.planned(a, at, layer), r.planned(b, away, layer));
+                    let ((track, via), (other, _)) = (r.planned_for(one, a, at, layer), r.planned_for(two, b, away, layer));
                     *gap = gap.at_least(r.gap(Kind::Clearance, &track, &via, Some(Item::Track(&other)), layer));
                 }
             }
@@ -1215,7 +1226,6 @@ impl Task {
     }
 }
 
-/// Joins classes that only differ in their names.
 /// The board's surface, if rules ask for a distance along it.
 fn surface(board: &Board, rules: &Rules) -> Option<Surface> {
     /// Dirt closes slots that are less wide than this in usual surroundings (IEC 60664-1, 6.8).
@@ -1229,8 +1239,12 @@ fn is_clearance_ruled(r: &Reader<'_>) -> bool {
     [Kind::Clearance, Kind::Creepage, Kind::PhysicalClearance].iter().any(|&k| r.checker.rules.has_custom(k))
 }
 
+/// Joins classes that only differ in their names. Where rules name the two lines of each pair, each net has a class of its own, but
+/// how close a line may be to the other one of its pair is kept with the pair (see [`Partner`]), and here it makes no difference.
 fn merge_classes(r: &mut Reader<'_>, nets: &mut [Net]) {
     let count = r.classes.len();
+    let mates: Vec<Option<NetId>> = r.samples.iter().map(|&n| r.checker.rules.coupled_net(n)).collect();
+    let are_mates = |a: usize, b: usize| mates[a] == Some(r.samples[b]);
     let layers = &r.layers[..if is_clearance_ruled(r) { r.layers.len() } else { 1 }];
     let row = |a: usize| -> Vec<Gap> {
         let to = |(b, layer): (usize, Layer)| {
@@ -1247,7 +1261,8 @@ fn merge_classes(r: &mut Reader<'_>, nets: &mut [Net]) {
         let same = kept.iter().position(|&k| {
             let o = &r.classes[k];
             let all = |c: &Class| Class { name: String::new(), ..c.clone() };
-            all(o) == all(c) && rows[k] == rows[i]
+            let is_same = |(at, (a, b)): (usize, (&Gap, &Gap))| a == b || are_mates(k, at % count) || are_mates(i, at % count);
+            all(o) == all(c) && rows[k].iter().zip(&rows[i]).enumerate().all(is_same)
         });
         new[i] = same.unwrap_or_else(|| {
             kept.push(i);

@@ -7,7 +7,7 @@
 
 use crate::joined::ByNode;
 use crate::route::{NetRoute, Router, Wire};
-use crate::search::{Port, Query, Scratch, Window};
+use crate::search::{OwnVia, Port, Query, Scratch, Window};
 use crate::own::Own;
 use crate::task::Task;
 use ecad_board::Board;
@@ -100,7 +100,7 @@ impl Router<'_> {
                 ends: ports[1],
                 window: Window { x0: 0, y0: 0, x1: 0, y1: 0 },
                 vias: &vias,
-                via_distance: task.classes[of.class].via.drill + task.hole_gap,
+                hole_gap: task.hole_gap,
                 planes: None,
                 is_pair: false,
                 barred: of.barred,
@@ -124,10 +124,10 @@ impl Router<'_> {
         NetRoute::found(ways.into_iter().flatten().collect(), missing)
     }
 
-    fn own_vias<'a>(&self, wires: impl Iterator<Item = &'a Wire>) -> Vec<u32> {
+    fn own_vias<'a>(&self, wires: impl Iterator<Item = &'a Wire>) -> Vec<OwnVia> {
         let sheet = self.maps.grid.sheet;
-        let steps = wires.flat_map(|w| w.nodes.windows(2)).filter(|s| s[0] as usize / sheet != s[1] as usize / sheet);
-        steps.map(|s| (s[0] as usize % sheet) as u32).collect()
+        let steps = wires.flat_map(|w| w.nodes.windows(2).zip(&w.thin)).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet);
+        steps.map(|(s, &kind)| OwnVia { at: (s[0] as usize % sheet) as u32, kind }).collect()
     }
 
     /// Where a way between two pins must not go: over the other ways of its net and too close to them, and

@@ -335,6 +335,14 @@ fn step_factor((wide, neck): &(View<'_>, View<'_>), thinner: f32, here: usize, t
     (f, false)
 }
 
+/// A via that a net has already.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OwnVia {
+    /// Its place on a layer.
+    pub at: u32,
+    pub kind: u8,
+}
+
 #[derive(Clone, Copy)]
 pub struct Query<'a> {
     pub maps: &'a Maps,
@@ -347,8 +355,9 @@ pub struct Query<'a> {
     pub ends: &'a [Port],
     pub window: Window,
     /// Own vias. Others must not be too close to them.
-    pub vias: &'a [u32],
-    pub via_distance: f64,
+    pub vias: &'a [OwnVia],
+    /// How far the holes of two of them must be from each other, from edge to edge.
+    pub hole_gap: f64,
     pub planes: Option<Planes<'a>>,
     /// Whether this is for two lines side by side, which cannot easily turn at vias. They must not
     /// cross, so the positive one leaves on one side and arrives on the other, seen from the pads
@@ -796,7 +805,7 @@ impl Query<'_> {
         let history = maps.history[maps.history_at(grid.layers, x, y)];
         let is_in_pad = maps.is_in_pad(at);
         // Those that go on from this layer, the best first: how good they are, what is spent with them, and what they join.
-        let mut kinds = [(f32::INFINITY, f32::INFINITY, 0); KINDS];
+        let mut kinds = [(f32::INFINITY, f32::INFINITY, 0, 0); KINDS];
         let mut count = 0;
         let groups = self.groups();
         let hubs = (ly * w + lx) * groups.len();
@@ -810,7 +819,7 @@ impl Query<'_> {
                 let cost = node.cost + (self.costs.via + (f - 1.0) * self.costs.via.max(4.0)) * (1.0 + history) * in_pad;
                 let place = kinds[..count].iter().position(|o| f < o.0).unwrap_or(count);
                 kinds[place..=count].rotate_right(1);
-                kinds[place] = (f, cost, *joins);
+                kinds[place] = (f, cost, *joins, k);
                 count += 1;
             }
         }
@@ -828,9 +837,10 @@ impl Query<'_> {
             return;
         }
         let after = if self.is_pair { copy | 2 } else { copy };
-        let mut may = None;
+        // Whether each of them is far enough from the net's other vias.
+        let mut may = [None; KINDS];
         for l in (0..grid.layers).filter(|&l| l != layer && (self.barred >> l & 1 == 0 || is_in_pad)) {
-            let Some(&(_, cost, _)) = kinds.iter().find(|k| k.2 >> l & 1 == 1) else { continue };
+            let Some((which, &(_, cost, joins, k))) = kinds.iter().enumerate().find(|(_, k)| k.2 >> l & 1 == 1) else { continue };
             let all = past * cost + guide.as_ref().map_or(0.0, |g| g.left(l, lx, ly));
             if all > enough {
                 later = later.min(all);
@@ -846,19 +856,15 @@ impl Query<'_> {
                 continue;
             }
             // This takes longer than all else, so it waits until there is something to go on to.
-            let is_apart = || self.keeps_from_own_vias(maps.via_of[self.class][0] as usize, at) && (is_hub || !self.has_via_near(&s.nodes, i, (w, h)));
-            if may.is_none() {
-                may = Some(is_apart());
-                if may == Some(true) && !self.is_pair && !is_hub {
-                    for (g, hub) in groups.iter().zip(&mut s.hubs[hubs..]) {
-                        if kinds.iter().any(|k| k.2 == g.layers) {
-                            *hub = (round, node.cost);
-                        }
-                    }
+            if may[which].is_none() {
+                let is_apart = self.keeps_from_own_vias(k, at) && (is_hub || !self.has_via_near(&s.nodes, i, k, vias, (w, h)));
+                may[which] = Some(is_apart);
+                if is_apart && !self.is_pair && !is_hub {
+                    groups.iter().zip(&mut s.hubs[hubs..]).filter(|(g, _)| g.layers == joins).for_each(|(_, hub)| *hub = (round, node.cost));
                 }
             }
-            if may == Some(false) {
-                return;
+            if may[which] == Some(false) {
+                continue;
             }
             s.nodes.set(n, Node { cost, mark: round << ROUND | (VIA + level as u32) });
             s.heap.push((all, n as u32));
@@ -883,14 +889,11 @@ impl Query<'_> {
         let node = s.nodes.get(i);
         let how = node.mark & HOW;
         let from = if how >= HOP { hop_of(how).2 } else { (how - VIA) as usize };
-        let of_class = &maps.via_of[self.class];
-        let drill = |k: usize| maps.vias[of_class[k] as usize].size.drill;
-        let is_last = |k: &usize| vias[*k].1 >> from & vias[*k].1 >> layer & 1 == 1;
-        let last = (0..vias.len()).filter(is_last).map(drill).fold(0.0, f64::max);
+        let last = self.largest_drill(vias, [from, layer]);
         let thinner = maps.narrow[self.net as usize];
         for (k, (view, joins)) in vias.iter().enumerate().filter(|v| v.1.1 >> layer & 1 == 1 && v.1.1 >> from & 1 == 0) {
             // Both may be a little beside their points.
-            let apart = self.via_distance - drill(0) + (last + drill(k)) / 2.0 + 0.5 * grid.step;
+            let apart = (last + self.drill(k)) / 2.0 + self.hole_gap + 0.5 * grid.step;
             for (d, &(dx, dy)) in STEPS.iter().enumerate() {
                 let long = if dx != 0 && dy != 0 { std::f32::consts::SQRT_2 } else { 1.0 };
                 let least = (apart / (long as f64 * grid.step)).ceil() as usize;
@@ -934,7 +937,7 @@ impl Query<'_> {
                         let (f, _) = step_factor(&views[layer], thinner, ay * grid.columns + ax, there, d);
                         cost += long * self.costs.layers[layer][[0, 2, 1, 2][d & 3]] * f * (1.0 + maps.history[maps.history_at(layer, bx, by)]);
                     }
-                    if cost == f32::INFINITY || self.closed.is_some_and(|c| c.has_via(at)) || !self.keeps_from_own_vias(of_class[0] as usize, at) {
+                    if cost == f32::INFINITY || self.closed.is_some_and(|c| c.has_via(at)) || !self.keeps_from_own_vias(k, at) {
                         continue;
                     }
                     for l in 0..grid.layers {
@@ -950,16 +953,30 @@ impl Query<'_> {
         }
     }
 
-    /// Whether the way to a node has a via that is too close to it for another one.
-    fn has_via_near(&self, nodes: &Nodes, node: usize, (w, h): (usize, usize)) -> bool {
+    /// The hole of a kind of via.
+    fn drill(&self, kind: usize) -> f64 {
+        self.maps.vias[self.maps.via_of[self.class][kind] as usize].size.drill
+    }
+
+    /// The largest hole of all kinds that join two layers.
+    fn largest_drill(&self, vias: &[(View<'_>, u32)], [a, b]: [usize; 2]) -> f64 {
+        (0..vias.len()).filter(|&k| vias[k].1 >> a & vias[k].1 >> b & 1 == 1).map(|k| self.drill(k)).fold(0.0, f64::max)
+    }
+
+    /// Whether the way to a node has a via that is too close to it for another one of some kind.
+    fn has_via_near(&self, nodes: &Nodes, node: usize, kind: usize, vias: &[(View<'_>, u32)], (w, h): (usize, usize)) -> bool {
         let step = self.maps.grid.step;
-        let far = (self.via_distance / step).ceil() as usize;
+        let most = (self.drill(0) + self.drill(kind)) / 2.0 + self.hole_gap;
+        let far = (most / step).ceil() as usize;
         let mut i = node;
         for _ in 0..2 * far {
             let how = nodes.get(i).mark & HOW;
             if how >= VIA {
+                let layers = self.maps.grid.layers;
+                let from = if how >= HOP { hop_of(how).2 } else { (how - VIA) as usize % layers };
+                let need = (self.largest_drill(vias, [from, i / (w * h) % layers]) + self.drill(kind)) / 2.0 + self.hole_gap;
                 let (dx, dy) = ((i % w).abs_diff(node % w) as f64, (i / w % h).abs_diff(node / w % h) as f64);
-                return dx.hypot(dy) * step < self.via_distance + step;
+                return dx.hypot(dy) * step < need + step;
             }
             if how == START {
                 return false;
@@ -970,10 +987,19 @@ impl Query<'_> {
         false
     }
 
-    /// Whether a new via is far enough from the net's other vias. Using one again is fine.
-    fn keeps_from_own_vias(&self, map: usize, at: usize) -> bool {
-        let p = self.maps.via_place(map, at);
-        let is_far = |d: ecad_geom::Vec2| d.x * d.x + d.y * d.y >= self.via_distance * self.via_distance;
-        self.vias.iter().all(|&v| v as usize == at || is_far(self.maps.via_place(map, v as usize) - p))
+    /// Whether a new via is far enough from the net's other vias. Using one again is fine, but not one below or above it that joins
+    /// other layers.
+    fn keeps_from_own_vias(&self, kind: usize, at: usize) -> bool {
+        let of = &self.maps.via_of[self.class];
+        let layers = |k: usize| self.maps.vias[of[k] as usize].layers;
+        let p = self.maps.via_place(of[kind] as usize, at);
+        self.vias.iter().all(|v| {
+            let other = v.kind as usize;
+            if layers(other) == layers(kind) && v.at as usize == at || layers(other) & layers(kind) == 0 {
+                return true;
+            }
+            let (d, need) = (self.maps.via_place(of[other] as usize, v.at as usize) - p, (self.drill(kind) + self.drill(other)) / 2.0 + self.hole_gap);
+            d.x * d.x + d.y * d.y >= need * need
+        })
     }
 }
