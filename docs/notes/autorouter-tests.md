@@ -8,7 +8,8 @@
 - 2026-12-30, faster search, a tenth of the time kept to finish, the right wire taken away (`wire_with_via`), pairs that move sooner on large boards: vme-wren as below
   has **1 of 5,028 open** (a memory line, `DDR4-PS.DM2`) after 1,965 s instead of 4 after 2,618, no gap too small, 50.6 m of track, 5,835 vias, 641 of them ground vias
   that there was no time for before. 92 lengths are out of their range. Two ways there on the same day: 6 open when long searches counted as impossible.
-  41 smaller boards with two at a time on two cores each: as many open, violations and vias as before, 110.7 m of track (110.8), 1,164 s in all (1,514).
+  41 smaller boards with two at a time on two cores each, KiCad 11: 6 open and 5 violations as before (issue21482, issue24951, bb-ch340t), 110.8 m of track (110.8),
+  7,156 vias (7,115), 1,019 s in all (1,514).
 - 2026-12-30, vme-wren (12 layers, 5,028 connections) with the parts where people placed them, 42 minutes (`STOP=2520`) on three cores with nothing beside it, checked with
   KiCad 11, all with no gap too small. Before: 48 open, as the time was over before the first laser via (35 on 2026-12-28, so chance and the machine count, too).
   With them right after the plan 7, but 108 were smaller than the project's rule for the area below its large chips; with the right sizes 13. With them in the plan,
