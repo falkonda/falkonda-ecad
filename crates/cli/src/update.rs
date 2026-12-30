@@ -27,6 +27,9 @@ pub fn run(schematic: &str, board: &str, words: &[&str]) -> crate::Outcome {
     let design = Design::load(schematic.as_ref())?;
     let new = !path.exists();
     let mut board = if new { Board::open_as(path, BLANK)? } else { Board::open(path)? };
+    if new {
+        board = ecad_finish::titled(board, &design);
+    }
     let mut libraries = Libraries::for_project(path.parent().unwrap_or(Path::new("")));
     libraries.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
     let options = options.for_design(&design);
@@ -46,6 +49,9 @@ pub fn run(schematic: &str, board: &str, words: &[&str]) -> crate::Outcome {
     if !fresh.is_empty() {
         let poured = ecad_fill::refill(board.clone());
         board.edit_along("Fill zones", |e| poured.store(e))?;
+    }
+    if write {
+        board.edit_along("Print names", ecad_arrange::names::obey)?;
     }
     let took = start.elapsed();
     report.changes.iter().for_each(|c| println!("{c}"));

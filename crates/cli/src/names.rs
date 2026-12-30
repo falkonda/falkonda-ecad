@@ -81,7 +81,7 @@ fn say(board: &Board, which: Which, told: &Told) {
         println!("  The drawing for assembly has them all");
     }
     if !told.no_room.is_empty() {
-        println!("  no free place near the part for {}", listed(&told.no_room));
+        println!("  no free place near the part, so not printed or on something else: {}", listed(&told.no_room));
     }
 }
 
@@ -101,7 +101,8 @@ fn choose_one(path: &str, part: &str, how: &str) -> crate::Outcome {
     crate::files::save(&board, path)?;
     println!("{part}: its name is {}", in_words(how));
     if !told.no_room.is_empty() {
-        println!("  There is no free place for it near the part. Move something, then say it again");
+        let lies = if how == "always" { ", so it lies on something else" } else { "" };
+        println!("  There is no free place for it near the part{lies}. Move something, then say it again");
     }
     Ok(ExitCode::SUCCESS)
 }

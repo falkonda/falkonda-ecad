@@ -146,6 +146,7 @@ pub mod power;
 pub mod prefs;
 mod case_file;
 mod print;
+mod printed;
 pub mod project;
 mod properties;
 pub mod question;

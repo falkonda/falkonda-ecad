@@ -58,6 +58,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Pins => (3.6, "Each net starts where its part is, so fewer of them cross.", compare),
         Command::Product => (4.0, "A plug of one board, then the plug it goes to on the other.", product),
         Command::Many => (4.0, "The factory makes them together, and you break them apart.", make),
+        Command::Names => (3.8, "Where parts crowd, only the names one looks for are left.", printed),
         Command::ForCase => (4.0, "One file that every mechanical program opens.", space),
         Command::Print => (3.4, "On paper, or as a PDF.", print),
         Command::Variants => (4.2, "One board, once with all parts and once with fewer.", variants),
@@ -333,6 +334,23 @@ fn repeat(s: &mut Stage) {
         s.ring(&pulled([16.0, 13.0], [68.0, 43.0]), 1.2, theme::TEXT);
     }
     s.hand(&[(0.1, [88.0, 84.0]), (0.8, first)], &[0.9]);
+}
+
+fn printed(s: &mut Stage) {
+    board(s, BOARD);
+    let letters = layer(Layer::F_SILK);
+    // A chip and a plug keep their names.
+    s.field([26.0, 34.0], [50.0, 62.0], 1.0, theme::CONTROL);
+    s.words([31.0, 29.0], "U1", 9.0, letters);
+    s.field([104.0, 32.0], [122.0, 64.0], 1.0, theme::CONTROL);
+    s.words([107.0, 27.0], "J1", 9.0, letters);
+    let gone = s.since(1.7, 0.6);
+    for i in 0..6 {
+        let [x, y] = [64.0 + 13.0 * (i % 3) as f32, 38.0 + 20.0 * (i / 3) as f32];
+        s.field([x, y], [x + 3.0, y + 5.0], 0.0, front());
+        s.field([x + 5.0, y], [x + 8.0, y + 5.0], 0.0, front());
+        s.words([x - 1.0, y - 5.0 + 2.0 * (i % 2) as f32], &format!("R{}", i + 1), 9.0, letters.fade(1.0 - gone));
+    }
 }
 
 fn compare(s: &mut Stage) {

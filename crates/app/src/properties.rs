@@ -223,7 +223,11 @@ impl App {
 
     /// Changes a setting of the selection. Gives `false` if that cannot be done.
     pub(crate) fn set(&mut self, what: &Setting, new: &str) -> bool {
-        if *what == Setting::Place { self.set_place(new) } else { self.set_directly(what, new) }
+        match what {
+            Setting::Place => self.set_place(new),
+            Setting::Printed => self.set_printed(new),
+            _ => self.set_directly(what, new),
+        }
     }
 
     /// Lets one type a setting that has a list to choose from as well.
@@ -548,6 +552,7 @@ impl App {
                     | Setting::Layer
                     | Setting::Net
                     | Setting::Place
+                    | Setting::Printed
                     | Setting::Units
                     | Setting::Digits => {
                         Some(Icon::Below)

@@ -285,3 +285,25 @@ fn a_board_that_takes_the_place_of_another_goes_with_one_undo() {
     b.edit("Another way", |e| e.add(part)).unwrap();
     assert_eq!(b.next_redo(), None);
 }
+
+#[test]
+fn a_hidden_text_is_shown_again_in_every_form() {
+    let forms = [
+        r#"(property "Reference" "R1" (at 0 0) (layer "F.SilkS") (hide yes) (effects (font (size 1 1))))"#,
+        r#"(property "Reference" "R1" (at 0 0) (layer "F.SilkS") hide (effects (font (size 1 1))))"#,
+        r#"(fp_text reference "R1" (at 0 0) (layer "F.SilkS") hide (effects (font (size 1 1))))"#,
+        r#"(fp_text reference "R1" (at 0 0) (layer "F.SilkS") (effects (font (size 1 1)) hide))"#,
+    ];
+    for form in forms {
+        let text = format!(r#"(kicad_pcb (version 20240108) (generator "x") (layers (0 "F.Cu" signal) (37 "F.SilkS" user)) (footprint "a:b" (layer "F.Cu") (at 5 5) {form}))"#);
+        let mut board = Board::parse(text).unwrap();
+        let name = |b: &Board| b.footprints[0].texts.iter().find(|t| t.text == "R1").map(|t| (t.node, t.visible)).unwrap();
+        let (node, is_shown) = name(&board);
+        assert!(!is_shown, "{form}");
+        board.edit("Show", |e| e.show_text(node)).unwrap();
+        assert!(name(&board).1, "{form}");
+        assert!(!board.doc.write(Default::default()).contains("hide"), "{form}");
+        board.edit("Hide", |e| e.hide_text(node)).unwrap();
+        assert!(!name(&board).1, "{form}");
+    }
+}

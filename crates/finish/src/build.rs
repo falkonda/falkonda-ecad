@@ -120,10 +120,16 @@ pub fn build_with(
     if wish.anew {
         there.clear();
     }
+    if board.footprints.is_empty() {
+        board = crate::ready::titled(board, design);
+    }
     let mut components = design.components(&Nets::new(design), Audience::Board);
     let swaps = wish.how.swaps.map_or_else(Vec::new, |heat| shrink(&mut components, libraries, heat));
     let variants = design.variants();
     let update = ecad_update::apply(&mut board, &components, &variants, libraries, &wish.update.for_design(design))?;
+    if !there.is_empty() {
+        board.edit_along("Print names", ecad_arrange::names::obey)?;
+    }
 
     let (mut layers, mut tight, mut signals, mut notes) = (None, None, Plan::default(), Vec::new());
     let nodes = board.footprints.iter().map(|f| f.node);

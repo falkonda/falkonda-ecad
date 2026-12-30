@@ -147,7 +147,8 @@ pub struct Told {
     pub printed: usize,
     /// Left out, as there are too many small parts for all of their names or nobody wants them.
     pub left_out: Vec<NodeId>,
-    /// These should have one, but nowhere near them is it free.
+    /// These should have one, but nowhere near them is it free. Those that a person wants printed always are, and
+    /// lie on something else then.
     pub no_room: Vec<NodeId>,
     /// Which share of the names of small parts has no good place on the front and on the back, if that was looked at.
     pub crowded: [f64; 2],
@@ -177,6 +178,8 @@ struct Plan {
     hide: Vec<NodeId>,
     show: Vec<(NodeId, Layer)>,
     labels: Vec<Label>,
+    /// Names that are printed though something else is there.
+    squeezed: Vec<NodeId>,
 }
 
 impl Plan {
@@ -224,6 +227,13 @@ pub fn print_names(
         // Names that are fine as they are stay there.
         let homeless = labels::homeless(&after, &shown);
         plan.labels = labels(&after, &homeless);
+        // Who asks for a name sees it, and can drag it to where it is good.
+        let asked = after.footprints.iter().filter(|f| said(f) == Some(true)).flat_map(names).map(|t| t.node);
+        let asked: HashSet<NodeId> = asked.collect();
+        for l in plan.labels.iter_mut().filter(|l| l.hide && asked.contains(&l.text)) {
+            l.hide = false;
+            plan.squeezed.push(l.text);
+        }
         after.edit("Names", |e| labels::apply(&plan.labels, e))?;
         Ok((plan, after, shown))
     };
@@ -240,13 +250,29 @@ pub fn print_names(
     }
     for f in after.footprints.iter().filter(|f| of.contains(&f.node) && Need::of(f) != Need::Nobody) {
         match is_named(f) {
-            true => told.printed += 1,
+            true => {
+                told.printed += 1;
+                if names(f).any(|t| best.squeezed.contains(&t.node)) {
+                    told.no_room.push(f.node);
+                }
+            }
             false if tried.contains(&f.node) => told.no_room.push(f.node),
             false => told.left_out.push(f.node),
         }
     }
     best.apply(e)?;
     Ok(told)
+}
+
+/// Prints the names that somebody asked for and hides those that nobody wants, where the board does not follow yet:
+/// after an update from the schematic, which says so too.
+pub fn obey(e: &mut Edit) -> Result<(), EditError> {
+    let differs = |f: &&Footprint| said(f).is_some_and(|on| on != is_named(f));
+    let of: HashSet<NodeId> = e.refresh().footprints.iter().filter(differs).map(|f| f.node).collect();
+    if of.is_empty() {
+        return Ok(());
+    }
+    print_names(e, &of, Which::Auto, &|_| true).map(|_| ())
 }
 
 fn side(f: &Footprint) -> usize {

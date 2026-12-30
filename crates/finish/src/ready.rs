@@ -9,6 +9,7 @@ use ecad_geom::{MM, Pt, Rect};
 use ecad_repeat::wholes;
 use ecad_roles::{Drawn, Roles};
 use ecad_rules::Rules;
+use ecad_schematic::Design;
 use ecad_sexpr::NodeId;
 use ecad_shape::Places;
 use ecad_shape::closed::board_area;
@@ -96,6 +97,21 @@ pub fn marked(board: Board) -> Board {
     let is_area = |z: &ecad_board::Zone| z.keepout.is_none();
     let has_copper = !is_bare(&board) || board.zones.iter().any(is_area);
     if has_copper { board } else { with_planes(&board).unwrap_or(board) }
+}
+
+/// The board with the title, date and revision of the schematic, if it has none of its own: what is printed on it and
+/// its files for the factory say these.
+pub fn titled(board: Board, design: &Design) -> Board {
+    let filled = |all: &[(String, String)]| all.iter().any(|(_, v)| !v.trim().is_empty());
+    let Some(page) = design.pages.first().filter(|p| filled(&p.title_block) && !filled(&board.title_block)) else { return board };
+    let mut doc = board.doc.clone();
+    let root = doc.root();
+    doc.remove_where(root, |doc, n| doc.head(n) == Some("title_block"));
+    let from = page.doc.find(page.doc.root(), "title_block");
+    let (Some(from), Some(before)) = (from, doc.find(root, "paper").or_else(|| doc.find(root, "general"))) else { return board };
+    let block = doc.import(&page.doc, from);
+    doc.insert_after(before, block);
+    Board::open_as(&board.path, doc.write(Default::default())).unwrap_or(board)
 }
 
 /// Whether nobody has begun with a board: there are no tracks, and either no outline or no part that
