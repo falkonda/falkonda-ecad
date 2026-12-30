@@ -964,6 +964,27 @@ impl<'a> Router<'a> {
         self.costs.short < f32::INFINITY
     }
 
+    /// Lets all nets take vias that do not go through the board if so many wires have no room that a few of them would
+    /// not help. Says whether it did.
+    fn fills_up(&mut self, bad: usize) -> bool {
+        /// So many of all wires. Boards that came to an end without such vias had at most 15 percent after 8 rounds, and
+        /// one that did not had 30.
+        const MANY: f64 = 0.25;
+        /// The board gets dearer, so a few wires on a small one are left for [`Router::go_less_deep`].
+        const LEAST: usize = 50;
+        let bad = bad + self.hopeless() as usize;
+        let may = !self.task.shorts.is_empty() && self.task.plan.shorts.most.is_none() && !self.is_full();
+        if !may || bad < LEAST || (bad as f64) < MANY * f64::from(self.wanted) {
+            return false;
+        }
+        self.say(|| format!("{bad} wires have no room, so vias need not go through the whole board any more"));
+        self.costs.short = SHORT_VIA_IF_FULL;
+        self.price_again();
+        // What nothing could join before may be joined now.
+        self.routes.iter_mut().filter(|r| r.missing > 0).for_each(|r| r.regions.clear());
+        true
+    }
+
     /// How many vias of a wire do not go through the whole board.
     fn short_vias_of(&self, net: u32, w: &Wire) -> usize {
         if self.task.shorts.is_empty() {
@@ -1077,8 +1098,6 @@ impl<'a> Router<'a> {
         const FEW: f64 = 0.3;
         /// If nets still fight after so many rounds, there is little room, and supplies need no more be wide.
         const WAITS: usize = 8;
-        /// If so many of all wires still fight then, vias through the whole board have no room.
-        const FULL: f64 = 0.25;
         // So many rounds without getting better are enough. Pairs are few and matter most.
         let patience = if self.is_planning { 14 } else { 6 };
         let mut best = (usize::MAX, 0);
@@ -1112,11 +1131,12 @@ impl<'a> Router<'a> {
                 break;
             }
             self.is_stuck = round > best.1 + 2;
-            let has_shorts = !self.task.shorts.is_empty() && self.task.plan.shorts.most.is_none();
-            if round == WAITS && has_shorts && !self.is_full() && bad as f64 > FULL * self.wanted as f64 {
-                self.say(|| "too full for vias that all go through the board".into());
-                self.costs.short = SHORT_VIA_IF_FULL;
-                self.price_again();
+            if (round == WAITS || fights == 0) && self.fills_up(bad) {
+                again.extend(nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())));
+                again.sort_by_key(|a| a.0);
+                again.dedup_by_key(|a| a.0);
+                self.route_all(&again, true);
+                continue;
             }
             if fights == 0 {
                 // What the planes need may have changed since they were connected.

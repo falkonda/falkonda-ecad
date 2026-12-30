@@ -305,6 +305,13 @@ mod tests {
             assert_eq!(vias[1].kind, ViaKind::Buried);
             assert!(vias[0].drill <= 125_000 && vias[0].diameter == vias[0].drill + RING);
         }
+        // A soft sheet below the first one takes a laser, too, before the outer layers come on.
+        let usual = crate::with_layers(&board, &crate::for_lasers(&crate::with_layers(&board, &choice(6))).unwrap());
+        let text = usual.doc.write(Default::default()).replace("(type \"core\")", "(type \"prepreg\")").replace("(thickness 0.55)", "(thickness 0.1)");
+        let vias = short_vias(&Board::parse(text).unwrap());
+        assert_eq!(vias.len(), 5);
+        assert!(vias[3..].iter().all(|v| v.kind == ViaKind::Micro));
+        assert_eq!((vias[3].top, vias[4].bottom), (vias[1].top, vias[1].bottom));
         // What is usual for four layers is too thick outside.
         assert_eq!(short_vias(&crate::with_layers(&board, &choice(4))), []);
     }

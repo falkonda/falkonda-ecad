@@ -471,7 +471,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         if laid::elsewhere(&mut router, &mut made, &stuck) {
             continue;
         }
-        if !router.goes_less_deep && !task.shorts.is_empty() && !watch.is_stopped() {
+        if !router.goes_less_deep && !task.shorts.is_empty() && !router.is_full() && !watch.is_stopped() {
             router.goes_less_deep = true;
             continue;
         }
