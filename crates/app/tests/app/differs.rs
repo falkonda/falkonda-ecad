@@ -172,6 +172,7 @@ fn the_file_of_a_colleague_is_put_together_with_mine() {
     p.waits_until("it is compared again", |p| p.said().len() == 2 && p.said()[1].starts_with("R2: Turned"));
     p.app.take_back(0);
     p.waits_until("R1 is like theirs", |p| p.said().len() == 1);
+    assert!(p.app.both_changed().is_empty(), "it is settled now");
     p.command('z');
     p.command('z');
     assert_eq!(p.doc().board.footprints[of(&p, "R2") as usize].value(), "10k");

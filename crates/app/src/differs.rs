@@ -99,6 +99,8 @@ struct Note {
     base: String,
     clashes: Vec<Clash>,
     twice: Vec<String>,
+    /// What was in the list before. A name that is no longer there is settled.
+    listed: HashSet<String>,
 }
 
 /// What the work in the background sends.
@@ -222,7 +224,7 @@ fn join(old: &Old, choices: &[Base], mine: Vec<Content>, path: &Path) -> Result<
     let before = by_place(path, base.texts(path)?);
     let (mine, theirs) = (by_place(path, mine), by_place(their_top, theirs));
     let of = |all: &[Content], place: &Path| all.iter().find(|f| f.0 == place).map_or(String::new(), |f| f.1.clone());
-    let mut note = Note { base: base.words().0, clashes: Vec::new(), twice: Vec::new() };
+    let mut note = Note { base: base.words().0, clashes: Vec::new(), twice: Vec::new(), listed: HashSet::new() };
     let mut texts = Vec::new();
     let top = dunce::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let name = path.to_string_lossy();
@@ -264,6 +266,16 @@ impl Document {
 }
 
 impl Differs {
+    /// What both changed otherwise and still is as I have it.
+    fn unsettled(&self) -> Vec<&Clash> {
+        let Some(note) = &self.note else { return Vec::new() };
+        let is_settled = |c: &&Clash| {
+            let name = c.what.split(": ").next().unwrap_or_default();
+            note.listed.contains(name) && self.found.as_ref().is_some_and(|all| all.iter().all(|f| f.name != name))
+        };
+        note.clashes.iter().filter(|c| !is_settled(c)).collect()
+    }
+
     fn visible(&self, c: &Change) -> bool {
         self.also_looks || !c.only_looks
     }
@@ -484,7 +496,8 @@ impl App {
         };
         match done {
             Ok(words) => {
-                self.differs.note = Some(joined.note);
+                let listed = self.differs.found.iter().flatten().map(|c| c.name.clone()).collect();
+                self.differs.note = Some(Note { listed, ..joined.note });
                 self.after_change();
                 self.tell(words.to_owned(), false);
             }
@@ -494,8 +507,7 @@ impl App {
 
     /// What both changed otherwise, after two were put together.
     pub fn both_changed(&self) -> Vec<String> {
-        let all = self.differs.note.iter().flat_map(|n| &n.clashes);
-        all.map(|c| format!("{}: yours {}, theirs {}", c.what, c.mine, c.theirs)).collect()
+        self.differs.unsettled().iter().map(|c| format!("{}: yours {}, theirs {}", c.what, c.mine, c.theirs)).collect()
     }
 
     /// Picks out the shapes of what differs, on the sheet that is shown now.
@@ -745,14 +757,15 @@ impl App {
         if let Some(note) = &d.note {
             says(ui, &format!("Both are in it. You both started from “{}”. Below is what you have and they don't.", note.base), small);
             let warning = text(theme::SMALL, theme::WARNING.on_panel());
-            if !note.clashes.is_empty() {
+            let clashes = d.unsettled();
+            if !clashes.is_empty() {
                 says(ui, "Both of you changed these, and yours stayed. Click one below to take theirs:", warning);
             }
-            for c in note.clashes.iter().take(6) {
+            for c in clashes.iter().take(6) {
                 says(ui, &format!("{}: yours {}, theirs {}", c.what, c.mine, c.theirs), small);
             }
-            if note.clashes.len() > 6 {
-                says(ui, &format!("And {} more.", note.clashes.len() - 6), small);
+            if clashes.len() > 6 {
+                says(ui, &format!("And {} more.", clashes.len() - 6), small);
             }
             if !note.twice.is_empty() {
                 says(ui, &format!("Two parts are called {} now. Number them again.", note.twice.join(", ")), warning);
