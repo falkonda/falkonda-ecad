@@ -23,6 +23,7 @@ use ecad_geom::{Pt, Rect};
 use ecad_guide::{Level, Tip};
 use ecad_helper::join::{self, Slip};
 use ecad_scene::Source;
+use ecad_sexpr::NodeId;
 use ecad_schematic::{Audience, Component, Design, Nets, natural_order};
 use std::ops::Range;
 use std::cmp::Reverse;
@@ -63,7 +64,7 @@ impl Kind {
             Kind::Wish(Unmet::Place) => "Part is not where it is wanted",
             Kind::Wish(Unmet::Height) => "Part is too tall",
             Kind::Wish(Unmet::Rows) => "Module does not fit into its pin rows",
-            Kind::Wish(Unmet::Guess) => "Nobody said how large the module is",
+            Kind::Wish(Unmet::Guess) => "Size of a module is a guess",
             Kind::Wish(Unmet::Under) => "Part is hidden under a module",
         }
     }
@@ -419,20 +420,23 @@ fn has_no_edge(f: &Finding) -> bool {
 
 /// The parts that are not where a person wants them, or taller than they may be, and modules that don't fit.
 fn unmet(board: &Board) -> impl Iterator<Item = Finding> {
-    let places = misplaced(board).into_iter().map(|b| (Unmet::Place, b));
-    let all = places.chain(too_tall(board).into_iter().map(|b| (Unmet::Height, b)));
-    let modules = misfits(board).into_iter().map(|(why, b)| match why {
-        Misfit::Rows => (Unmet::Rows, b),
-        Misfit::Guess => (Unmet::Guess, b),
-        Misfit::Under => (Unmet::Under, b),
+    let places = misplaced(board).into_iter().map(|b| (Unmet::Place, b.node, b.text, None));
+    let heights = too_tall(board).into_iter().map(|b| (Unmet::Height, b.node, b.text, None));
+    let modules = misfits(board).into_iter().map(|m| {
+        let kind = match m.why {
+            Misfit::Rows => Unmet::Rows,
+            Misfit::Guess => Unmet::Guess,
+            Misfit::Under => Unmet::Under,
+        };
+        (kind, m.node, m.text, m.line)
     });
-    let all = all.chain(modules);
-    all.filter_map(|(kind, b)| {
-        let f = board.footprints.iter().find(|f| f.node == b.node)?;
+    places.chain(heights).chain(modules).filter_map(|(kind, node, text, line)| {
+        let f = board.footprints.iter().find(|f| f.node == node)?;
         let at = f.transform.translate;
-        let mut finding = Finding::new(Kind::Wish(kind), Severity::Error, b.text, at);
+        let mut finding = Finding::new(Kind::Wish(kind), Severity::Error, text, at);
         let name = f.reference().to_owned();
-        finding.items.push(Involved { node: b.node, uuid: String::new(), sheet: None, at, name });
+        finding.path = line.into_iter().flatten().collect();
+        finding.items.push(Involved { node, uuid: String::new(), sheet: None, at, name });
         Some(finding)
     })
 }
@@ -843,7 +847,12 @@ impl App {
             self.checks.list_mut().shown = Some(i);
             return;
         }
-        let targets: Vec<Target> = f.items.iter().filter_map(|n| doc.item_at(n.node)).collect();
+        let part = |n: NodeId| {
+            let i = doc.board.footprints.iter().position(|f| f.node == n)?;
+            Some(Target::Part(i as u32))
+        };
+        let targets = f.items.iter().filter_map(|n| doc.item_at(n.node).or_else(|| part(n.node)));
+        let targets: Vec<Target> = targets.collect();
         let place = Rect::of(f.path.iter().copied().chain([f.at])).grown(NEAR);
         self.leave_space();
         self.checks.list_mut().shown = Some(i);

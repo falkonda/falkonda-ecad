@@ -136,6 +136,6 @@ pub fn too_tall(board: &Board) -> Vec<Broken> {
 pub fn broken(board: &Board) -> Vec<Broken> {
     let mut out = crate::wish::misplaced(board);
     out.extend(too_tall(board));
-    out.extend(crate::plugged::misfits(board).into_iter().map(|m| m.1));
+    out.extend(crate::plugged::misfits(board).into_iter().map(|m| Broken { node: m.node, text: m.text }));
     out
 }

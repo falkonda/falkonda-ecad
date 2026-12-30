@@ -345,8 +345,8 @@ impl Judge<'_> {
         let good = |p: &Plugged| Remark { parts: nodes(p), good: 1.0, says: String::new() };
         let mut all: Vec<Remark> = found.iter().filter(|p| p.is_sure && p.is_there).map(good).collect();
         // That nobody said how large it is makes the places no worse.
-        let wrong = misfits(self.board).into_iter().filter(|m| m.0 != Misfit::Guess);
-        all.extend(wrong.map(|(_, b)| Remark { parts: vec![b.node], good: 0.0, says: b.text }));
+        let wrong = misfits(self.board).into_iter().filter(|m| m.why != Misfit::Guess);
+        all.extend(wrong.map(|m| Remark { parts: vec![m.node], good: 0.0, says: m.text }));
         self.add(Habit::Modules, all);
     }
 

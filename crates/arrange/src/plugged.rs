@@ -8,7 +8,6 @@
 //! a usual distance is taken, and the board says that it is a guess until somebody settles it.
 
 use crate::problem::pad_box;
-use crate::wish::Broken;
 use ecad_board::{Board, Footprint, Layer, NetId, PadKind};
 use ecad_geom::{Angle, MM, Nm, Pt, Rect, pt};
 use ecad_roles::{Kind, Roles};
@@ -599,6 +598,17 @@ impl Finder<'_> {
         is_known && self.lie(*a, *b, s.apart).is_some_and(|l| l.turn != s.lie.turn || l.by.distance(s.lie.by) > f64::from(nm(GOES_IN)))
     }
 
+    /// From the middle of the last row straight to the line of the first one, on the board.
+    fn line(&self, rows: &[usize]) -> Option<[Pt; 2]> {
+        let ends = |i: usize| self.rows[&i].ends.map(|p| self.board.footprints[i].transform.apply(p));
+        let ([a, b], [c, d]) = (ends(rows[0]), ends(*rows.last()?));
+        let middle = pt(((i64::from(c.x) + i64::from(d.x)) / 2) as Nm, ((i64::from(c.y) + i64::from(d.y)) / 2) as Nm);
+        let (dx, dy) = (f64::from(b.x) - f64::from(a.x), f64::from(b.y) - f64::from(a.y));
+        let (px, py) = (f64::from(middle.x) - f64::from(a.x), f64::from(middle.y) - f64::from(a.y));
+        let t = (px * dx + py * dy) / (dx * dx + dy * dy).max(1.0);
+        Some([middle, pt(a.x + (t * dx) as Nm, a.y + (t * dy) as Nm)])
+    }
+
     fn settle(&self, group: Group) -> Option<Plugged> {
         let Group { rows, is_sure } = group;
         let parts = &self.board.footprints;
@@ -704,13 +714,24 @@ pub enum Misfit {
     Under,
 }
 
+/// Something that keeps a module from being plugged in.
+#[derive(Clone, Debug)]
+pub struct Fault {
+    pub why: Misfit,
+    /// The part that it is said of, and in words.
+    pub node: NodeId,
+    pub text: String,
+    /// What was measured or is to be measured: from the middle of one row of pins to that of the other.
+    pub line: Option<[Pt; 2]>,
+}
+
 /// What keeps a module from being plugged in on a finished board: rows that do not stand where its pins are,
 /// and parts under it that are too tall or that somebody has to reach.
-pub fn misfits(board: &Board) -> Vec<(Misfit, Broken)> {
+pub fn misfits(board: &Board) -> Vec<Fault> {
     let mut out = Vec::new();
     for f in &board.footprints {
         if let Some(Err(e)) = apart(f) {
-            out.push((Misfit::Rows, Broken { node: f.node, text: format!("The field {FIELD} of {} cannot be read: {e}", f.reference()) }));
+            out.push(Fault { why: Misfit::Rows, node: f.node, text: format!("The field {FIELD} of {} cannot be read: {e}", f.reference()), line: None });
         }
     }
     let roles = Roles::of(board);
@@ -725,7 +746,8 @@ pub fn misfits(board: &Board) -> Vec<(Misfit, Broken)> {
         let node = board.footprints[group.rows[group.rows.len() - 1]].node;
         let said = group.rows.iter().find_map(|&i| apart(&board.footprints[i]).and_then(Result::ok));
         let seen: Vec<Option<Seen>> = group.rows[1..].iter().map(|&j| finder.seen(group.rows[0], j)).collect();
-        let mut tell = |what: Misfit, text: String| out.push((what, Broken { node, text }));
+        let line = finder.line(&group.rows);
+        let mut tell = |why: Misfit, text: String| out.push(Fault { why, node, text, line });
         let is_guess = said.as_ref().is_some_and(|s| s.is_guess);
         let wants = finder.wants(&group.rows, said.as_ref());
         let needs = wants.map_or(String::new(), |mm| format!(", with {}{mm} mm between its rows", if is_guess { "about " } else { "" }));
@@ -768,10 +790,10 @@ pub fn misfits(board: &Board) -> Vec<(Misfit, Broken)> {
             let name = f.reference();
             let kind = roles.parts[i].kind;
             if matches!(kind, Kind::Connector | Kind::Switch | Kind::Battery) {
-                out.push((Misfit::Under, Broken { node: f.node, text: format!("{name} is under the module on {rows}, where nobody can reach it") }));
+                out.push(Fault { why: Misfit::Under, node: f.node, text: format!("{name} is under the module on {rows}, where nobody can reach it"), line: None });
             } else if heights[i].mm > UNDER {
                 let about = if heights[i].is_guess { "about " } else { "" };
-                out.push((Misfit::Under, Broken { node: f.node, text: format!("{name} is under the module on {rows} and {about}{:.1} mm tall, but usual sockets leave only {UNDER} mm there", heights[i].mm) }));
+                out.push(Fault { why: Misfit::Under, node: f.node, text: format!("{name} is under the module on {rows} and {about}{:.1} mm tall, but usual sockets leave only {UNDER} mm there", heights[i].mm), line: None });
             }
         }
     }

@@ -105,7 +105,7 @@ fn quick() -> Options {
 }
 
 fn whys(board: &Board) -> Vec<Misfit> {
-    misfits(board).into_iter().map(|m| m.0).collect()
+    misfits(board).into_iter().map(|m| m.why).collect()
 }
 
 const NAMES: [(&str, &str); 2] = [("U1A", "ESP32"), ("U1B", "ESP32")];
@@ -168,7 +168,9 @@ fn the_pins_say_which_row_is_which() {
 #[test]
 fn a_board_that_the_module_does_not_fit_is_told_and_repaired() {
     let mut board = carrier(NAMES, Some([(5.0, 30.0, 90.0), (6.5, 56.2, 90.0)]), (20.0, 38.0, 0.0));
-    let told = broken(&board);
+    let told = misfits(&board);
+    let [from, to] = told[0].line.unwrap();
+    assert!((from.distance(to) / f64::from(MM) - 26.2).abs() < 0.001);
     assert_eq!(told[0].text, "U1A and U1B hold one module, which does not fit there: they are 26.2 mm apart and not level with each other");
     assert!(review(&board, Roles::of(&board)).of(Habit::Modules).unwrap().good < 0.1);
     let best = placed(&mut board, &quick());
@@ -185,7 +187,7 @@ fn nothing_that_people_reach_is_under_a_module() {
     let board = carrier(NAMES, Some(places), (20.0, 40.0, 0.0));
     let told = misfits(&board);
     assert_eq!(told.len(), 1);
-    assert_eq!((told[0].0, told[0].1.text.as_str()), (Misfit::Under, "J1 is under the module on U1A and U1B, where nobody can reach it"));
+    assert_eq!((told[0].why, told[0].text.as_str()), (Misfit::Under, "J1 is under the module on U1A and U1B, where nobody can reach it"));
     // A person may want it there, and flat parts do no harm.
     assert_eq!(broken(&with_field(board.clone(), "J1", wish::FIELD, "at 20 40")), []);
     let mut flat = board.clone();
@@ -223,7 +225,7 @@ fn other_rows_hold_no_module() {
         }
     }
     let copies = Board::parse(format!(r#"(kicad_pcb (version 20260206) (generator "x") (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) {text})"#)).unwrap();
-    assert_eq!(misfits(&copies), []);
+    assert_eq!(whys(&copies), []);
     // And somebody can say so.
     let wrong = carrier(NAMES, Some([(5.0, 30.0, 90.0), (6.5, 56.2, 90.0)]), ELSEWHERE);
     let said = with_field(wrong, "U1B", FIELD, ALONE);

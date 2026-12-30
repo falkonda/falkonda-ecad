@@ -1185,6 +1185,10 @@ impl App {
         layout.is_some() | self.auto.outcome.take().is_some()
     }
 
+    pub(crate) fn end_layouts(&mut self) {
+        self.layouts.choice = None;
+    }
+
     /// Takes another of the layouts, if there are so many.
     pub fn choose_layout(&mut self, i: usize) {
         if let Some(mut choice) = self.layouts.choice.take_if(|c| i < c.all.len()) {

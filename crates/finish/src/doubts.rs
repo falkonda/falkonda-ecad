@@ -190,8 +190,8 @@ pub fn doubts(board: &Board, old: bool) -> Vec<Doubt> {
     for b in misplaced(board).into_iter().chain(too_tall(board)) {
         add(About::Wishes, b.text, vec![b.node]);
     }
-    for (why, b) in misfits(board) {
-        add(if why == Misfit::Guess { About::Question } else { About::Wishes }, b.text, vec![b.node]);
+    for m in misfits(board) {
+        add(if m.why == Misfit::Guess { About::Question } else { About::Wishes }, m.text, vec![m.node]);
     }
     for (text, nodes) in Pressing::of(board).faults() {
         add(About::Holes, text, nodes);

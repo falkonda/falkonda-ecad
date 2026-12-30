@@ -19,9 +19,9 @@ fn main() {
             let how = if p.is_sure { "by name" } else { "by sight" };
             println!("{name}: {rows:?} {values:?} {how}, {:?}, {:?} mm{}", p.known, p.apart, if p.is_there { "" } else { ", not there" });
         }
-        for (why, b) in misfits(&board) {
+        for m in misfits(&board) {
             count[3] += 1;
-            println!("{name}: {why:?}: {}", b.text);
+            println!("{name}: {:?}: {}", m.why, m.text);
         }
     }
     let [all, with, found, wrong] = count;

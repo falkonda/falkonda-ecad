@@ -380,7 +380,7 @@ impl App {
         let is_open = ecad_finish::is_open(&doc.board);
         self.write_fields("Say how far apart rows of pins are", plugged::FIELD, vec![(node, text)], false);
         let Some(doc) = &self.doc else { return false };
-        let is_wrong = plugged::misfits(&doc.board).iter().any(|m| m.0 == plugged::Misfit::Rows && m.1.node == node);
+        let is_wrong = plugged::misfits(&doc.board).iter().any(|m| m.why == plugged::Misfit::Rows && m.node == node);
         let words = match (from, said.as_ref()) {
             (Some(from), Some(s)) if !is_wrong => format!("{name} and {from} hold one module, {} mm apart", s.mm),
             (Some(from), Some(s)) if is_open => {
@@ -413,6 +413,8 @@ impl App {
     /// Lets one type how far apart the rows of a module are, in the row "Place" of the panel.
     pub(crate) fn type_apart(&mut self) {
         let before = self.apart_of_picked().map(|a| Apart { is_guess: false, ..a }.to_string());
+        // Layouts to choose from would hide the field, and all of them are for the old size.
+        self.end_layouts();
         self.type_setting(Setting::Place, Area::default());
         if let (Some(typing), Some(before)) = (&mut self.typing, before) {
             typing.line = Line::new(before);
