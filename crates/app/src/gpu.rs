@@ -20,6 +20,8 @@ const PICTURE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SLOW: Duration = Duration::from_millis(14);
 /// How much of its colour a filled area shows.
 const AREA: f32 = 0.3;
+/// The same for the edge of one without copper, such as a keep-out area. It is only a thin line.
+const BARE: f32 = 0.8;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Grid {
@@ -322,11 +324,15 @@ impl Stage {
     /// Gives a part new shapes, or none.
     pub fn set(&mut self, part: Part, scene: Option<&Scene>) {
         // Filled areas step back, so that the tracks and pads in them can be read.
-        let strength = |item: &Item| match item.source {
-            Source::Zone(_) | Source::FootprintZone { .. } => AREA,
-            _ => 1.0,
-        };
-        let model = scene.map(|s| self.renderer.upload_with(s, strength));
+        let model = scene.map(|s| {
+            let mut filled = vec![false; s.items.len()];
+            s.sheets.iter().flat_map(|sheet| &sheet.vertices).for_each(|v| filled[v.item as usize] = true);
+            self.renderer.upload_with(s, |i, item: &Item| match item.source {
+                Source::Zone(_) | Source::FootprintZone { .. } if filled[i as usize] => AREA,
+                Source::Zone(_) | Source::FootprintZone { .. } => BARE,
+                _ => 1.0,
+            })
+        });
         let picture = &mut self.pictures[part as usize];
         picture.model = model;
         picture.drawn = None;

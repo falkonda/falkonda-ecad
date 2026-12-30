@@ -307,7 +307,7 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
     // Moving a pair is faster than all tries to get past it.
     let next = own.settle();
     let left = stuck(&mut own, true);
-    if !left.is_empty() && (!own.goes_less_deep || task.shorts.is_empty()) {
+    if !left.is_empty() && (!own.goes_less_deep || task.shorts.is_empty() || own.is_full()) {
         keep(&own);
         *last = Some(own.ways());
         return Some(Err(left));

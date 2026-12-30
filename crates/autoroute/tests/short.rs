@@ -1,6 +1,6 @@
 //! Vias that do not go through the whole board.
 
-use ecad_autoroute::{NewVia, Outcome, route_as_wished, short::{Allowed, Gain}, wishes::{ShortVias, Wishes}};
+use ecad_autoroute::{NewVia, Outcome, route_as_wished, short::{Allowed, Gain, told}, wishes::{ShortVias, Wishes}};
 use ecad_board::{Board, Layer, NetId, ViaKind};
 use ecad_compute::{Choice, Compute, Watch};
 use ecad_rules::Rules;
@@ -73,6 +73,28 @@ fn a_pad_that_is_shut_in_gets_out_by_a_laser_via() {
     let again = Board::parse(done.doc.write(Default::default())).unwrap();
     let kinds = again.vias.iter().filter(|v| v.kind == ViaKind::Micro).count();
     assert_eq!(kinds, 1);
+}
+
+/// Two chips right behind each other, with so little between their pads that no via through the board fits there.
+#[test]
+fn a_board_that_is_too_full_gets_them_everywhere() {
+    const COUNT: usize = 10;
+    let at = |i: usize| 10.0 + (i as f64 - (COUNT - 1) as f64 / 2.0) * 0.8;
+    let balls = (0..COUNT * COUNT).map(|i| {
+        let (x, y) = (i % COUNT, i / COUNT);
+        let net = format!("N{i}");
+        pad(&format!("f{i}"), &net, (at(x), at(y)), (0.4, 0.4), "F.Cu") + &pad(&format!("b{i}"), &net, (at(y), at(x)), (0.4, 0.4), "B.Cu")
+    });
+    let b = board("prepreg", 0.1, &balls.collect::<String>());
+    let plain = routed(&b, "no");
+    let found = routed(&b, "");
+    assert!(found.open.len() < plain.open.len(), "{} {}", found.open.len(), plain.open.len());
+    assert!(short(&found).len() > COUNT * COUNT);
+    // No connection is to blame alone.
+    assert!(found.short_vias.iter().all(|g| g.connections == 0));
+    let words = told(&b, &found.short_vias).unwrap();
+    assert!(words.starts_with("The board is too full for vias that all go through it, so "), "{words}");
+    println!("{} open, {} with plain vias; {words}", found.open.len(), plain.open.len());
 }
 
 #[test]

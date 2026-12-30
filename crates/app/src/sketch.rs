@@ -616,7 +616,9 @@ impl App {
         let new: Vec<String> = all.iter().map(|m| m.text(&look)).collect();
         self.put_sketch(Tool::Measure, look.layer, "", &new, &[]);
         // They lie around the board.
-        self.run(crate::app::Command::Fit);
+        if let Some(doc) = &self.doc {
+            self.camera.fly(doc.scene.bounds, self.insets(), 1.0);
+        }
     }
 
     /// Covers all of the board with copper.

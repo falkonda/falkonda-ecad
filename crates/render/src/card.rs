@@ -419,13 +419,13 @@ impl Renderer {
     }
 
     pub fn upload(&self, scene: &Scene) -> Model {
-        self.upload_with(scene, |_| 1.0)
+        self.upload_with(scene, |_, _| 1.0)
     }
 
     /// The same, where `strength` says how much of its layer's colour an item shows, 0 to 1.
     /// Where items of a layer cross, the stronger one is seen.
-    pub fn upload_with(&self, scene: &Scene, strength: impl Fn(&Item) -> f32) -> Model {
-        let strength: Vec<f32> = scene.items.iter().map(strength).collect();
+    pub fn upload_with(&self, scene: &Scene, strength: impl Fn(u32, &Item) -> f32) -> Model {
+        let strength: Vec<f32> = (0..).zip(&scene.items).map(|(i, item)| strength(i, item)).collect();
         let strength = |item: u32| strength.get(item as usize).copied().unwrap_or(1.0);
         let buffer = |label, contents: &[u8], usage| {
             (!contents.is_empty()).then(|| {
