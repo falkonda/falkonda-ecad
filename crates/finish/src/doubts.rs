@@ -1,5 +1,8 @@
 //! What about a board is most likely not meant, or not done yet.
 
+use ecad_arrange::plugged::{Misfit, misfits};
+use ecad_arrange::tall::too_tall;
+use ecad_arrange::wish::misplaced;
 use ecad_board::{Board, LayerSet, NetId};
 use ecad_connect::{Anchor, Place, missing, pieces};
 use ecad_drc::{Kind, Severity};
@@ -37,6 +40,8 @@ pub enum About {
     Copper,
     /// A part is not where a person wants it, or taller than it may be there.
     Wishes,
+    /// Nothing is wrong, but somebody has to say something that the board cannot know.
+    Question,
     /// Nobody can make some of the holes as they are.
     Holes,
 }
@@ -182,8 +187,11 @@ pub fn doubts(board: &Board, old: bool) -> Vec<Doubt> {
         let n = count(loose.len(), "connection is", "connections are");
         add(About::Connections, format!("{n} missing"), first.map(|e| e.node).to_vec());
     }
-    for b in ecad_arrange::broken(board) {
+    for b in misplaced(board).into_iter().chain(too_tall(board)) {
         add(About::Wishes, b.text, vec![b.node]);
+    }
+    for m in misfits(board) {
+        add(if m.why == Misfit::Guess { About::Question } else { About::Wishes }, m.text, vec![m.node]);
     }
     for (text, nodes) in Pressing::of(board).faults() {
         add(About::Holes, text, nodes);

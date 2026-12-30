@@ -77,6 +77,8 @@ pub struct Frame<'a> {
     pub moved: Pt,
     pub sample: Option<Sample>,
     pub quads: &'a [Quad],
+    /// So many of them lie below the sample, and the others on it.
+    pub below: usize,
     pub patches: Vec<Patch>,
 }
 
@@ -407,12 +409,17 @@ impl Stage {
                     pass.draw(0..3, 0..1);
                 }
             }
-            if !frame.quads.is_empty() {
-                pass.set_pipeline(&self.quads);
-                pass.set_bind_group(0, &self.quads_bind, &[]);
-                pass.set_vertex_buffer(0, self.quad_buffer.slice(..));
-                pass.draw(0..4, 0..frame.quads.len() as u32);
-            }
+            let all = frame.quads.len() as u32;
+            let below = (frame.below as u32).min(all);
+            let quads = |pass: &mut wgpu::RenderPass, range: std::ops::Range<u32>| {
+                if !range.is_empty() {
+                    pass.set_pipeline(&self.quads);
+                    pass.set_bind_group(0, &self.quads_bind, &[]);
+                    pass.set_vertex_buffer(0, self.quad_buffer.slice(..));
+                    pass.draw(0..4, range);
+                }
+            };
+            quads(&mut pass, 0..below);
             let sample = self.pictures[Part::Sample as usize].drawn.as_ref();
             if let Some(drawn) = sample.filter(|_| frame.sample.is_some()) {
                 pass.set_pipeline(&self.lay);
@@ -420,6 +427,7 @@ impl Stage {
                 pass.set_bind_group(1, &drawn.bind, &[]);
                 pass.draw(0..3, 0..1);
             }
+            quads(&mut pass, below..all);
         }
         self.queue().submit([encoder.finish()]);
         blurred

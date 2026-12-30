@@ -86,6 +86,18 @@ impl Store {
         self.symbols().join(format!("{}.kicad_sym", file_name(name)))
     }
 
+    /// The footprints of this library, by name.
+    pub fn footprint_names(&self) -> Vec<String> {
+        let files = ecad_library::pack::files(&self.footprints(), "kicad_mod").unwrap_or_default();
+        let name = |path: PathBuf| Some(path.file_stem()?.to_str()?.to_owned());
+        files.into_iter().filter_map(name).collect()
+    }
+
+    /// The file that a footprint of this name has.
+    pub fn footprint_file(&self, name: &str) -> PathBuf {
+        self.footprints().join(format!("{}.kicad_mod", file_name(name)))
+    }
+
     fn models(&self) -> PathBuf {
         self.folder.join(format!("{}.3dshapes", self.library))
     }

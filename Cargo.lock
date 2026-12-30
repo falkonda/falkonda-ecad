@@ -1412,10 +1412,15 @@ dependencies = [
 name = "ecad-draft"
 version = "0.2.0"
 dependencies = [
+ "ecad-board",
  "ecad-geom",
  "ecad-library",
  "ecad-package",
+ "ecad-poly",
+ "ecad-rules",
  "ecad-sexpr",
+ "ecad-shape",
+ "rayon",
 ]
 
 [[package]]

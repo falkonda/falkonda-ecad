@@ -67,6 +67,7 @@ const SCHEMATIC: &[Entry] = &[
     run(Command::Signal, "Follow a signal", "Through all sheets, from its source to its end"),
     run(Command::MakePart, "Make a part from its datasheet", "Reads pins and size from the PDF"),
     run(Command::DrawSymbol, "Draw or change a symbol", "Of the chosen part, of one of yours, or a new one"),
+    run(Command::DrawFootprint, "Draw or change a footprint", "Its pads, holes and print, or a new one"),
     run(Command::AddParts, "Add downloaded parts", "Files from a maker or a library site"),
     run(
         Command::Packs,

@@ -1,10 +1,16 @@
 //! Changes parts by hand: the pins and shapes of symbols, the pads and shapes of footprints. The
 //! file stays the source: what is not understood here is kept as it is.
 
+mod footprint;
 mod history;
+mod picture;
 mod symbol;
 
+pub use footprint::{
+    Drawn, DrawnPad, FootprintDraft, Join, Mounting, NewDrawing, Order, PadChange, ROOM, SHAPES, later, usual_pen,
+};
 pub use history::Draft;
+pub use picture::Picture;
 pub use symbol::{Mark, NewShape, PinChange, SymbolDraft, SymbolPin, Text, Words};
 
 use std::fmt;

@@ -253,7 +253,7 @@ pub fn holes_to_corners(parts: &mut [Part], region: &Region) {
             let on_board = shape.inside.iter().all(|(on, r)| region.outside(usize::from(*on), &shifted(r, at)) == 0);
             let hits = |p: &Part| {
                 let other = &p.shapes[usize::from(p.home.pose)];
-                (0..2).any(|on| other.boxes[on].iter().any(|r| {
+                (0..2).any(|on| other.boxes[on].iter().chain(other.over.iter().filter(|o| usize::from(o.0) == on).map(|o| &o.1)).any(|r| {
                     let r = shifted(r, p.home.at);
                     shape.boxes[on].iter().any(|own| shifted(own, at).touches(&r))
                 }))
