@@ -1,7 +1,7 @@
 //! What each square costs to tracks and vias, worked out once for all searches that look ahead.
 
 use crate::grid::{Maps, Rough, SQUARE};
-use crate::search::{Costs, of_kind};
+use crate::search::Costs;
 use rayon::prelude::*;
 
 /// How tracks of some nets see squares: the maps of their full and their least width, and how much
@@ -35,6 +35,8 @@ pub struct Prices {
     /// What each net in the way costs, and a via.
     conflict: f32,
     via: f32,
+    /// How much worse each kind of via is.
+    of_kind: Vec<f32>,
 }
 
 impl Prices {
@@ -72,8 +74,9 @@ impl Prices {
         let grid = &maps.grid;
         let (sheet, tracks) = (grid.square_rows * grid.square_columns, maps.tracks.len());
         let all = sheet * grid.layers;
-        if changed.all || (self.conflict, self.via) != (costs.conflict, costs.via) {
-            (self.conflict, self.via) = (costs.conflict, costs.via);
+        let of_kind: Vec<f32> = (0..self.via_kinds.iter().map(Vec::len).max().unwrap_or(0)).map(|k| costs.of_kind(k)).collect();
+        if changed.all || (self.conflict, self.via) != (costs.conflict, costs.via) || self.of_kind != of_kind {
+            (self.conflict, self.via, self.of_kind) = (costs.conflict, costs.via, of_kind);
             self.history = (0..all).into_par_iter().map(|i| 1.0 + maps.least_history(i / sheet, i % sheet)).collect();
             self.via_history = (0..sheet).into_par_iter().map(|i| 1.0 + maps.least_history(grid.layers, i)).collect();
             self.steps = self.kinds.iter().map(|k| (0..all).into_par_iter().map(|i| self.step(maps, k, i)).collect()).collect();
@@ -135,7 +138,7 @@ impl Prices {
             }
             1.0 + if r.least == 0 { 0.0 } else { self.conflict * r.least as f32 }
         };
-        let f = kinds.zip(0..).map(|(r, k)| of_kind(k) * cost(r)).fold(f32::INFINITY, f32::min);
+        let f = kinds.zip(&self.of_kind).map(|(r, k)| k * cost(r)).fold(f32::INFINITY, f32::min);
         if f == f32::INFINITY {
             return f;
         }

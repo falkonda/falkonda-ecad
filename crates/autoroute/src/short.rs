@@ -45,7 +45,8 @@ impl Allowed {
 pub struct Gain {
     pub net: NetId,
     pub vias: usize,
-    /// How many of its connections had no way without them. 0 if the net only made room for others.
+    /// How many of its connections had no way without them. 0 if the net only made room for others, and for all
+    /// if the whole board is too full for vias that all go through it.
     pub connections: u32,
 }
 
@@ -67,9 +68,10 @@ pub fn told(board: &Board, gains: &[Gain]) -> Option<String> {
     }
     let of = if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) };
     let what = if connections == 1 { "1 connection has" } else { &format!("{connections} connections have") };
+    let what = if connections == 0 { "The board is too full for vias that all go through it" } else { &format!("{what} no room for vias through the whole board{of}") };
     let how = if vias == 1 { "1 via ends" } else { &format!("{vias} vias end") };
     let factory = Pressing::of(board).says().map_or(String::new(), |s| format!(". {s}"));
-    Some(format!("{what} no room for vias through the whole board{of}, so {how} inside it{factory}"))
+    Some(format!("{what}, so {how} inside it{factory}"))
 }
 
 /// The same for a finished board of which nobody knows any more what each via brought.

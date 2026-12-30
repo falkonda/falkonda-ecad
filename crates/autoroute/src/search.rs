@@ -16,8 +16,16 @@ pub struct Costs {
     pub layers: Vec<[f32; 3]>,
     /// How much worse each net in the way makes a point. Infinite if nets must not be crossed.
     pub conflict: f32,
-    /// Whether vias may be used that do not go through the board.
-    pub short: bool,
+    /// How much worse than the usual via those are that do not go through the board. Infinite if none may be used.
+    pub short: f32,
+}
+
+impl Costs {
+    /// How much worse a kind of via is: the usual one, the small one, and those that do not go through the board.
+    #[inline]
+    pub fn of_kind(&self, kind: usize) -> f32 {
+        [1.0, SMALL_VIA].get(kind).copied().unwrap_or(self.short)
+    }
 }
 
 /// Where a search may start or end, with what it costs to get there.
@@ -123,14 +131,11 @@ pub const SMALL_VIA: f32 = 1.3;
 /// The same for a via that does not go through the board: each step more at the factory makes the whole board
 /// dearer, so they are only for places where no other one fits.
 pub const SHORT_VIA: f32 = 3.0;
+/// The same on a board that is too full for vias that all go through it. The factory's extra steps are paid once then,
+/// however many there are, and two of them take less room than one that is in the way on all layers.
+pub const SHORT_VIA_IF_FULL: f32 = 0.6;
 /// How much worse a via in a small pad is: it has to be filled and capped.
 pub const VIA_IN_PAD: f32 = 2.5;
-
-/// How much worse a kind of via is: the usual one, the small one, and those that do not go through the board.
-#[inline]
-pub fn of_kind(kind: usize) -> f32 {
-    [1.0, SMALL_VIA].get(kind).copied().unwrap_or(SHORT_VIA)
-}
 
 /// Room for searches, kept from one to the next.
 #[derive(Default)]
@@ -319,7 +324,7 @@ impl Query<'_> {
 
     /// Of the usual and the small vias, and those that do not go through the board. Pairs only have the first two.
     fn via_views(&self) -> Vec<(View<'_>, u32)> {
-        let kinds = if self.is_pair || !self.costs.short { 2 } else { usize::MAX };
+        let kinds = if self.is_pair || self.costs.short == f32::INFINITY { 2 } else { usize::MAX };
         let view = |(k, &map): (usize, &u16)| {
             let map = &self.maps.vias[map as usize];
             (View { cells: &map.cells, own: self.own, bits: self.own.of_vias(k), net: self.net, conflict: self.costs.conflict }, map.layers)
@@ -332,9 +337,9 @@ impl Query<'_> {
     fn via_factor(&self, views: &[(View<'_>, u32)], at: usize, layers: [usize; 2]) -> (f32, u8) {
         let mut best = (f32::INFINITY, 0);
         for (k, (view, joins)) in views.iter().enumerate() {
-            let own = of_kind(k);
+            let own = self.costs.of_kind(k);
             if best.0 <= own {
-                break;
+                continue;
             }
             if layers.iter().all(|l| joins >> l & 1 == 1) {
                 let f = own * view.factor(at);
