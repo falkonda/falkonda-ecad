@@ -41,6 +41,7 @@ pub mod route;
 pub mod search;
 pub mod shadow;
 pub mod solid;
+mod soon;
 pub mod split;
 pub mod stitch;
 pub mod task;

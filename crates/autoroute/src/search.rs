@@ -7,6 +7,7 @@ use crate::guide::Guide;
 use crate::own::Own;
 use crate::plane::Islands;
 use crate::price::Prices;
+use crate::soon::soon;
 
 /// What things cost, in steps of the grid.
 #[derive(Clone, Debug)]
@@ -192,6 +193,13 @@ impl Queue {
         }
         self.left += 1;
         self.buckets[i.max(self.now)].push(item);
+    }
+
+    /// What probably comes after the next one.
+    #[inline]
+    fn later(&self) -> Option<u32> {
+        let bucket = &self.buckets[self.now];
+        bucket.len().checked_sub(2).map(|i| bucket[i].1)
     }
 
     /// Gives everything in it another cost.
@@ -488,7 +496,25 @@ impl Query<'_> {
         let is_hub = self.is_hub(&vias);
         let mut best = (f32::INFINITY, u32::MAX);
         let mut is_extended = false;
+        // What a step or a via from a node reads.
+        let soon_at = |s: &Scratch, i: u32| {
+            let (level, at) = ((i & !VIAS) as usize / (w * h), (i & !VIAS) as usize % (w * h));
+            let (layer, cell) = (level % grid.layers, (at / w + y0) * grid.columns + at % w + x0);
+            if i & VIAS != 0 {
+                soon(&s.nodes.0, (i & !VIAS) as usize);
+                vias.iter().for_each(|(v, _)| soon(v.cells, cell));
+                return;
+            }
+            for (row, cell) in [(at.wrapping_sub(w), cell.wrapping_sub(grid.columns)), (at, cell), (at + w, cell + grid.columns)] {
+                soon(&s.nodes.0, (level * w * h).wrapping_add(row));
+                soon(wide.cells, (layer * grid.sheet).wrapping_add(cell));
+                soon(neck.cells, (layer * grid.sheet).wrapping_add(cell));
+            }
+        };
         loop {
+            if let Some(i) = s.heap.later() {
+                soon_at(s, i);
+            }
             let next = s.heap.pop();
             let total = next.map_or(f32::INFINITY, |n| n.0);
             if let Some(g) = guide.as_mut().filter(|g| g.front < f32::INFINITY && total.min(best.0) > g.front) {
@@ -691,6 +717,10 @@ impl Query<'_> {
             return;
         }
         let after = if self.is_pair { copy | 2 } else { copy };
+        for l in 0..grid.layers {
+            soon(&s.nodes.0, i % (w * h) + (l + after * grid.layers) * w * h);
+            soon(neck.cells, l * grid.sheet + at);
+        }
         for l in (0..grid.layers).filter(|&l| l != layer && (self.barred >> l & 1 == 0 || is_in_pad)) {
             let factor = through.unwrap_or_else(|| self.via_factor(vias, at, [layer, l]));
             let cost = of(factor);
