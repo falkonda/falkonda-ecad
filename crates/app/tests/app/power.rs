@@ -3,6 +3,7 @@
 use crate::person::Person;
 use ecad_app::document::Document;
 use ecad_app::input::{Button, Event, Key};
+use ecad_bench::Change;
 use ecad_board::Board;
 
 /// Wide tracks from a connector at the left to a resistor of 25 ohms at the right.
@@ -224,7 +225,16 @@ fn a_supply_that_is_not_quiet_is_repaired() {
     let own = &p.app.power.report().unwrap().noise.supplies[0];
     assert!(own.chips[0].is_over(), "{own:?}");
     let cure = own.cure.clone().expect("another capacitor helps");
+    assert!(matches!(cure.changes[..], [Change::Value { .. }]), "{cure:?}");
     let before = cure.before;
+    // It stands below the plots, so one scrolls down until it is there.
+    p.does(Event::Pointer(p.app.power.place_of_supply("+5V").expect("it is in the list")));
+    for _ in 0..20 {
+        if p.app.place_of_button("change values").is_none() {
+            p.does(Event::Wheel(-1.0));
+            p.wait(0.5);
+        }
+    }
     let place = p.app.place_of_button("change values").expect("values can be changed");
     p.presses_at(place);
     p.waits_for_power();
