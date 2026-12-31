@@ -7,6 +7,7 @@
 //!
 //! A [`Bench`] does the same for one connection at a time, where a person points.
 
+mod areas;
 mod bench;
 mod plan;
 mod shorter;
@@ -132,6 +133,16 @@ impl Found {
         label: &str,
         along: bool,
     ) -> Result<Vec<NodeId>, EditError> {
+        Ok(self.store_each(board, label, along)?.into_iter().flatten().collect())
+    }
+
+    /// The same, but gives a place for each shape, also for those that the board can't hold as such.
+    fn store_each(
+        &self,
+        board: &mut Board,
+        label: &str,
+        along: bool,
+    ) -> Result<Vec<Option<NodeId>>, EditError> {
         match along {
             true => board.edit_along(label, |e| self.changes.apply(e))?,
             false => board.edit(label, |e| self.changes.apply(e))?,
@@ -140,7 +151,7 @@ impl Found {
         board.edit_along(label, |e| {
             let mut new = Vec::new();
             for Shape { shaped, tuning, reason } in &self.shapes {
-                new.extend(shaped.save(e, tuning, reason)?);
+                new.push(shaped.save(e, tuning, reason)?);
             }
             Ok(new)
         })
@@ -180,10 +191,13 @@ pub fn tune(board: &mut Board, ask: &Ask, options: &Options) -> Result<Done, Edi
     let planner = Planner::new(board, &known, wants, options.tuning.clone(), options.rounds);
     let plan = planner.best();
     let wants = planner.wants;
-    let mut shapes = Vec::new();
+    let (mut shapes, mut gone) = (Vec::new(), Vec::new());
     if let Some(found) = plan.found(&wants) {
-        shapes = found.store(board, LABEL, has_changed)?;
+        let before = board.clone();
+        shapes = found.store_each(board, LABEL, has_changed)?;
         settle_nets(board);
+        let new: Vec<NodeId> = shapes.iter().copied().flatten().collect();
+        gone = areas::keep_whole(board, &known, &before, &new, LABEL)?;
     }
     // Measured anew, not added up.
     let now = find(board);
@@ -196,12 +210,15 @@ pub fn tune(board: &mut Board, ask: &Ask, options: &Options) -> Result<Done, Edi
         let length = lengths.get_mut(&want.key()).and_then(Vec::pop).unwrap_or(want.length);
         let before =
             first.get(i).filter(|w| w.key() == want.key()).map_or(want.length, |w| w.length);
-        let shapes = plan.laid.iter().filter(|l| l.serves(i)).count();
+        let is_there = |s: &Option<NodeId>| s.is_none_or(|s| !gone.contains(&s));
+        let laid = plan.laid.iter().zip(&shapes).filter(|(l, s)| l.serves(i) && is_there(s));
+        let shapes = laid.count();
         let is_shorter = shorter.contains(&i);
         if !is_left(want) {
             all.push(Told { want: Want { length: before, ..want.clone() }, length, shapes, is_shorter });
         }
     }
+    let shapes = shapes.into_iter().flatten().filter(|s| !gone.contains(s)).collect();
     Ok(Done { all, shapes, taken_off, shorter: shorter.len() })
 }
 

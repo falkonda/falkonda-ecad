@@ -3,7 +3,7 @@
 use crate::document::Document;
 use crate::layers::Layers;
 use crate::props::Props;
-use crate::rules::{Rule, RuleBook, object_gaps};
+use crate::rules::{Nets, Rule, RuleBook, object_gaps};
 use crate::scope::{Classes, Condition, Scope};
 use ecad_geom::Nm;
 use ecad_import::board::{Connect, Layer};
@@ -104,7 +104,7 @@ fn members(p: &Props) -> Vec<&str> {
 /// The limit for the whole board: the least that any of the rules asks for. Nothing if none of
 /// them is about everything, as then there are things without a limit.
 fn least(rules: &[&Rule], all: impl Iterator<Item = Nm>) -> Option<Nm> {
-    let usual = rules.iter().any(|r| r.scopes.iter().all(Scope::is_all));
+    let usual = rules.iter().any(|r| r.is_general());
     Some(if usual { all.min().unwrap_or(0) } else { 0 })
 }
 
@@ -115,7 +115,7 @@ impl<'a> Maker<'a> {
         let mut out = Vec::new();
         for r in self.book.of_kind(kind) {
             out.push(r);
-            if r.scopes.iter().all(Scope::is_all) {
+            if r.is_general() {
                 break;
             }
         }
@@ -231,7 +231,7 @@ impl<'a> Maker<'a> {
     fn put_into_classes(&mut self, rules: &[&Rule], set: impl Fn(&mut NetClass, &Rule)) {
         // The strongest comes last, so that it stays.
         for r in rules.iter().rev() {
-            if r.scopes.iter().all(Scope::is_all) {
+            if r.is_general() {
                 set(&mut self.out.classes[0], r);
             } else if let Some(i) = self.class_of(r) {
                 set(&mut self.out.classes[i], r);
@@ -243,7 +243,7 @@ impl<'a> Maker<'a> {
         let mut rules = Vec::new();
         for r in self.rules("Clearance") {
             // Ours are about different nets.
-            if r.props.text("NETSCOPE") == "SameNet" {
+            if r.nets() == Nets::Same {
                 self.cannot(r, Some("same net"))
             } else {
                 rules.push(r)
@@ -251,7 +251,15 @@ impl<'a> Maker<'a> {
         }
         let gap = |r: &Rule| r.props.length("GENERICCLEARANCE").or(r.props.length("GAP"));
         self.out.classes[0].clearance =
-            rules.last().filter(|r| r.scopes.iter().all(Scope::is_all)).and_then(|r| gap(r));
+            rules.last().filter(|r| r.is_general()).and_then(|r| gap(r));
+        if self.out.classes[0].clearance.is_none()
+            && let Some(r) = rules.iter().find(|r| r.scopes.iter().all(Scope::is_all))
+        {
+            // Nobody wants that. A usual rule was made one for pairs, perhaps by mistake.
+            let text = "The only general clearance holds just for pairs there, so that nothing checks the distance of other nets. Here it holds for all";
+            self.report.item(Level::Changed, text, r.name.as_str());
+            self.out.classes[0].clearance = gap(r);
+        }
         let own = |r: &Rule| object_gaps(r.props.text("OBJECTCLEARANCES"));
         let holes = |r: &Rule| {
             let holes =
@@ -273,7 +281,7 @@ impl<'a> Maker<'a> {
         }
         let minimum = self.out.minimum.clone();
         self.custom(&rules, |_, r| {
-            let usual = r.scopes.iter().all(Scope::is_all);
+            let usual = r.is_general();
             let base = gap(r).unwrap_or(0);
             let mut out = Vec::new();
             for (gap, condition) in by_objects(&own(r), base) {
@@ -288,6 +296,16 @@ impl<'a> Maker<'a> {
             }
             if !general.is_empty() {
                 out.push((RuleLayer::All, String::new(), general));
+            }
+            let pairs = match r.nets() {
+                Nets::OnePair => "AB.isCoupledDiffPair()",
+                Nets::TwoPairs => {
+                    "A.inDiffPair('*') && B.inDiffPair('*') && !AB.isCoupledDiffPair()"
+                }
+                Nets::Different | Nets::Same => "",
+            };
+            for (_, condition, _) in &mut out {
+                *condition = both(std::mem::take(condition), pairs.to_owned());
             }
             out
         });
@@ -467,7 +485,7 @@ impl<'a> Maker<'a> {
             .map(|r| (first(r, "PREFWIDTH"), first(r, "PREFGAP").or(r.props.length("MOSTFREQGAP"))))
             .collect();
         for (r, (width, gap)) in rules.iter().zip(sizes).rev() {
-            let class = if r.scopes.iter().all(Scope::is_all) { Some(0) } else { self.class_of(r) };
+            let class = if r.is_general() { Some(0) } else { self.class_of(r) };
             if let Some(c) = class {
                 (self.out.classes[c].pair_width, self.out.classes[c].pair_gap) = (width, gap);
             }
@@ -750,6 +768,32 @@ mod tests {
         assert_eq!(r.custom.len(), 1);
         assert_eq!(r.custom[0].condition, "(A.Type == 'Track' && B.Type == 'Zone')");
         assert_eq!(r.custom[0].constraints, [Constraint::min("clearance", 254_000)]);
+    }
+
+    #[test]
+    fn clearances_of_pairs() {
+        let clearance = |name: &str, priority: u8, nets: &str, gap: u8| {
+            format!("|RULEKIND=Clearance|NAME={name}|PRIORITY={priority}|ENABLED=TRUE|NETSCOPE={nets}|SCOPE1EXPRESSION=All|SCOPE2EXPRESSION=All|GAP={gap}mil")
+        };
+        let inside = clearance("Inside", 1, "SameDiffPairs", 5);
+        let between = clearance("Between", 2, "DifferentPairs", 20);
+        let same = clearance("Same", 3, "SameNetOnly", 1);
+        let others = clearance("Others", 4, "DifferentNets", 6);
+        let (r, report) = rules(&[&inside, &between, &same, &others]);
+        assert_eq!(r.classes[0].clearance, Some(152_400));
+        assert_eq!(r.minimum.clearance, Some(127_000));
+        assert_eq!(report.notes[0].items, ["Clearance: Same (same net)"]);
+        let conditions: Vec<&str> = r.custom.iter().map(|r| r.condition.as_str()).collect();
+        // The strongest comes last. The general one asks for the distance of holes.
+        assert_eq!(conditions[conditions.len() - 1], "AB.isCoupledDiffPair()");
+        assert_eq!(
+            conditions[conditions.len() - 2],
+            "A.inDiffPair('*') && B.inDiffPair('*') && !AB.isCoupledDiffPair()"
+        );
+        // Without one for other nets, the one for pairs is taken for them.
+        let (r, report) = rules(&[&inside]);
+        assert_eq!(r.classes[0].clearance, Some(127_000));
+        assert_eq!(report.notes.len(), 1);
     }
 
     #[test]

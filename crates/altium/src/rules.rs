@@ -18,6 +18,19 @@ pub struct Rule {
     pub props: Props,
 }
 
+/// Between which nets a rule about gaps holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Nets {
+    /// Any that differ.
+    Different,
+    /// Things of one net.
+    Same,
+    /// The two nets of a pair.
+    OnePair,
+    /// Nets of different pairs.
+    TwoPairs,
+}
+
 /// All rules, the strongest of each kind first.
 #[derive(Clone, Debug, Default)]
 pub struct RuleBook {
@@ -62,7 +75,7 @@ impl RuleBook {
 
     /// The rule for everything without one of its own.
     pub fn usual<'a>(&'a self, kind: &'a str) -> Option<&'a Rule> {
-        self.of_kind(kind).find(|r| r.scopes[0].is_all() && r.scopes[1].is_all())
+        self.of_kind(kind).find(|r| r.is_general())
     }
 
     /// The strongest rule about a thing, whatever the other side of the rule is.
@@ -85,6 +98,22 @@ impl RuleBook {
 }
 
 impl Rule {
+    pub fn nets(&self) -> Nets {
+        match self.props.text("NETSCOPE") {
+            // Rules of other kinds have the word too, but it means nothing there.
+            _ if self.kind != "Clearance" => Nets::Different,
+            "SameNet" | "SameNetOnly" => Nets::Same,
+            "SameDiffPairs" => Nets::OnePair,
+            "DifferentPairs" => Nets::TwoPairs,
+            _ => Nets::Different,
+        }
+    }
+
+    /// Whether it is about everything there is.
+    pub fn is_general(&self) -> bool {
+        self.nets() == Nets::Different && self.scopes.iter().all(Scope::is_all)
+    }
+
     /// How polygons join vias.
     pub fn via_joint(&self) -> Joint {
         self.joint_of("VIA.")

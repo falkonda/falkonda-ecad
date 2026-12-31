@@ -1,9 +1,10 @@
 //! Takes the tracks off finished boards, routes them again, and lets KiCad compare both.
 
 use ecad_autoroute::wishes::{VARIABLES, Wishes};
-use ecad_autoroute::{Outcome, real::gaps, route_task, with_first_ways, stitch::add_ground_vias, strip, task::Task};
+use ecad_autoroute::{Outcome, route_task, with_first_ways, stitch::add_ground_vias, strip, task::Task};
 use ecad_board::Board;
 use ecad_compute::Watch;
+use ecad_fill::gaps;
 use ecad_rules::Rules;
 use ecad_shape::Places;
 use std::collections::{BTreeMap, HashSet};

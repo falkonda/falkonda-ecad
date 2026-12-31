@@ -3,7 +3,7 @@ use super::{Converter, Owner};
 use crate::names;
 use crate::props::Props;
 use crate::records::Forbids;
-use crate::rules::{Joint, Rule};
+use crate::rules::{Joint, Nets, Rule};
 use crate::scope::{Scope, Subject, What};
 use crate::shapes;
 use ecad_geom::{Angle, Chain, Nm};
@@ -36,7 +36,7 @@ impl Converter<'_> {
         let holds = |q: &crate::scope::Scope| q.is_all() || q.holds(s, &self.classes) == Some(true);
         self.rules.of_kind(kind).find(|r| {
             let [a, b] = &r.scopes;
-            a.is_all() && holds(b) || b.is_all() && holds(a)
+            r.nets() == Nets::Different && (a.is_all() && holds(b) || b.is_all() && holds(a))
         })
     }
 
