@@ -81,3 +81,21 @@ fn distances_depend_on_what_reaches_into_an_area() {
     let (inside, partly, outside) = ((at(9.0, 9.0), at(10.0, 9.0)), (at(5.0, 10.0), at(9.0, 10.0)), (at(1.0, 7.0), at(7.0, 7.0)));
     assert_eq!([gap(inside, inside), gap(partly, inside), gap(partly, outside), gap(outside, outside)], [150_000.0, 150_000.0, 150_000.0, 500_000.0]);
 }
+
+/// KiCad asks for the distance of an area wherever a track reaches into it, also from a pad that is outside.
+#[test]
+fn pads_beside_an_area_are_as_far_from_tracks_as_it_asks() {
+    let far = r#"(rule far (condition "A.intersectsArea('TIGHT') || B.intersectsArea('TIGHT')") (constraint clearance (min 0.6mm)))"#;
+    let pad = |x: f64| format!(r#"(footprint "P" (layer "F.Cu") (uuid "o{x}") (at {x} 10) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "O") (uuid "q{x}")))"#);
+    let text = board(2).doc.write(Default::default());
+    let text = text.trim_end().trim_end_matches(')').to_owned() + &pad(12.7) + &pad(14.5) + ")";
+    let b = Board::parse(text).unwrap();
+    let task = Task::new(&b, &rules(&b, far), &Places::new(&b));
+    let class = task.nets[task.pins.iter().find(|p| b.nets[p.net as usize] == "N0").unwrap().net as usize].class;
+    let gap = |x: f64| {
+        let thing = task.things.iter().find(|t| t.solid.distance(Vec2::new(x * 1e6, 10e6), 1.0) == 0.0 && t.layers & 1 == 1).unwrap();
+        task.gaps[thing.gaps as usize][class].track.round()
+    };
+    // The first one begins 0.2 mm beside the area, the second one 2 mm.
+    assert_eq!([gap(12.7), gap(14.5)], [600_000.0, 200_000.0]);
+}

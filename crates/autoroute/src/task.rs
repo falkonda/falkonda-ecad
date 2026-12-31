@@ -157,7 +157,7 @@ pub struct Pin {
     /// is, an open hole in it would only draw the solder off, or wear the plug out.
     pub keeps_solder: bool,
     /// It carries heat away below a chip, and has more solder than it needs.
-    pub is_hot: bool,
+    pub is_below_chip: bool,
     /// How many vias it should have to the areas of its net on other layers, if there are some.
     pub ways_down: usize,
     /// Where tracks end best.
@@ -205,7 +205,7 @@ impl Pin {
 
     /// Whether an open hole in it would do harm.
     fn needs_solder(&self, via: ViaSize) -> bool {
-        self.keeps_solder || self.width < if self.is_hot { SMALL_HOT_PAD } else { SMALL_PAD } * via.width
+        self.keeps_solder || self.width < if self.is_below_chip { SMALL_HOT_PAD } else { SMALL_PAD } * via.width
     }
 
     /// Whether a via there stands in this pad, so that its hole has to be filled.
@@ -988,7 +988,7 @@ impl Task {
             };
             let node = if let Item::Pad(_, p) = c.item { Some(p.node) } else { None };
             let takes_vias = plan.vias_in_pads && matches!(c.item, Item::Pad(_, p) if p.kind == PadKind::Smd && p.drill.is_none());
-            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, is_hot: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
+            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, is_below_chip: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
         }
         merge_classes(&mut r, &mut nets);
         if rules.has_custom(Kind::Disallow) {
@@ -1141,7 +1141,7 @@ impl Task {
         }
         for pin in &mut self.pins {
             pin.keeps_solder = pin.node.is_some_and(|n| cold.contains(&n));
-            pin.is_hot = pin.node.is_some_and(|n| hot.contains(&n));
+            pin.is_below_chip = pin.node.is_some_and(|n| hot.contains(&n));
         }
     }
 
@@ -1460,7 +1460,6 @@ fn merge_classes(r: &mut Reader<'_>, nets: &mut [Net]) {
     };
     let rows: Vec<Vec<Option<Vec<Gap>>>> = (0..of_look.len()).map(|s| (0..of_look.len()).map(|t| usually(s, t)).collect()).collect();
     let named: Vec<BTreeMap<usize, Vec<Gap>>> = (0..count).map(|a| (0..count).filter(|&b| !is_plain(a, b)).map(|b| (b, between(a, b))).collect()).collect();
-    if std::env::var_os("SHOWCLASSES").is_some() { eprintln!("{count} classes, {} looks, {} named pairs, {} places", of_look.len(), named.iter().map(|n| n.len()).sum::<usize>(), places.len()); }
     let mut kept: Vec<usize> = Vec::new();
     let mut new = vec![0; count];
     for i in 0..count {

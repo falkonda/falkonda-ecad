@@ -135,12 +135,6 @@ impl Task {
             e.is_kept = is_kept;
         }
         for e in self.exits.iter().filter(|e| e.is_kept) {
-            if std::env::var_os("NOEXITS").is_some() {
-                break;
-            }
-            if std::env::var_os("SHOWEXITS").is_some() {
-                eprintln!("exit of net {} {:?} to {:?} neck {} between {:?} free {}", e.net, e.from, e.to, self.nets[e.net as usize].neck_on(e.layers), self.between[self.nets[e.net as usize].class][self.nets[e.net as usize].class], KEPT * step);
-            }
             let net = &self.nets[e.net as usize];
             let gaps: Vec<Gap> = (0..self.classes.len()).map(|c| self.gap_at([c, net.class], e.layers, e.to)).collect();
             let known = self.gaps.iter().position(|g| *g == gaps);

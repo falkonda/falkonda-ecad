@@ -72,3 +72,51 @@ impl Router<'_> {
         Some(Pocket { rim, reach: widest / 2.0 + gap + grid.step })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::task::Task;
+    use ecad_board::Board;
+    use ecad_compute::Watch;
+    use ecad_rules::Rules;
+    use ecad_shape::Places;
+
+    /// A pad between three walls, with a track of another net in front of the way out if it `is_shut`.
+    fn pocket(is_shut: bool) -> Option<[usize; 2]> {
+        let mut text = String::from(
+            r#"(kicad_pcb (version 20260710) (generator "x")
+            (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+            (gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))
+            (footprint "P" (layer "F.Cu") (uuid "f") (at 10 10) (pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "A") (uuid "p")))
+            (footprint "P" (layer "F.Cu") (uuid "g") (at 18 18) (pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "A") (uuid "q")))"#,
+        );
+        for (i, [x0, y0, x1, y1]) in [[8, 8, 9, 12], [11, 8, 12, 12], [8, 7, 12, 8]].into_iter().enumerate() {
+            text += &format!(
+                r#"(zone (layers "F.Cu") (uuid "w{i}") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+                (polygon (pts (xy {x0} {y0}) (xy {x1} {y0}) (xy {x1} {y1}) (xy {x0} {y1}))))"#
+            );
+        }
+        text += r#"(zone (layers "B.Cu") (uuid "b") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+            (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))"#;
+        if is_shut {
+            text += r#"(segment (start 7 12.3) (end 13 12.3) (width 0.2) (layer "F.Cu") (net "B") (uuid "t"))"#;
+        }
+        let board = Board::parse(text + ")").unwrap();
+        let task = Task::new(&board, &Rules::load(&board, &Places::new(&board)), &Places::new(&board));
+        let watch = Watch::default();
+        let router = Router::new(&task, task.grid_step(), &watch);
+        let at = |x: f64, y: f64| Vec2::new(x * 1e6, y * 1e6);
+        let net = task.pins.iter().find(|p| (p.center - at(10.0, 10.0)).length() < 1.0).unwrap().net;
+        let line = |y: f64| Piece { net: 0, layers: 1, a: at(7.0, y), b: at(13.0, y), half: 100_000.0, drill: 0.0 };
+        let pocket = router.pocket_of(net, at(10.0, 10.0))?;
+        Some([12.3, 15.0].map(|y| pocket.is_shut_by([line(y)].iter())))
+    }
+
+    #[test]
+    fn what_stands_in_the_only_way_out_is_found() {
+        assert_eq!(pocket(false), None);
+        let [near, far] = pocket(true).unwrap();
+        assert!(near > 5 && far == 0, "{near} {far}");
+    }
+}

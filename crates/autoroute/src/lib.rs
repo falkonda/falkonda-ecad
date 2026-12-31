@@ -22,7 +22,7 @@ pub mod grid;
 pub mod bridge;
 pub mod chain;
 pub mod current;
-pub mod cut;
+mod cut;
 pub mod cuts;
 pub mod exits;
 pub mod guide;
@@ -632,12 +632,12 @@ impl Copper {
         }
     }
 
-    /// Millimetres of track.
     /// The nets that it is for.
     pub fn nets(&self) -> std::collections::HashSet<NetId> {
         self.tracks.iter().map(|t| t.net).chain(self.vias.iter().map(|v| v.net)).collect()
     }
 
+    /// Millimetres of track.
     pub fn length(&self) -> f64 {
         self.tracks.iter().map(|t| t.a.distance(t.b)).sum::<f64>() / 1e6
     }

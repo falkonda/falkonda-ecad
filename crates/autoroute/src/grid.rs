@@ -796,7 +796,6 @@ impl Maps {
 }
 
 impl Grid {
-    /// The points closer than `reach` to a line, row by row.
     /// Of these spans, the cells that are nearer to a line than `reach` along the surface.
     fn keep_near(&self, cuts: &Cuts, shift: &[[i16; 2]], line: [Vec2; 2], reach: f64, wide: &[Span], out: &mut Vec<Span>) {
         let around = cuts.around_line(line, reach + self.step);
@@ -824,6 +823,7 @@ impl Grid {
         }
     }
 
+    /// The points closer than `reach` to a line, row by row.
     fn cover(&self, map: u16, shift: &[[i16; 2]], a: Vec2, b: Vec2, reach: f64, out: &mut Vec<Span>) {
         let (a, b) = if a.y <= b.y { (a, b) } else { (b, a) };
         let (near, far) = (reach - 0.75 * self.step, reach + 0.75 * self.step);

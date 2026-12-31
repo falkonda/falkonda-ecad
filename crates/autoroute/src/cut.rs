@@ -47,7 +47,6 @@ pub fn at_areas(task: &Task, board: &Board, rules: &Rules, copper: &mut Copper) 
         let pieces = pieces(task, t);
         let is_better = pieces.len() > 1 && {
             let whole = faults(t);
-            if std::env::var_os("SHOWCUT").is_some() { eprintln!("{:?} {:?}: {} faults, pieces {:?}", t.a, t.b, whole, pieces.iter().map(|p| (p.a, p.b, faults(p))).collect::<Vec<_>>()); }
             whole > 0 && pieces.iter().map(&faults).sum::<usize>() < whole
         };
         if is_better { pieces } else { vec![t.clone()] }

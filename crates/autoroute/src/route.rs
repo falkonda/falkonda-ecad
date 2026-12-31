@@ -270,7 +270,7 @@ impl<'a> Router<'a> {
             const OTHER_WAY: f32 = 1.2;
             wished_way(task, l).unwrap_or_else(|| by_way(task.prices[l], OTHER_WAY, l % 2 == 0))
         });
-        let costs = Costs { via: (task.via_price * MM / step) as f32, layers: layers.collect(), conflict: 0.5, short: if std::env::var_os("FULL").is_some() { crate::search::SHORT_VIA_IF_FULL } else { f32::INFINITY } };
+        let costs = Costs { via: (task.via_price * MM / step) as f32, layers: layers.collect(), conflict: 0.5, short: f32::INFINITY };
         let threads = rayon::current_num_threads() + 1;
         let mut maps = maps;
         let mut sheets = sheets(task, &maps);
@@ -508,22 +508,7 @@ impl<'a> Router<'a> {
         self.settle_plan(&nets, links);
     }
 
-    /// DIAG
-    fn show_plan(&self) {
-        let Some(path) = std::env::var_os("SHOWPLAN") else { return };
-        let mut out = String::new();
-        for (net, r) in self.routes.iter().enumerate() {
-            let bad = self.fights(net as u32);
-            for (w, b) in r.wires.iter().zip(bad.iter().chain(std::iter::repeat(&0))) {
-                let at: Vec<String> = w.nodes.iter().map(|&n| { let p = self.maps.grid.point(n as usize % self.maps.grid.sheet); format!("{} {:.4} {:.4}", self.layer(n), p.x / MM, p.y / MM) }).collect();
-                out += &format!("{} {} {}\n", self.task.on_board(net as u32), b, at.join(" "));
-            }
-        }
-        let _ = std::fs::write(path, out);
-    }
-
     fn settle_plan(&mut self, nets: &[u32], links: &[u32]) {
-        self.show_plan();
         self.settle_fights(nets);
         self.price_planes();
         self.price_again();
@@ -1281,6 +1266,10 @@ impl<'a> Router<'a> {
         const WAITS: usize = 8;
         /// A large board where so many rounds later still more than this share of them fights would do so to the end, which takes long.
         const SLOW: (usize, f64) = (4, 0.7);
+        /// With more connections than this, a round takes a minute. So it is decided after so many of them already, if this share
+        /// of all wires has no room.
+        const HUGE: (u32, usize, f64) = (4_000, 4, 0.15);
+        const ANEW: f32 = 3.0;
         // So many rounds without getting better are enough. Pairs are few and matter most.
         let patience = if self.is_planning { 14 } else { 6 };
         let mut best = (usize::MAX, 0);
@@ -1318,11 +1307,11 @@ impl<'a> Router<'a> {
                 waited = bad;
             }
             let is_slow = round == WAITS + SLOW.0 && self.wanted > crate::laid::LARGE && bad as f64 > SLOW.1 * waited as f64;
-            let early = std::env::var("EARLY").ok().and_then(|v| v.parse().ok()).unwrap_or(0usize);
-            let is_slow = is_slow || round == early && self.wanted > crate::laid::LARGE && bad as f64 > 0.15 * f64::from(self.wanted);
-            if (round == WAITS || fights == 0 || is_slow) && self.fills_up(bad, is_slow) {
-                if let Some(c) = std::env::var("RESET").ok().and_then(|v| v.parse::<f32>().ok()) {
-                    self.costs.conflict = self.costs.conflict.min(c);
+            let is_early = round == HUGE.1 && self.wanted > HUGE.0 && bad as f64 > HUGE.2 * f64::from(self.wanted);
+            if (round == WAITS || fights == 0 || is_slow || is_early) && self.fills_up(bad, is_slow || is_early) {
+                if is_early {
+                    // There is a lot of new room to look at before they have to give in.
+                    self.costs.conflict = self.costs.conflict.min(ANEW);
                 }
                 again.extend(nets.iter().filter(|&&n| self.is_open(n)).map(|&n| (n, self.routes[n as usize].wires.clone())));
                 again.sort_by_key(|a| a.0);
@@ -1477,15 +1466,6 @@ impl<'a> Router<'a> {
             }
         }
         out
-    }
-
-    pub fn show_gates(&self, net: u32) {
-        for &p in &self.task.nets[net as usize].pins {
-            for (k, g) in self.task.pins[p as usize].gates.iter().enumerate() {
-                let lead = self.leads.get(&(p, k as u32));
-                eprintln!("    pin {p} gate {k} layer {} at ({:.2}, {:.2}) way ({:.1}, {:.1}) rest {:.1} lead {:?} landings {}", g.layer, g.at.x / 1e6, g.at.y / 1e6, g.way.x, g.way.y, g.rest / 1e6, lead.map(|l| (l.long / 1e6, l.more / 1e6)), self.entries[p as usize].landings.iter().filter(|l| l.gate == k as u32).count());
-            }
-        }
     }
 
     /// Where the lines to the gates of a wire are.
@@ -1939,27 +1919,6 @@ impl<'a> Router<'a> {
                 if saw_all && self.costs.conflict.is_finite() {
                     // Other nets were no obstacle, so it will never work.
                     self.say(|| format!("  round {}: never a way for net {net} from ({:.2}, {:.2}) to ({:.2}, {:.2}), conflict {}, {} starts, {} ends, {} wires", self.round, from.1.x / MM, from.1.y / MM, to.1.x / MM, to.1.y / MM, self.costs.conflict, starts.len(), ends.len(), wires.len()));
-                    if self.log && std::env::var_os("SHOWMAP").is_some() {
-                        let mut out = String::new();
-                        let (wide, neck) = self.maps.of_net[net as usize];
-                        for (map, what) in [(wide, "wide"), (neck, "neck")] {
-                            let Some(node) = starts.first().map(|s| s.node as usize) else { continue };
-                            let (l, i) = (node / sheet, node % sheet);
-                            let (x0, y0) = (i % grid.columns - 16, i / grid.columns - 14);
-                            let p = grid.point(y0 * grid.columns + x0);
-                            out += &format!("{what} from ({:.3}, {:.3}) step {:.4} width {}\n", p.x / MM, p.y / MM, grid.step / MM, self.task.classes[class].width[l]);
-                            for y in y0..y0 + 28 {
-                                for x in x0..x0 + 32 {
-                                    let at = y * grid.columns + x;
-                                    let owner = self.maps.on(map as usize, l)[at] & crate::grid::BLOCKED;
-                                    let is_port = starts.iter().any(|p| p.node as usize == l * sheet + at);
-                                    out.push_str(&if owner == crate::grid::BLOCKED { " ###".to_string() } else if owner == crate::grid::FREE { if is_port { " (.)".to_string() } else { "   .".to_string() } } else if is_port { format!("({owner:2})") } else { format!(" {owner:3}") });
-                                }
-                                out.push('\n');
-                            }
-                        }
-                        self.say(|| out.clone());
-                    }
                     let own = |part: usize| part_of[..pins.len()].iter().filter(|&&p| p == part).count();
                     let (a, b) = (part_of[from.0], part_of[to.0]);
                     let apart = if own(a) <= own(b) { a } else { b };
@@ -2438,7 +2397,6 @@ impl<'a> Router<'a> {
         /// A plane of so many wires has hardly anything to gain from those that are little more than a via, and
         /// each takes longer the more there are.
         const MANY: usize = 200;
-        let started = Instant::now();
         self.work(net, |scratch, own| {
             let islands = self.islands(net, Some(own));
             let mut now = self.routes[net as usize].clone();
@@ -2459,7 +2417,6 @@ impl<'a> Router<'a> {
                     is_better = true;
                 }
             }
-            if self.log && started.elapsed().as_secs_f64() > 4.0 { eprintln!("  improving net {net} of {} wires took {:.1} s", now.wires.len(), started.elapsed().as_secs_f64()); }
             is_better.then(|| NetRoute { spans: self.cover(net, &now.wires), ..now })
         })
     }

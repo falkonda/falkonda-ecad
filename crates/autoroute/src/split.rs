@@ -457,14 +457,6 @@ impl Splitter<'_> {
                 best = Some((cost, places, [a.1, b.1]));
             }
         }
-        if best.is_none() && std::env::var("SHOWJOIN").is_ok() {
-            eprintln!("  join {at:?} {layers:?} size {size:?} vias {} via {}", clearance.vias, clearance.via);
-            for (k, line) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                let half = self.pair.width[layers[k]] / 2.0;
-                let of = |w: &[Vec2]| (w[0], w[1], self.world.missing(&self.piece(line, layers[k], half, w[0], w[1]), true));
-                eprintln!("    leg {k} line {line} half {half}: {:?}", paths[line][i + k].windows(2).map(of).collect::<Vec<_>>());
-            }
-        }
         let (_, places, ways) = best?;
         for (k, lines) in ways.into_iter().enumerate() {
             for (line, mut path) in lines.into_iter().enumerate() {

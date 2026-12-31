@@ -3,7 +3,7 @@
 use ecad_autoroute::balls::Down;
 use ecad_autoroute::quiet::{Reason, length_inside};
 use ecad_autoroute::solid::side_to_side;
-use ecad_autoroute::task::Task;
+use ecad_autoroute::task::{Task, ViaSize};
 use ecad_autoroute::wishes::Wishes;
 use ecad_autoroute::{NewVia, Outcome, ground_vias, real::gaps, route_as_wished, strip, with_first_ways};
 use ecad_board::Board;
@@ -222,6 +222,25 @@ fn only_pads_that_get_hot_have_holes() {
 }
 
 /// Under a closed mask, such as on touch keys, nothing is soldered. So a hole does no harm where there is no other room.
+/// There is no other way out of a pad below a small chip.
+#[test]
+fn a_via_stands_in_the_small_ground_pad_below_a_chip() {
+    let misses = |name: &str, kind: &str| {
+        let pins: String = (0..8)
+            .map(|i| format!(r#"(pad "{}" smd rect (at {} {}) (size 0.3 0.25) (layers "F.Cu" "F.Mask") (net "N{i}") (uuid "s{i}"))"#, i + 1, if i < 4 { -1.2 } else { 1.2 }, 0.5 * (i % 4) as f64 - 0.75))
+            .collect();
+        let part = format!(
+            r#"(footprint "{kind}" (layer "F.Cu") (uuid "u") (at 10 10) (property "Reference" "{name}" (at 0 0) (layer "F.SilkS")) {pins}
+            (pad "9" smd rect (at 0 0) (size 1 1.6) (layers "F.Cu" "F.Mask") (net "GND") (uuid "e")))"#
+        );
+        let task = task_on(FOUR, &part, None);
+        let pin = task.pins.iter().find(|p| p.width > 900_000.0).unwrap();
+        pin.misses(pin.center, ViaSize { width: 600_000.0, drill: 300_000.0 }, None)
+    };
+    assert!(misses("U1", "Package_DFN_QFN:DFN-8-1EP") <= 0.0);
+    assert!(misses("J1", "Connector:Conn_9") > 0.0);
+}
+
 #[test]
 fn covered_pads_may_have_holes() {
     for (layers, keeps_solder) in [(r#""F.Cu" "F.Mask""#, true), (r#""F.Cu""#, false)] {
