@@ -176,11 +176,17 @@ How it is measured, and the numbers: `autorouter-tests.md`.
 - Checked so far only on a small board (`a_line_with_an_order_goes_from_pin_to_pin`). Not yet done: clock pairs (`join_pairs` still links stations by the shortest tree, it should take the order), a real board with DDR3, `measure` on boards without chains.
 - Limits of a run (`--seconds`) are clock time. On a board of 250 x 180 mm with 10 layers (60 million points) each `Maps` takes 6 s, half of it `find_shifts`. Solving the fields of pairs took most of the minute before the first round: `Lines::of` keeps them now.
 
-## State and next steps (2026-12-26, numbers since then in `autorouter-tests.md`)
-Merged: pull requests 114 and 141, wide supplies and pairs, then planes free of tracks and the faster search, then every connection. Then a width for each layer, wishes, vias in pads and wide gaps, then ground vias, a way down for each ground pad, widths of old tracks and room for crystals, then pairs that start anywhere and equal lengths. Next, in this order:
-1. The fast tracks that still cross gaps (numbers in `autorouter-tests.md`; `TELL=plane-gap` of `quality` shows them). Fewer rounds on full boards. Widths for the wanted impedance; pairs no wider than the rules of each layer allow (vme-wren `zdiff_100R_inner`: 0.1 mm).
-2. vme-wren (12 layers, 1036 nets), before the faster search: first plan complete after 98 s, then 130 to 270 s per round, 10 GB of memory, 42 s to set up. After that thor, VCU118, issue25955, issue23053. Weigh it together with the GPU.
-3. GPU on wgpu, choice of devices. 4. Blind vias. 5. Numbers on all boards, also against Freerouting.
+## State and next steps (2026-12-31)
+Numbers: `autorouter-tests.md`. vme-wren is complete, also from its schematic alone, and so are five boards that professionals made. On the UNO Q only a pad stays open that the
+rules of the board itself shut in. Next, in this order:
+1. BeagleBone-AI (12 layers) again with everything since its last run: 0 open and 1 violation then. After that VCU118 (22 layers) and the boards of CERN (how to get them: `autorouter-tests.md`).
+   Start VCU118 with a look at the memory: the log tells how much it takes, and vme-wren takes up to 12.4 GB.
+2. Track lengths. UNO Q: 16 of 134 out of range, 2 of them by 0.1 µm, so `ecad-tune` should aim a little inside of the range. vme-wren: 70, of which 25 can only get right if the placement
+   heeds the rules for lengths. A shape that had to go should be tried at another place.
+3. A pass over where the time goes on large boards: tracks are polished by halves, one net at a time at the end, and `laid::around` starts anew for each pair that moves.
+   On the UNO Q the first 8 of 30 rounds take 176 of 286 s, as the grounds look at everything.
+4. Fewer vias on full boards. Then what professionals do and it can't yet: [professional-routing](professional-routing.md), buses as one first.
+5. GPU on wgpu, choice of devices (below). Newer numbers against other routers.
 
 ## Devices
 - Preferences like Blender's: CPU only with a chosen limit on cores, GPU only, or both together. Default is automatic, and the CPU alone must give the same quality.

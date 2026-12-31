@@ -17,16 +17,16 @@ there twice under another name, and all are open designs: phones and the like, w
 | Vias in small pads | 1 | 4 | Yes, if wished |
 | Thin only between the balls of a chip | 0 | 3 | Yes |
 | Blind or buried vias | 0 | 2 | Buried ones between lasers, where nothing else has room |
-| Laser vias | 0 | 1 | From outside to the next layer, where nothing else has room |
+| Laser vias | 0 | 1 | From outside to the next layer and the one below it, also on top of each other, where nothing else has room |
 | Bare tracks for more current | 1 | 0 | No |
 
 What cannot be counted on finished files, or not yet: circuits that are equal and laid alike, vias drilled out from behind
-(KiCad 10 and later has a field for it), laser vias stacked or in steps, and the way back of fast currents (`TELL=plane-gap`
+(KiCad 10 and later has a field for it), and the way back of fast currents (`TELL=plane-gap`
 of `quality` and the ground vias of `stitch.rs` look after that).
 
 ## Order of work
 By how often it matters, and how much worse a board is without it:
-1. Blind, buried and laser vias. Done where a connection has no way otherwise. Next: fewer layers or a smaller board because of them, and lasers through more than one sheet.
+1. Blind, buried and laser vias. Done where a connection has no way otherwise. Next: fewer layers or a smaller board because of them, and one laser through two sheets.
 2. Areas of copper for supplies. Done after routing, where room is left. Next: planned before the tracks, so that these leave room, and where many vias have to lead into them.
 3. Buses as one: lines of the same bus side by side, in order, changing layers together.
 4. Equal circuits laid alike (channels, phases, memories).

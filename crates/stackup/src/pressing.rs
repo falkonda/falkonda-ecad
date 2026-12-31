@@ -267,9 +267,9 @@ const RING: Nm = 150_000;
 const DRILL: Nm = 200_000;
 
 /// The short vias that a router may use on this board, which all go together: laser holes from both outsides
-/// to the next layer, drilled holes through all layers between, and laser holes one layer further in, which are made
-/// when those between are pressed together and drilled anyway. The drilled ones only join what lies between all laser holes. Empty if the board has only two layers
-/// or no laser gets through its outer sheets; [`for_lasers`](crate::for_lasers) then has another stack.
+/// to the next layer, laser holes one layer further in, which are made when the layers between are pressed
+/// together anyway, and drilled holes through all layers that lie between the laser holes. Empty if the board has
+/// only two layers or no laser gets through its outer sheets; [`for_lasers`](crate::for_lasers) then has another stack.
 pub fn short_vias(board: &Board) -> Vec<ShortVia> {
     let stack = Stack::new(board);
     let mut layers: Vec<Layer> = board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()).collect();
