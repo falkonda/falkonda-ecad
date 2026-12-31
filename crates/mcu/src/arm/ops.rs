@@ -1,5 +1,7 @@
-//! The instructions of a Cortex-M0 to M4 (Thumb-2, without floating point), taken apart once when a
-//! program is loaded.
+//! The instructions of a Cortex-M3 (Thumb-2), taken apart once when a program is loaded. Those that only an M4
+//! has are in `big.rs`.
+
+use super::big::{self, More};
 
 /// Reads as zero.
 pub(super) const ZERO: u8 = 16;
@@ -7,7 +9,7 @@ pub(super) const ZERO: u8 = 16;
 pub(super) const SINK: u8 = 17;
 const SP: u8 = 13;
 const LR: u8 = 14;
-const PC: u8 = 15;
+pub(super) const PC: u8 = 15;
 
 /// What two values become.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -304,6 +306,7 @@ pub(super) enum Op {
         shift: Shift,
         by: u8,
     },
+    More(More),
     ReadSpecial {
         d: u8,
         which: u8,
@@ -311,6 +314,8 @@ pub(super) enum Op {
     WriteSpecial {
         n: u8,
         which: u8,
+        /// Which of the flags: the usual ones, and `GE`.
+        flags: u8,
     },
     /// Holds interrupts off or lets them come.
     Mask {
@@ -325,7 +330,7 @@ pub(super) enum Op {
     Event,
 }
 
-fn part(w: u16, low: u8, bits: u8) -> u8 {
+pub(super) fn part(w: u16, low: u8, bits: u8) -> u8 {
     (w >> low & ((1 << bits) - 1)) as u8
 }
 
@@ -339,8 +344,16 @@ pub(super) fn is_long(w: u16) -> bool {
 }
 
 /// `at` is the address of the instruction. `next` is what follows the first half.
-pub(super) fn decode(w: u16, next: u16, at: u32) -> Op {
-    if is_long(w) { long(w, next, at) } else { short(w, at) }
+/// `is_big` says that it is an M4.
+pub(super) fn decode(w: u16, next: u16, at: u32, is_big: bool) -> Op {
+    if !is_long(w) {
+        return short(w, at);
+    }
+    match long(w, next, at) {
+        Op::Extend { n, .. } if n != ZERO && !is_big => Op::Unknown,
+        Op::Unknown if is_big => big::decode(w, next).map_or(Op::Unknown, Op::More),
+        op => op,
+    }
 }
 
 fn short(w: u16, at: u32) -> Op {
@@ -785,7 +798,7 @@ fn branch(w: u16, x: u16, op: u16) -> Op {
             Op::JumpIf { cond: part(w, 6, 4), far: signed(all, 20) * 2 }
         }
         0 => match op & 0x7F {
-            0x38 | 0x39 => Op::WriteSpecial { n: part(w, 0, 4), which: x as u8 },
+            0x38 | 0x39 => Op::WriteSpecial { n: part(w, 0, 4), which: x as u8, flags: part(x, 10, 2) },
             0x3A if x & 0x700 == 0 => hint(x & 0xFF),
             0x3B if x >> 4 & 15 == 2 => Op::ClearAlone,
             0x3B => Op::Nop,

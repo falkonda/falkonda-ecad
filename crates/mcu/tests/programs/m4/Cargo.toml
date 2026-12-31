@@ -1,0 +1,13 @@
+[package]
+name = "against"
+description = "Runs instructions with given registers, on a Cortex-M4 of any kind"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+
+[workspace]

@@ -1,59 +1,33 @@
-//! Processors with a Cortex-M3: the instructions with their cycles, interrupts, sleep, and the parts of
-//! an STM32F1 around them.
+//! Processors with a Cortex-M3 or M4: the instructions with their cycles, interrupts, sleep, and the parts of
+//! an STM32F1 or F4 around them.
 //!
 //! Like the [`Avr`](crate::Avr) it runs ahead of the circuit until one of its pins changes or it has to
 //! know a voltage, and whoever runs it can go back to a copy.
 
+mod big;
+mod float;
 pub(crate) mod interrupts;
 mod memory;
 mod model;
 mod ops;
+mod program;
 mod stm32;
 
+use crate::esp::Memory;
 use crate::meter::{Meter, Need};
 use crate::{Pin, Stop};
 use interrupts::Interrupts;
 use memory::Tick;
 pub use model::Stm32;
 pub(crate) use model::{name_of, pin_of};
-use ops::{Alu, Flags, Mode, Op, Shift, Size, Turn, decode, is_long};
-use std::sync::Arc;
+use big::Unit;
+use ops::{Alu, Flags, Mode, Op, Shift, Size, Turn};
+use program::{Line, Program};
 use stm32::Parts;
 
 const SP: usize = 13;
 const LR: usize = 14;
 const PC: usize = 15;
-
-/// One instruction, taken apart, and its length in bytes.
-#[derive(Clone, Copy, Debug)]
-struct Line {
-    op: Op,
-    size: u8,
-}
-
-#[derive(Debug)]
-struct Program {
-    bytes: Vec<u8>,
-    lines: Vec<Line>,
-}
-
-impl Program {
-    fn new(bytes: Vec<u8>, base: u32) -> Program {
-        let half = |k: usize| match bytes.get(k * 2..k * 2 + 2) {
-            Some(b) => u16::from_le_bytes([b[0], b[1]]),
-            None => 0xFFFF,
-        };
-        let line = |k: usize| Line::new(half(k), half(k + 1), base + k as u32 * 2);
-        let lines = (0..bytes.len() / 2).map(line).collect();
-        Program { bytes, lines }
-    }
-}
-
-impl Line {
-    fn new(first: u16, second: u16, at: u32) -> Line {
-        Line { op: decode(first, second, at), size: if is_long(first) { 4 } else { 2 } }
-    }
-}
 
 /// Why the program can't go on as it was written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,6 +40,8 @@ pub enum Fault {
     Aligned(u32),
     /// A division by zero, where the program asked to be told.
     Division,
+    /// Numbers with a point, but the program didn't turn on the unit for them.
+    Unit,
     /// A breakpoint, without anyone who looks.
     Break,
     /// It jumped to code of another kind of ARM.
@@ -81,6 +57,7 @@ impl std::fmt::Display for Fault {
             Fault::Address(to) => write!(f, "Nothing is at the address {to:#x}, asked for"),
             Fault::Aligned(to) => write!(f, "The address {to:#x} is no multiple of four, used"),
             Fault::Division => f.write_str("Division by zero"),
+            Fault::Unit => f.write_str("Numbers with a point, but their unit (FPU) is off"),
             Fault::Break => f.write_str("A breakpoint"),
             Fault::Kind => f.write_str("A jump to a place without code"),
             Fault::Return => f.write_str("A wrong end of an interrupt"),
@@ -105,6 +82,8 @@ struct Core {
     c: bool,
     v: bool,
     q: bool,
+    /// The flags `GE`, one for each byte.
+    ge: u8,
     /// What is left of a block of `IT`.
     block: u8,
     /// An address that is watched for a store of its own.
@@ -131,11 +110,13 @@ struct Mark {
 /// A processor with its program and its parts.
 #[derive(Clone, Debug)]
 pub struct Arm {
-    program: Arc<Program>,
+    program: Program,
     core: Core,
+    unit: Unit,
     irq: Interrupts,
     tick: Tick,
-    ram: Box<[u8]>,
+    /// The memory, and behind it that which only the processor sees.
+    ram: Memory,
     parts: Parts,
     chip: Stm32,
     /// A cycle and its moment in seconds, since when the clock is what it is now.
@@ -182,6 +163,7 @@ impl Arm {
             c: false,
             v: false,
             q: false,
+            ge: 0,
             block: 0,
             alone: None,
             event: false,
@@ -190,11 +172,12 @@ impl Arm {
             now: 0,
         };
         let mut arm = Arm {
-            program: Arc::new(Program::new(flash.to_vec(), memory::FLASH)),
+            program: Program::new(flash, chip.flash, memory::FLASH, chip.is_big()),
             core,
-            irq: Interrupts::new(0xF0, 0),
+            unit: Unit::new(),
+            irq: Interrupts::new(0xF0, chip.config()),
             tick: Tick::default(),
-            ram: vec![0; chip.ram].into(),
+            ram: Memory::new(chip.ram + chip.close, 0),
             parts: Parts::new(quartz),
             chip,
             begun: (0, 0.0),
@@ -222,7 +205,8 @@ impl Arm {
     pub fn reset(&mut self, why: u32) {
         let now = self.core.now;
         self.parts.reset(now, why);
-        self.irq = Interrupts::new(0xF0, 0);
+        self.irq = Interrupts::new(0xF0, self.chip.config());
+        self.unit = Unit::new();
         self.tick = Tick::default();
         self.counts = (0, 0, 0);
         (self.is_dead, self.wants_reset, self.waits) = (false, false, 0);
@@ -630,11 +614,11 @@ impl Arm {
             }
             Op::MulAdd { d, n, m, a } => {
                 r!(d) = r!(n).wrapping_mul(r!(m)).wrapping_add(r!(a));
-                2
+                if self.chip.is_big() { 1 } else { 2 }
             }
             Op::MulSub { d, n, m, a } => {
                 r!(d) = r!(a).wrapping_sub(r!(n).wrapping_mul(r!(m)));
-                2
+                if self.chip.is_big() { 1 } else { 2 }
             }
             Op::Long { signed, adds, low, high, n, m } => {
                 let (n, m) = (r!(n), r!(m));
@@ -647,12 +631,16 @@ impl Arm {
                     out = out.wrapping_add(u64::from(r!(high)) << 32 | u64::from(r!(low)));
                 }
                 (r!(low), r!(high)) = (out as u32, (out >> 32) as u32);
-                // Small numbers are quicker.
+                // Small numbers are quicker, on the larger ones all are quick.
                 let bits = |x: u32| {
                     let x = if signed && x >> 31 != 0 { !x } else { x };
                     32 - x.leading_zeros()
                 };
-                (if bits(n) <= 16 && bits(m) <= 16 { 3 } else { 5 }) + u64::from(adds)
+                if self.chip.is_big() {
+                    1
+                } else {
+                    (if bits(n) <= 16 && bits(m) <= 16 { 3 } else { 5 }) + u64::from(adds)
+                }
             }
             Op::Div { signed, d, n, m } => {
                 let (a, b) = (r!(n), r!(m));
@@ -722,9 +710,10 @@ impl Arm {
                 r!(d) = self.special(which);
                 2
             }
-            Op::WriteSpecial { n, which } => {
+            Op::More(op) => self.step_more(op),
+            Op::WriteSpecial { n, which, flags } => {
                 self.is_busy = true;
-                self.set_special(which, r!(n));
+                self.set_special(which, flags, r!(n));
                 2
             }
             Op::Mask { off, primask, faultmask } => {
