@@ -719,7 +719,8 @@ pub async fn open(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue)
         max_buffer_size: have.max_buffer_size,
         max_texture_dimension_2d: have.max_texture_dimension_2d,
         ..wgpu::Limits::downlevel_defaults()
-    };
+    }
+    .or_worse_values_from(&have);
     adapter
         .request_device(&wgpu::DeviceDescriptor { required_limits, ..Default::default() })
         .await
