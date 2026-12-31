@@ -89,7 +89,7 @@ export PATH="$PWD/target/release:$PATH"
 
 It says why, and keeps that in a file: `~/.local/state/ecad/problem.txt` on Linux, `%APPDATA%\ecad\problem.txt` on
 Windows.
-[Send it to us](https://github.com/falkonda/falkonda-ecad/issues/new/choose) with a word on what you did.
+[Send it to us](https://github.com/falkonda/falkonda/issues/new/choose) with a word on what you did.
 
 If it names `libxkbcommon-x11.so`, that library is missing. On Ubuntu or Debian:
 `sudo apt install libxkbcommon-x11-0`.

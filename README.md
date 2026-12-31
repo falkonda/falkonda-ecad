@@ -184,7 +184,7 @@ commands, to look at its own board, and to say what it guessed. An AI that opens
 
 You don't need to know Rust. What helps most:
 
-- **Open one of your boards** and [tell us](https://github.com/falkonda/falkonda-ecad/issues/new/choose) what is
+- **Open one of your boards** and [tell us](https://github.com/falkonda/falkonda/issues/new/choose) what is
   wrong, ugly or hard to find.
 - **Compare with the real world:** you have a board on your desk that we can simulate? Measure it.
 - **Try it on your Windows PC or on a Mac** and say what happens.

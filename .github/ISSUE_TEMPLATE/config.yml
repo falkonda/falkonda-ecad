@@ -1,8 +1,9 @@
-blank_issues_enabled: true
+# All reports are in one place, so that nobody has to know our repositories.
+blank_issues_enabled: false
 contact_links:
-  - name: A question
-    url: https://github.com/falkonda/falkonda-ecad/discussions
-    about: How do I do this? Ask here, or show what you made.
+  - name: Something is wrong, an idea, or a question
+    url: https://github.com/falkonda/falkonda/issues/new/choose
+    about: All of Falkonda has one place for this, the main repository. Click here, whatever it is about.
   - name: A security hole
     url: https://github.com/falkonda/falkonda-ecad/security/advisories/new
     about: Only the maintainers can read it.
