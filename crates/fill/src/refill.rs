@@ -165,7 +165,7 @@ impl<'a> Site<'a> {
             let gap = gap.max(self.gap(Kind::Clearance, plot, other.item, layer));
             if gap >= 0 {
                 let mut copper = copper.clone();
-                copper.inflate(gap + EXTRA_CLEARANCE + max_error, Corners::RoundAll, max_error);
+                copper.inflate(gap + EXTRA_CLEARANCE + max_error, Corners::RoundOutside, max_error);
                 others.append(copper);
                 is_cut = true;
             }

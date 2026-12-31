@@ -22,10 +22,12 @@ Everything the window does is also a command. `ecad help` lists all of them. The
 | `ecad why BOARD [PLACE]` | why things are as they are |
 | `ecad simulate BOARD` | volts, amps and heat |
 | `ecad simulate SCHEMATIC` | what a circuit does: at rest, over time, at each frequency, with other values or tolerances |
+| `ecad impedance BOARD` | how quiet the supply of each chip is at each frequency, and which capacitor is missing |
 | `ecad first BOARD` | where to measure on the real board, and what is broken |
 | `ecad live BOARD STEP...` | run the board |
 | `ecad draw FILE PICTURE.png` | a picture of a board or a page |
 | `ecad factory BOARD` | who can make the board, where it is too fine, and what makes it dearer |
+| `ecad product FILE` | several boards that are one product: how they are joined, and what is wrong between them |
 | `ecad panel BOARD FOLDER` | several boards on one sheet, with all files for the factory |
 | `ecad pins BOARD` | better pins for the processor, so that tracks get short, and a file with them for the program |
 | `ecad line-up BOARD left R1 R2` | brings parts to one line, or spreads them evenly, with their tracks. Works for schematics too |

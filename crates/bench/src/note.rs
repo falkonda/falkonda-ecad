@@ -6,7 +6,7 @@ use crate::heat::resistor_watts;
 use crate::input::NOBODY;
 use crate::module::Takes;
 use crate::view::is_supply_pin;
-use crate::{Bench, Grade, Losses, Mostly, Noise, Quiet, Reached, State, Story, Work, amps, three};
+use crate::{Bench, Cause, Grade, Losses, Mostly, Noise, Quiet, Reached, State, Story, Work, amps, three};
 use ecad_board::{Layer, NetId};
 use ecad_heat::{Body, Warmth};
 use ecad_roles::{Kind, NetKind};
@@ -59,9 +59,7 @@ const JUMP: f64 = 1.2;
 const JUMP_WITHOUT_CHIPS: f64 = 1.6;
 /// The part of a supply that may be missing for a moment.
 const DIP: f64 = 0.05;
-/// The part of a supply by which steps of a chip may shake it, and that by which a regulator may.
-/// Chips take 5 %, but how much current changes at once is only a guess.
-const SHAKES: f64 = 0.08;
+/// The part of a supply by which a regulator may shake it.
 const RIPPLES: f64 = 0.05;
 /// What is slower than this, in hertz, is seen over time.
 const FAST: f64 = 5e4;
@@ -176,28 +174,34 @@ impl Bench<'_> {
                 format!("{} V ({part:.0} %)", three(volts))
             };
             // Slower ones are part of the story over time.
-            let shakes = |c: &&Quiet| c.volts() > SHAKES * s.volts.abs() && c.worst.0 > FAST;
-            for c in s.chips.iter().filter(shakes).take(2) {
+            let shakes = |c: &&Quiet| c.is_over() && c.worst.0 > FAST;
+            let name = |part: u32| view.part(part).reference.clone();
+            for (i, c) in s.chips.iter().filter(shakes).take(2).enumerate() {
                 let (hertz, ohms) = c.worst;
-                let helps = match hertz > 1e6 {
-                    true => {
-                        "A capacitor of 100 nF right beside its supply pin helps, with a short way to \
-                         ground."
+                let helps = match &s.cure {
+                    Some(cure) if i == 0 => {
+                        let all: Vec<String> = cure.changes.iter().map(|c| c.says(&name)).collect();
+                        format!(" To do: {}.", all.join("; "))
                     }
-                    false => {
-                        "A coil and its capacitor ring there. A larger capacitor helps, or a resistor \
-                         in place of the coil."
-                    }
+                    Some(_) => String::new(),
+                    None => format!(" It comes from {}.", Cause::all_say(&c.causes, &name)),
+                };
+                let short = |v: f64| amps(v).replace('A', "Ω");
+                let often = match hertz >= 1e6 {
+                    true => format!("{} MHz", three(hertz * 1e-6)),
+                    false => format!("{} kHz", three(hertz * 1e-3)),
                 };
                 let text = format!(
-                    "{} may shake by about {} at {}, when that changes its current by {} (a guess) \
-                     some {} million times a second. Its supply has {} Ω there. {helps}",
+                    "The supply of {} on {} isn't quiet enough: {} at {}, and {} is the most. Steps of {}{} may \
+                     shake it by about {}.{helps}",
+                    name(c.part),
                     view.net_name(c.net),
-                    of(c.volts()),
-                    view.name(c.part),
+                    short(ohms),
+                    often,
+                    short(c.wanted),
                     amps(c.step),
-                    three(hertz * 1e-6),
-                    three(ohms),
+                    if c.is_guess { " (a guess)" } else { "" },
+                    of(c.volts()),
                 );
                 add(c.part, c.net, During::Steps, text);
             }

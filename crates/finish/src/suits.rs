@@ -2,11 +2,12 @@
 //! The rules of the board don't count here: they may allow what nobody used, and forbid what every factory makes.
 
 use crate::doubts::{CURVES, count};
-use crate::factories::{Can, FACTORIES, Factory, is_less, short};
+use crate::factories::{Can, FACTORIES, Factory, Film, Sort, is_less, short};
 use crate::making::{SPECIAL, extra_for_back};
 use crate::sizes::{Limit, Sizes};
 use ecad_board::{Beside, Board, Layer, PadKind};
 use ecad_drc::{Decisions, Kind};
+use ecad_flex::{Flex, Material, Stiffener};
 use ecad_geom::{MM, Nm};
 use ecad_sexpr::NodeId;
 use ecad_shape::closed::board_area;
@@ -25,7 +26,7 @@ pub struct Point {
 #[derive(Clone, Debug)]
 pub struct Suits {
     pub factory: Factory,
-    /// It says nothing about boards with so many layers.
+    /// It says nothing about boards with so many layers, or with film.
     pub is_unknown: bool,
     /// What is outside of its limits. Some make it all the same if one asks.
     pub no: Vec<Point>,
@@ -55,7 +56,8 @@ type Found = (f64, Vec<NodeId>);
 
 /// What is on a board, smallest things only as far as some factory minds them.
 struct Measured {
-    layers: usize,
+    sort: Sort,
+    flex: Flex,
     size: [f64; 2],
     tracks: Vec<Found>,
     holes: Vec<Found>,
@@ -78,10 +80,11 @@ fn mm(v: Nm) -> f64 {
 
 impl Measured {
     fn new(board: &Board) -> Result<Measured, String> {
-        let layers = board.layers.iter().filter(|l| l.layer.is_copper()).count();
+        let flex = Flex::of(board);
+        let sort = Sort::with(board, &flex);
         // The widest limit of all, so that one look is enough for every factory.
         let widest = |of: &dyn Fn(&Can) -> f64| {
-            FACTORIES.iter().filter_map(|f| (f.can)(layers)).map(|c| of(&c)).fold(0.0, f64::max)
+            FACTORIES.iter().filter_map(|f| (f.can)(sort)).map(|c| of(&c)).fold(0.0, f64::max)
         };
         let limits = [
             (Limit::Gap, widest(&|c| c.gap.max(c.cheap.gap))),
@@ -119,7 +122,8 @@ impl Measured {
             board.footprints.iter().filter(soldered).map(|f| f.node).collect()
         });
         Ok(Measured {
-            layers,
+            sort,
+            flex,
             size: size.map(|v| (v as f64 / f64::from(MM) * 100.0).round() / 100.0),
             tracks: board.tracks.iter().map(|t| (mm(t.width), vec![t.node])).collect(),
             holes: drilled.filter(|h| h.0 > 0.0).chain(vias.iter().map(|v| v.1.clone())).collect(),
@@ -166,11 +170,33 @@ pub fn suits(board: &Board) -> Result<Vec<Suits>, String> {
     Ok(FACTORIES.iter().map(|f| judge(*f, &m)).collect())
 }
 
+/// Whether it has plates that thick, from the same pages as its other limits for film.
+fn stiffener(factory: &Factory, s: &Stiffener) -> Option<Point> {
+    let point = |text: String| Some(Point { text, nodes: vec![s.node] });
+    let has: &[f64] = match (factory.name, s.material) {
+        ("OSH Park", _) => return point(format!("{} can't be had. It glues on no plates", s.name())),
+        ("JLCPCB", Material::Polyimide) => &[0.1, 0.15, 0.2, 0.225, 0.25],
+        ("JLCPCB", Material::Fr4) => &[0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.6],
+        ("JLCPCB", Material::Steel) => &[0.1, 0.2, 0.3],
+        ("JLCPCB", Material::Aluminium) => return point(format!("{} is of aluminium. It has polyimide, FR4 and steel", s.name())),
+        _ => return None,
+    };
+    let is = mm(s.thickness);
+    if has.iter().any(|h| (h - is).abs() < 1e-3) {
+        return None;
+    }
+    let all: Vec<String> = has.iter().map(f64::to_string).collect();
+    point(format!("{} is {} mm thick. Of {} it has {} mm", s.name(), short(is), s.material.in_words(), all.join(", ")))
+}
+
 fn judge(factory: Factory, m: &Measured) -> Suits {
-    let Some(can) = (factory.can)(m.layers) else {
+    let whole = |text: String| Point { text, nodes: Vec::new() };
+    if let Some(why) = (factory.refuses)(m.sort) {
+        return Suits { factory, is_unknown: false, no: vec![whole(why.to_owned())], dearer: Vec::new() };
+    }
+    let Some(can) = (factory.can)(m.sort) else {
         return Suits { factory, is_unknown: true, no: Vec::new(), dearer: Vec::new() };
     };
-    let whole = |text: String| Point { text, nodes: Vec::new() };
     let needs = "Its limit is";
     let tracks = ("track of {}", "tracks of {}");
     let gaps = ("gap of {} between copper", "gaps of {} between copper");
@@ -190,11 +216,12 @@ fn judge(factory: Factory, m: &Measured) -> Suits {
     .flatten()
     .collect();
     let [a, b] = [m.size[0].max(m.size[1]), m.size[0].min(m.size[1])];
-    if let Some([long, wide]) = (factory.largest)(m.layers)
+    if let Some([long, wide]) = (factory.largest)(m.sort)
         && (a > long || b > wide)
     {
         no.push(whole(format!("The board is {a} × {b} mm. The largest is {long} × {wide} mm")));
     }
+    no.extend(m.flex.stiffeners.iter().filter_map(|s| stiffener(&factory, s)));
     let short_vias = |text: String| Point { text, nodes: m.short_vias.clone() };
     let mut dearer = Vec::new();
     if !m.short_vias.is_empty() {
@@ -238,7 +265,10 @@ fn judge(factory: Factory, m: &Measured) -> Suits {
         let text = format!("{n} soldered on the {at}, the rest on the other side. If the factory puts the parts on, the second side costs {price}");
         dearer.push(Point { text, nodes: few.clone() });
     }
-    if factory.name == "JLCPCB" && m.layers <= 4 && a > SPECIAL {
+    if factory.name == "PCBWay" && m.sort.film == Film::Some {
+        dearer.push(whole("It tells the price of a board with flexible parts only when asked, in 1 or 2 days".to_owned()));
+    }
+    if factory.name == "JLCPCB" && m.sort.film == Film::None && m.sort.layers <= 4 && a > SPECIAL {
         dearer.push(whole(format!("The board is {a} mm long. Up to about {SPECIAL:.0} mm there is a special price")));
     }
     Suits { factory, is_unknown: false, no, dearer }

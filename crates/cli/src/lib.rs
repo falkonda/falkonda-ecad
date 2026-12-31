@@ -30,6 +30,7 @@ mod feed;
 mod files;
 mod fill;
 mod first;
+mod flex;
 mod fix;
 mod import;
 mod info;
@@ -55,6 +56,7 @@ mod parts;
 mod line_up;
 mod pins;
 mod place;
+mod product;
 mod replace;
 mod table;
 mod roles;
@@ -64,6 +66,7 @@ mod roundtrip;
 mod script;
 pub mod serve;
 mod bench;
+mod impedance;
 mod live;
 mod shift;
 mod signals;
@@ -120,6 +123,7 @@ ecad: tools for KiCad boards and schematics
   ecad step BOARD OUT.step      the board with its parts for mechanical programs, holes and round edges exact
       --no-parts  --vias        the bare board; also the holes of vias
       --all-parts               also parts that are not fitted
+      --flat  --fold 50         a board with bends flat, or half folded, instead of folded as its bends say
   ecad netlist SCHEMATIC        what connects to what, under KiCad's net names
   ecad simulate SCHEMATIC       simulate what the schematic or its workbook asks for
       --run \".tran 1u 10m\"     or an analysis of your own: .op, .dc, .ac or .tran
@@ -327,6 +331,20 @@ ecad: tools for KiCad boards and schematics
   ecad noise BOARD [NET=MHZ...] which signals and regulators a test house would hear, with which cable, against
                                 FCC and CE limits, and what makes them quieter. An estimate, never a pass
       --all                     each of them, not only the ten loudest
+  ecad impedance BOARD [NET|PART...]
+                                whether each chip gets its current without its supply shaking: the
+                                impedance of the supply from 10 kHz to 1 GHz with all capacitors and
+                                copper areas, the most it should be, why it is higher, and which
+                                capacitors to change or add
+      --allow PERCENT           by how much supplies may shake; else 5
+      --step PART=AMPS          how much current a chip changes at once; else half of its most
+      --supply NET=VOLTS --load NET|PART=AMPS
+                                replace a guess, as for simulate
+      --spare                   also the capacitors that no chip would miss
+      --all                     also every capacitor, and supplies on which all is well
+      --picture FILE.svg --table FILE.csv
+                                the impedance at each frequency, drawn or as numbers
+      --to FILE.s1p             the same of one chip for other programs
   ecad vna BOARD                what a network analyzer would see of the antennas made of copper, and which
                                 small parts match them to 50 ohms; about 20 seconds for each.
                                 Of coils for NFC: henries, losses, and the capacitor that tunes them
@@ -370,6 +388,26 @@ ecad: tools for KiCad boards and schematics
       --across N  --down N      how many beside and below each other
       --score  --tabs           grooves (V-cut) to break along, or small bridges with holes
       --no-rails                without strips at the edges for the machine that puts parts on
+  ecad product FILE             several boards that are one product: how they are joined, and what is wrong
+                                between them. FILE ends in .ecad_product; each board stays a project of its own
+      new PROJECT...            makes FILE of these boards and joins the plugs that clearly belong together
+      add PROJECT... [--name NAME]    remove BOARD    rename BOARD NAME
+      begin NAME Main.J3...     makes a new board that goes onto these plugs, or to them with a cable: with the
+                                plugs that fit, their nets, and at the right places  [--same-size] [--small]
+      join Main.J3 Eye.J1       joins two plugs. How is chosen, or say --plugged or --cable MM
+          --wire MM2  --pins 1=2,2=1  --by-name    copper of a wire, which pins, or the pins by their names
+      cut Main.J3               takes a connection out
+      suggest [--join]          plugs that seem to belong together
+      pins Main.J3              what each pin meets
+      follow NET                where a net goes on over all boards
+      fix [N...]                puts right what a cable can, all or by the numbers of the findings
+      accept N...               says that findings are fine; --not that they are not after all
+      together                  where each board stands in the case, and what is in the way of something else
+      step OUT.step             all boards as they stand, with their parts and cables, for whoever draws the case
+      gap Main.J3 MM|usual      how far apart two boards are that are plugged together
+      put BOARD X,Y,Z [--turn DEGREES] [--over]    puts a board somewhere, or with free where its plugs want it
+      make FOLDER               files for the factory of each board, one parts list, and tables of the cables
+      --json                    for programs
   ecad line-up BOARD|SCHEMATIC HOW PART...
                                 lines parts up or spreads them evenly, with their tracks or wires. HOW is left,
                                 right, top, bottom, column (middles one below the other), row (beside each
@@ -404,6 +442,12 @@ ecad: tools for KiCad boards and schematics
   ecad names BOARD              printed names that are wrong, missing, twice or beside another part,
                                 and marks for pin 1 and polarity at the wrong pin
       --fix  -o FILE            correct what has one right answer; into another file
+  ecad names BOARD print [WHICH] [-o FILE]
+                                choose which names are printed: auto (those of small resistors and
+                                capacitors only where nearly all have room), all, larger (no small
+                                parts) or none. Names keep off pads, vias and each other
+  ecad names FILE PART always|never|auto
+                                the same for one part, on a board or in the schematic
   ecad why BOARD                what could be better on parts, tracks and vias, and why, and how many
                                 are fine
   ecad why BOARD PLACE...       why the things there are as they are: what they join or serve, why
@@ -523,6 +567,20 @@ ecad: tools for KiCad boards and schematics
       --no tracks,vias,copper   what is forbidden there: these three if left out; also pads, parts
       --layer F.Cu,B.Cu         only on these layers, all copper layers if left out
       --name NAME  -o FILE  --try
+  ecad flex BOARD               what of the board bends and how, what would break or can't be made, and what is in
+                                the way when it is folded. Or:
+      whole                     the whole board becomes flexible; --thickness 0.11|0.12|0.2
+      area X,Y X,Y [X,Y...]     a flexible area in a rigid board: two corners across, or all of them
+           [--layers In1.Cu,In2.Cu]   the copper layers that go on through it, the two in the middle if left out
+      bend X,Y [X,Y]            a bend there, straight across the flexible part or along the line of two points
+           --angle 90  --up|--down  --radius MM  --moves   the radius that is good if left out; --moves if it bends
+                                again and again, and not only once when it is put together
+      stiffener J1              a plate under a part, or X,Y X,Y [X,Y...] with --side front|back
+           --of fr4|polyimide|steel|aluminium  --thickness MM
+      change 'Bend 1' ...       with the options above
+      remove 'Bend 1' ...       take out areas, bends and stiffeners
+      fix [NUMBER...]           put right what the list says can be put right
+      -o FILE  --json
   ecad vias BOARD beside NET... rows of vias on both sides of tracks, or: edge  inside the edge of the board;
                                 along X,Y X,Y...  on a line; in X,Y X,Y...  all over an area
       --net GND                 which net they are on, ground if left out
@@ -629,6 +687,7 @@ pub fn run() -> ExitCode {
         ["print", file, out, options @ ..] => print::run(file, out, options),
         ["ipc2581", file, out, options @ ..] => exchange::ipc2581(file, out, options),
         ["panel", file, folder, options @ ..] => panel::run(file, folder, options),
+        ["product", file, words @ ..] => product::run(file, words),
         ["line-up", file, options @ ..] => line_up::run(file, options),
         ["replace", file, options @ ..] => replace::run(file, options),
         ["table", file, options @ ..] => table::run(file, options),
@@ -646,6 +705,7 @@ pub fn run() -> ExitCode {
         ["signals", board, options @ ..] => signals::run(board, options),
         ["edge", board, options @ ..] => edge::run(board, options),
         ["eye", board, options @ ..] => eye::run(board, options),
+        ["impedance", board, options @ ..] => impedance::run(board, options),
         ["noise", board, options @ ..] => noise::run(board, options),
         ["vna", board, options @ ..] => vna::run(board, options),
         ["update", schematic, board, options @ ..] => update::run(schematic, board, options),
@@ -670,6 +730,7 @@ pub fn run() -> ExitCode {
         ["track", board, words @ ..] => track::run(board, words),
         ["measure", board, words @ ..] => measure::run(board, words),
         ["keep-out", board, words @ ..] => keep_out::run(board, words),
+        ["flex", board, words @ ..] => flex::run(board, words),
         ["along", board, words @ ..] => along::run(board, words),
         ["drag", board, words @ ..] => drag::run(board, words),
         ["move", board, words @ ..] => shift::run(board, words),

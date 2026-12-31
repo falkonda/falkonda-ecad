@@ -242,6 +242,8 @@ impl Document {
         if left.is_empty() {
             left.extend(fresh.iter().flat_map(|f| f.parts.iter().chain(&f.others)));
         }
+        // Names that somebody asked for in the schematic. Without them the update is as good.
+        let _ = board.edit_along("Update", ecad_arrange::names::obey);
         take_along(&sizes, board, "Update");
         self.versions.went_on();
         self.redraw();
@@ -389,6 +391,10 @@ impl Document {
             .collect()
     }
 
+    pub(crate) fn found_nodes(&self, nodes: &[NodeId]) -> Vec<Target> {
+        self.found(&nodes.iter().copied().map(Kept::Node).collect::<Vec<_>>())
+    }
+
     pub(crate) fn node(&self, t: Target) -> NodeId {
         if let Some(pages) = &self.pages {
             return match t {
@@ -494,6 +500,10 @@ pub(crate) fn middle(r: Rect) -> Pt {
 fn take_along(sizes: &Follow, board: &mut Board, label: &str) {
     // If it can't be done nothing is changed, and the sizes stay where they were.
     let _ = sizes.go(board, label);
+    // What lies around a flexible part and how wide a bend is follows from where they are now.
+    if ecad_flex::is_unsettled(board) {
+        let _ = board.edit_along(label, |e| ecad_flex::settle(e).map(drop));
+    }
 }
 
 fn is_locked(doc: &Doc, node: NodeId) -> bool {

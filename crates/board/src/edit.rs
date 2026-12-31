@@ -629,6 +629,26 @@ impl Edit<'_> {
         }
     }
 
+    /// Shows a text of a footprint again, however the file says that it is hidden.
+    pub fn show_text(&mut self, node: NodeId) -> Result<(), EditError> {
+        self.touch(node)?;
+        let doc = &mut self.board.doc;
+        if !matches!(doc.head(node), Some("property" | "fp_text")) {
+            return Err(EditError::Unsupported(node, "this item is always shown"));
+        }
+        let is_hide = |doc: &Doc, n: NodeId| match doc.kind(n) {
+            Kind::Atom => doc.raw(n) == "hide",
+            Kind::Str => false,
+            Kind::List => doc.head(n) == Some("hide"),
+        };
+        doc.remove_where(node, is_hide);
+        // Files from before 2024 have it among the letters.
+        if let Some(effects) = doc.find(node, "effects") {
+            doc.remove_where(effects, is_hide);
+        }
+        Ok(())
+    }
+
     /// Puts a field of a footprint where one of another footprint is, seen from the two footprints, with the
     /// same letters. Both boards have to write them in the same way, see [`Board::writes_like`].
     pub fn look_like(&mut self, text: NodeId, from: &Board, like: NodeId) -> Result<(), EditError> {

@@ -53,11 +53,15 @@ impl Row {
 }
 
 impl Document {
-    /// A new board for the schematic at this path. Its file is only written when it is saved.
-    pub fn blank_board(schematic: &Path) -> Document {
-        let path = schematic.with_extension("kicad_pcb");
+    /// A new board for this schematic, with its title and revision. Its file is only written when it is saved.
+    pub fn blank_board(schematic: &Document) -> Document {
+        let path = schematic.path.with_extension("kicad_pcb");
         // With the rules of the project, which widths and clearances follow from the start.
         let board = Board::open_as(&path, BLANK).unwrap_or_else(|_| Board::blank());
+        let board = match &schematic.pages {
+            Some(pages) => ecad_finish::titled(board, &pages.design),
+            None => board,
+        };
         let mut doc = Document::new(path, board);
         doc.versions = Versions::unsaved();
         doc
@@ -282,7 +286,7 @@ impl App {
                 let why = "There is no schematic next to this board";
                 return self.tell(why.to_owned(), false);
             }
-            self.meet(Document::blank_board(&doc.path));
+            self.meet(Document::blank_board(doc));
         }
         self.number_for_board();
         let own = self.own_parts.clone();

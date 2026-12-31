@@ -989,6 +989,7 @@ dependencies = [
  "ecad-fill",
  "ecad-finding",
  "ecad-finish",
+ "ecad-flex",
  "ecad-formats",
  "ecad-geom",
  "ecad-guide",
@@ -999,6 +1000,7 @@ dependencies = [
  "ecad-isolation",
  "ecad-library",
  "ecad-link",
+ "ecad-mate",
  "ecad-mend",
  "ecad-merge",
  "ecad-migrate",
@@ -1012,6 +1014,7 @@ dependencies = [
  "ecad-pins",
  "ecad-player",
  "ecad-poly",
+ "ecad-product",
  "ecad-project",
  "ecad-render",
  "ecad-render3d",
@@ -1029,10 +1032,12 @@ dependencies = [
  "ecad-shops",
  "ecad-signal",
  "ecad-simulate",
+ "ecad-solid",
  "ecad-space",
  "ecad-stackup",
  "ecad-step",
  "ecad-table",
+ "ecad-together",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1259,6 +1264,7 @@ dependencies = [
  "ecad-fab",
  "ecad-fill",
  "ecad-finish",
+ "ecad-flex",
  "ecad-formats",
  "ecad-geom",
  "ecad-guide",
@@ -1269,6 +1275,7 @@ dependencies = [
  "ecad-isolation",
  "ecad-library",
  "ecad-link",
+ "ecad-mate",
  "ecad-mend",
  "ecad-merge",
  "ecad-migrate",
@@ -1280,6 +1287,7 @@ dependencies = [
  "ecad-paper",
  "ecad-parts",
  "ecad-pins",
+ "ecad-product",
  "ecad-project",
  "ecad-render",
  "ecad-renew",
@@ -1301,6 +1309,7 @@ dependencies = [
  "ecad-stackup",
  "ecad-step",
  "ecad-table",
+ "ecad-together",
  "ecad-trace",
  "ecad-tune",
  "ecad-update",
@@ -1386,6 +1395,7 @@ dependencies = [
  "ecad-sexpr",
  "ecad-shape",
  "ecad-signal",
+ "ecad-sim",
  "rayon",
 ]
 
@@ -1439,8 +1449,10 @@ version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-fab",
+ "ecad-flex",
  "ecad-geom",
  "ecad-paper",
+ "ecad-poly",
  "ecad-scene",
  "ecad-shape",
  "ecad-stackup",
@@ -1545,6 +1557,7 @@ dependencies = [
  "ecad-board",
  "ecad-connect",
  "ecad-fab",
+ "ecad-flex",
  "ecad-geom",
  "ecad-poly",
  "ecad-scene",
@@ -1561,6 +1574,7 @@ dependencies = [
  "ecad-barcode",
  "ecad-board",
  "ecad-connect",
+ "ecad-flex",
  "ecad-geom",
  "ecad-poly",
  "ecad-project",
@@ -1626,6 +1640,7 @@ dependencies = [
  "ecad-exchange",
  "ecad-fab",
  "ecad-fill",
+ "ecad-flex",
  "ecad-geom",
  "ecad-guide",
  "ecad-heat",
@@ -1647,6 +1662,20 @@ dependencies = [
  "ecad-update",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "ecad-flex"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-draft",
+ "ecad-edit",
+ "ecad-finding",
+ "ecad-geom",
+ "ecad-poly",
+ "ecad-sexpr",
+ "ecad-shape",
 ]
 
 [[package]]
@@ -1812,6 +1841,29 @@ dependencies = [
  "dunce",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "ecad-mate"
+version = "0.2.0"
+dependencies = [
+ "ecad-blocks",
+ "ecad-board",
+ "ecad-edit",
+ "ecad-finish",
+ "ecad-geom",
+ "ecad-library",
+ "ecad-outline",
+ "ecad-poly",
+ "ecad-product",
+ "ecad-project",
+ "ecad-roles",
+ "ecad-scene",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "ecad-shape",
+ "ecad-update",
+ "serde_json",
 ]
 
 [[package]]
@@ -2009,6 +2061,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecad-product"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-connect",
+ "ecad-finish",
+ "ecad-geom",
+ "ecad-intent",
+ "ecad-roles",
+ "ecad-rules",
+ "ecad-schematic",
+ "ecad-sexpr",
+ "ecad-shops",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "ecad-project"
 version = "0.2.0"
 dependencies = [
@@ -2048,10 +2118,12 @@ dependencies = [
  "ecad-compute",
  "ecad-geom",
  "ecad-library",
+ "ecad-product",
  "ecad-render",
  "ecad-scene",
  "ecad-solid",
  "ecad-space",
+ "ecad-together",
  "glam",
  "png",
  "pollster 0.4.0",
@@ -2279,6 +2351,7 @@ dependencies = [
  "ecad-board",
  "ecad-casing",
  "ecad-compute",
+ "ecad-flex",
  "ecad-geom",
  "ecad-library",
  "ecad-models",
@@ -2315,6 +2388,7 @@ version = "0.2.0"
 dependencies = [
  "ecad-board",
  "ecad-compute",
+ "ecad-flex",
  "ecad-geom",
  "ecad-library",
  "ecad-models",
@@ -2355,6 +2429,19 @@ version = "0.2.0"
 dependencies = [
  "ecad-geom",
  "memchr",
+]
+
+[[package]]
+name = "ecad-together"
+version = "0.2.0"
+dependencies = [
+ "ecad-board",
+ "ecad-compute",
+ "ecad-library",
+ "ecad-product",
+ "ecad-roles",
+ "ecad-solid",
+ "ecad-space",
 ]
 
 [[package]]

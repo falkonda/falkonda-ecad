@@ -4,6 +4,7 @@
 //! Models of parts that are STEP files themselves are taken over surface by surface. All others are
 //! made of flat faces. Each kind of part is there once and stands in as many places as it is used.
 
+mod bend;
 mod file;
 mod plate;
 mod shell;
@@ -11,23 +12,25 @@ mod shell;
 use crate::file::{File, Id, Product};
 use ecad_board::Board;
 use ecad_solid::{Exact, Solid};
-use ecad_space::{Part, Place, Shelf, Source, Space};
+use ecad_space::{Folded, Look, Part, Place, Shelf, Source, Space};
 use rayon::prelude::*;
 use std::collections::{BTreeSet, HashMap};
 
 /// What goes into the file.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Options {
     pub parts: bool,
     /// Also the holes of vias. They are many and small, and nothing mechanical goes through them.
     pub vias: bool,
     /// Also parts that are marked as not fitted.
     pub left_out: bool,
+    /// How far a board that bends is folded: 0 for flat, 1 for as its bends say.
+    pub fold: f64,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { parts: true, vias: false, left_out: false }
+        Options { parts: true, vias: false, left_out: false, fold: 1.0 }
     }
 }
 
@@ -47,6 +50,8 @@ pub struct Written {
     pub has_outline: bool,
     /// Whether zero is the origin that the board sets for the factory, and not its middle.
     pub from_origin: bool,
+    /// How many bends are folded.
+    pub bends: usize,
 }
 
 impl Written {
@@ -60,6 +65,10 @@ impl Written {
             if !names.is_empty() {
                 out.push(format!("{what}: {}", some(names)));
             }
+        }
+        if self.bends > 0 {
+            let s = if self.bends == 1 { "bend" } else { "bends" };
+            out.push(format!("Folded at {} {s}. The largest rigid part lies flat, and zero is measured on it", self.bends));
         }
         out.push(match self.from_origin {
             true => "Zero is the board's drill origin, half way through the board".to_owned(),
@@ -94,38 +103,99 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
         let mm = |i| ecad_geom::parse_mm(doc.raw(doc.arg(n, i)?));
         Some(ecad_geom::pt(mm(0)?, mm(1)?))
     });
-    let mut out = Written {
-        has_outline: space.body.has_outline,
-        from_origin: own_origin.is_some(),
-        ..Written::default()
-    };
+    let mut out = Written { has_outline: true, from_origin: own_origin.is_some(), ..Written::default() };
     let shift = own_origin.map_or([0.0; 2], |p| space.at(p)).map(|v| -v);
     let shift = Place::shift([shift[0], shift[1], 0.0]);
 
     let mut f = File::new();
     let zero = f.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let mut items = vec![zero];
-    let plates = plate::solids(&mut f, board, space, o.vias);
-    let look = &space.look;
-    let [r, g, b, _] = if look.has_mask[0] { look.mask[0] } else { look.body };
-    plates.iter().for_each(|p| f.paint(*p, [r, g, b], 1.0));
-    items.extend(plates);
-    let plate = f.product("Board", "ADVANCED_BREP_SHAPE_REPRESENTATION", &items);
+    one(&mut f, zero, board, space, shelf, shift, name, o, &mut out);
+    out.text = f.finish(name, date);
+    out
+}
+
+/// A board among others.
+pub struct Member<'a> {
+    pub name: &'a str,
+    pub board: &'a Board,
+    pub space: &'a Space,
+    pub shelf: &'a Shelf,
+    /// Only turned and shifted.
+    pub place: Place,
+}
+
+/// Writes several boards as one, each as a group of its own. `loose` are bodies with names that belong to no board,
+/// such as cables.
+pub fn write_all(members: &[Member], loose: &[(String, Solid)], name: &str, date: &str, o: Options) -> Written {
+    let mut out = Written { has_outline: true, ..Written::default() };
+    let mut f = File::new();
+    let zero = f.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let mut inner: Vec<(&str, Product, Id)> = Vec::new();
+    for m in members {
+        let mut own = Written { has_outline: true, ..Written::default() };
+        let product = one(&mut f, zero, m.board, m.space, m.shelf, Place::default(), m.name, o, &mut own);
+        let place = axes(&mut f, &m.place);
+        inner.push((m.name, product, place));
+        out.parts += own.parts;
+        out.exact += own.exact;
+        out.has_outline &= own.has_outline;
+        let named = |all: Vec<String>| all.into_iter().map(|p| format!("{p} of {}", m.name));
+        out.missing.extend(named(own.missing));
+        out.guessed.extend(named(own.guessed));
+    }
+    for (name, solid) in loose {
+        if let Some(shown) = meshed(&mut f, solid, None, name, zero) {
+            let place = f.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+            inner.push((name, shown.product, place));
+        }
+    }
+    let places: Vec<Id> = std::iter::once(zero).chain(inner.iter().map(|i| i.2)).collect();
+    let whole = f.product(name, "SHAPE_REPRESENTATION", &places);
+    for (name, product, place) in inner {
+        f.put(name, product, whole, [zero, place]);
+    }
+    out.text = f.finish(name, date);
+    out
+}
+
+fn axes(f: &mut File, place: &Place) -> Id {
+    let [x, _, z] = place.axes.map(|a| a.map(f64::from));
+    f.axes(place.origin.map(f64::from), file::unit(z), file::unit(x))
+}
+
+/// Puts in one board with its parts, moved by `shift`.
+#[allow(clippy::too_many_arguments)]
+fn one(f: &mut File, zero: Id, board: &Board, space: &Space, shelf: &Shelf, shift: Place, name: &str, o: Options, out: &mut Written) -> Product {
+    let doc = &board.doc;
+    out.has_outline &= space.body.has_outline;
+    let how = |_: usize| o.fold;
+    let folded = Folded::new(board, space);
+    let plates = match &folded {
+        Some(folded) => {
+            out.bends = if o.fold > 0.0 { folded.flex.bends.len() } else { 0 };
+            bent(f, zero, board, space, folded, o)
+        }
+        None => {
+            let look = &space.look;
+            let solids = plate::solids(f, board, space, o.vias);
+            vec![painted(f, zero, "Board", solids, look, Place::default())]
+        }
+    };
 
     // Where everything stands is said in the shapes of the whole.
+    let moved = folded.as_ref().map(|f| f.parts(&space.parts, &how));
     let wanted = |p: &&Part| o.parts && (o.left_out || !p.is_left_out);
-    let parts: Vec<&Part> = space.parts.iter().filter(wanted).collect();
-    let axes = |f: &mut File, place: &Place| {
-        let [x, _, z] = place.axes.map(|a| a.map(f64::from));
-        f.axes(place.origin.map(f64::from), file::unit(z), file::unit(x))
-    };
-    let mut places = vec![axes(&mut f, &shift)];
+    let parts: Vec<&Part> = moved.as_ref().unwrap_or(&space.parts).iter().filter(wanted).collect();
+    let mut places: Vec<Id> = plates.iter().map(|p| axes(f, &shift.after(&p.2))).collect();
     places.extend(parts.iter().map(|p| {
         let place = if is_rigid(&p.place) { p.place } else { Place::default() };
-        axes(&mut f, &shift.after(&place))
+        axes(f, &shift.after(&place))
     }));
     let whole = f.product(name, "SHAPE_REPRESENTATION", &[&[zero], places.as_slice()].concat());
-    f.put("Board", plate, whole, [zero, places[0]]);
+    for ((name, plate, _), place) in plates.iter().zip(&places) {
+        f.put(name, *plate, whole, [zero, *place]);
+    }
+    let places = &places[plates.len()..];
 
     let sources: BTreeSet<String> = parts.iter().filter_map(|p| path(p.source.as_ref()?)).collect();
     let sources: Vec<String> = sources.into_iter().collect();
@@ -156,10 +226,10 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
             };
             let mesh = shelf.get(source).flatten();
             let shown = match (exact, mesh) {
-                (Some(exact), _) => taken(&mut f, &exact),
+                (Some(exact), _) => taken(f, &exact),
                 (None, Some(solid)) => {
                     let place = stretched.map(|_| &p.place);
-                    meshed(&mut f, solid, place, &title(source, board), zero).into_iter().collect()
+                    meshed(f, solid, place, &title(source, board), zero).into_iter().collect()
                 }
                 (None, None) => Vec::new(),
             };
@@ -174,7 +244,7 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
         let value = footprint.field("Value").and_then(own);
         let label = value.map_or(reference.clone(), |v| format!("{reference} {v}"));
         for s in shown {
-            f.put(&label, s.product, whole, [s.zero, places[i + 1]]);
+            f.put(&label, s.product, whole, [s.zero, places[i]]);
         }
         if p.is_guess {
             out.guessed.push(reference);
@@ -188,7 +258,62 @@ pub fn write(board: &Board, space: &Space, shelf: &Shelf, name: &str, date: &str
     let all: BTreeSet<usize> = names.iter().map(|n| n.0).collect();
     out.parts = all.len();
     out.exact = all.iter().filter(|i| !names.contains(&(**i, false))).count();
-    out.text = f.finish(name, date);
+    whole
+}
+
+/// A bend that turns by less, in radians, is none.
+const FLAT: f64 = 1e-3;
+
+/// A product of the board itself, and where it is.
+type Bare = (String, Product, Place);
+
+fn painted(f: &mut File, zero: Id, name: &str, solids: Vec<Id>, look: &Look, place: Place) -> Bare {
+    let [r, g, b, _] = if look.has_mask[0] { look.mask[0] } else { look.body };
+    solids.iter().for_each(|p| f.paint(*p, [r, g, b], 1.0));
+    let items = [vec![zero], solids].concat();
+    (name.to_owned(), f.product(name, "ADVANCED_BREP_SHAPE_REPRESENTATION", &items), place)
+}
+
+/// The parts of a board that is folded: what is flat, the bends and the stiffeners.
+fn bent(f: &mut File, zero: Id, board: &Board, space: &Space, folded: &Folded, o: Options) -> Vec<Bare> {
+    let how = |_: usize| o.fold;
+    let pieces = folded.fold.stand(&how);
+    let mut out = Vec::new();
+    let mut plates = folded.plates.clone();
+    // Bends that are plain strips are round, and flat ones one plate. All others are made of the flat slats.
+    let mut round = vec![false; folded.fold.strips.len()];
+    for (i, s) in folded.fold.strips.iter().enumerate() {
+        if (s.angle * o.fold).abs() < FLAT {
+            plates.retain(|p| p.strip() != Some(i));
+            plates.extend(folded.unbent(board, space, i));
+            continue;
+        }
+        let bend = &folded.flex.bends[s.bend];
+        let area = bend.area.and_then(|a| folded.flex.areas[a].layup.as_ref());
+        let (Some(layup), Some((from, _))) = (area, s.from) else { continue };
+        let thickness = f64::from(layup.thickness) * 1e-6;
+        let Some(c) = bend::curved(f, s, &pieces[from], thickness, o.fold, folded.fold.origin) else { continue };
+        let Some(slat) = folded.plates.iter().find(|p| p.strip() == Some(i)) else { continue };
+        round[i] = true;
+        let m = &c.place;
+        let place = Place { axes: m.axes.map(|a| a.map(|v| v as f32)), origin: m.shift.map(|v| v as f32) };
+        out.push(painted(f, zero, &bend.name(), vec![c.item], &slat.space.look, place));
+    }
+    for (p, stand) in plates.iter().zip(folded.stand_of(&plates, &how)) {
+        if p.strip().is_some_and(|i| round[i]) {
+            continue;
+        }
+        let name = match (p.stiffener, p.strip()) {
+            (Some(i), _) => folded.flex.stiffeners[i].name(),
+            (None, Some(i)) => folded.flex.bends[folded.fold.strips[i].bend].name(),
+            (None, None) if p.is_rigid => "Board".to_owned(),
+            (None, None) => "Flexible part".to_owned(),
+        };
+        let solids = plate::solids(f, board, &p.space, o.vias);
+        if !solids.is_empty() {
+            out.push(painted(f, zero, &name, solids, &p.space.look, stand.place));
+        }
+    }
     out
 }
 

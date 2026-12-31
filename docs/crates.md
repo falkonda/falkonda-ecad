@@ -42,7 +42,8 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `script` | Scripts that read and change boards and schematics, in [PartScript](https://github.com/falkonda/PartScript). The guides for [boards](../crates/script/GUIDE.md) and [schematics](../crates/script/SHEET_GUIDE.md) are also for language models. In the app, F9 opens a panel to write and run them |
 | `casing` | True bodies of parts, drawn from the dimensions in their data sheets |
 | `datasheet` | Reads pins and package sizes out of data sheets (PDF), each in two ways, and makes the part |
-| `space` | The board as a body in space, and where the models of its parts stand |
+| `flex` | Boards that bend: flexible parts, bends and stiffeners, what would break, and how the board is folded |
+| `space` | The board as a body in space, folded if it bends, where the models of its parts stand, and what is in the way |
 | `step` | Writes the board with its parts as a STEP file |
 | `drawing` | Drawings of a board for the board house and for assembly, as a PDF |
 | `exchange` | The whole board in one file for a factory: IPC-2581 and ODB++ |
@@ -51,6 +52,9 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `replace` | Finds words in a schematic and on a board, puts others there, and tells which nets that would join |
 | `pins` | Chooses the pins of a processor so that its tracks get short, changes the schematic, and writes the pins for the program |
 | `panel` | Several copies of a board on one sheet: grooves or bridges, strips, marks and holes for the machine |
+| `product` | Several boards as one product: plugs, cables, and what is wrong between the boards |
+| `mate` | A new board from the plugs of another one: the plugs that fit, with the same nets, where they meet |
+| `together` | Boards of one product in space: where each stands, what is in the way, and the cables |
 | `render3d` | Draws the board in 3D on the graphics card, with shadows; says what the pointer meets |
 | `blocks` | Turns parts of a schematic into a block with pins, uses blocks again, and keeps them for other projects in KiCad's own form, with their finished layout. Has ready blocks with calculated values: a USB-C input and supplies |
 | `library` | All symbols and footprints of the KiCad libraries in one small file inside the program, a search that understands order numbers and typing mistakes, and the libraries of a project |
@@ -62,8 +66,8 @@ stands alone, so the window and the `ecad` command use the same code. How they f
 | `instead` | Parts that can stand in for another one: same pins, package and function, with what is worse about them |
 | `spice` | SPICE netlists and model libraries, read as ngspice reads them |
 | `simulate` | the circuit of a schematic with the models of its parts: as a SPICE netlist, or simulated, with signals such as `P(U1)` and measurements |
-| `bench` | Powers up a whole board in simulation, without setup: voltages, currents, losses and warmth, and what gets lost in the copper. Parts get models by their values and names, and it tells which are guesses and what is left out. Then it plugs the board in: how high the supply jumps, in which order all come up, and how far they fall when all chips take their most at once. In the app, F10 draws the warmth on the board and each supply over time. It can also run on and on while buttons are pressed, knobs turned and pins switched, with lights, logic chips, timers, amplifiers, relays, drivers of motors and lines, motors, steppers, fans and servos that turn, optocouplers and analog sensors at work, and with an ATmega328P, STM32F103 or ESP32-C6 that runs its real program, in Python too on the last one, and speaks to the displays and sensors: in the app with F11, where LEDs glow on the board, its buttons and knobs are used where they are, and a click on a track shows its voltage over time |
-| `copper` | How currents spread over the real copper of a net, through tracks, vias and areas, and what they lose |
+| `bench` | Powers up a whole board in simulation, without setup: voltages, currents, losses and warmth, and what gets lost in the copper. Parts get models by their values and names, and it tells which are guesses and what is left out. Then it plugs the board in: how high the supply jumps, in which order all come up, and how far they fall when all chips take their most at once. For each chip it knows the impedance of its supply over frequency, what it should be, why it is too high and which capacitor repairs that. In the app, F10 draws the warmth on the board and each supply over time. It can also run on and on while buttons are pressed, knobs turned and pins switched, with lights, logic chips, timers, amplifiers, relays, drivers of motors and lines, motors, steppers, fans and servos that turn, optocouplers and analog sensors at work, and with an ATmega328P, STM32F103 or ESP32-C6 that runs its real program, in Python too on the last one, and speaks to the displays and sensors: in the app with F11, where LEDs glow on the board, its buttons and knobs are used where they are, and a click on a track shows its voltage over time |
+| `copper` | How currents spread over the real copper of a net, through tracks, vias and areas, and what they lose; how large a coil it is over its ground, and how areas ring |
 | `heat` | How warm each place of a board and each part gets, with all copper layers, vias and the air around it, and a picture of it |
 | `sim` | Circuit simulation: the state at rest, sweeps, small signals and behaviour over time |
 | `chips` | What chips around a processor do, from their data sheets: displays (dots, letters and colour), lamps with a chip, sensors, memories, clocks, converters, meters, port expanders |

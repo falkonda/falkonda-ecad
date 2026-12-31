@@ -30,6 +30,7 @@ ecad-fab = { path = "crates/fab" }
 ecad-paper = { path = "crates/paper" }
 ecad-poly = { path = "crates/poly" }
 ecad-fill = { path = "crates/fill" }
+ecad-flex = { path = "crates/flex" }
 ecad-finish = { path = "crates/finish" }
 ecad-shape = { path = "crates/shape" }
 ecad-shops = { path = "crates/shops" }
@@ -48,6 +49,8 @@ ecad-even = { path = "crates/even" }
 ecad-repeat = { path = "crates/repeat" }
 ecad-exchange = { path = "crates/exchange" }
 ecad-panel = { path = "crates/panel" }
+ecad-product = { path = "crates/product" }
+ecad-together = { path = "crates/together" }
 ecad-pins = { path = "crates/pins" }
 ecad-render3d = { path = "crates/render3d" }
 ecad-compute = { path = "crates/compute" }
@@ -80,6 +83,7 @@ ecad-sim = { path = "crates/sim" }
 ecad-simulate = { path = "crates/simulate" }
 ecad-library = { path = "crates/library" }
 ecad-merge = { path = "crates/merge" }
+ecad-mate = { path = "crates/mate" }
 ecad-mend = { path = "crates/mend" }
 ecad-package = { path = "crates/package" }
 ecad-pads = { path = "crates/pads" }

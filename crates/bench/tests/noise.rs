@@ -3,7 +3,7 @@
 mod common;
 
 use common::{board, part};
-use ecad_bench::{Bench, Noise, Settings, Work};
+use ecad_bench::{Bench, Change, Noise, Settings, Work};
 use ecad_board::{Board, NetId};
 use ecad_intent::Intent;
 use ecad_roles::Roles;
@@ -194,6 +194,11 @@ fn ripple_of_measured_regulators() {
 
 /// A chip in a small area over ground, and a capacitor beside it. `far` is the distance between them.
 fn chip_and_capacitor(value: &str, far: f64) -> Noise {
+    chip_with(value, far, "")
+}
+
+/// The same with more copper.
+fn chip_with(value: &str, far: f64, more: &str) -> Noise {
     let chip = part(
         "Package_QFP:LQFP-48",
         "U1",
@@ -216,6 +221,7 @@ fn chip_and_capacitor(value: &str, far: f64) -> Noise {
             -far
         ),
         area("GND", "B.Cu", (-60.0, -12.0), (310.0, 12.0)),
+        more.to_owned(),
     ]);
     noise(&board, |_| Settings::default())
 }
@@ -236,4 +242,29 @@ fn capacitors_and_coils() {
     let track = 20.0 * ecad_signal::current::loop_over_plane(0.3, 1.51);
     assert!((more / track - 1.0).abs() < 0.1, "{more} nH for {track}");
     assert!(near.has_plane);
+}
+
+/// What a chip should have follows from its step and the voltage, what is too high is told with its cause,
+/// and the change that is named repairs it.
+#[test]
+fn what_is_missing_is_found() {
+    // The way from the plug is a coil, and needs more than this beside the chip.
+    let way = r#"(segment (start 0 0) (end 300 0) (width 0.3) (layer "F.Cu") (net "+3V3"))"#;
+    let poor = chip_with("10nF", 3.0, way);
+    let supply = &poor.supplies[0];
+    let chip = &supply.chips[0];
+    assert!((chip.wanted * chip.step / (0.05 * supply.volts) - 1.0).abs() < 1e-9);
+    assert!(chip.is_guess && chip.is_over(), "{:?} of {}", chip.worst, chip.wanted);
+    let sum: f64 = chip.causes.iter().map(|c| c.1).sum();
+    assert!((sum - 1.0).abs() < 0.01, "{:?}", chip.causes);
+    let cure = supply.cure.as_ref().expect("a larger capacitor helps");
+    assert!(cure.is_enough() && cure.before > 1.05, "{cure:?}");
+    // The same board with that change is good.
+    if let [Change::Value { farads, .. }] = cure.changes[..] {
+        let good = chip_with(&format!("{}nF", farads * 1e9), 3.0, way);
+        assert!(!good.supplies[0].chips[0].is_over(), "{cure:?}");
+        assert!(good.supplies[0].cure.is_none());
+    } else {
+        panic!("one value is enough: {cure:?}");
+    }
 }

@@ -5,7 +5,8 @@ use crate::facts::Unit;
 use crate::keep;
 use crate::measure;
 use crate::pages::{Owner, Pages, What};
-use ecad_arrange::FIELD;
+use crate::printed;
+use ecad_arrange::{FIELD, names};
 use ecad_board::{DimensionKind, EditError, Footprint, Keepout, Layer, NetId, Text, Units, Zone};
 use ecad_edit::values::{format_angle, quoted, set_value};
 use ecad_geom::{Angle, Nm, Pt, format_mm, pt};
@@ -44,6 +45,8 @@ pub enum Setting {
     OnBoard,
     /// Where a person wants a part.
     Place,
+    /// Whether the name of a part is on the board.
+    Printed,
     /// Of an area.
     AreaName,
     /// Whether an area is on this layer.
@@ -126,6 +129,7 @@ impl Setting {
             Setting::Shape => "shape",
             Setting::Fitted | Setting::InPartsList | Setting::OnBoard => "use",
             Setting::Place => "place",
+            Setting::Printed => "printed name",
             Setting::AreaName => "name of the area",
             Setting::OnLayer(_) => "layers",
             Setting::Forbids(_) => "keep-out",
@@ -177,6 +181,7 @@ impl Document {
                 ("Y", Y),
                 ("Rotation", Angle),
                 ("Place", Place),
+                (printed::ROW, Printed),
                 ("Fitted", Fitted),
             ]),
             Target::Item(i) => match self.item(i).source {
@@ -252,11 +257,12 @@ impl Document {
                     ("X", X),
                     ("Y", Y),
                     ("Place", Place),
+                    (printed::ROW, Printed),
                     ("Fitted", Fitted),
                     ("In the parts list", InPartsList),
                     ("On the board", OnBoard),
                 ]);
-                let has_row = |name: &str| ["Reference", "Value", FIELD].contains(&name);
+                let has_row = |name: &str| ["Reference", "Value", FIELD, names::FIELD].contains(&name);
                 let own = s.fields.iter().filter(|f| !has_row(&f.name));
                 all.extend(own.map(|f| (f.name.clone(), Field(f.name.clone()))));
                 all
@@ -316,6 +322,7 @@ impl Document {
             Setting::Units => Control::Choose(UNITS.map(|u| u.1.to_owned()).to_vec()),
             Setting::Digits => Control::Choose((0..=5).map(|d| d.to_string()).collect()),
             Setting::Place => Control::Choose(keep::choices(!self.is_schematic())),
+            Setting::Printed => Control::Choose(printed::CHOICES.map(str::to_owned).to_vec()),
             Setting::Words => {
                 let is_long = |t: &Target| match (&self.pages, *t) {
                     (Some(p), t) => matches!(self.meant(p, t), Meant::Note(_)),
@@ -357,6 +364,7 @@ impl Document {
                     Setting::X | Setting::Y => place(f.transform.translate),
                     Setting::Angle => Some(format_angle(f.transform.rotate)),
                     Setting::Place => Some(keep::field_of(f).to_owned()),
+                    Setting::Printed => Some(printed::choice_of(f.field(names::FIELD)).to_owned()),
                     Setting::Fitted => {
                         Some(if f.has_attribute("dnp") { "no" } else { "yes" }.to_owned())
                     }
@@ -447,6 +455,7 @@ impl Document {
                     Setting::Value => field(o, "Value"),
                     Setting::Field(name) => field(o, name),
                     Setting::Place => field(o, FIELD),
+                    Setting::Printed => Some(printed::choice_of(symbol.field(names::FIELD)).to_owned()),
                     Setting::X => Some(unit.length(symbol.at.x as f64)),
                     Setting::Y => Some(unit.length(symbol.at.y as f64)),
                     Setting::Fitted => yes(!symbol.dnp),
@@ -1015,7 +1024,7 @@ impl New {
                 let number: Option<u32> = text.trim().parse().ok().filter(|n| *n < 6);
                 new.text = number.ok_or("This is a number from 0 to 5")?.to_string();
             }
-            Setting::Value | Setting::Field(_) | Setting::Place | Setting::AreaName => {
+            Setting::Value | Setting::Field(_) | Setting::Place | Setting::Printed | Setting::AreaName => {
                 new.text = text.trim().to_owned()
             }
             Setting::Words => {

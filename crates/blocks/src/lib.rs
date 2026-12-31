@@ -8,7 +8,7 @@
 //! Each is one step to undo, and is refused if anything would be connected in another way.
 
 mod cut;
-mod draw;
+pub mod draw;
 mod flow;
 mod layout;
 mod make;

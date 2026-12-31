@@ -36,6 +36,7 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
             wanted,
         ),
         Command::Rules => (4.4, "Type another width, and every new track goes by it.", rules),
+        Command::Flex => (4.2, "Film between two rigid boards. It bends where you say.", flexible),
         Command::Pair => (3.6, "Both lines go side by side, with the right gap.", pair),
         Command::Fill => (3.0, "The copper makes room for what has moved.", fill),
         Command::NextLoose => (3.4, "Goes from one gap to the next.", next_loose),
@@ -56,7 +57,9 @@ pub(super) fn film(does: Does) -> Option<(f32, &'static str, Draw)> {
         Command::Analyzer => (3.8, "How well an antenna takes its frequency.", analyzer),
         Command::Make => (3.8, "One file for each layer, all in one folder.", make),
         Command::Pins => (3.6, "Each net starts where its part is, so fewer of them cross.", compare),
+        Command::Product => (4.0, "A plug of one board, then the plug it goes to on the other.", product),
         Command::Many => (4.0, "The factory makes them together, and you break them apart.", make),
+        Command::Names => (3.8, "Where parts crowd, only the names one looks for are left.", printed),
         Command::ForCase => (4.0, "One file that every mechanical program opens.", space),
         Command::Print => (3.4, "On paper, or as a PDF.", print),
         Command::Variants => (4.2, "One board, once with all parts and once with fewer.", variants),
@@ -334,6 +337,23 @@ fn repeat(s: &mut Stage) {
     s.hand(&[(0.1, [88.0, 84.0]), (0.8, first)], &[0.9]);
 }
 
+fn printed(s: &mut Stage) {
+    board(s, BOARD);
+    let letters = layer(Layer::F_SILK);
+    // A chip and a plug keep their names.
+    s.field([26.0, 34.0], [50.0, 62.0], 1.0, theme::CONTROL);
+    s.words([31.0, 29.0], "U1", 9.0, letters);
+    s.field([104.0, 32.0], [122.0, 64.0], 1.0, theme::CONTROL);
+    s.words([107.0, 27.0], "J1", 9.0, letters);
+    let gone = s.since(1.7, 0.6);
+    for i in 0..6 {
+        let [x, y] = [64.0 + 13.0 * (i % 3) as f32, 38.0 + 20.0 * (i / 3) as f32];
+        s.field([x, y], [x + 3.0, y + 5.0], 0.0, front());
+        s.field([x + 5.0, y], [x + 8.0, y + 5.0], 0.0, front());
+        s.words([x - 1.0, y - 5.0 + 2.0 * (i % 2) as f32], &format!("R{}", i + 1), 9.0, letters.fade(1.0 - gone));
+    }
+}
+
 fn compare(s: &mut Stage) {
     let sizes = [[26.0, 30.0], [36.0, 40.0], [38.0, 54.0]];
     let picked = s.t > 3.0;
@@ -411,6 +431,41 @@ fn rules(s: &mut Stage) {
     }
     s.key([100.0, 57.0], "Enter", 2.5);
     s.hand(&[(0.1, [60.0, 50.0]), (0.7, [96.0, 74.0])], &[0.9]);
+}
+
+/// Seen from the side: two rigid boards with film between them, which is then folded.
+fn flexible(s: &mut Stage) {
+    let far = s.since(1.4, 1.4);
+    let far = far * far * (3.0 - 2.0 * far);
+    let film = layer(Layer::F_MASK);
+    let (from, round, angle) = ([62.0, 64.0], 14.0, FRAC_PI_2 * far);
+    let long = round * FRAC_PI_2;
+    // As long as it is flat the bend is a straight piece of the same length.
+    let bent: Vec<At> = (0..=16)
+        .map(|i| {
+            let t = i as f32 / 16.0;
+            match angle * t {
+                turn if angle > 0.01 => {
+                    let r = long / angle;
+                    [from[0] + r * turn.sin(), from[1] - r * (1.0 - turn.cos())]
+                }
+                _ => [from[0] + long * t, from[1]],
+            }
+        })
+        .collect();
+    let way = [angle.cos(), -angle.sin()];
+    let end = bent[16];
+    let on = |far: f32| [end[0] + way[0] * far, end[1] + way[1] * far];
+    s.line(&[[14.0, 64.0], from], 2.0, film);
+    s.line(&bent, 2.0, film);
+    s.line(&[end, on(34.0)], 2.0, film);
+    s.line(&[[12.0, 64.0], [46.0, 64.0]], 8.0, laminate());
+    s.line(&[on(10.0), on(42.0)], 8.0, laminate());
+    // What stands on them goes along.
+    let up = [way[1], -way[0]];
+    let part = |at: At, long: At, up: At| [[at[0] + up[0] * 8.0, at[1] + up[1] * 8.0], [at[0] + up[0] * 8.0 + long[0] * 14.0, at[1] + up[1] * 8.0 + long[1] * 14.0]];
+    s.line(&part([22.0, 64.0], [1.0, 0.0], [0.0, -1.0]), 7.0, ink(Ink::Body));
+    s.line(&part(on(18.0), way, up), 7.0, ink(Ink::Body));
 }
 
 fn pair(s: &mut Stage) {
@@ -1072,4 +1127,27 @@ fn packs(s: &mut Stage) {
     let up = 14.0 * open;
     s.line(&[[46.0, 62.0], [68.0 - 34.0 * open, 62.0 - up]], 2.6, side);
     s.line(&[[90.0, 62.0], [68.0 + 34.0 * open, 62.0 - up]], 2.6, side);
+}
+
+/// Two boards, and the cable from one plug to the other.
+fn product(s: &mut Stage) {
+    board(s, [[8.0, 16.0], [54.0, 80.0]]);
+    board(s, [[92.0, 28.0], [130.0, 72.0]]);
+    let (from, to) = ([46.0, 48.0], [100.0, 50.0]);
+    let part = s.since(2.0, 0.7);
+    if part > 0.0 {
+        for dy in [-6.0, -2.0, 2.0, 6.0] {
+            let way = [[from[0], from[1] + dy], [73.0, from[1] + dy], [73.0, to[1] + dy], [to[0], to[1] + dy]];
+            s.line(&begun(&way, part), 1.6, good());
+        }
+    }
+    for p in [from, to] {
+        s.ring(&pulled([p[0] - 5.0, p[1] - 11.0], [p[0] + 5.0, p[1] + 11.0]), 1.2, layer(Layer::F_SILK));
+        for dy in [-6.0, -2.0, 2.0, 6.0] {
+            s.field([p[0] - 2.5, p[1] + dy - 1.2], [p[0] + 2.5, p[1] + dy + 1.2], 0.4, front());
+        }
+    }
+    let near = s.since(3.0, 0.3);
+    tick(s, [73.0, 24.0], near);
+    s.hand(&[(0.1, [30.0, 86.0]), (0.8, from), (1.2, from), (1.8, to)], &[0.9, 1.9]);
 }

@@ -87,6 +87,7 @@ impl App {
             || self.pad_desk.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
@@ -94,6 +95,7 @@ impl App {
             || self.adding.is_open()
             || self.new_part.open
             || self.numbering.is_some()
+            || self.printed.is_some()
             || self.naming.is_some()
             || self.replace.is_some()
             || self.table.is_some()
@@ -141,6 +143,7 @@ impl App {
             self.show_wanted(rooms.checks);
             self.show_aide(rooms.checks);
             self.show_ruled(rooms.checks);
+            self.show_bends(rooms.checks);
             self.show_differs(rooms.checks);
         }
         if !self.is_at_start() {
@@ -176,6 +179,7 @@ impl App {
         self.show_pad_desk(window);
         self.show_making(window);
         self.show_many(window);
+        self.show_joined(window);
         self.show_pins(window);
         self.show_printing(window);
         self.show_arrival(window);
@@ -183,6 +187,7 @@ impl App {
         self.show_new_parts(window);
         self.show_new_part(window);
         self.show_numbering(window);
+        self.show_printed(window);
         self.show_naming(window);
         self.show_replace(window);
         self.show_table(window);

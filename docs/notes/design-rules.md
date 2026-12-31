@@ -31,6 +31,7 @@ Order: `rules`, `shape`, `connect`, `fill`, `drc`.
 - The order of equally strict net classes is not compared; KiCad leaves it open.
 - A knocked out text box counts as solid. KiCad counts only its text and border, and also counts a border that is not shown.
 - Whether some pairs of arcs touch depends in KiCad on where they lie in its memory (the 9 above).
+- Round corners around copper areas, teardrops and pads of any shape keep the whole clearance (`Corners::RoundOutside`). KiCad rounds the number of their straight sides to the nearest, so a corner can lose more than the `max_error` added for it. With `max_error` 0.01, as in KiCad's demos, two zones then end up 0.2999 mm apart instead of 0.3, and its own check reports that. We add one side where it matters: 2 of 6,604 fills differ. Filling such a board in KiCad brings the fault back.
 
 ## Good to know
 - `Checker::looks` says how the conditions of all rules answer for one item. Items that look alike get the same answers, whatever is asked, so the router asks once for all nets that look alike. It gives nothing if a rule compares two items.

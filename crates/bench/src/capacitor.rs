@@ -57,10 +57,89 @@ pub(crate) fn make(view: &View, part: u32, farads: f64) -> Make {
     if farads < SMALL || is(&["C0G", "COG", "NP0", "NPO", "FILM"]) || name.contains("DISC") {
         return Make::Steady;
     }
-    // `C_0603_1608Metric`: the size in inches comes first.
-    let found = SIZES.iter().filter_map(|&(size, room)| Some((name.find(size)?, room)));
-    let room = found.min_by_key(|f| f.0).map_or(3.1, |f| f.1);
+    let room = size(name).and_then(room).unwrap_or(3.1);
+    ceramic(room, farads)
+}
+
+fn ceramic(room: f64, farads: f64) -> Make {
     Make::Ceramic { half: HALF * (room / (farads * 1e6)).sqrt() }
+}
+
+fn room(size: &str) -> Option<f64> {
+    SIZES.iter().find(|s| s.0 == size).map(|s| s.1)
+}
+
+/// The size in inches in the name of a footprint, such as `C_0603_1608Metric`, which has it first.
+fn size(name: &str) -> Option<&'static str> {
+    let found = SIZES.iter().filter_map(|&(size, _)| Some((name.find(size)?, size)));
+    found.min_by_key(|f| f.0).map(|f| f.1)
+}
+
+/// The largest values that are sold everywhere for each size, for up to 6 V, in farads.
+const MOST: [(&str, f64); 7] = [
+    ("0201", 1e-6),
+    ("0402", 4.7e-6),
+    ("0603", 1e-5),
+    ("0805", 2.2e-5),
+    ("1206", 4.7e-5),
+    ("1210", 1e-4),
+    ("1812", 1e-4),
+];
+
+/// A ceramic capacitor that can be bought.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Sold {
+    pub size: &'static str,
+    pub farads: f64,
+    pub make: Make,
+}
+
+/// Capacitors of a size for a voltage, from the smallest value on.
+pub(crate) fn sold(size: &'static str, volts: f64) -> Vec<Sold> {
+    let (Some(room), Some(most)) = (room(size), MOST.iter().find(|m| m.0 == size)) else {
+        return Vec::new();
+    };
+    // For twice the voltage, half as much fits in.
+    let most = 1.01 * most.1 * (6.3 / (1.25 * volts.abs()).max(6.3));
+    let all = [0.1, 0.22, 0.47, 1.0, 2.2, 4.7, 10.0, 22.0, 47.0, 100.0].map(|micro| micro * 1e-6);
+    let fits = all.into_iter().filter(|f| *f <= most);
+    fits.map(|farads| {
+        let make = if farads < SMALL { Make::Steady } else { ceramic(room, farads) };
+        Sold { size, farads, make }
+    })
+    .collect()
+}
+
+/// What capacitors with a plastic that conducts are called in place of a size.
+pub(crate) const POLYMER: &str = "polymer";
+
+/// A large one of these for a voltage.
+pub(crate) fn polymer(volts: f64) -> Option<Sold> {
+    let farads = match volts.abs() {
+        v if v < 5.5 => 2.2e-4,
+        v if v < 13.0 => 1e-4,
+        v if v < 20.0 => 4.7e-5,
+        _ => return None,
+    };
+    Some(Sold { size: POLYMER, farads, make: Make::Polymer })
+}
+
+/// The size of a capacitor, if it is a ceramic one that others can be put in place of.
+pub(crate) fn size_of(view: &View, part: u32) -> Option<&'static str> {
+    let lib = view.footprint(part).lib_id.to_uppercase();
+    size(lib.rsplit(':').next().unwrap_or(""))
+}
+
+/// The resistance and the coil that the drawing tells of a capacitor, in ohms and henries, in its
+/// fields `ESR` and `ESL`.
+pub(crate) fn told(view: &View, part: u32) -> (Option<f64>, Option<f64>) {
+    let field = |names: [&str; 2]| {
+        let f = view.footprint(part);
+        let text = names.into_iter().find_map(|n| f.field(n))?;
+        let text = text.trim().trim_end_matches(['H', 'h', 'Ω', 'R']).trim_end_matches("ohm");
+        ecad_roles::value::number(text.trim()).filter(|v| (0.0..1e3).contains(v))
+    };
+    (field(["ESR", "Esr"]), field(["ESL", "Esl"]))
 }
 
 impl Make {

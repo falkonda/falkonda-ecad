@@ -111,6 +111,17 @@ from the names in your schematic, so name the nets at your connectors. `ecad nam
 board that you have already, and moves names that stand at the wrong part, under another part or far from their own.
 The window tells you about these too, with a button that moves them.
 
+Not every part needs its name on the board. Plugs, switches, test points and chips get one. Small resistors and
+capacitors get theirs too, but if they stand too close together for that, all small parts on that side go without. The
+drawing for assembly has all names in any case. You can decide yourself:
+
+| You want | In the window | As a command |
+| --- | --- | --- |
+| all names, none, or none of small parts | *Make → Choose the names printed on the board* | `ecad names board.kicad_pcb print all` |
+| the name of one part, or not | select it, *Printed name* | `ecad names board.kicad_pcb R5 always` |
+
+`auto` instead of `all` or `always` leaves it to Falkonda again.
+
 ## Say what you want
 
 | You want | In the window | As a command |

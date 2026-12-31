@@ -24,6 +24,8 @@ struct Frame {
     accent: vec4<f32>,
     low: vec4<f32>,
     high: vec4<f32>,
+    // By how many radians the board is bent up at x and y: the first two along them, and the third for all.
+    curve: vec4<f32>,
     lights: array<Light, 16>,
 }
 

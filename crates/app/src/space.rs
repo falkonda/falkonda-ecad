@@ -3,16 +3,18 @@
 use crate::app::{App, Command, Drag};
 use crate::camera::Point;
 use crate::document::Target;
+use crate::folding::{Fold, Folding};
 use crate::gpu::Stage;
 use crate::input::{Button, Cursor};
 use crate::theme::{self, Color};
 use crate::ui::{Area, Side, id, text};
-use ecad_board::Layer;
-use ecad_geom::{Rect, pt, round};
+use ecad_board::{Board, Layer};
+use ecad_geom::{Pt, Rect, pt, round};
 use ecad_library::Places;
 use ecad_render3d::glam::{Vec2, Vec3, vec2, vec3};
-use ecad_render3d::{Camera, Hit, Picker, Renderer, Show};
-use ecad_space::{Finder, Look, Shelf, Space, usual_masks};
+use ecad_render3d::{Bent, Camera, Hit, Picker, Renderer, Show};
+use ecad_space::{Finder, Folded, Look, Place, Shelf, Space, usual_masks};
+use std::f32::consts::PI;
 use std::path::PathBuf;
 use wgpu::ErrorFilter;
 
@@ -51,10 +53,17 @@ pub struct InSpace {
     motion: Motion,
     /// Where the camera went to see all of the board, and the room that it had there.
     framed: Option<(Camera, [Vec2; 2])>,
+    /// How far the board was folded then.
+    framed_fold: f64,
     pub show: Show,
     /// Where models are kept for the next time.
     pub folder: Option<PathBuf>,
     space: Option<Space>,
+    /// How it is folded, if it bends.
+    folding: Option<Folding>,
+    pub(crate) fold: Fold,
+    /// What is in the way then, and whether that is only an estimate.
+    in_the_way: Option<Vec<(bool, String)>>,
     finder: Option<Finder>,
     shelf: Option<Shelf>,
     /// The board has changed since `space` was made.
@@ -63,6 +72,8 @@ pub struct InSpace {
     is_new: bool,
     board_is_new: bool,
     parts_are_new: bool,
+    /// It is folded further than the picture shows.
+    fold_is_new: bool,
     renderer: Option<Renderer>,
     /// When something moved last.
     touched: f64,
@@ -81,15 +92,20 @@ impl Default for InSpace {
             camera: Camera::default(),
             motion: Motion::Still,
             framed: None,
+            framed_fold: 0.0,
             show: Show { accent: [r, g, b], ..Show::default() },
             folder: None,
             space: None,
+            folding: None,
+            fold: Fold::default(),
+            in_the_way: None,
             finder: None,
             shelf: None,
             stale: true,
             is_new: true,
             board_is_new: false,
             parts_are_new: false,
+            fold_is_new: false,
             renderer: None,
             touched: 0.0,
             waits: false,
@@ -111,7 +127,61 @@ impl InSpace {
     }
 
     fn picker(&self) -> Option<Picker<'_>> {
-        Some(Picker { space: self.space.as_ref()?, shelf: self.shelf.as_ref()? })
+        let bent = self.folding.as_ref().map(Folding::bent);
+        Some(Picker { space: self.space.as_ref()?, shelf: self.shelf.as_ref()?, bent })
+    }
+
+    /// A box around all of it, once it is folded as far as it is to be.
+    fn bounds(&self) -> Option<[Vec3; 2]> {
+        let flat = self.picker()?;
+        let Some(f) = self.folding.as_ref().filter(|_| self.fold.is_moving()) else { return Some(flat.bounds()) };
+        let (stands, parts) = f.at(flat.space, self.fold.goal());
+        let bent = Bent { plates: &f.folded.plates, stands: &stands, parts: &parts };
+        Some(Picker { bent: Some(bent), ..flat }.bounds())
+    }
+
+    /// Where the board around a point is once it is folded as far as it is to be.
+    fn place_at(&self, p: Pt) -> Option<Place> {
+        Some(self.folding.as_ref()?.place_at(p, self.fold.goal()))
+    }
+
+    /// Whether the board bends.
+    pub fn bends(&self) -> bool {
+        self.folding.is_some()
+    }
+
+    /// What touches when the board is folded, and whether that is only an estimate. `None` until all models are read.
+    pub(crate) fn in_the_way(&mut self, board: &Board) -> Option<&[(bool, String)]> {
+        let (space, shelf) = (self.space.as_ref()?, self.shelf.as_ref()?);
+        let folded = &self.folding.as_ref()?.folded;
+        if self.stale || shelf.waiting() > 0 {
+            return None;
+        }
+        let find = || {
+            let all = ecad_space::touching(board, &space.parts, shelf, folded);
+            all.iter().map(|t| (t.is_guess, format!("{}. {}.", t.title(board, folded), t.help(folded)))).collect()
+        };
+        Some(self.in_the_way.get_or_insert_with(find))
+    }
+
+    /// How far it is folded now, from 0 to 1.
+    pub fn folded(&self) -> f64 {
+        self.fold.now()
+    }
+
+    /// Not back to the flat board after all.
+    fn stay(&mut self) {
+        if std::mem::take(&mut self.leaving) {
+            self.fold.open();
+        }
+    }
+
+    /// The board and the parts follow how far it is folded.
+    fn refold(&mut self) {
+        if let (Some(f), Some(space)) = (&mut self.folding, &self.space) {
+            f.place(space, self.fold.now());
+            (self.fold_is_new, self.met) = (true, None);
+        }
     }
 
     fn fly(&mut self, to: Camera) {
@@ -132,7 +202,7 @@ impl InSpace {
     }
 
     pub(crate) fn is_moving(&self) -> bool {
-        self.motion != Motion::Still
+        self.motion != Motion::Still || (self.folding.is_some() && self.fold.is_moving())
     }
 
     /// Models that are still being read.
@@ -171,6 +241,28 @@ impl InSpace {
     }
 }
 
+fn middle_of(area: Rect) -> Pt {
+    ((area.min.vec() + area.max.vec()).scaled(0.5)).round()
+}
+
+/// A box around a box that is turned.
+fn around(place: &Place, [min, max]: [Vec3; 2]) -> [Vec3; 2] {
+    let pick = |bit: usize, i: usize, k: usize| if i >> bit & 1 == 0 { min[k] } else { max[k] };
+    let corners = (0..8).map(|i| Vec3::from_array(place.point([0, 1, 2].map(|k| pick(k, i, k)))));
+    corners.fold([Vec3::INFINITY, Vec3::NEG_INFINITY], |b, c| [b[0].min(c), b[1].max(c)])
+}
+
+/// The same camera if it sees a face that looks this way, or turned until it does.
+fn facing(camera: Camera, face: Vec3) -> Camera {
+    let away = camera.axes().z_axis;
+    if away.dot(face) > 0.3 {
+        return camera;
+    }
+    let aside = (away - face * away.dot(face)).normalize_or(face.any_orthonormal_vector());
+    let to = (face + 0.6 * aside).normalize();
+    Camera { turn: to.x.atan2(-to.y).rem_euclid(2.0 * PI), tilt: to.z.clamp(-1.0, 1.0).acos(), ..camera }
+}
+
 fn angled(is_behind: bool) -> Camera {
     let camera = Camera { turn: ANGLE[0], tilt: ANGLE[1], ..Camera::default() };
     if is_behind { camera.flipped() } else { camera }
@@ -201,19 +293,21 @@ impl App {
 
     /// All of the board, seen from the direction of `camera`.
     fn whole(&self, camera: Camera) -> Camera {
-        let Some(picker) = self.depth.picker() else { return camera };
-        self.depth.fitted(camera, picker.bounds(), self.window_size(), self.free_room())
+        let Some(bounds) = self.depth.bounds() else { return camera };
+        self.depth.fitted(camera, bounds, self.window_size(), self.free_room())
     }
 
     fn fly_whole(&mut self, camera: Camera) {
         let to = self.whole(camera);
         self.depth.framed = Some((to, self.free_room()));
+        self.depth.framed_fold = self.depth.fold.goal();
         self.depth.fly(to);
     }
 
     /// Goes from the flat board or the schematic to the board in 3D, or back.
     pub(crate) fn enter_or_leave_space(&mut self) {
         if self.in_space() && !self.depth.leaving {
+            self.depth.fold.flatten(FLIGHT);
             let flat = self.flat_view();
             self.depth.leaving = true;
             return self.depth.fly(flat);
@@ -229,6 +323,7 @@ impl App {
             }
         }
         self.depth.leaving = false;
+        self.depth.fold.open();
         if self.in_space() {
             // Only turned back halfway, or shown again after the schematic.
             return;
@@ -243,7 +338,13 @@ impl App {
         // Who looks at a detail goes on looking at it.
         let is_near = start.distance < 0.5 * whole.distance;
         if is_near {
-            let near = Camera { target: start.target, distance: start.distance, ..whole };
+            // It may be on a part of the board that moves.
+            let folded = self.depth.space.as_ref().and_then(|s| {
+                let at = pt(s.origin.x + round(f64::from(start.target.x) * 1e6), s.origin.y - round(f64::from(start.target.y) * 1e6));
+                self.depth.place_at(at)
+            });
+            let target = folded.map_or(start.target, |p| Vec3::from_array(p.point(start.target.to_array())));
+            let near = Camera { target, distance: start.distance, ..whole };
             self.depth.fly(near);
         } else {
             self.fly_whole(angled(is_behind));
@@ -255,7 +356,10 @@ impl App {
         if !self.in_space() {
             return;
         }
+        self.depth.fold.flatten(FLIGHT);
         let flat = self.flat_view();
+        self.depth.fold.set(0.0);
+        self.depth.refold();
         self.depth.camera = flat;
         self.depth.motion = Motion::Still;
         (self.depth.is_on, self.depth.leaving, self.drag) = (false, false, None);
@@ -285,7 +389,33 @@ impl App {
     /// Straight above or below what is seen now.
     fn flat_view(&self) -> Camera {
         let now = self.depth.landed();
-        Camera { target: now.target, distance: now.distance, ..straight(now.is_behind()) }
+        let usual = Camera { target: now.target, distance: now.distance, ..straight(now.is_behind()) };
+        if !self.depth.bends() || self.depth.fold.now() == 0.0 {
+            return usual;
+        }
+        // What is in the middle of the picture is elsewhere once the board is flat.
+        let (goal, size) = (self.depth.goal(), self.window_size());
+        let [low, high] = self.free_room();
+        let is_whole = self.depth.framed.is_some_and(|(camera, _)| camera == goal);
+        let hit = self.depth.picker().filter(|_| !is_whole);
+        let ray = goal.ray((low + high) / 2.0, size);
+        let Some(hit) = hit.and_then(|p| p.hit(&ray, self.depth.show.parts, self.depth.show.left_out)) else {
+            return self.whole(straight(now.is_behind()));
+        };
+        let is_back = match hit {
+            Hit::Board { is_back, .. } => is_back,
+            Hit::Part { footprint, .. } => self.is_on_back(footprint),
+        };
+        let half = self.depth.space.as_ref().map_or(0.0, |s| s.body.thickness / 2.0);
+        let target = hit.flat().extend(if is_back { -half } else { half });
+        let mut out = Camera { target, distance: hit.at().distance(ray.from).max(0.5), ..straight(is_back) };
+        out.pan((low + high - size) / 2.0, size);
+        out
+    }
+
+    fn is_on_back(&self, footprint: u32) -> bool {
+        let part = self.doc.as_ref().and_then(|d| d.board.footprints.get(footprint as usize));
+        part.is_some_and(|f| f.side == Layer::B_CU)
     }
 
     /// Looks at the front, at the back, or at an angle.
@@ -318,7 +448,8 @@ impl App {
             let [min, max] = part.unwrap_or_else(|| {
                 let area = doc.bounds_of(&[*t]);
                 let (a, b) = (space.at(area.min), space.at(area.max));
-                [vec3(a[0], b[1], -half), vec3(b[0], a[1], half)]
+                let flat = [vec3(a[0], b[1], -half), vec3(b[0], a[1], half)];
+                self.depth.place_at(middle_of(area)).map_or(flat, |p| around(&p, flat))
             });
             if min.cmple(max).all() {
                 ends = [ends[0].min(min), ends[1].max(max)];
@@ -329,7 +460,7 @@ impl App {
         }
         // Room around it, so that one sees where it is.
         let margin = ((ends[1] - ends[0]).max_element() * 0.35).clamp(1.0, 20.0);
-        let margin = vec3(margin, margin, 0.0);
+        let margin = if self.depth.bends() { Vec3::splat(margin) } else { vec3(margin, margin, 0.0) };
         let ends = [ends[0] - margin, ends[1] + margin];
         let mut camera = self.depth.goal();
         let side = |t: &Target| match t {
@@ -337,7 +468,14 @@ impl App {
             _ => None,
         };
         let sides: Vec<bool> = doc.selection.iter().filter_map(side).collect();
-        if !sides.is_empty() && sides.iter().all(|s| *s != camera.is_behind()) {
+        let faces = doc.selection.iter().filter_map(|t| {
+            let is_back = side(t)?;
+            let up = self.depth.place_at(middle_of(doc.bounds_of(&[*t])))?.direction([0.0, 0.0, 1.0]);
+            Some(Vec3::from_array(up) * if is_back { -1.0 } else { 1.0 })
+        });
+        if let Some(face) = faces.reduce(|a, b| a + b) {
+            camera = facing(camera, face.normalize_or(Vec3::Z));
+        } else if !sides.is_empty() && sides.iter().all(|s| *s != camera.is_behind()) {
             camera = camera.flipped();
         }
         let to = self.depth.fitted(camera, ends, self.window_size(), self.free_room());
@@ -350,6 +488,8 @@ impl App {
         let (a, b) = (space.at(area.min), space.at(area.max));
         let size = self.window_size();
         let middle = vec3((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, 0.0);
+        let folded = self.depth.place_at(middle_of(area));
+        let middle = folded.map_or(middle, |p| Vec3::from_array(p.point(middle.to_array())));
         let at = self.depth.goal().clip(size, Vec2::ZERO).project_point3(middle);
         let at = vec2((at.x + 1.0) / 2.0 * size.x, (1.0 - at.y) / 2.0 * size.y);
         let [low, high] = self.free_room();
@@ -359,7 +499,7 @@ impl App {
     pub(crate) fn zoom_space(&mut self, by: f64, at: Point) {
         let by = -(by as f32);
         let left = if let Motion::Zoom { left, .. } = self.depth.motion { left } else { 0.0 };
-        self.depth.leaving = false;
+        self.depth.stay();
         self.depth.motion = Motion::Zoom { left: left + by, at: vec2(at[0] as f32, at[1] as f32) };
     }
 
@@ -377,7 +517,7 @@ impl App {
     /// The pointer takes over from whatever moves.
     fn hold_space(&mut self) {
         self.depth.motion = Motion::Still;
-        self.depth.leaving = false;
+        self.depth.stay();
         self.depth.camera = self.depth.landed();
         self.depth.touched = self.now;
     }
@@ -393,6 +533,9 @@ impl App {
         self.refresh_space();
         let size = self.window_size();
         let s = &mut self.depth;
+        if s.fold.advance(dt) {
+            s.refold();
+        }
         match s.motion {
             Motion::Still => {}
             Motion::Zoom { left, at } => {
@@ -445,28 +588,36 @@ impl App {
                 let [x, y] = new.at(old.origin);
                 s.camera.target += vec3(x, y, 0.0);
             }
+            s.in_the_way = None;
+            s.folding = Folded::new(&doc.board, &new).map(|f| Folding::new(f, &new, s.fold.now()));
             s.space = Some(new);
             (s.board_is_new, s.parts_are_new, s.met) = (true, true, None);
         }
         let has_come = shelf.update();
         if has_come {
-            (s.parts_are_new, s.met) = (true, None);
+            (s.parts_are_new, s.met, s.in_the_way) = (true, None, None);
         }
         if std::mem::take(&mut s.is_new) {
             let whole = self.whole(angled(false));
             self.depth.framed = Some((whole, self.free_room()));
+            self.depth.framed_fold = self.depth.fold.goal();
             (self.depth.camera, self.depth.motion) = (whole, Motion::Still);
         }
         // Tall parts come in later than the board, and panels open. Nobody has turned it yet.
         if let Some((camera, room)) = self.depth.framed.filter(|_| !self.depth.leaving)
             && camera == self.depth.goal()
-            && (has_come || room != self.free_room())
+            && (has_come || room != self.free_room() || self.has_refolded())
         {
             let to = self.whole(camera);
             if to != camera {
                 self.fly_whole(camera);
             }
         }
+    }
+
+    /// Whether it is folded further than when the camera went to see all of it, and stays so.
+    fn has_refolded(&self) -> bool {
+        self.depth.bends() && self.depth.framed_fold != self.depth.fold.goal() && !self.ui.is_held()
     }
 
     fn meets(&mut self, p: Point) -> Option<Hit> {
@@ -484,9 +635,7 @@ impl App {
     /// The point of the board under the pointer, in nanometres.
     pub(crate) fn under_pointer(&mut self) -> Option<Point> {
         let hit = self.meets(self.pointer?)?;
-        let origin = self.depth.space.as_ref()?.origin;
-        let (Hit::Part { at, .. } | Hit::Board { at, .. }) = hit;
-        Some([origin.x as f64 + at.x as f64 * 1e6, origin.y as f64 - at.y as f64 * 1e6])
+        self.under_pointer_at(hit)
     }
 
     fn part_at(&mut self, p: Point) -> Option<Target> {
@@ -506,7 +655,7 @@ impl App {
 
     fn under_pointer_at(&self, hit: Hit) -> Option<Point> {
         let origin = self.depth.space.as_ref()?.origin;
-        let (Hit::Part { at, .. } | Hit::Board { at, .. }) = hit;
+        let at = hit.flat();
         Some([origin.x as f64 + at.x as f64 * 1e6, origin.y as f64 - at.y as f64 * 1e6])
     }
 
@@ -601,7 +750,7 @@ impl App {
         eprintln!("3D view: {error}");
         self.leave_space();
         self.depth.renderer = None;
-        (self.depth.board_is_new, self.depth.parts_are_new) = (true, true);
+        (self.depth.board_is_new, self.depth.parts_are_new, self.depth.fold_is_new) = (true, true, true);
         self.tell("The graphics card cannot show this board in 3D".to_owned(), true);
         None
     }
@@ -613,15 +762,39 @@ impl App {
         let renderer = s
             .renderer
             .get_or_insert_with(|| Renderer::new(stage.device().clone(), stage.queue().clone()));
-        if std::mem::take(&mut s.board_is_new) {
-            renderer.set_board(&doc.scene, space);
+        let (board_is_new, fold_is_new) = (std::mem::take(&mut s.board_is_new), std::mem::take(&mut s.fold_is_new));
+        let parts_are_new = std::mem::take(&mut s.parts_are_new);
+        // A folded board is many plates, and all parts are with the first of them, which is none.
+        let plates = s.folding.as_ref().map_or(&[][..], |f| &f.folded.plates);
+        if board_is_new {
+            renderer.set_count(1 + plates.len());
+            renderer.leave_out(crate::edges::drawn(&doc.board, &doc.scene));
+            if plates.is_empty() {
+                renderer.set_board(&doc.scene, space);
+            } else {
+                renderer.clear_board(0);
+            }
+            for (i, plate) in (1..).zip(plates) {
+                renderer.set_board_of(i, &doc.scene, &plate.space);
+            }
         }
-        if std::mem::take(&mut s.parts_are_new) {
-            renderer.set_parts(space, shelf);
+        if let Some(f) = s.folding.as_ref().filter(|_| board_is_new || fold_is_new) {
+            for (i, stand) in (1..).zip(&f.stands) {
+                renderer.set_stand(i, stand);
+            }
+        }
+        match &s.folding {
+            Some(f) if parts_are_new || fold_is_new => renderer.set_parts_from(0, &f.parts, shelf),
+            None if parts_are_new => renderer.set_parts(space, shelf),
+            _ => {}
         }
         let part = |t: &Target| if let Target::Part(f) = t { Some(*f) } else { None };
         let chosen: Vec<u32> = doc.selection.iter().filter_map(part).collect();
-        renderer.choose(&doc.scene, space, &chosen, doc.hover.as_ref().and_then(part));
+        let pointed = doc.hover.as_ref().and_then(part);
+        renderer.choose(&doc.scene, space, &chosen, pointed);
+        for (i, plate) in (1..).zip(plates) {
+            renderer.choose_of(i, &doc.scene, &plate.space, &chosen, pointed);
+        }
         let rests = self.now - s.touched >= REST;
         let background = theme::space();
         let show = Show { refine: rests, background, ..s.show };
@@ -641,7 +814,8 @@ impl App {
 
     pub(crate) fn space_panel_height(&self) -> f32 {
         let has_note = self.depth.waiting() > 0 || !self.depth.without_model().is_empty();
-        38.0 + 30.0 + 8.0 + 8.0 * theme::ROW + if has_note { 42.0 } else { 8.0 }
+        let fold = if self.depth.bends() { theme::ROW + 8.0 } else { 0.0 };
+        38.0 + 30.0 + 8.0 + fold + 8.0 * theme::ROW + if has_note { 42.0 } else { 8.0 }
     }
 
     /// Has the board made with a solder mask of this colour.
@@ -655,6 +829,26 @@ impl App {
             return self.tell(format!("{label} did not work: {e}"), true);
         }
         self.after_change();
+    }
+
+    /// How far the board is folded.
+    fn fold_row(&mut self, mut row: Area) {
+        let words = text(theme::BODY, theme::TEXT);
+        self.ui.text(row.cut_left(26.0), Side::Left, "Flat", text(theme::BODY, theme::QUIET));
+        self.ui.text(row.cut_right(48.0), Side::Right, "Folded", words);
+        let now = self.depth.fold.goal();
+        if let Some(to) = self.ui.slider("fold", row.inset(8.0, 0.0), now as f32) {
+            self.fold_to(f64::from(to));
+        }
+    }
+
+    /// Folds the board so far, from 0 to 1.
+    pub fn fold_to(&mut self, far: f64) {
+        let far = far.clamp(0.0, 1.0);
+        self.depth.fold.wanted = far;
+        self.depth.fold.set(far);
+        self.depth.refold();
+        self.depth.touched = self.now;
     }
 
     /// What is shown of the board in 3D, in place of the layers.
@@ -674,6 +868,10 @@ impl App {
             }
         }
         rest.cut_top(8.0);
+        if self.depth.bends() {
+            self.fold_row(rest.cut_top(theme::ROW).inset(theme::PADDING, 0.0));
+            rest.cut_top(8.0);
+        }
         let look = self.doc.as_ref().map(|d| Look::new(&d.board));
         let painted =
             look.filter(|l| l.has_mask != [false; 2]).map(|l| l.mask[usize::from(!l.has_mask[0])]);

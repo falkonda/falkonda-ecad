@@ -61,6 +61,7 @@ use crate::theme::{self, Over};
 use crate::ui::{Area, Ui};
 use crate::update::Review;
 use crate::variants::Variants;
+use crate::bends::Bends;
 use crate::ruled::Ruled;
 use crate::switch_on::SwitchOn;
 use crate::wanted::Wanted;
@@ -107,6 +108,8 @@ fn watched(choice: Choice, wake: &Wake) -> Compute {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Request {
     ChooseFile,
+    /// Wants another board for a product, as `Event::File`. Starts in this folder.
+    ChooseBoard(Option<PathBuf>),
     /// Wants a name and a place for a new project, as `Event::Create`.
     NameProject,
     Title(String),
@@ -234,6 +237,7 @@ commands! {
     Buy "Parts to buy: prices, stock and order lists" "",
     Bring "Bring over a folder from another program…" "",
     Print "Print or export a PDF" "Ctrl P",
+    Names "Names printed on the board" "",
     ForCase "Save as a STEP file for the case" "",
     MakePart "Make a part from its datasheet…" "",
     Power "Place a power symbol" "P",
@@ -249,6 +253,7 @@ commands! {
     Fanout "Lead all pads of a chip out" "X",
     Rows "Rows of vias, as a wall or all over an area" "",
     Outline "Draw the board's outline" "O",
+    Flex "Flexible parts, bends and stiffeners" "",
     Zone "Fill an area with copper" "P",
     Line "Draw a line" "D",
     Arc "Draw an arc" "Shift D",
@@ -308,6 +313,7 @@ commands! {
     Fill "Fill all copper areas again" "B",
     Make "Make the files for the board house" "Ctrl M",
     Many "Several boards on one sheet (panel)" "",
+    Product "Several boards in one product" "",
     Pins "Choose better pins for the processor" "",
     NextLoose "Go to the next open connection" "J",
     Loose "Hide or show open connections" "K",
@@ -348,7 +354,7 @@ impl Command {
         matches!(self, Lock | Keep | Repeat | Front | Back | Copper | Default | OnFront | OnBack | Outline)
             || matches!(self, Zone | Line | Arc | Rectangle | Circle | Polygon | BoardText)
             || matches!(self, Track | Pair | Stroke | Lengths | Fanout | Rows | Route | NextLoose | Loose | Make | Fill)
-            || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Signals)
+            || matches!(self, Simulate | Live | FirstOn | Analyzer | Wanted | Rules | Flex | Signals)
     }
 
     pub(crate) fn is_for_schematic(self) -> bool {
@@ -383,7 +389,7 @@ impl Command {
             ) || matches!(self, Units | Colors | Preferences | About | Newer | Earlier | Differs | Panels | Loose | Follow | Start)
                 || matches!(self, ZoomToSelection | Closer | Further | OnFront | OnBack)
                 || matches!(self, What | AddParts | Bring | MakePart | Guide | Script | Aide | Check)
-                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Pins | Simulate)
+                || matches!(self, Route | Compare | Arrange | Look | Signal | Print | ForCase | Many | Product | Pins | Simulate)
                 || matches!(self, Live | FirstOn | Analyzer | Signals | Plots);
         !looks
     }
@@ -422,6 +428,7 @@ impl Command {
                     | Print
                     | ForCase
                     | Many
+                    | Product
             )
     }
 
@@ -562,6 +569,9 @@ pub struct App {
     pub review: Option<Review>,
     pub(crate) making: Option<Making>,
     pub(crate) many: Option<crate::many::Many>,
+    pub(crate) joined: Option<crate::product::Joined>,
+    /// Where to go on a board once it is open.
+    pub(crate) wanted_places: Option<(PathBuf, Vec<ecad_product::Place>)>,
     pub(crate) pins: Option<crate::pins::Pins>,
     pub(crate) printing: Option<Printing>,
     /// The board as a STEP file, while it is written.
@@ -609,10 +619,12 @@ pub struct App {
     pub(crate) signals: Signals,
     pub(crate) wanted: Wanted,
     pub(crate) ruled: Ruled,
+    pub(crate) bends: Bends,
     pub(crate) differs: crate::differs::Differs,
     pub(crate) jobs: Jobs,
     pub live: Live,
     pub(crate) numbering: Option<Numbering>,
+    pub(crate) printed: Option<crate::printed::Printing>,
     pub(crate) naming: Option<crate::naming::Naming>,
     pub(crate) replace: Option<crate::replace::Replace>,
     pub(crate) table: Option<crate::table::Parts>,
@@ -746,6 +758,8 @@ impl App {
             review: None,
             making: None,
             many: None,
+            joined: None,
+            wanted_places: None,
             pins: None,
             printing: None,
             case_file: None,
@@ -783,10 +797,12 @@ impl App {
             signals: Signals::default(),
             wanted: Wanted::default(),
             ruled: Ruled::default(),
+            bends: Bends::default(),
             differs: Default::default(),
             jobs: Jobs::default(),
             live: Live::default(),
             numbering: None,
+            printed: None,
             naming: None,
             replace: None,
             table: None,
@@ -875,6 +891,9 @@ impl App {
         if path.is_dir() {
             return self.bring(path);
         }
+        if ecad_product::is_product(&path) {
+            return self.open_product_file(&path);
+        }
         let mut path = file_of(path);
         // Alone, a sheet lacks all that it is connected with.
         let mut sheet = None;
@@ -933,6 +952,7 @@ impl App {
                         "From an old KiCad. Ctrl S writes it as new files, the old ones stay";
                     self.tell(text.to_owned(), false);
                 }
+                self.go_to_wanted_places();
                 if let Some(new) = imported {
                     self.arrive(new);
                 }
@@ -1362,10 +1382,12 @@ impl App {
             Command::Compare => self.compare(),
             Command::Make => self.make_files(),
             Command::Many => self.open_many(),
+            Command::Product => self.open_product(),
             Command::Pins => self.open_pins(),
             Command::Print => self.print(),
             Command::ForCase => self.save_for_case(),
             Command::Number => self.number_parts(),
+            Command::Names => self.choose_names(),
             Command::Tidy => self.tidy_page(),
             Command::Around => self.draw_around(),
             Command::Feed => self.draw_feed(),
@@ -1390,6 +1412,7 @@ impl App {
             Command::Signals => self.signals_or_not(),
             Command::Wanted => self.wanted_or_not(),
             Command::Rules => self.ruled_or_not(),
+            Command::Flex => self.bends_or_not(),
             Command::Fill => self.fill_copper(),
             Command::Route => self.route_all(),
             Command::Arrange => self.place_from_anywhere(),
@@ -1744,6 +1767,13 @@ impl App {
                 if self.take_table(&path) || self.take_other(&path) || self.take_shop_list(&path) {
                     return;
                 }
+                if self.take_board(&path) {
+                    return;
+                }
+                // It lies over what is open, so nothing has to be left for it.
+                if ecad_product::is_product(&path) {
+                    return self.open_product_file(&path);
+                }
                 if ecad_bench::is_program(&path) {
                     return self.take_program(path);
                 }
@@ -1798,6 +1828,7 @@ impl App {
             || self.review.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some()
             || self.arrival.is_some()
@@ -1805,6 +1836,7 @@ impl App {
             || self.adding.is_open()
             || self.new_part.open
             || self.numbering.is_some()
+            || self.printed.is_some()
             || self.naming.is_some()
             || self.replace.is_some()
             || self.table.is_some()
@@ -1840,6 +1872,7 @@ impl App {
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
             || self.ruled.is_typing()
+            || self.bends.is_typing()
             || self.signals.is_typing()
             || self.packs.as_ref().is_some_and(|p| p.is_typing())
             || self.buying.as_ref().is_some_and(|b| b.is_typing())
@@ -1852,6 +1885,7 @@ impl App {
             || self.naming.is_some()
             || self.replace.is_some()
             || self.table.is_some()
+            || self.joined.as_ref().is_some_and(|p| p.is_typing())
     }
 
     /// Copies what is picked in the open field, takes it out, or puts something in.
@@ -1898,11 +1932,13 @@ impl App {
             || self.review.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some();
         let is_window = self.prefs_open
             || self.about_open
             || self.numbering.is_some()
+            || self.printed.is_some()
             || self.arrival.is_some()
             || self.followed.is_some()
             || self.newer.is_some()
@@ -1944,6 +1980,7 @@ impl App {
             || self.review.is_some()
             || self.making.is_some()
             || self.many.is_some()
+            || self.joined.is_some()
             || self.pins.is_some()
             || self.printing.is_some();
         let clipboard = matches!(key, Key::Letter('c' | 'v' | 'x'));
@@ -1956,6 +1993,7 @@ impl App {
             || self.arrival.is_some()
             || self.followed.is_some()
             || self.numbering.is_some()
+            || self.printed.is_some()
             || self.prefs_open
             || self.about_open
             || self.newer.is_some()
@@ -1978,6 +2016,7 @@ impl App {
             || self.analyzer.is_typing()
             || self.wanted.is_typing()
             || self.ruled.is_typing()
+            || self.bends.is_typing()
             || self.signals.is_typing();
         let is_for_words = clipboard || !matches!(key, Key::Letter(l) if l != 'a');
         if types && self.palette.is_none() && (!mods.command || is_for_words) {
@@ -2238,6 +2277,7 @@ impl App {
         self.loose_lines();
         self.measured_way();
         self.old_ways();
+        self.bend_marks();
         self.mark_warmest();
         self.mark_volts();
         self.mark_tips();
@@ -2651,6 +2691,17 @@ impl App {
         // The interface was laid out for 3D, so it needs another frame if that failed.
         let has_left = was_in_space && !self.in_space();
         let goes_on = has_left || space.as_ref().is_some_and(|s| s.1);
+        let (now, scale) = (self.now, self.ui.scale);
+        let inset = match self.joined.as_mut().map(|p| p.case.draw(stage, now, scale)) {
+            Some(Err(why)) => {
+                eprintln!("3D view: {why}");
+                self.tell("The graphics card cannot show these boards in 3D".to_owned(), true);
+                None
+            }
+            Some(Ok(inset)) => inset,
+            None => None,
+        };
+        let goes_on = goes_on || inset.as_ref().is_some_and(|i| i.2);
         if space.is_some() {
             parts = Default::default();
         }
@@ -2667,6 +2718,7 @@ impl App {
         });
         let frame = Frame {
             sample,
+            inset: inset.map(|(view, corner, _)| (view, corner)),
             view: View { thinnest, ..self.camera.view() },
             back: match (self.is_at_start(), self.over()) {
                 (true, _) => theme::GROUND.rgba(),
@@ -2703,6 +2755,7 @@ impl App {
         let own = own.chain(self.time_to_make()).chain(self.time_to_compare());
         let own = own.chain(self.time_to_film()).chain(self.time_to_analyze()).chain(self.time_to_plot());
         let own = own.chain(self.time_to_read_packs()).chain(self.time_to_aide());
+        let own = own.chain(self.joined.as_ref().and_then(|p| p.case.time_to_refine(self.now)));
         notice.into_iter().chain(own).chain(self.time_to_follow()).reduce(f64::min)
     }
 }

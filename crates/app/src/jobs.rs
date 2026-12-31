@@ -109,6 +109,11 @@ const PLACE: &[Entry] = &[
         "Shape and size of the board",
         "Round, square or any other, also from a drawing of the case",
     ),
+    run(
+        Command::Flex,
+        "Flexible parts and bends",
+        "Rigid boards joined by film that bends, or a board that is film all over",
+    ),
     run(Command::Keep, "Keep the selected part here", "All others go around it"),
     run(
         Command::Repeat,
@@ -189,6 +194,11 @@ const CHECK: &[Entry] = &[
         "Several boards on one sheet",
         "A panel, with strips and marks for the machine, to break apart later",
     ),
+    run(
+        Command::Product,
+        "Several boards in one product",
+        "Which plug goes to which, over which cable, and whether they fit together",
+    ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
 ];
 
@@ -215,6 +225,11 @@ const MAKE: &[Entry] = &[
         "The real board is here: where to measure, and what is broken",
     ),
     run(Command::Space, "See the board in 3D", "As it will look when it is made"),
+    run(
+        Command::Names,
+        "Choose the names printed on the board",
+        "All, or without those of small resistors and capacitors where there is no room",
+    ),
     run(
         Command::Measure,
         "Write sizes on the board",

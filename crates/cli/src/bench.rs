@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 /// What to do, from the command line.
 #[derive(Default)]
-struct Options<'a> {
+pub(crate) struct Options<'a> {
     supplies: Vec<(&'a str, f64)>,
     /// Their last field: whether these are watts.
     loads: Vec<(&'a str, f64, bool)>,
@@ -34,7 +34,7 @@ pub fn pair(text: &str) -> Result<(&str, f64), String> {
 }
 
 impl<'a> Options<'a> {
-    fn read(mut options: &[&'a str]) -> Result<Options<'a>, String> {
+    pub fn read(mut options: &[&'a str]) -> Result<Options<'a>, String> {
         let mut out = Options::default();
         loop {
             options = match options {
@@ -83,7 +83,7 @@ impl<'a> Options<'a> {
         }
     }
 
-    fn settings(&self, board: &Board, roles: &Roles) -> Result<Settings, String> {
+    pub fn settings(&self, board: &Board, roles: &Roles) -> Result<Settings, String> {
         let net = |name: &str| {
             let is_it = |n: &String| n == name || n.rsplit('/').next() == Some(name);
             board.nets.iter().position(is_it).map(|i| NetId(i as u32))

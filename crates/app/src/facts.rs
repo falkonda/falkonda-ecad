@@ -2,6 +2,7 @@
 
 use crate::document::{Document, Goal, Target, layer_in_words, layer_title, track_length};
 use crate::keep;
+use crate::printed;
 use crate::settings::Setting;
 use ecad_board::{BarcodeKind, DimensionKind, Layer, LayerSet, NetId, PadKind, PadShape, Text, ViaKind};
 use ecad_geom::Nm;
@@ -173,6 +174,7 @@ impl Document {
             ("Y", unit.length(at.y as f64)),
             ("Rotation", degrees(fp.transform.rotate.0)),
             ("Place", keep::words(keep::field_of(fp), unit)),
+            (printed::ROW, printed::words(fp)),
             ("Fitted", if fp.has_attribute("dnp") { "no" } else { "yes" }.to_owned()),
         ];
         if fp.locked {
@@ -346,9 +348,13 @@ impl Document {
             }
             Source::Zone(i) if board.zones[i as usize].keepout.is_some() => {
                 let z = &board.zones[i as usize];
+                let (kind, title) = ecad_flex::heading(&z.name).unwrap_or_else(|| {
+                    const OTHER: &str = "Keep-out area";
+                    (OTHER, if z.name.is_empty() { OTHER.to_owned() } else { z.name.clone() })
+                });
                 Facts {
-                    kind: "Keep-out area".to_owned(),
-                    title: if z.name.is_empty() { "Keep-out area".to_owned() } else { z.name.clone() },
+                    kind: kind.to_owned(),
+                    title,
                     fields: self.ticks_of(Target::Item(item), unit),
                     ..Facts::default()
                 }

@@ -13,7 +13,7 @@ use crate::ui::{Area, Side, Ui, id, text};
 use crate::wanted::{Picked, said};
 use ecad_board::{Board, NetId};
 use ecad_finish::{
-    ALL_NETS, FACTORIES, Limit, NetClass, Size, Sizes, Verdict, too_large, why, why_limit,
+    ALL_NETS, FACTORIES, Limit, NetClass, Size, Sizes, Sort, Verdict, too_large, why, why_limit,
 };
 use ecad_roles::Roles;
 use ecad_rules::Rules;
@@ -166,10 +166,10 @@ impl Document {
 }
 
 /// Who can make a board with these sizes, in one line, and whether that is bad news.
-fn makers(sizes: &Sizes, layers: usize) -> (String, bool) {
+fn makers(sizes: &Sizes, sort: Sort) -> (String, bool) {
     let mut names: [Vec<&str>; 3] = Default::default();
     for f in FACTORIES {
-        let i = match f.judge(sizes, layers) {
+        let i = match f.judge(sizes, sort) {
             Verdict::Fine | Verdict::Limits(_) => 0,
             Verdict::Dearer(_) => 1,
             Verdict::No(_) => 2,
@@ -367,7 +367,8 @@ impl Ruled {
         rest.cut_top(8.0);
         let tab = self.tab;
         let layers = board.layers.iter().filter(|l| l.layer.is_copper()).count();
-        let (line, is_bad) = makers(&sizes, layers);
+        let sort = Sort::of(board);
+        let (line, is_bad) = makers(&sizes, sort);
         let style = if is_bad { warning } else { small };
         let h = ui.paragraph(rest.inset(14.0, 0.0), &line, STEP, style);
         rest.cut_top(h + 8.0);
@@ -409,14 +410,14 @@ impl Ruled {
 
             head(ui, &mut y, "Who can make it");
             for f in FACTORIES {
-                let is_chosen = f.is_chosen(&sizes, layers);
-                let verdict = f.judge(&sizes, layers);
+                let is_chosen = f.is_chosen(&sizes, sort);
+                let verdict = f.judge(&sizes, sort);
                 let (word, more, style) = match &verdict {
                     Verdict::Fine => ("yes", "", small),
                     Verdict::Limits(w) => ("yes, with its limits", w.as_str(), small),
                     Verdict::Dearer(w) => ("costs more", w.as_str(), warning),
                     Verdict::No(w) => ("no", w.as_str(), warning),
-                    Verdict::Unknown => ("not known", "Its page says nothing about so many layers.", small),
+                    Verdict::Unknown => ("not known", "Its page says nothing about such boards.", small),
                 };
                 let mut row = Area { h: theme::BUTTON, ..inner(y) };
                 y += theme::BUTTON + 2.0;
@@ -425,7 +426,7 @@ impl Ruled {
                     ui.text(button, Side::Right, "chosen", body.semibold());
                 } else if verdict != Verdict::Unknown && ui.side_button(&format!("factory {}", f.name), button, "Take limits") {
                     let mut new = sizes.clone();
-                    if f.apply(&mut new, layers).is_some() {
+                    if f.apply(&mut new, sort).is_some() {
                         let note = format!("The limits are those of {} now. What it can't make has grown", f.name);
                         pressed = Some(Pressed::Set(new, Some(note)));
                     }

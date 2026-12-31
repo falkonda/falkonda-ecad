@@ -7,7 +7,7 @@ macro_rules! pages {
 /// File name and text of each guide, in the order in which someone needs them. `install.md` is left out: it is about
 /// the program for circuit boards alone.
 pub const PAGES: &[(&str, &str)] = pages![
-    "first-board.md", "schematics.md", "parts.md", "place-and-route.md", "routing-rules.md", "check.md", "run.md", "make.md", "compare.md",
+    "first-board.md", "schematics.md", "parts.md", "place-and-route.md", "routing-rules.md", "check.md", "run.md", "make.md", "flexible-boards.md", "several-boards.md", "compare.md",
     "import.md", "work-with-an-ai.md", "commands.md", "keys.md"
 ];
 
