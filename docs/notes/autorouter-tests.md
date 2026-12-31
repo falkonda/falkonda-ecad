@@ -5,6 +5,22 @@
 
 - `--example against` lets another router do the same work: it takes the tracks off, KiCad writes a `.dsn` (`kicad-cli pcb export specctra`), and the `.ses` of the other router comes back onto the board. Freerouting is on Maven Central (`app.freerouting:freerouting`, the executable jar, needs Java 25). To be fair, teardrops of the old tracks go away, and outer layers that KiCad calls `power` have to be made `signal` in the `.dsn`, or Freerouting leaves them empty.
 ## Numbers
+- 2026-12-31, vme-wren (12 layers, 5,028 connections) with the parts where `ecad make` put them, KiCad 11, three cores with nothing beside it: **0 open and 0 violations** after 1,566 s,
+  52.0 m of track, 6,995 vias (people with their own placement: 62.1 m, 4,374). The day before it was 13 open after 2,529 s, and 79 open that morning. The run itself ended with 2 open: the router had
+  connected all, then two shapes for equal lengths cut pieces off the ground area. With that repaired in `ecad-tune`, only this last step was done again (30 s more). 70 lengths are out of their
+  range. 25 of these are commands from the chip to its memory: 77 mm as we place the memory, at most 43.5 mm allowed. No router can repair that.
+- 2026-12-31, boards made by professionals, with the parts where they put them, KiCad 11, three cores. In brackets what the engineers' own tracks have. Violations with a track or via in them.
+
+  | Board | Layers | Connections | Open | Violations | Track, m | Vias | Time, s |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | CutiePi tablet | 6 | 737 | 0 (0) | 0 (0) | 6.1 (7.7) | 680 (1,146) | 116 |
+  | BeagleBone Black | 6 | 1,316 | 0 (1) | 0 (12) | 7.1 (9.2) | 1,414 (860) | 320 |
+  | i.MX8M module (EVK_SOM) | 8 | 1,253 | 0 (3) | 0 (0) | 6.3 (8.0) | 1,694 (1,117) | 333 |
+  | Base board of that module | 8 | 1,758 | 0 (6) | 0 (20) | 11.3 (13.6) | 1,345 (1,652) | 919 |
+
+  All lengths on the base board are right, on the BeagleBone 28 of 36, on the tablet 4 pairs are uneven (2). At two places of the BeagleBone a pair is 0.1 µm closer together than its rule allows. With vias through the whole board only, 51 connections of the module stay open.
+- 2026-12-31, the 41 smaller boards, two at a time on two cores each: 6 open (issue21482) and 5 violations (bb-ch340t, issue24951) as before, 110.5 m of track (110.8), 7,073 vias (7,156),
+  1,005 s in all (1,019). issue24951 took 50 to 147 s with different versions, always complete: its time is luck.
 - 2026-12-30, faster search, a tenth of the time kept to finish, the right wire taken away (`wire_with_via`), pairs that move sooner on large boards: vme-wren as below
   has **1 of 5,028 open** (a memory line, `DDR4-PS.DM2`) after 1,965 s instead of 4 after 2,618, no gap too small, 50.6 m of track, 5,835 vias, 641 of them ground vias
   that there was no time for before. 92 lengths are out of their range. Two ways there on the same day: 6 open when long searches counted as impossible.

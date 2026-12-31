@@ -36,6 +36,8 @@ KiCad 11 counts the same on both Thor boards (3 courtyards; ours 1 courtyard of 
 - 2026-12-28, vme-wren again: 624 open instead of 832, in the same time.
 - 2026-12-30, vme-wren again: **79 open**, in the same time (363 on the morning of that day, before the faster search and the time that is kept to finish), no gap too small for KiCad 11.
   All but a few of them are at the FPGA with 784 balls. 2,729 of 5,981 vias end inside the board. 78 lengths out of their range (34 as people laid it), 7 pads made in an odd way (7).
+- 2026-12-31, the same placement of vme-wren routed again: **0 open**, 0 violations for KiCad 11, 27 minutes on three cores.
+- Lengths are not looked at while placing: on vme-wren the memory of the processor part stands where its 25 command lines need 77 mm of track, the rule allows 43.5. The router can't repair that. Next: a rule about a length has to pull its parts together.
 - vme-wren: placing takes 3 to 4 minutes, a round of the router 2 to 4. 491 of the 832 open connections are at the one large FPGA. People put 357 parts on the back there, mostly under that chip.
 - Weak points of the originals: courtyards that overlap (CM5, Thor), copper too near the edge (CM5), 34 lengths out of their own range (vme-wren).
 - After these runs parts also keep off copper marks such as fiducials: 6 faults less on vme-wren, not in the table.
