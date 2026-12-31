@@ -1,3 +1,6 @@
+> **Circuit boards and 3D parts are one program now: [Falkonda](https://github.com/falkonda/falkonda).** Get it and
+> [report problems](https://github.com/falkonda/falkonda/issues/new/choose) there. This is the code of its circuit boards.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/falkonda-on-dark.webp">
@@ -17,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/falkonda/falkonda-ecad/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/falkonda/falkonda/releases/latest"><b>Download</b></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#measured-not-promised">Numbers</a> ·
@@ -106,13 +109,9 @@ board whose own pads break its rules. [How it was measured](docs/notes/autoroute
 
 ## Quick start
 
-> **Which one?** [Falkonda](https://github.com/falkonda/falkonda/releases/latest) is the main app: circuit boards and 3D parts, such as the case, in one
-> window. This one has the same circuit boards alone, and is smaller. New things come to Falkonda first: the newest one here is
-> 0.2.0 of 28 December 2026, so some of what stands above is not in it yet.
-
-[**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
-(48 MB), unpack it, and double-click **Install Falkonda**. Or
-[**download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe) (56 MB) and open it.
+[**Download Falkonda for Linux**](https://github.com/falkonda/falkonda/releases/latest/download/falkonda-linux.tar.xz)
+(185 MB), unpack it, and double-click **Install Falkonda**. Or
+[**download Falkonda for Windows**](https://github.com/falkonda/falkonda/releases/latest/download/Falkonda-Setup.exe) (187 MB) and open it.
 Neither asks for a password. Windows warns about an unknown publisher: click *More info*, then *Run anyway*.
 New versions [come by themselves](docs/guide/install.md#new-versions).
 There is [the command alone](docs/guide/install.md#without-a-window) too, for servers.

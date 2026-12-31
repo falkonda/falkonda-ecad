@@ -3,14 +3,13 @@
 Falkonda runs on Linux and Windows. On Windows it is new, and was only tried on test machines so far. macOS has never
 been tried.
 
-This is the Falkonda for circuit boards alone. [The main app](https://github.com/falkonda/falkonda/releases/latest) has the same circuit
-boards and 3D parts in one window. Each of the two gets its own new versions. On Windows you can have one of them at a
-time: the installer asks before this one takes the place of the main app. Your designs stay either way.
+Circuit boards and 3D parts are one program now, and the links below lead to it. If you have the older Falkonda for circuit
+boards alone, install this one over it. Your designs and settings stay.
 
 ## Windows
 
-[**Download Falkonda for Windows**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/Falkonda-Setup.exe)
-(about 56 MB, for 64-bit PCs with Windows 10 or 11)
+[**Download Falkonda for Windows**](https://github.com/falkonda/falkonda/releases/latest/download/Falkonda-Setup.exe)
+(about 187 MB, for 64-bit PCs with Windows 10 or 11)
 
 1. Open the file. Windows may say that it protected your PC, because we don't have a signature yet. Click *More info*,
    then *Run anyway*.
@@ -22,8 +21,8 @@ The command `ecad` comes with it: type `ecad help` in a new terminal. New versio
 
 ## Linux
 
-[**Download Falkonda for Linux**](https://github.com/falkonda/falkonda-ecad/releases/latest/download/ecad-linux.tar.xz)
-(about 48 MB, for 64-bit PCs with a system from 2018 or newer)
+[**Download Falkonda for Linux**](https://github.com/falkonda/falkonda/releases/latest/download/falkonda-linux.tar.xz)
+(about 185 MB, for 64-bit PCs with a system from 2018 or newer)
 
 1. Unpack the file.
 2. Open the folder and double-click **Install Falkonda**. It asks for no password.
@@ -37,20 +36,22 @@ New versions come [by themselves](#new-versions). To take it away, right-click F
 
 ## New versions
 
-Falkonda fetches a new version while you work. When it is ready, a small sign in the top bar says *New version …*. Click it
-to see what is new, then *Restart and update*. Your design opens again, and you are asked first about anything that is not
-saved. *Later* makes the sign small until the next start.
+Falkonda looks for a new version once a day and fetches it while you work. Then the bar at the top shows *is ready* with
+the number of the new version. Click it to read what is new, then *Restart into* it. Your project opens again, and you are
+asked first about a board that is not saved.
 
-- **Look for one now:** *New versions* on the start screen, or press Ctrl K and type *new version*. In a terminal:
-  `ecad upgrade`.
-- **Go back:** the same page has *Go back to* the version before, and so has `ecad upgrade --back`. If a new version does
-  not open at all, the one before comes back by itself.
-- **Switch it off:** untick *Get new versions automatically* on that page. Then it asks nobody until you look yourself.
+All of this is under *Settings*, *New versions*:
 
-Every few hours it asks GitHub for the newest version. It sends nothing about you or your designs.
+- **Look for one now:** *Look now*. In a terminal: `ecad upgrade`.
+- **Go back:** *Go back to* the version before, or `ecad upgrade --back` in a terminal. If a new version does not open at all,
+  the one before comes back by itself.
+- **Switch it off:** *Get new versions automatically*.
 
-Version 0.1.1 and older can't do this yet: download Falkonda once more and install it over the old one. Your designs and
-settings stay. The command [without a window](#without-a-window) is always renewed that way.
+It asks GitHub for the newest version. It sends nothing about you or your designs.
+
+The program for circuit boards alone can't do this up to version 0.1.1, and Falkonda up to 0.2.1: download Falkonda once
+more and install it over the old one. Your designs and settings stay. The command [without a window](#without-a-window) is
+always renewed that way.
 
 ## Without a window
 
