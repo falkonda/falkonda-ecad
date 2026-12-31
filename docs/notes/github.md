@@ -14,6 +14,8 @@
   where there is one.
 - `dependabot.yml` asks for newer libraries once a month, small steps only, and for security holes at once. Green checks
   are not enough to merge one: look in the notes why a version is pinned (`clipper2-rust` must stay at 2.0.0).
+- Reports, ideas and questions about all of Falkonda go into the issues of `falkonda/falkonda`, whose forms ask what it is about. "New issue" in the
+  other repositories only leads there (`.github/ISSUE_TEMPLATE/config.yml`). One that lands elsewhere is moved there: GitHub keeps its comments and forwards the old address.
 - Pages that all repositories share (security, help, conduct, the page of the organization) are in the repository
   `.github` of the organization.
 - The repository moved from `roskuttan/falkonda` to `falkonda/falkonda-ecad` on 2026-12-27. The old address forwards only
