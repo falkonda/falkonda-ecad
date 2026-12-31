@@ -270,7 +270,7 @@ impl<'a> Router<'a> {
             const OTHER_WAY: f32 = 1.2;
             wished_way(task, l).unwrap_or_else(|| by_way(task.prices[l], OTHER_WAY, l % 2 == 0))
         });
-        let costs = Costs { via: (task.via_price * MM / step) as f32, layers: layers.collect(), conflict: 0.5, short: f32::INFINITY };
+        let costs = Costs { via: (task.via_price * MM / step) as f32, layers: layers.collect(), conflict: 0.5, short: f32::INFINITY, stacks: task.stacks() };
         let threads = rayon::current_num_threads() + 1;
         let mut maps = maps;
         let mut sheets = sheets(task, &maps);
@@ -1150,7 +1150,8 @@ impl<'a> Router<'a> {
         if self.task.shorts.is_empty() {
             return 0;
         }
-        self.runs(net, w).iter().filter(|r| matches!(r, Run::Via { kind: 2.., .. })).count()
+        let holes = |r: &Run| if let Run::Via { kind: k @ 2.., .. } = r { self.task.shorts[*k as usize - 2].holes().len() } else { 0 };
+        self.runs(net, w).iter().map(holes).sum()
     }
 
     fn short_vias(&self) -> usize {
@@ -1905,7 +1906,8 @@ impl<'a> Router<'a> {
                     let is_wanted = !is_empty(i) || largest == Some(i);
                     start_islands.push(is_start(i));
                     end_islands.push(!is_start(i) && is_wanted);
-                    own_islands.push(end_islands[i - first_island] && is_own(i));
+                    // The one that nothing has joined yet may be what joins both.
+                    own_islands.push(end_islands[i - first_island] && (is_own(i) || is_empty(i)));
                 }
             }
             vias.sort_unstable_by_key(|v: &OwnVia| v.at);

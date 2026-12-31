@@ -10,6 +10,7 @@ use ecad_board::{Board, Layer, ViaKind};
 use ecad_geom::{Nm, Pt, format_mm};
 use ecad_sexpr::NodeId;
 use ecad_shape::Stack;
+use std::collections::HashSet;
 
 /// Layers that are pressed together, counted from 0 at the front. Both ends belong to it.
 type Pack = (usize, usize);
@@ -158,6 +159,17 @@ impl Pressing {
         format!("{} to {}", a + 1, b + 1)
     }
 
+    /// Whether laser holes stand on top of each other.
+    fn is_stacked(&self) -> bool {
+        let lasers = || self.holes.iter().filter(|h| h.is_laser);
+        let mut places = HashSet::new();
+        lasers().any(|h| lasers().filter(|o| o.span.0 == h.span.1).any(|below| {
+            places.clear();
+            places.extend(below.vias.iter().map(|v| v.1));
+            h.vias.iter().any(|v| places.contains(&v.1))
+        }))
+    }
+
     /// What a board house has to do for the holes that end inside the board. None if there are none.
     pub fn says(&self) -> Option<String> {
         if self.is_plain() {
@@ -172,6 +184,9 @@ impl Pressing {
             })
         };
         let mut out: Vec<String> = [true, false].into_iter().filter_map(kind).collect();
+        if self.is_stacked() {
+            out.push("Laser holes that stand on others are filled with copper".to_owned());
+        }
         if self.conflicts.is_empty() {
             out.push(match self.presses {
                 1 => "The board is still pressed only once, with one more step for each kind of hole".to_owned(),

@@ -434,6 +434,18 @@ impl<'a> Tidy<'a> {
         // One through the whole board joins all that others do there.
         let whole: BTreeSet<u32> = vias.keys().filter(|k| k.1 == 0).map(|k| k.0).collect();
         vias.retain(|k, _| k.1 == 0 || !whole.contains(&k.0));
+        // So does a stack of laser holes, and two of them on top of each other are one.
+        for kind in (2..via_maps.len() as u8).filter(|&k| task.stacks() >> k & 1 == 1) {
+            let all = task.layers_of(kind);
+            let mut parts: BTreeMap<u32, (u32, Vec2)> = BTreeMap::new();
+            for (&(cell, k), v) in vias.iter().filter(|((_, k), _)| *k > 1 && task.layers_of(*k) & !all == 0) {
+                parts.entry(cell).or_insert((0, v.1)).0 |= task.layers_of(k);
+            }
+            for (cell, (_, at)) in parts.into_iter().filter(|p| p.1.0 == all) {
+                vias.retain(|k, _| k.0 != cell || k.1 < 2 || task.layers_of(k.1) & !all != 0);
+                vias.insert((cell, kind), (kind, at));
+            }
+        }
         let via_at = |node: u32| {
             let (layer, cell) = (node as usize / sheet, node % sheet as u32);
             vias.range((cell, 0)..=(cell, u8::MAX)).map(|v| v.1).find(|v| task.layers_of(v.0) >> layer & 1 == 1)

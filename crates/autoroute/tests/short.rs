@@ -162,3 +162,38 @@ fn the_copper_around_the_hole_is_as_wide_as_the_rules_ask() {
     assert!(!allowed.kinds.is_empty());
     assert!(allowed.kinds.iter().all(|k| k.size.width - k.size.drill >= 300_000.0));
 }
+
+/// Only two laser holes on top of each other get out: there is no room beside the pad on the second layer either.
+#[test]
+fn laser_holes_stand_on_top_of_each_other_where_there_is_no_room_beside() {
+    let copper = ["F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"];
+    let between = [("prepreg", 0.1), ("prepreg", 0.1), ("core", 1.0), ("prepreg", 0.1), ("prepreg", 0.1)];
+    let sheet = |i: usize| between.get(i).map_or(String::new(), |(kind, high)| format!(r#"(layer "dielectric {i}" (type "{kind}") (thickness {high}) (material "FR4") (epsilon_r 4.4))"#));
+    let stack: String = copper.iter().enumerate().map(|(i, name)| format!(r#"(layer "{name}" (type "copper") (thickness 0.035)){}"#, sheet(i))).collect();
+    // A narrow frame around the pad on the second layer.
+    let corners = [(9.53, 9.53), (10.47, 9.53), (10.47, 10.47), (9.53, 10.47), (9.53, 9.53)];
+    let frame = corners.windows(2).map(|c| format!(r#"(segment (start {} {}) (end {} {}) (width 0.1) (layer "In1.Cu") (net "RING"))"#, c[0].0, c[0].1, c[1].0, c[1].1));
+    let b = Board::parse(format!(
+        r#"(kicad_pcb (version 20260710) (generator "x")
+        (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (8 "In3.Cu" signal) (10 "In4.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+        (setup (stackup {stack}))
+        (gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts")){}{})"#,
+        shut_in(), frame.collect::<String>()
+    ))
+    .unwrap();
+    let with = |rule: &str| routed_by(&b, Rules::new(&b, Settings::of(&b), Some(&format!("(version 1) {rule}")), &Places::new(&b)), "");
+    let found = with("");
+    assert_eq!(found.open, []);
+    let at = ecad_geom::Pt { x: 10_000_000, y: 10_000_000 };
+    let holes: Vec<_> = short(&found).into_iter().filter(|v| v.at.distance(at) < 400_000.0).collect();
+    let inner = |n| Layer::inner(n).unwrap();
+    assert_eq!(holes.iter().map(|v| v.short).collect::<Vec<_>>(), [Some((Layer::F_CU, inner(1), ViaKind::Micro)), Some((inner(1), inner(2), ViaKind::Micro))]);
+    assert_eq!(holes[0].at, holes[1].at);
+    // They have to be filled, and the file says so.
+    let mut done = b.clone();
+    found.copper.add_to(&mut done).unwrap();
+    assert!(done.doc.write(Default::default()).matches("(filling yes)").count() >= 2);
+    assert!(told(&done, &found.short_vias).unwrap().contains("Laser holes that stand on others are filled with copper"));
+    // Whoever does not want them can say so.
+    assert_eq!(with("(rule \"one\" (constraint microvia_stack_depth (max 1)))").open.len(), 1);
+}

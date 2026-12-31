@@ -1,10 +1,10 @@
 //! Vias that need not go through the whole board, for what has no way with those that do.
 
-use crate::task::{Short, ViaSize};
+use crate::task::{Short, ViaSize, planned_via};
 use crate::wishes::ShortVias;
-use ecad_board::{Board, Layer, NetId};
-use ecad_geom::Rect;
-use ecad_rules::Rules;
+use ecad_board::{Board, Layer, NetId, ViaKind};
+use ecad_geom::{Pt, Rect};
+use ecad_rules::{Item, Kind, NoShapes, Rules};
 use ecad_stackup::{Pressing, short_vias};
 
 /// The kinds that a router may use and where, for a [`Plan`](crate::wishes::Plan).
@@ -36,8 +36,24 @@ impl Allowed {
             let width = (v.diameter - v.drill + drill).max(least.0).max(drill + 2 * setup.annular_width);
             Some(Short { layers, size: ViaSize { width: width as f64, drill: drill as f64 }, kind: v.kind })
         });
-        (Allowed { kinds: kinds.collect(), places, most: wish.most }, notes)
+        let mut kinds: Vec<Short> = kinds.collect();
+        if may_stack(board, rules) {
+            let lasers: Vec<Short> = kinds.iter().copied().filter(|k| k.kind == ViaKind::Micro).collect();
+            for (a, b) in lasers.iter().flat_map(|a| lasers.iter().map(move |b| (a, b))).filter(|(a, b)| a.layers << 1 == b.layers) {
+                let size = ViaSize { width: a.size.width.max(b.size.width), drill: a.size.drill.max(b.size.drill) };
+                kinds.push(Short { layers: a.layers | b.layers, size, kind: ViaKind::Micro });
+            }
+        }
+        (Allowed { kinds, places, most: wish.most }, notes)
     }
+}
+
+/// Whether two laser holes may stand on top of each other. They have to be filled then, which older files cannot say.
+fn may_stack(board: &Board, rules: &Rules) -> bool {
+    let mut via = planned_via(board, Pt::default(), ViaSize { width: 250_000.0, drill: 100_000.0 }, NetId::NONE);
+    via.kind = ViaKind::Micro;
+    let limit = rules.on(board, &NoShapes).eval(Kind::MicroviaStackDepth, Item::Via(&via), None, Some(Layer::F_CU));
+    board.version >= crate::KNOWS_FILLED && limit.and_then(|l| l.range.max).is_none_or(|most| most > 1)
 }
 
 /// What vias that end inside the board brought for a net.

@@ -20,13 +20,16 @@ pub struct Costs {
     pub conflict: f32,
     /// How much worse than the usual via those are that do not go through the board. Infinite if none may be used.
     pub short: f32,
+    /// A bit for each kind that is two holes on top of each other.
+    pub stacks: u32,
 }
 
 impl Costs {
     /// How much worse a kind of via is: the usual one, the small one, and those that do not go through the board.
     #[inline]
     pub fn of_kind(&self, kind: usize) -> f32 {
-        [1.0, SMALL_VIA].get(kind).copied().unwrap_or(self.short)
+        let holes = if self.stacks >> kind & 1 == 1 { STACK } else { 1.0 };
+        [1.0, SMALL_VIA].get(kind).copied().unwrap_or(self.short * holes)
     }
 }
 
@@ -162,6 +165,8 @@ pub const SHORT_VIA: f32 = 3.0;
 /// The same on a board that is too full for vias that all go through it. The factory's extra steps are paid once then,
 /// however many there are, and two of them take less room than one that is in the way on all layers.
 pub const SHORT_VIA_IF_FULL: f32 = 0.6;
+/// Two laser holes on top of each other, compared with one. They take less room than two next to each other.
+const STACK: f32 = 1.7;
 /// How much worse a via in a small pad is: it has to be filled and capped.
 pub const VIA_IN_PAD: f32 = 2.5;
 
@@ -1009,7 +1014,7 @@ impl Query<'_> {
     }
 
     /// Whether a new via is far enough from the net's other vias. Using one again is fine, but not one below or above it that joins
-    /// other layers.
+    /// other layers, unless both together are a stack of laser holes.
     fn keeps_from_own_vias(&self, kind: usize, at: usize) -> bool {
         let of = &self.maps.via_of[self.class];
         let layers = |k: usize| self.maps.vias[of[k] as usize].layers;
@@ -1022,7 +1027,8 @@ impl Query<'_> {
         let first = self.vias.partition_point(|v| (v.at as usize) < from);
         self.vias[first..].iter().take_while(|v| (v.at as usize) < to).all(|v| {
             let other = v.kind as usize;
-            if layers(other) == layers(kind) && v.at as usize == at || layers(other) & layers(kind) == 0 {
+            let is_one = |k: usize| self.costs.stacks >> k & 1 == 1 && layers(k) == layers(kind) | layers(other);
+            if v.at as usize == at && (layers(other) == layers(kind) || (2..of.len()).any(is_one)) || layers(other) & layers(kind) == 0 {
                 return true;
             }
             let (d, need) = (self.maps.via_place(of[other] as usize, v.at as usize) - p, (self.drill(kind) + self.drill(other)) / 2.0 + self.hole_gap);

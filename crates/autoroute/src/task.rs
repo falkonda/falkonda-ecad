@@ -386,6 +386,20 @@ pub struct Short {
     pub kind: ViaKind,
 }
 
+impl Short {
+    /// Whether it is two laser holes on top of each other, the upper one filled. In the search they are one via: next to each
+    /// other they would need twice the room, which is not there between the balls of fine chips.
+    pub fn is_stack(&self) -> bool {
+        self.kind == ViaKind::Micro && self.layers.count_ones() > 2
+    }
+
+    /// The first and the last layer of each hole.
+    pub fn holes(&self) -> Vec<(usize, usize)> {
+        let (first, last) = (self.layers.trailing_zeros() as usize, 31 - self.layers.leading_zeros() as usize);
+        if self.is_stack() { (first..last).map(|l| (l, l + 1)).collect() } else { vec![(first, last)] }
+    }
+}
+
 #[derive(Clone)]
 pub struct Task {
     pub layers: Vec<Layer>,
@@ -517,7 +531,7 @@ fn planned_track(board: &Board, at: Pt, width: Nm, layer: Layer, net: NetId) -> 
     Track { node, start: at, end: at, mid: None, width, layer, net, locked: false, mask_opening: false, mask_margin: None }
 }
 
-fn planned_via(board: &Board, at: Pt, size: ViaSize, net: NetId) -> Via {
+pub(crate) fn planned_via(board: &Board, at: Pt, size: ViaSize, net: NetId) -> Via {
     let mut via = Via::new(board.doc.root());
     via.set_size(size.width as Nm);
     (via.position, via.drill, via.net) = (at, size.drill as Nm, net);
@@ -628,8 +642,17 @@ impl<'a> Reader<'a> {
     /// How large a via that does not go through the board has to be for a net, wherever it is. Rules for vias are often meant for those
     /// through the board, but they hold for all unless they say something else.
     fn short_via(&self, net: NetId, short: &Short) -> ViaSize {
+        /// What KiCad gives to all classes, so nobody's choice.
+        const OF_ALL: (Nm, Nm) = (300_000, 100_000);
+        let class = self.checker.rules.net_class(net);
+        // Whoever chose a size for laser vias knows a factory for it.
+        let own = class.get(Size::MicroviaDiameter).zip(class.get(Size::MicroviaDrill)).filter(|&own| short.kind == ViaKind::Micro && own != OF_ALL && own.0 > own.1);
+        let size = own.map_or(short.size, |(width, drill)| {
+            let wider = (short.size.drill - drill as f64).max(0.0);
+            ViaSize { width: width as f64 + wider, drill: drill as f64 + wider }
+        });
         let places = self.areas.iter().map(|a| a.1).chain([Pt::default()]);
-        places.fold(short.size, |size, at| {
+        places.fold(size, |size, at| {
             let mut via = planned_via(self.board, at, size, net);
             let end = |l: u32| self.layers[l as usize];
             (via.kind, via.top, via.bottom) = (short.kind, end(short.layers.trailing_zeros()), end(31 - short.layers.leading_zeros()));
@@ -1372,6 +1395,11 @@ impl Task {
     /// A bit for each layer that a kind of via joins: 0 is the usual one, 1 the small one, then those of `shorts`.
     pub fn layers_of(&self, kind: u8) -> u32 {
         (kind as usize).checked_sub(2).map_or((1 << self.layers.len()) - 1, |k| self.shorts[k].layers)
+    }
+
+    /// A bit for each kind of via that is two laser holes on top of each other.
+    pub fn stacks(&self) -> u32 {
+        self.shorts.iter().enumerate().filter(|s| s.1.is_stack()).fold(0, |m, (k, _)| m | 1 << (k + 2))
     }
 
     /// How large a kind of via of a class is.
