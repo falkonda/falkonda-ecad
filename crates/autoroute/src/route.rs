@@ -1270,6 +1270,8 @@ impl<'a> Router<'a> {
         /// With more connections than this, a round takes a minute. So it is decided after so many of them already, if this share
         /// of all wires has no room.
         const HUGE: (u32, usize, f64) = (4_000, 4, 0.15);
+        /// If this share of all wires has no way at all with vias through the board, other nets need not try for long.
+        const NEVER: f64 = 0.1;
         const ANEW: f32 = 3.0;
         // So many rounds without getting better are enough. Pairs are few and matter most.
         let patience = if self.is_planning { 14 } else { 6 };
@@ -1308,7 +1310,8 @@ impl<'a> Router<'a> {
                 waited = bad;
             }
             let is_slow = round == WAITS + SLOW.0 && self.wanted > crate::laid::LARGE && bad as f64 > SLOW.1 * waited as f64;
-            let is_early = round == HUGE.1 && self.wanted > HUGE.0 && bad as f64 > HUGE.2 * f64::from(self.wanted);
+            let is_early = round == HUGE.1 && self.wanted > HUGE.0 && bad as f64 > HUGE.2 * f64::from(self.wanted)
+                || round == 1 && f64::from(self.hopeless()) > NEVER * f64::from(self.wanted);
             if (round == WAITS || fights == 0 || is_slow || is_early) && self.fills_up(bad, is_slow || is_early) {
                 if is_early {
                     // There is a lot of new room to look at before they have to give in.

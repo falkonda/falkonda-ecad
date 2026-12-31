@@ -156,6 +156,8 @@ pub struct Pin {
     /// Whether it only holds a part that has no heat to lead away, or is the contact of a plug. However large it
     /// is, an open hole in it would only draw the solder off, or wear the plug out.
     pub keeps_solder: bool,
+    /// Whether it slides into a socket, so that not even a filled hole may be in it.
+    pub is_contact: bool,
     /// It carries heat away below a chip, and has more solder than it needs.
     pub is_below_chip: bool,
     /// How many vias it should have to the areas of its net on other layers, if there are some.
@@ -198,7 +200,7 @@ impl Pin {
         }
         let missing = |solid: &Solid| {
             let off = half - solid.distance(at, half);
-            if (self.takes_vias || short.is_some() && !self.keeps_solder) && off >= half { via.drill / 2.0 - solid.depth(at) } else { off }
+            if (self.takes_vias || short.is_some() && !self.is_contact) && off >= half { via.drill / 2.0 - solid.depth(at) } else { off }
         };
         self.copper.iter().filter(|c| short.is_none_or(|s| s & c.0 != 0)).map(|c| missing(&c.1)).fold(f64::NEG_INFINITY, f64::max)
     }
@@ -1029,7 +1031,7 @@ impl Task {
             };
             let node = if let Item::Pad(_, p) = c.item { Some(p.node) } else { None };
             let takes_vias = plan.vias_in_pads && matches!(c.item, Item::Pad(_, p) if p.kind == PadKind::Smd && p.drill.is_none());
-            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, is_below_chip: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
+            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, is_contact: false, is_below_chip: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
         }
         merge_classes(&mut r, &mut nets);
         if rules.has_custom(Kind::Disallow) {
@@ -1159,14 +1161,14 @@ impl Task {
         const MUCH: f64 = 2.0;
         const HOT: f64 = 4.0;
         let area = |p: &Pad| p.stack.on(Layer::F_CU).size.x as f64 * p.stack.on(Layer::F_CU).size.y as f64;
-        let (mut cold, mut hot) = (HashSet::new(), HashSet::new());
+        let (mut cold, mut hot, mut contacts) = (HashSet::new(), HashSet::new(), HashSet::new());
         for (part, footprint) in roles.parts.iter().zip(&board.footprints) {
             // Nothing is soldered to these.
             if matches!(part.kind, TestPoint | MountingHole | Shield | Fiducial | Graphic | NetTie) {
                 continue;
             }
             // Contacts at the edge of a board slide into a socket and have to stay smooth, whatever they are part of.
-            cold.extend(footprint.pads.iter().filter(|p| p.kind == PadKind::Connector).map(|p| p.node));
+            contacts.extend(footprint.pads.iter().filter(|p| p.kind == PadKind::Connector).map(|p| p.node));
             // Where the solder mask is closed, nothing can be soldered, such as on touch keys.
             let is_open = |p: &Pad| [Layer::F_MASK, Layer::B_MASK].iter().any(|&l| p.layers.contains(l));
             let pads: Vec<&Pad> = footprint.pads.iter().filter(|p| p.kind == PadKind::Smd && is_open(p)).collect();
@@ -1179,7 +1181,8 @@ impl Task {
             hot.extend(pads.iter().filter(|p| part.kind.is_chip() && area(p) > HOT * usual).map(|p| p.node));
         }
         for pin in &mut self.pins {
-            pin.keeps_solder = pin.node.is_some_and(|n| cold.contains(&n));
+            pin.is_contact = pin.node.is_some_and(|n| contacts.contains(&n));
+            pin.keeps_solder = pin.is_contact || pin.node.is_some_and(|n| cold.contains(&n));
             pin.is_below_chip = pin.node.is_some_and(|n| hot.contains(&n));
         }
     }

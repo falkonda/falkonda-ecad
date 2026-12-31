@@ -197,3 +197,26 @@ fn laser_holes_stand_on_top_of_each_other_where_there_is_no_room_beside() {
     // Whoever does not want them can say so.
     assert_eq!(with("(rule \"one\" (constraint microvia_stack_depth (max 1)))").open.len(), 1);
 }
+
+/// Between the capacitors behind a fine chip there is no room but in their pads. The factory fills laser holes with copper, so no solder
+/// gets lost. Contacts that slide into a socket stay as they are.
+#[test]
+fn laser_holes_may_be_in_any_pad_that_is_soldered() {
+    let with = |kind: &str| {
+        let ring = [((0.0, -0.85), (4.0, 1.0)), ((0.0, 0.85), (4.0, 1.0)), ((-0.85, 0.0), (1.0, 0.7))];
+        let ring = ring.iter().enumerate().map(|(i, &(at, size))| pad(&format!("r{i}"), "RING", (10.0 + at.0, 10.0 + at.1), size, "F.Cu"));
+        let part = format!(
+            r#"(footprint "Capacitor_SMD:C_0201_0603Metric" (layer "F.Cu") (uuid "c") (at 10 10) (property "Reference" "C1" (at 0 0) (layer "F.SilkS"))
+            (pad "1" {kind} rect (at 0 0) (size 0.3 0.3) (layers "F.Cu" "F.Mask") (net "A") (uuid "c1"))
+            (pad "2" {kind} rect (at 0.85 0) (size 1 0.7) (layers "F.Cu" "F.Mask") (net "RING") (uuid "c2")))"#
+        );
+        let more = part + &pad("a", "A", (6.0, 10.0), (1.0, 1.0), "F.Cu") + &pad("s", "SHEET", (10.0, 10.0), (6.0, 6.0), "B.Cu");
+        let b = board("prepreg", 0.1, &(ring.collect::<String>() + &more));
+        let found = routed(&b, "");
+        let mut done = b.clone();
+        found.copper.add_to(&mut done).unwrap();
+        (found.open.len(), done.doc.write(Default::default()).matches("(filling yes)").count())
+    };
+    assert_eq!(with("smd"), (0, 1));
+    assert_eq!(with("connect"), (1, 0));
+}

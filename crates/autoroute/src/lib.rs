@@ -606,16 +606,23 @@ impl Copper {
             let node = e.add(&text)?;
             e.set_net(node, &names[t.net.0 as usize])?;
         }
-        // Laser holes on top of each other.
+        // Laser holes on top of each other, and those in pads, are filled with copper.
         let mut lasers: HashMap<Pt, usize> = HashMap::new();
-        self.vias.iter().filter(|v| matches!(v.short, Some((_, _, ViaKind::Micro)))).for_each(|v| *lasers.entry(v.at).or_default() += 1);
+        let is_laser = |v: &NewVia| matches!(v.short, Some((_, _, ViaKind::Micro)));
+        self.vias.iter().filter(|v| is_laser(v)).for_each(|v| *lasers.entry(v.at).or_default() += 1);
+        let pads = e.board().footprints.iter().flat_map(|f| &f.pads);
+        for p in pads.take(if lasers.is_empty() { 0 } else { usize::MAX }) {
+            let size = p.stack.on(Layer::F_CU).size;
+            let half = size.x.min(size.y) as f64 / 2.0;
+            lasers.iter_mut().filter(|l| l.0.distance(p.position) <= half).for_each(|l| *l.1 += 1);
+        }
         for v in &self.vias {
             let (x, y, size, drill) = (format_mm(v.at.x), format_mm(v.at.y), format_mm(v.width), format_mm(v.drill));
             const KNOWS_BURIED: u32 = 20251101;
-            let is_stacked = matches!(v.short, Some((_, _, ViaKind::Micro))) && lasers[&v.at] > 1;
+            let is_filled = is_laser(v) && lasers[&v.at] > 1;
             let filled = match e.board().version >= KNOWS_FILLED {
                 true if v.in_pad.is_some() => " (capping yes) (filling yes)",
-                true if is_stacked => " (filling yes)",
+                true if is_filled => " (filling yes)",
                 _ => "",
             };
             let (top, bottom, kind) = v.short.unwrap_or((Layer::F_CU, Layer::B_CU, ViaKind::Through));
