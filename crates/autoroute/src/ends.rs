@@ -24,6 +24,18 @@ pub struct Around<'a> {
     pub open: &'a [Open],
 }
 
+impl Around<'_> {
+    /// Whether round copper reaches into an area. What joins a pad with an area often ends right at its edge.
+    fn touches_plane(&self, net: NetId, layer: Layer, at: Vec2, half: f64) -> bool {
+        const AROUND: usize = 8;
+        let ring = (0..AROUND).map(|k| {
+            let turn = k as f64 * std::f64::consts::TAU / AROUND as f64;
+            at + Vec2::new(turn.cos(), turn.sin()).scaled(0.9 * half)
+        });
+        std::iter::once(at).chain(ring).any(|p| (self.is_plane)(net, layer, p))
+    }
+}
+
 /// Cuts them off `copper`. Of its tracks, only the first `count` may change, and only then the vias, if these are all.
 /// Tells how many have changed.
 pub fn trim(task: &Task, copper: &mut Copper, count: usize, around: &Around<'_>) -> usize {
@@ -176,7 +188,7 @@ impl Own {
                 (0..=steps).filter(|&k| copper.1.distance(place(k), half + 1.0) <= half).for_each(|k| add(at(k)));
             }
         }
-        let is_plane = |k: &usize| (around.is_plane)(t.net, t.layer, place(*k));
+        let is_plane = |k: &usize| around.touches_plane(t.net, t.layer, place(*k), half);
         if first > SLACK || last < long - SLACK {
             let in_plane = (0..=steps).find(is_plane).into_iter().chain((0..=steps).rev().find(is_plane));
             in_plane.for_each(|k| {
@@ -195,7 +207,7 @@ impl Own {
         let tracks = self.tracks.iter().filter(|t| is_on(t.0.layer) && point_to_side(at, t.0.a.vec(), t.0.b.vec()) <= half + t.0.width as f64 / 2.0).count();
         let vias = self.vias.iter().filter(|o| o.0 != *v && o.0.layers(task) & layers != 0 && (o.0.at.vec() - at).length() <= half + o.0.width as f64 / 2.0).count();
         let pads = self.pads.iter().filter(|&&p| task.pins[p].copper.iter().any(|c| c.0 & layers != 0 && c.1.distance(at, half + 1.0) <= half)).count();
-        let planes = task.layers.iter().filter(|&&l| is_on(l) && (around.is_plane)(v.net, l, at)).count();
+        let planes = task.layers.iter().filter(|&&l| is_on(l) && around.touches_plane(v.net, l, at, half)).count();
         // A pad that reaches through the board, or that the via itself stands in, is enough for one with an area.
         tracks + vias + pads + planes > 1
     }
@@ -276,5 +288,8 @@ mod tests {
         let vias = [(2.0, 8.0), (18.0, 8.0)];
         assert_eq!(trimmed(&ways, &vias, &|_| true), (ways.map(|w| [at(w[0], w[1]), at(w[2], w[3])]).to_vec(), 2));
         assert_eq!(trimmed(&ways, &vias, &|p| p.x < 1e7), (vec![[at(2.0, 5.0), at(2.0, 8.0)]], 1));
+        // One that only reaches the edge of the copper is enough.
+        assert_eq!(trimmed(&ways, &vias, &|p| p.y > 8.2e6).1, 2);
+        assert_eq!(trimmed(&ways, &vias, &|p| p.y > 8.4e6).1, 0);
     }
 }

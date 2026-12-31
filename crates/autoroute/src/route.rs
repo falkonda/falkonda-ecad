@@ -2045,7 +2045,7 @@ impl<'a> Router<'a> {
         let first = query.planes.is_some_and(|p| p.ends.contains(&true)).then_some((0.0, 0));
         let before = scratch.visited;
         for (wider, few) in first.into_iter().chain([(1.0, 20_000), (4.0, more), (1e9, 0)]) {
-            let query = if wider > 1.0 { far.unwrap_or(query) } else { query };
+            let query = if wider > 4.0 { far.unwrap_or(query) } else { query };
             let margin = ((3.0 * MM + 0.3 * apart) + self.margin as f64 * grid.step) * wider;
             let [x0, y0, x1, y1] = if wider == 0.0 { grid.around(&at_start, RIGHT_THERE + self.margin as f64 * grid.step) } else { grid.around(&near, margin) };
             let window = Window { x0: x0 / SQUARE * SQUARE, y0: y0 / SQUARE * SQUARE, x1, y1 };
