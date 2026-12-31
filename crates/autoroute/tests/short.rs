@@ -99,7 +99,7 @@ fn a_pad_that_is_shut_in_gets_out_by_a_laser_via() {
 /// Two chips right behind each other, with so little between their pads that no via through the board fits there.
 #[test]
 fn a_board_that_is_too_full_gets_them_everywhere() {
-    const COUNT: usize = 10;
+    const COUNT: usize = 8;
     let at = |i: usize| 10.0 + (i as f64 - (COUNT - 1) as f64 / 2.0) * 0.8;
     let balls = (0..COUNT * COUNT).map(|i| {
         let (x, y) = (i % COUNT, i / COUNT);

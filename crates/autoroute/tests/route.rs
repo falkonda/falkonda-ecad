@@ -375,7 +375,7 @@ fn a_second_plan_may_have_more_pairs_than_the_first() {
     let mut old = Router::new(&first, step, &watch);
     old.plan(&few);
     let mut new = Router::after(&old, &second, &watch);
-    new.plan_from(&old, &more);
+    new.plan_from(old, &more);
     assert!(more.iter().all(|&n| new.missing_of(n) == 0));
 }
 

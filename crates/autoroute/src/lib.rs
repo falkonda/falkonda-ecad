@@ -223,11 +223,15 @@ pub fn route_task(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
 
 fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, is_short: bool) -> Outcome {
     const COUNT: usize = task::VIA_PRICES.len();
+    const FEW: usize = 5;
     let trial = Trial { task: &task, board, rules, log };
     let effort = Arc::new(Effort::new(is_short));
     // On full boards much depends on what goes first. Another price leads to another order.
     let is_last = effort.is_over();
     let (mut best, mut is_done) = trial.run(0, is_last, watch, &effort);
+    // Where this many have no room, no order connects all, and the last price has to do.
+    let crowded = best.open.iter().filter(|o| !o.is_impossible()).count();
+    let is_far_too_full = crowded > FEW.max(best.wanted as usize / 12);
     let mut take = |found: Vec<(Outcome, bool)>| {
         for (out, _) in &found {
             if out.rank() < best.rank() {
@@ -237,7 +241,7 @@ fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool
         found.iter().any(|f| f.1)
     };
     if !is_done && !is_last {
-        if !effort.is_over() {
+        if !effort.is_over() && !is_far_too_full {
             is_done = take(trial.run_some(1..COUNT - 1, watch, &effort));
         }
         if !is_done {
@@ -278,7 +282,9 @@ impl Trial<'_> {
             let hopeless = router.hopeless() as usize;
             (outcome(&mut router, board, rules), hopeless)
         });
-        let is_done = out.is_done(hopeless) || watch.is_late();
+        // On a large board other prices take many minutes, and seldom save all vias that end inside it.
+        let is_enough = out.wanted > laid::LARGE && out.open.len() <= hopeless;
+        let is_done = out.is_done(hopeless) || is_enough || watch.is_late();
         (out, is_done)
     }
 

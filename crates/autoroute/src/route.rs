@@ -491,7 +491,10 @@ impl<'a> Router<'a> {
         let kept = self.kept_of(&old, &old.ways());
         if self.maps.grid.is_same(&old.maps.grid) {
             // What was learned about places still holds, and what is left has to find its way between all others.
-            self.maps.set_history(&old.learned);
+            // Without a fight nothing was learned.
+            if !old.learned.is_empty() {
+                self.maps.set_history(&old.learned);
+            }
             self.margin = old.margin;
             self.costs.conflict = LAST_CONFLICT;
         } else {
@@ -940,11 +943,11 @@ impl<'a> Router<'a> {
                 return first;
             }
         }
-        let mut next = first;
+        let (mut next, mut is_far_too_full) = (first, false);
         for (i, price) in PRICES.into_iter().enumerate().skip(first) {
             let before = lacking(self);
             // A short try is always worth it.
-            if before == 0 || (i > 0 && self.has_tried_enough()) || self.is_stopped() {
+            if before == 0 || (i > 0 && self.has_tried_enough()) || self.is_stopped() || is_far_too_full {
                 break;
             }
             let old = self.routes.clone();
@@ -999,6 +1002,8 @@ impl<'a> Router<'a> {
             }
             self.say(|| format!("made room: {before} missing to {}", best.0));
             let is_better = best.0 < before;
+            // What one price does not get at all there, the next one does not either.
+            is_far_too_full = !is_better && before as usize > MANY;
             self.restore(best.1.unwrap_or(old));
             self.maps.set_history(&self.bias);
             // Pairs can also start elsewhere, get thinner lines or run apart, so this need not go on for long.

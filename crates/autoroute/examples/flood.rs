@@ -19,8 +19,9 @@ fn main() {
     let router = Router::new(&task, step, &watch);
     let net = board.nets.iter().position(|n| *n == args[2]).unwrap() as u32;
     let (maps, grid) = (&router.maps, &router.maps.grid);
-    let neck = &maps.tracks[maps.of_net[net as usize].1 as usize];
-    let vias = &maps.vias[maps.via_of[task.nets[net as usize].class][1] as usize];
+    let neck_map = maps.of_net[net as usize].1 as usize;
+    let (neck, cell) = (&maps.tracks[neck_map], |node: usize| maps.cell(neck_map, node));
+    let vias = maps.of_via(maps.via_of[task.nets[net as usize].class][1] as usize);
     let can = |cell: u32| cell & BLOCKED == FREE || cell & BLOCKED == net;
     let middle = Vec2::new(n[0] * 1e6, n[1] * 1e6);
     let far = |p: u32| (task.pins[p as usize].center - middle).length();
@@ -39,16 +40,16 @@ fn main() {
             }
             let there = here / grid.sheet * grid.sheet + ny as usize * grid.columns + nx as usize;
             let wall = if d < 4 { here } else { there };
-            if !seen[there] && can(neck.cells[there]) && neck.cells[wall] >> (STEP_BITS + (d as u32 & 3)) & 1 == 0 {
+            if !seen[there] && can(cell(there)) && cell(wall) >> (STEP_BITS + (d as u32 & 3)) & 1 == 0 {
                 seen[there] = true;
                 todo.push(there);
             }
         }
-        if can(vias.cells[here % grid.sheet]) {
+        if can(vias[here % grid.sheet]) {
             via_count += 1;
             for l in 0..grid.layers {
                 let there = l * grid.sheet + here % grid.sheet;
-                if !seen[there] && can(neck.cells[there]) {
+                if !seen[there] && can(cell(there)) {
                     seen[there] = true;
                     todo.push(there);
                 }
@@ -72,7 +73,7 @@ fn main() {
             if x >= 0.0 && y >= 0.0 && (x as usize) < grid.columns && (y as usize) < grid.rows {
                 let i = y as usize * grid.columns + x as usize;
                 let node = layer * grid.sheet + i;
-                let owner = neck.cells[node] & BLOCKED;
+                let owner = cell(node) & BLOCKED;
                 color = match () {
                     _ if (maps.place(layer, i) - p).length() < 0.12 * grid.step => [0, 0, 0],
                     _ if seen[node] => [90, 200, 90],

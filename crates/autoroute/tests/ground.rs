@@ -1,5 +1,6 @@
 //! Vias between ground areas, tracks as wide as before, and crystals that others stay away from.
 
+use ecad_autoroute::balls::Down;
 use ecad_autoroute::quiet::{Reason, length_inside};
 use ecad_autoroute::solid::side_to_side;
 use ecad_autoroute::task::Task;
@@ -380,28 +381,60 @@ fn away(at: Vec2, a: Vec2, b: Vec2) -> f64 {
     (at - a - along.scaled(t)).length()
 }
 
+/// The part `U1` with so many rows of so many balls.
+fn chip(balls: i32, pitch: f64, size: f64) -> String {
+    let ball = |i: i32| {
+        let (x, y) = ((i % balls) as f64 * pitch, (i / balls) as f64 * pitch);
+        format!(r#"(pad "{i}" smd circle (at {x} {y}) (size {size} {size}) (layers "F.Cu") (net "N{i}") (uuid "b{i}"))"#)
+    };
+    let balls: String = (0..balls * balls).map(ball).collect();
+    format!(r#"(footprint "BGA" (layer "F.Cu") (uuid "U") (at 8 8) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) {balls})"#)
+}
+
+const FOUR: &str = r#"(4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal)"#;
+
+/// What the router sees with other layers than the usual two.
+fn task_on(layers: &str, part: &str, settings: Option<String>) -> Task {
+    let b = board("", part);
+    let mut b = Board::parse(b.doc.write(Default::default()).replace(r#"(2 "B.Cu" signal)"#, layers)).unwrap();
+    b.beside.settings = settings.map(Into::into);
+    let places = Places::new(&b);
+    Task::new(&b, &Rules::load(&b, &places), &places)
+}
+
 /// A chip with many balls has no room for tracks between them, so its nets may use many vias.
 #[test]
 fn nets_of_many_balls_go_down_by_themselves() {
-    let chip = |balls: i32, pitch: f64| {
-        let ball = |i: i32| {
-            let (x, y) = ((i % balls) as f64 * pitch, (i / balls) as f64 * pitch);
-            format!(r#"(pad "{i}" smd circle (at {x} {y}) (size 0.4 0.4) (layers "F.Cu") (net "N{i}") (uuid "b{i}"))"#)
-        };
-        let balls: String = (0..balls * balls).map(ball).collect();
-        format!(r#"(footprint "BGA" (layer "F.Cu") (uuid "U") (at 8 8) (property "Reference" "U1" (at 0 0) (layer "F.SilkS")) {balls})"#)
-    };
-    let marked = |layers: &str, part: &str| {
-        let b = board("", part);
-        let b = Board::parse(b.doc.write(Default::default()).replace(r#"(2 "B.Cu" signal)"#, layers)).unwrap();
-        let places = Places::new(&b);
-        let task = Task::new(&b, &Rules::load(&b, &places), &places);
-        task.nets.iter().filter(|n| n.goes_down).count()
-    };
-    let four = r#"(4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal)"#;
-    assert_eq!(marked(four, &chip(10, 0.8)), 100);
+    let marked = |layers: &str, part: &str, down: Down| task_on(layers, part, None).nets.iter().filter(|n| n.goes_down == down).count();
+    // Vias through the board fit between the balls of the first one, but not of the second one.
+    assert_eq!(marked(FOUR, &chip(10, 1.0, 0.4), Down::Always), 100);
+    assert_eq!(marked(FOUR, &chip(10, 0.8, 0.4), Down::Short), 100);
     // With two layers, few balls or much room there is no need.
-    assert_eq!([marked(r#"(2 "B.Cu" signal)"#, &chip(10, 0.8)), marked(four, &chip(5, 0.8)), marked(four, &chip(10, 1.5))], [0, 0, 0]);
+    for (layers, part) in [(r#"(2 "B.Cu" signal)"#, chip(10, 0.8, 0.4)), (FOUR, chip(5, 0.8, 0.4)), (FOUR, chip(10, 1.5, 0.4))] {
+        assert!(task_on(layers, &part, None).nets.iter().all(|n| n.goes_down == Down::Never));
+    }
+}
+
+/// Tracks of the inner balls get so thin that they fit between two others, if the factory can make them.
+#[test]
+fn tracks_get_out_between_balls() {
+    let necks = |least: f64| {
+        let settings = serde_json::json!({
+            "board": {"design_settings": {"rules": {"min_track_width": least, "min_clearance": 0.1}}},
+            "net_settings": {"classes": [{"name": "Default", "clearance": 0.1, "track_width": 0.15, "via_diameter": 0.4, "via_drill": 0.2}], "meta": {"version": 3}}
+        });
+        let task = task_on(FOUR, &chip(10, 0.65, 0.33), Some(settings.to_string()));
+        let neck = |ball: usize| {
+            let at = Vec2::new(8e6 + (ball % 10) as f64 * 6.5e5, 8e6 + (ball / 10) as f64 * 6.5e5);
+            let net = task.nets.iter().find(|n| n.pins.iter().any(|&p| (task.pins[p as usize].center - at).length() < 1.0));
+            net.unwrap().neck.clone()
+        };
+        [neck(0)[0], neck(11)[0], neck(11)[1]]
+    };
+    // There are 0.12 mm between two balls, and some of it is kept as play. Other layers have no balls.
+    assert_eq!(necks(0.1), [150_000.0, 110_000.0, 150_000.0]);
+    // The factory can not make them.
+    assert_eq!(necks(0.13), [150_000.0; 3]);
 }
 
 /// A size that the rules had before is no wish, so tracks and vias get the size of today.
