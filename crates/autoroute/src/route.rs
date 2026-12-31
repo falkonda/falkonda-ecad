@@ -622,7 +622,7 @@ impl<'a> Router<'a> {
     /// On boards with such chips there is little room on any layer, so all vias are cheap while nets still look
     /// for it. Later on those that save nothing go again.
     fn ease_vias(&mut self) {
-        if self.task.nets.iter().any(|n| n.goes_down.is_on(self.costs.short < f32::INFINITY)) {
+        if self.task.nets.iter().any(|n| n.goes_down.is_on(!self.task.shorts.is_empty())) {
             self.costs.via = self.costs.via.min((crate::balls::PRICE * MM / self.maps.grid.step) as f32);
         }
     }
@@ -800,7 +800,7 @@ impl<'a> Router<'a> {
         let alone = self.task.nets[net as usize].alone;
         let times = |l: usize| dear.get(l).copied().unwrap_or(if alone >> l & 1 == 1 { ALONE } else { 1.0 });
         let layers = self.costs.layers.iter().enumerate().map(|(l, costs)| costs.map(|c| c * times(l))).collect();
-        let goes_down = self.task.nets[net as usize].goes_down.is_on(self.costs.short < f32::INFINITY);
+        let goes_down = self.task.nets[net as usize].goes_down.is_on(!self.task.shorts.is_empty());
         let via = if goes_down { self.costs.via.min((crate::balls::PRICE * MM / self.maps.grid.step) as f32) } else { self.costs.via };
         (!dear.is_empty() || alone != 0 || goes_down).then(|| Costs { via, layers, ..self.costs })
     }

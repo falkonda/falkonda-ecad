@@ -16,13 +16,14 @@ pub(crate) const PRICE: f64 = 0.4;
 pub enum Down {
     #[default]
     Never,
-    /// Only if vias may end inside the board. Others have no room between its balls, but only in the few places without some, so
-    /// each via that is not needed is in the way.
+    /// Only if vias may end inside the board, then from the start, though such vias come later. Others have no room between its
+    /// balls, but only in the few places without some, so each via that is not needed is in the way.
     Short,
     Always,
 }
 
 impl Down {
+    /// Whether vias are cheap for it on a board that may have some that end inside.
     pub(crate) fn is_on(self, has_short_vias: bool) -> bool {
         self == Down::Always || self == Down::Short && has_short_vias
     }
