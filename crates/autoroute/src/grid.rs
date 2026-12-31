@@ -129,6 +129,8 @@ pub struct Maps {
     pub shift: Vec<[i16; 2]>,
     /// The class and half of the widths that this is for.
     usual: Option<(usize, Vec<f64>)>,
+    /// Those of most pins, the first ones have the most.
+    often: Vec<(usize, Vec<f64>)>,
     pub tracks: Vec<TrackMap>,
     pub sheets: Vec<TrackSheet>,
     pub vias: Vec<ViaMap>,
@@ -346,6 +348,11 @@ impl Maps {
         });
         let via_of = via_of.collect();
         let most = (0..tracks.len()).max_by_key(|&i| uses[i]).map(|i| (tracks[i].class, tracks[i].half.clone()));
+        // Those of most pins.
+        const FEW: usize = 4;
+        let mut often: Vec<usize> = (0..tracks.len()).filter(|&i| uses[i] > 0 && tracks[i].floor.is_none()).collect();
+        often.sort_by_key(|&i| std::cmp::Reverse(uses[i]));
+        let often = often.into_iter().take(FEW).map(|i| (tracks[i].class, tracks[i].half.clone())).collect();
         let old = old.filter(|o| o.grid.is_same(&grid));
         // The class of a pair is only there while pairs are planned.
         let usual = old.and_then(|o| o.usual.clone()).filter(|u| u.0 < task.classes.len()).or(most);
@@ -360,6 +367,7 @@ impl Maps {
             changed: Changed { all: true, ..Changed::default() },
             shift: vec![[0; 2]; grid.sheet * layers],
             usual,
+            often,
             grid,
             tracks,
             sheets,
@@ -518,14 +526,17 @@ impl Maps {
                 };
                 let wishes = lanes(task, grid, layer);
                 let old = old.map(|o| &o.shift[layer * grid.sheet..][..grid.sheet]);
-                // Some pins are so close to each other that only thinner tracks fit in front of them.
-                match thinnest.filter(|t| t.1 < half) {
-                    Some(thinnest) => {
-                        let all = find_shifts(shadows, walls((class, half)), TRACK_SHIFT, old, &HashMap::new());
-                        find_shifts(shadows, walls(thinnest), TRACK_SHIFT, Some(&all), &wishes)
-                    }
-                    None => find_shifts(shadows, walls((class, half)), TRACK_SHIFT, old, &wishes),
+                // Some pins are so close to each other that only thinner tracks fit in front of them. What fits for wider ones stays.
+                let often = self.often.iter().map(|(class, half)| (*class, half[layer]));
+                let mut thinner: Vec<(usize, f64)> = often.chain(thinnest).filter(|t| t.1 < half).collect();
+                thinner.sort_by(|a, b| b.1.total_cmp(&a.1));
+                thinner.dedup_by_key(|t| t.1);
+                let Some(last) = thinner.pop() else { return find_shifts(shadows, walls((class, half)), TRACK_SHIFT, old, &wishes) };
+                let mut all = find_shifts(shadows, walls((class, half)), TRACK_SHIFT, old, &HashMap::new());
+                for t in thinner {
+                    all = find_shifts(shadows, walls(t), TRACK_SHIFT, Some(&all), &HashMap::new());
                 }
+                find_shifts(shadows, walls(last), TRACK_SHIFT, Some(&all), &wishes)
             });
             self.shift = all.collect();
         }
@@ -1013,12 +1024,12 @@ fn find_shifts(shadows: &Shadows<'_>, walls: Vec<(&crate::task::Thing, f64, f64)
             }
         }
         if let Some(before) = before {
-            // At most one net has been in the way there.
+            // At most one net has been in the way there. Thinner tracks may find a place where none is.
             let q = shifted(p, before);
             let mut others = close.iter().filter(|c| c.0.solid.distance(q, c.1) < c.1 - SLACK / 2.0).map(|c| c.0.net);
             let first = others.next();
             if first.is_none_or(|f| f != 0 && others.all(|n| n == f)) {
-                return before;
+                return first.and_then(|_| squeeze(p, &close, u32::MAX, limit)).map_or(before, shift);
             }
         }
         if close.iter().all(|c| c.2 <= 0.0) {

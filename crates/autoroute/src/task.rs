@@ -156,6 +156,8 @@ pub struct Pin {
     /// Whether it only holds a part that has no heat to lead away, or is the contact of a plug. However large it
     /// is, an open hole in it would only draw the solder off, or wear the plug out.
     pub keeps_solder: bool,
+    /// It carries heat away below a chip, and has more solder than it needs.
+    pub is_hot: bool,
     /// How many vias it should have to the areas of its net on other layers, if there are some.
     pub ways_down: usize,
     /// Where tracks end best.
@@ -203,7 +205,7 @@ impl Pin {
 
     /// Whether an open hole in it would do harm.
     fn needs_solder(&self, via: ViaSize) -> bool {
-        self.keeps_solder || self.width < SMALL_PAD * via.width
+        self.keeps_solder || self.width < if self.is_hot { SMALL_HOT_PAD } else { SMALL_PAD } * via.width
     }
 
     /// Whether a via there stands in this pad, so that its hole has to be filled.
@@ -217,6 +219,8 @@ const DEEP: f64 = 750_000.0;
 
 /// Pads that are narrower than this many vias are small.
 const SMALL_PAD: f64 = 2.5;
+/// The same for those that carry heat away. There is no other way out of them, as pins are all around.
+const SMALL_HOT_PAD: f64 = 1.5;
 
 impl Middle {
     fn line(a: Vec2, b: Vec2) -> Middle {
@@ -940,7 +944,7 @@ impl Task {
             };
             let node = if let Item::Pad(_, p) = c.item { Some(p.node) } else { None };
             let takes_vias = plan.vias_in_pads && matches!(c.item, Item::Pad(_, p) if p.kind == PadKind::Smd && p.drill.is_none());
-            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
+            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, is_hot: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
         }
         merge_classes(&mut r, &mut nets);
         if rules.has_custom(Kind::Disallow) {
@@ -1056,7 +1060,6 @@ impl Task {
         let alone = crate::layers::alone(&task, &roles);
         task.nets.iter_mut().filter(|n| n.edge.is_some()).for_each(|n| n.alone = alone);
         crate::balls::mark(board, &mut task);
-        task.find_ways_out();
         task.find_chains(board, &intent);
         task.quiet = Quiet::find(board, &task, &roles, &intent);
         task.find_widths();
@@ -1069,8 +1072,9 @@ impl Task {
     fn find_cold_pads(&mut self, board: &Board, roles: &Roles) {
         use ecad_roles::Kind::*;
         const MUCH: f64 = 2.0;
+        const HOT: f64 = 4.0;
         let area = |p: &Pad| p.stack.on(Layer::F_CU).size.x as f64 * p.stack.on(Layer::F_CU).size.y as f64;
-        let mut cold = HashSet::new();
+        let (mut cold, mut hot) = (HashSet::new(), HashSet::new());
         for (part, footprint) in roles.parts.iter().zip(&board.footprints) {
             // Nothing is soldered to these.
             if matches!(part.kind, TestPoint | MountingHole | Shield | Fiducial | Graphic | NetTie) {
@@ -1087,9 +1091,11 @@ impl Task {
             let gets_hot = part.kind.is_chip() || matches!(part.kind, Transistor | Led);
             let is_tab = |p: &Pad| pads.len() > 2 && area(p) > MUCH * usual;
             cold.extend(pads.iter().filter(|p| !gets_hot && !is_tab(p)).map(|p| p.node));
+            hot.extend(pads.iter().filter(|p| part.kind.is_chip() && area(p) > HOT * usual).map(|p| p.node));
         }
         for pin in &mut self.pins {
             pin.keeps_solder = pin.node.is_some_and(|n| cold.contains(&n));
+            pin.is_hot = pin.node.is_some_and(|n| hot.contains(&n));
         }
     }
 
@@ -1317,70 +1323,6 @@ impl Task {
 
     pub fn class(&self, net: usize) -> &Class {
         &self.classes[self.nets[net].class]
-    }
-
-    /// How wide a track can be that goes between the pads around a pin, where these are on all sides. If not, it has any width.
-    fn way_out(&self, tree: &ecad_shape::Tree, pin: &Pin, net: u32, layers: u32) -> f64 {
-        /// Pads further away are not around it, in nanometres.
-        const NEAR: f64 = 1_500_000.0;
-        /// With nothing on this part of a full turn, it is at the rim.
-        const RIM: f64 = 0.36;
-        let middle = |t: &Thing| (t.solid.bounds.min.vec() + t.solid.bounds.max.vec()).scaled(0.5);
-        let class = self.nets[net as usize].class;
-        let mut all: Vec<(f64, f64, usize)> = Vec::new();
-        tree.visit(&Rect::of([pin.center.round()]).grown(NEAR as Nm), |i| {
-            let t = &self.things[i];
-            if t.is_copper && !t.is_area && t.net != net && t.layers & layers != 0 {
-                let d = middle(t) - pin.center;
-                if d.length() < NEAR {
-                    all.push((d.length(), d.y.atan2(d.x), i));
-                }
-            }
-            true
-        });
-        let Some(nearest) = all.iter().map(|a| a.0).min_by(f64::total_cmp) else { return f64::INFINITY };
-        // Next to it, straight and across.
-        all.retain(|a| a.0 < 1.5 * nearest);
-        all.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let mut widest: f64 = 0.0;
-        for (k, a) in all.iter().enumerate() {
-            let b = &all[(k + 1) % all.len()];
-            if (b.1 - a.1).rem_euclid(std::f64::consts::TAU) > RIM * std::f64::consts::TAU || all.len() < 3 {
-                return f64::INFINITY;
-            }
-            let [s, t] = [a, b].map(|x| &self.things[x.2]);
-            let (width, height) = t.solid.bounds.size();
-            let apart = s.solid.distance(middle(t), 2.0 * NEAR) - width.min(height) as f64 / 2.0;
-            widest = widest.max(apart - self.gap(s, class).track - self.gap(t, class).track);
-        }
-        widest
-    }
-
-    /// Lets tracks get so thin that they fit between the balls around a pin. Otherwise those of all rows but the outermost could only
-    /// go down, and soon there is no room for so many vias.
-    fn find_ways_out(&mut self) {
-        /// To have a bit of room, if it is there. Few different widths need fewer maps.
-        const EASE: f64 = 10_000.0;
-        const STEP: f64 = 5_000.0;
-        let boxes: Vec<Rect> = self.things.iter().map(|t| t.solid.bounds).collect();
-        let tree = ecad_shape::Tree::new(&boxes);
-        for n in 0..self.nets.len() {
-            let net = &self.nets[n];
-            let Some(class) = self.classes.get(net.class) else { continue };
-            // Supplies have areas and need more than such a track.
-            if net.power.is_some() || !net.planes.is_empty() {
-                continue;
-            }
-            let mut neck = net.neck.clone();
-            for pin in net.pins.iter().map(|&p| &self.pins[p as usize]).filter(|p| p.is_pad) {
-                let layers = pin.layers();
-                let room = self.way_out(&tree, pin, n as u32, layers);
-                for l in (0..neck.len()).filter(|l| layers >> l & 1 == 1 && room >= class.thinnest[*l]) {
-                    neck[l] = neck[l].min((((room - EASE) / STEP).floor() * STEP).max(class.thinnest[l]));
-                }
-            }
-            self.nets[n].neck = neck;
-        }
     }
 
     /// Finds how thin tracks have to be to leave the pins of each net.

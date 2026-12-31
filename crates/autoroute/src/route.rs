@@ -1924,7 +1924,7 @@ impl<'a> Router<'a> {
                         let mut out = String::new();
                         let (wide, neck) = self.maps.of_net[net as usize];
                         for (map, what) in [(wide, "wide"), (neck, "neck")] {
-                            let node = starts[0].node as usize;
+                            let Some(node) = starts.first().map(|s| s.node as usize) else { continue };
                             let (l, i) = (node / sheet, node % sheet);
                             let (x0, y0) = (i % grid.columns - 16, i / grid.columns - 14);
                             let p = grid.point(y0 * grid.columns + x0);
