@@ -7,8 +7,8 @@ use crate::task::{Pin, Task, ViaSize};
 use crate::tidy::elbows;
 use crate::wishes::Plan;
 use crate::world::{Piece, World};
-use crate::{Copper, NewVia, Outcome};
-use ecad_board::{Board, NetId};
+use crate::{Copper, NewVia, Outcome, ends};
+use ecad_board::{Board, Layer, NetId};
 use ecad_compute::Watch;
 use ecad_connect::Gap;
 use ecad_geom::{Rect, Vec2};
@@ -412,18 +412,35 @@ pub fn first_ways_down(board: &Board, task: &Task, rules: &Rules) -> Copper {
 
 /// Adds them to what was routed on a board. Those that were there before come first, also if there is
 /// no time for more. Connections that were made stay so.
+///
+/// Then nothing is moved any more, so that loose ends can go.
 pub fn add_ground_vias(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &Watch, out: &mut Outcome) {
+    let areas = stitched(board, rules, plan, watch, out);
+    if watch.is_stopped() || out.copper == Copper::default() {
+        return;
+    }
+    let (task, areas) = areas.unwrap_or_else(|| (Task::planned(board, rules, &Places::new(board), plan.clone()), Vec::new()));
+    let is_plane = |net: NetId, layer: Layer, at: Vec2| match areas.iter().find(|a| a.net == net.0) {
+        Some(a) => task.layers.iter().position(|l| *l == layer).is_some_and(|l| a.fills[l].contains(at)),
+        // Nobody has looked where it has copper.
+        None => board.zones.iter().any(|z| z.net == net && z.keepout.is_none() && z.layers.contains(layer)),
+    };
+    let around = ends::Around { board: Some(board), is_plane: &is_plane, open: &out.open };
+    let count = out.copper.tracks.len();
+    ends::trim(&task, &mut out.copper, count, &around);
+}
+
+/// Adds the vias, and gives the areas as they are filled then.
+fn stitched(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &Watch, out: &mut Outcome) -> Option<(Task, Vec<Areas>)> {
     let adds_more = !plan.no_ground_vias && !watch.is_stopped();
     if !adds_more && plan.vias.is_empty() {
-        return;
+        return None;
     }
     let mut routed = board.clone();
-    if out.copper.add_to(&mut routed).is_err() {
-        return;
-    }
+    out.copper.add_to(&mut routed).ok()?;
     let task = Task::planned(&routed, rules, &Places::new(&routed), plan.clone());
     if task.planes.is_empty() {
-        return;
+        return None;
     }
     let (poured, gaps) = filled(&routed, rules);
     let all = areas(&poured, &task);
@@ -462,9 +479,9 @@ pub fn add_ground_vias(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &W
     for round in 0.. {
         const ROUNDS: usize = 5;
         if found.is_empty() {
-            return;
+            return Some((task, all));
         }
-        let Some((board, now)) = look(&found) else { return };
+        let (board, now) = look(&found)?;
         if now.len() <= gaps.len() {
             poured = Some(board);
             break;
@@ -489,4 +506,5 @@ pub fn add_ground_vias(board: &Board, rules: &Rules, plan: &Arc<Plan>, watch: &W
     let new = copper(&found);
     out.copper.tracks.extend(new.tracks);
     out.copper.vias.extend(new.vias);
+    Some((task, all))
 }

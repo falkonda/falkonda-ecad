@@ -18,6 +18,9 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::Arc;
 
+/// Points lie on whole nanometres, so two slanted lines can be that much closer together than they were planned. KiCad
+/// forgives that for clearances, but not for the gap of a pair.
+const ROUNDED: Nm = 2;
 /// What corners need more than the lines and the gap between them.
 const CORNER: f64 = 1.0824;
 /// Pads further apart than this do not belong together.
@@ -49,6 +52,8 @@ pub struct Pair {
     pub gap: Vec<f64>,
     /// How far apart its tracks have to be at least on each layer.
     pub clearance: Vec<f64>,
+    /// How far apart they should be at least where they lie side by side. Close to pads and vias there is not always room for it.
+    pub closest: Vec<f64>,
     /// The same between a track and a pad of the other line.
     pub pad_clearance: f64,
     /// Whether its impedance and equal lengths matter. Other pairs should only lie together.
@@ -155,6 +160,11 @@ pub struct Link {
     pub net: u32,
 }
 
+/// The two lines of a crystal only load each other if they lie together, so they are no pair here.
+pub fn is_of_crystal(intent: &Intent, (p, n): (NetId, NetId)) -> bool {
+    [p, n].iter().any(|i| intent.nets[i.0 as usize].bus == Bus::Crystal)
+}
+
 /// Finds the pairs of a board, and how wide and how far apart their lines should be.
 pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Layer], stack: Stack, plane_layers: u32) -> Vec<Pair> {
     let lines = Lines::of(stack);
@@ -163,14 +173,13 @@ pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Lay
     for (p, n) in intent.pairs() {
         let class = checker.rules.net_class(p);
         let net = &intent.nets[p.0 as usize];
-        // The two lines of a crystal only load each other if they lie together.
-        if [p, n].iter().any(|i| intent.nets[i.0 as usize].bus == Bus::Crystal) {
+        if is_of_crystal(intent, (p, n)) {
             continue;
         }
         let is_fast = net.ohms.is_some() || net.bus.is_fast();
         // What KiCad gives to all classes is not anyone's choice.
         let is_chosen = (class.get(Size::PairWidth), class.get(Size::PairGap)) != (Some(200_000), Some(250_000));
-        let mut pair = Pair { nets: [p.0, n.0], width: Vec::new(), gap: Vec::new(), clearance: Vec::new(), pad_clearance: 0.0, is_fast, narrow: Vec::new(), is_apart: false, wide_in: 0, wide: 0.0 };
+        let mut pair = Pair { nets: [p.0, n.0], width: Vec::new(), gap: Vec::new(), clearance: Vec::new(), closest: Vec::new(), pad_clearance: 0.0, is_fast, narrow: Vec::new(), is_apart: false, wide_in: 0, wide: 0.0 };
         let pads: Vec<Item<'_>> = Item::all(board).filter(|i| matches!(i, Item::Pad(..)) && (i.net() == Some(p) || i.net() == Some(n))).collect();
         for (l, &layer) in layers.iter().enumerate() {
             let track = |net: NetId| Track {
@@ -188,7 +197,7 @@ pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Lay
             let most = width.as_ref().and_then(|w| w.max).unwrap_or(Nm::MAX);
             let own_gap = class.get(Size::PairGap).unwrap_or(clearance);
             let wish = gap.as_ref().and_then(|g| g.opt).unwrap_or(own_gap);
-            let limit = |g: Nm| g.max(gap.as_ref().and_then(|g| g.min).unwrap_or(0)).min(gap.as_ref().and_then(|g| g.max).unwrap_or(Nm::MAX)).max(clearance);
+            let limit = |g: Nm| g.max(gap.as_ref().and_then(|g| g.min).map_or(0, |min| min + ROUNDED)).min(gap.as_ref().and_then(|g| g.max).unwrap_or(Nm::MAX)).max(clearance);
             let gap = limit(wish);
             let ruled = width.as_ref().and_then(|w| w.opt);
             let own = class.get(Size::PairWidth);
@@ -213,6 +222,7 @@ pub fn find(board: &Board, intent: &Intent, checker: &Checker<'_>, layers: &[Lay
             let slim = usual.min(best.0).clamp(least, most);
             pair.narrow.push((slim as f64, limit(own_gap.min(best.1)) as f64));
             pair.clearance.push(clearance as f64);
+            pair.closest.push(limit(clearance).min(gap) as f64);
             for &item in &pads {
                 let other = if item.net() == Some(p) { &b } else { &a };
                 let gap = checker.eval(Kind::Clearance, Item::Track(other), Some(item), Some(layer)).map_or(0, |l| l.min());

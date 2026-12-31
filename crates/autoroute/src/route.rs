@@ -1614,6 +1614,8 @@ impl<'a> Router<'a> {
         /// depend on the number of threads, so that the result does not either.
         const TOGETHER: usize = 16;
         const APART: usize = 64;
+        /// Nets that take so many seconds are told.
+        const LONG: u64 = 4;
         let mut queue: Vec<Job> = nets.iter().map(|(net, kept)| self.job(*net, kept.clone())).collect();
         // Those that take about as long go together, so that no core has to wait.
         queue.sort_by_key(|j| Reverse(self.work[j.net as usize]));
@@ -1646,11 +1648,16 @@ impl<'a> Router<'a> {
             let this = &*self;
             let done: Vec<(Job, NetRoute, u32, u64)> = batch.into_par_iter().with_max_len(1).map(|job| this.work(job.net, |scratch, own| {
                 let before = scratch.visited + scratch.guide.visited;
+                let start = Instant::now();
                 let islands = this.islands(job.net, Some(own));
                 let route = this.connect(job.net, job.route.clone(), &mut Vec::new(), islands.as_ref(), scratch, own);
                 let crossed = this.crossed(job.net, &route.wires, |cell, bit| own.others(cell, bit), own);
                 let route = NetRoute { spans: this.cover(job.net, &route.wires), ..route };
-                (job, route, crossed, scratch.visited + scratch.guide.visited - before)
+                let looked = scratch.visited + scratch.guide.visited - before;
+                if start.elapsed().as_secs() >= LONG {
+                    this.say(|| format!("net {} took {:.1} s for {} wires, {} million points", job.net, start.elapsed().as_secs_f64(), route.wires.len(), looked / 1_000_000));
+                }
+                (job, route, crossed, looked)
             })).collect();
             self.searching += start.elapsed().as_secs_f64();
             if self.round == 0 {
@@ -1843,6 +1850,9 @@ impl<'a> Router<'a> {
             let is_start = |i: usize| part_of[i] == part_of[to.0];
             let mut starts = Vec::new();
             let mut ends = Vec::new();
+            // For nets with planes, those of the part that it looks for a way for, and whether pieces belong to it.
+            let is_own = |i: usize| islands.is_some() && part_of[i] == part_of[from.0];
+            let (mut own_ends, mut own_islands) = (Vec::new(), Vec::new());
             // For pairs, the gates of both.
             let mut at_gates: [Vec<(u32, Landing, Option<Both>)>; 2] = [Vec::new(), Vec::new()];
             for (i, &p) in pins.iter().enumerate() {
@@ -1851,6 +1861,7 @@ impl<'a> Router<'a> {
                 let gates = &task.pins[p as usize].gates;
                 if gates.is_empty() {
                     list.extend(ports);
+                    own_ends.extend(ports.iter().filter(|_| is_own(i)));
                     continue;
                 }
                 let leads = self.ways_to_gates(net, p);
@@ -1870,12 +1881,16 @@ impl<'a> Router<'a> {
             let mut vias = Vec::new();
             for (i, w) in wires.iter().enumerate() {
                 let list = if is_start(first_wire + i) { &mut starts } else { &mut ends };
+                let before = list.len();
                 list.extend(w.nodes.iter().map(|&node| Port { node, cost: 0.0, side: false, leaves: Port::ANY }));
                 for (s, &kind) in w.nodes.windows(2).zip(&w.thin).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet) {
                     let at = s[0] as usize % sheet;
                     vias.push(OwnVia { at: at as u32, kind });
                     let joins = task.layers_of(kind);
                     list.extend((0..grid.layers).filter(|l| joins >> l & 1 == 1).map(|l| Port { node: (l * sheet + at) as u32, cost: 0.0, side: false, leaves: Port::ANY }));
+                }
+                if is_own(first_wire + i) {
+                    own_ends.extend_from_slice(&list[before..]);
                 }
             }
             let (mut start_islands, mut end_islands) = (Vec::new(), Vec::new());
@@ -1890,8 +1905,10 @@ impl<'a> Router<'a> {
                     let is_wanted = !is_empty(i) || largest == Some(i);
                     start_islands.push(is_start(i));
                     end_islands.push(!is_start(i) && is_wanted);
+                    own_islands.push(end_islands[i - first_island] && is_own(i));
                 }
             }
+            vias.sort_unstable_by_key(|v: &OwnVia| v.at);
             let query = Query {
                 maps: &self.maps,
                 own,
@@ -1910,7 +1927,8 @@ impl<'a> Router<'a> {
                 no_vias: task.nets[net as usize].no_vias,
                 closed: None,
             };
-            let (way, saw_all) = self.look(query, [from.1, to.1], scratch);
+            let own_query = islands.map(|islands| Query { ends: &own_ends, planes: Some(Planes { islands, starts: &start_islands, ends: &own_islands }), ..query });
+            let (way, saw_all) = self.look(query, own_query, [from.1, to.1], scratch);
             let give_up = |lost: &mut Vec<(usize, usize)>| {
                 // Every part has a pin or a piece of a plane, and they come first.
                 lost.push((part_of[from.0], part_of[to.0]));
@@ -1964,9 +1982,13 @@ impl<'a> Router<'a> {
 
     /// Searches a way in more and more of the board around two places. Also tells whether it has seen all
     /// that can be reached.
-    pub(crate) fn look(&self, query: Query<'_>, at: [Vec2; 2], scratch: &mut Scratch) -> (Option<Way>, bool) {
+    ///
+    /// `far` is what it asks where there is no cheap way close by, if that is something else: of a net with planes, any
+    /// part may be joined first that is near, but further away it is only about the one part that it is the turn of. If
+    /// there is no way for that one, others would be found instead, one after the other and always on the whole board.
+    pub(crate) fn look(&self, query: Query<'_>, far: Option<Query<'_>>, at: [Vec2; 2], scratch: &mut Scratch) -> (Option<Way>, bool) {
         let grid = &self.maps.grid;
-        let far = (at[0] - at[1]).length();
+        let apart = (at[0] - at[1]).length();
         let near = ecad_geom::Rect::of([at[0].round(), at[1].round()]);
         let mut way = None;
         let mut saw_all = false;
@@ -1980,7 +2002,8 @@ impl<'a> Router<'a> {
         let first = query.planes.is_some_and(|p| p.ends.contains(&true)).then_some((0.0, 0));
         let before = scratch.visited;
         for (wider, few) in first.into_iter().chain([(1.0, 20_000), (4.0, more), (1e9, 0)]) {
-            let margin = ((3.0 * MM + 0.3 * far) + self.margin as f64 * grid.step) * wider;
+            let query = if wider > 1.0 { far.unwrap_or(query) } else { query };
+            let margin = ((3.0 * MM + 0.3 * apart) + self.margin as f64 * grid.step) * wider;
             let [x0, y0, x1, y1] = if wider == 0.0 { grid.around(&at_start, RIGHT_THERE + self.margin as f64 * grid.step) } else { grid.around(&near, margin) };
             let window = Window { x0: x0 / SQUARE * SQUARE, y0: y0 / SQUARE * SQUARE, x1, y1 };
             // Of nets with a thousand pins, only a few are near.

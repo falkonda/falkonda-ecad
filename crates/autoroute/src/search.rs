@@ -389,7 +389,7 @@ pub struct Query<'a> {
     pub starts: &'a [Port],
     pub ends: &'a [Port],
     pub window: Window,
-    /// Own vias. Others must not be too close to them.
+    /// Own vias, in the order of their places. Others must not be too close to them.
     pub vias: &'a [OwnVia],
     /// How far the holes of two of them must be from each other, from edge to edge.
     pub hole_gap: f64,
@@ -1014,7 +1014,13 @@ impl Query<'_> {
         let of = &self.maps.via_of[self.class];
         let layers = |k: usize| self.maps.vias[of[k] as usize].layers;
         let p = self.maps.via_place(of[kind] as usize, at);
-        self.vias.iter().all(|v| {
+        // Grounds have a thousand of them, but only a few in these rows.
+        let farthest = (0..of.len()).map(|k| self.drill(k)).fold(0.0, f64::max);
+        let rows = (((self.drill(kind) + farthest) / 2.0 + self.hole_gap) / self.maps.grid.step).ceil() as usize + 2;
+        let (row, columns) = (at / self.maps.grid.columns, self.maps.grid.columns);
+        let (from, to) = (row.saturating_sub(rows) * columns, (row + rows + 1) * columns);
+        let first = self.vias.partition_point(|v| (v.at as usize) < from);
+        self.vias[first..].iter().take_while(|v| (v.at as usize) < to).all(|v| {
             let other = v.kind as usize;
             if layers(other) == layers(kind) && v.at as usize == at || layers(other) & layers(kind) == 0 {
                 return true;

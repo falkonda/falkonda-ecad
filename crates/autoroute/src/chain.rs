@@ -108,7 +108,7 @@ impl Router<'_> {
                 closed: Some(&closed),
             };
             let at = ends.map(|p| task.pins[p as usize].center);
-            let Some(way) = self.look(query, at, scratch).0.filter(|w| w.nodes.len() > 1) else {
+            let Some(way) = self.look(query, None, at, scratch).0.filter(|w| w.nodes.len() > 1) else {
                 lost.push((k, k + 1));
                 missing += 1;
                 continue;
@@ -127,7 +127,9 @@ impl Router<'_> {
     fn own_vias<'a>(&self, wires: impl Iterator<Item = &'a Wire>) -> Vec<OwnVia> {
         let sheet = self.maps.grid.sheet;
         let steps = wires.flat_map(|w| w.nodes.windows(2).zip(&w.thin)).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet);
-        steps.map(|(s, &kind)| OwnVia { at: (s[0] as usize % sheet) as u32, kind }).collect()
+        let mut out: Vec<OwnVia> = steps.map(|(s, &kind)| OwnVia { at: (s[0] as usize % sheet) as u32, kind }).collect();
+        out.sort_unstable_by_key(|v| v.at);
+        out
     }
 
     /// Where a way between two pins must not go: over the other ways of its net and too close to them, and

@@ -102,8 +102,27 @@ pub fn pair_name(name: &str) -> Option<(String, String, bool)> {
         ("CANL", "CANH", false),
         ("CAN_H", "CAN_L", true),
         ("CAN_L", "CAN_H", false),
+        ("_P", "_M", true),
+        ("_M", "_P", false),
     ];
     known.iter().find_map(|(from, to, positive)| swap(from, to, *positive))
+}
+
+/// Whether the first of the two lines of a pair is the positive one, whatever they are called.
+pub fn is_first_positive(a: &str, b: &str) -> bool {
+    let score = |name: &str| {
+        let name = name.to_uppercase();
+        let words = name.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-'));
+        words.map(|w| match w.trim_end_matches(|c: char| c.is_ascii_digit()) {
+            "P" | "DP" | "POS" | "+" => 1,
+            "M" | "N" | "DM" | "DN" | "NEG" | "MINUS" | "-" => -1,
+            w if w.ends_with('+') => 1,
+            w if w.ends_with('-') => -1,
+            _ => 0,
+        }).sum::<i32>()
+    };
+    // Nobody knows, but both lines have to see it the same way.
+    (score(a), b) > (score(b), a)
 }
 
 /// The voltage that a supply's name tells: `+3V3`, `1.8V`, `P0V85`, `-12V`, `VCC_5V0`. That of USB for
@@ -171,7 +190,15 @@ mod tests {
         assert_eq!(other("USB_DP").as_deref(), Some("USB_DM"));
         assert_eq!(other("USB_DM2").as_deref(), Some("USB_DP2"));
         assert_eq!(other("/x/CAN_H").as_deref(), Some("/x/CAN_L"));
+        assert_eq!(other("WLAN_TX_M").as_deref(), Some("WLAN_TX_P"));
         assert_eq!(other("LED"), None);
+    }
+
+    #[test]
+    fn tells_which_line_is_positive() {
+        for (a, b) in [("CSI0_A1_LN1_P", "CSI0_B1_LN1_M"), ("CLK_P_TP", "CLK_M_TP"), ("VFB_S4", "VFB_NEG_S4"), ("D+_R", "D-_R"), ("W", "X")] {
+            assert!(is_first_positive(a, b) && !is_first_positive(b, a), "{a} {b}");
+        }
     }
 
     #[test]

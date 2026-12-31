@@ -23,6 +23,7 @@ pub mod bridge;
 pub mod chain;
 pub mod current;
 mod cut;
+mod ends;
 pub mod cuts;
 pub mod exits;
 pub mod guide;

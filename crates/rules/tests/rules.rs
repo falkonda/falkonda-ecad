@@ -232,3 +232,20 @@ fn at_a_place_only_the_nets_matter() {
         assert!([11, 12, 13, 14].iter().all(|m| seen.contains(&(m * 1_000_000))), "{seen:?}");
     }
 }
+
+/// Other programs keep a list of the pairs, of which only rules like these are left.
+#[test]
+fn pairs_are_known_by_the_rules_that_name_them() {
+    let names = ["", "A_P", "A_M", "CLK", "CLK_BACK", "HV", "LV", "X", "Y", "Z"].map(str::to_owned);
+    let nets: String = names.iter().enumerate().map(|(i, n)| format!(r#"(net {i} "{n}")"#)).collect();
+    let board = Board::parse(format!(r#"(kicad_pcb (version 20241229) (generator "x") (layers (0 "F.Cu" signal)) {nets})"#)).unwrap();
+    let named = |a: &str, b: &str| format!("(A.NetName == '{a}' && B.NetName == '{b}')");
+    let close = [named("A_P", "A_M"), named("CLK", "CLK_BACK"), named("X", "Y"), named("Y", "Z"), named("A_P", "gone")].join(" || ");
+    let text = format!(
+        r#"(version 1) (rule "close" (condition "A.Type == 'Track' && B.Type == 'Track' && ({close})") (constraint clearance (min 0.1mm)))
+        (rule "far" (condition "{}") (constraint clearance (min 5mm)))"#, named("HV", "LV"));
+    let rules = Rules::new(&board, Settings::of(&board), Some(&text), &NoShapes);
+    assert_eq!(rules.error, None);
+    let found: Vec<[&str; 2]> = rules.named_pairs(&board.nets).iter().map(|p| p.map(|n| board.nets[n.0 as usize].as_str())).collect();
+    assert_eq!(found, [["A_P", "A_M"], ["CLK", "CLK_BACK"]]);
+}

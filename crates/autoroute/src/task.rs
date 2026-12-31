@@ -453,6 +453,8 @@ struct Reader<'a> {
     shorts: Vec<Short>,
     /// Areas that rules for distances may name.
     spaces: Vec<Space>,
+    /// The other line of each pair, also of those that KiCad does not take for pairs, such as `CLK_P` and `CLK_M`.
+    mates: HashMap<NetId, NetId>,
 }
 
 /// An area in which tracks may have to keep other distances than elsewhere.
@@ -529,6 +531,10 @@ fn wanted(limit: Option<Limit<'_>>, or: Nm) -> Nm {
 }
 
 impl<'a> Reader<'a> {
+    fn mate(&self, net: NetId) -> Option<NetId> {
+        self.checker.rules.coupled_net(net).or_else(|| self.mates.get(&net).copied())
+    }
+
     fn min(&self, kind: Kind, a: Item<'_>, b: Option<Item<'_>>, layer: Option<Layer>) -> f64 {
         Reader::min_by(&self.checker, kind, a, b, layer)
     }
@@ -676,6 +682,15 @@ impl<'a> Reader<'a> {
         (planned_track(self.board, at, width as Nm, layer, net), planned_via(self.board, at, c.via, net))
     }
 
+    /// How far copper has to stay away from the holes of all vias at least, on the layer where rules want most.
+    fn hole_to_copper(&self) -> f64 {
+        let of = |class: usize| self.layers.iter().map(|&layer| {
+            let (track, via) = self.planned(class, Pt::default(), layer);
+            self.min(Kind::HoleClearance, Item::Via(&via), Some(Item::Track(&track)), Some(layer))
+        }).fold(0.0, f64::max);
+        (0..self.classes.len()).map(of).min_by(f64::total_cmp).unwrap_or(0.0)
+    }
+
     /// The layers where a net must not have tracks, and whether it must not have vias.
     fn barred(&self, net: NetId) -> (u32, bool) {
         // Rules for single places are not for the whole layer.
@@ -705,7 +720,7 @@ impl<'a> Reader<'a> {
     fn between(&self, nets: &[Net], layers: u32, [at, away]: [Pt; 2]) -> Vec<Vec<Gap>> {
         let count = self.classes.len();
         // The two lines of a pair may be closer to each other than to others, so they do not stand for their classes together.
-        let is_mate = |n: NetId, o: NetId| self.checker.rules.coupled_net(n) == Some(o);
+        let is_mate = |n: NetId, o: NetId| self.mate(n) == Some(o);
         let others = |class: usize, but: NetId| (0..nets.len()).filter(move |&n| n as u32 != but.0).filter(|&n| !nets[n].pins.is_empty() && nets[n].class == class).map(|n| NetId(n as u32)).next();
         let of_layers = self.layers.iter().enumerate().filter(|(l, _)| count > 0 && layers >> l & 1 == 1);
         let checkers: Vec<[Checker<'_>; 3]> = of_layers.map(|(_, &layer)| self.at_places([at, away], layer)).collect();
@@ -735,7 +750,7 @@ impl<'a> Reader<'a> {
             // The two lines of a pair may be closer to each other than to others, so one of them does
             // not stand for its class next to the other one.
             let sample = self.samples[class];
-            let net = item.and_then(|i| i.net()).filter(|&n| self.checker.rules.coupled_net(n) == Some(sample)).unwrap_or(sample);
+            let net = item.and_then(|i| i.net()).filter(|&n| self.mate(n) == Some(sample)).unwrap_or(sample);
             let (track, via) = self.planned_for(net, class, at, layer);
             self.gap(kind, &track, &via, item, layer)
         };
@@ -746,7 +761,7 @@ impl<'a> Reader<'a> {
     /// The same if the other line of its pair has to stay further away from a track than others do. All of its class do so then.
     fn with_mate(&mut self, gaps: u32, item: Item<'_>, at: Pt, layer: Layer, nets: &[Net]) -> u32 {
         let Item::Track(t) = item else { return gaps };
-        let mate = self.checker.rules.coupled_net(t.net).and_then(|m| Some((m, nets.get(m.0 as usize)?.class)));
+        let mate = self.mate(t.net).and_then(|m| Some((m, nets.get(m.0 as usize)?.class)));
         let Some((mate, class)) = mate.filter(|m| m.1 < self.classes.len()) else { return gaps };
         let (track, via) = self.planned_for(mate, class, at, layer);
         let own = self.gap(Kind::Clearance, &track, &via, Some(item), layer);
@@ -916,7 +931,10 @@ impl Task {
         let outlines = Outlines::new(board, rules);
         let checker = rules.on(board, places);
         let spaces = spaces(board, rules, &outlines, &layers);
-        let mut r = Reader { board, checker, outlines: &outlines, layers, samples: Vec::new(), classes: Vec::new(), looks: Vec::new(), gaps: Vec::new(), areas: ruled_areas(board, rules, &outlines), surface: surface(board, rules), shorts: plan.shorts.kinds.clone(), spaces };
+        let roles = Roles::of(board);
+        let intent = Intent::of(board, &roles, rules);
+        let mates = intent.pairs().filter(|&p| !pairs::is_of_crystal(&intent, p)).flat_map(|(p, n)| [(p, n), (n, p)]).collect();
+        let mut r = Reader { board, checker, outlines: &outlines, layers, samples: Vec::new(), classes: Vec::new(), looks: Vec::new(), gaps: Vec::new(), areas: ruled_areas(board, rules, &outlines), surface: surface(board, rules), shorts: plan.shorts.kinds.clone(), spaces, mates };
         let every = (1u32 << r.layers.len()) - 1;
 
         let mut nets = vec![Net::default(); board.nets.len().max(1)];
@@ -1051,7 +1069,7 @@ impl Task {
             prices: Vec::new(),
             via_price: plan.via_price.unwrap_or(VIA_PRICES[0]),
             hole_gap: (rules.settings.setup.hole_to_hole as f64).max(LEAST_GAP),
-            hole_to_copper: (rules.settings.setup.hole_clearance as f64).max(LEAST_GAP),
+            hole_to_copper: r.hole_to_copper().max(rules.settings.setup.hole_clearance as f64).max(LEAST_GAP),
             layers: r.layers,
             classes: r.classes,
             between,
@@ -1074,8 +1092,6 @@ impl Task {
             cuts,
             quiet: Vec::new(),
         };
-        let roles = Roles::of(board);
-        let intent = Intent::of(board, &roles, rules);
         let with_planes = task.planes.iter().fold(task.plane_layers, |l, p| l | p.layers);
         task.pairs = pairs::find(board, &intent, &r.checker, &task.layers, stack, with_planes);
         for p in &mut task.pairs {
@@ -1432,7 +1448,7 @@ fn is_clearance_ruled(r: &Reader<'_>) -> bool {
 /// how close a line may be to the other one of its pair is kept with the pair (see [`Partner`]), and here it makes no difference.
 fn merge_classes(r: &mut Reader<'_>, nets: &mut [Net]) {
     let count = r.classes.len();
-    let mates: Vec<Option<NetId>> = r.samples.iter().map(|&n| r.checker.rules.coupled_net(n)).collect();
+    let mates: Vec<Option<NetId>> = r.samples.iter().map(|&n| r.mate(n)).collect();
     let are_mates = |a: usize, b: usize| mates[a] == Some(r.samples[b]);
     let layers = &r.layers[..if is_clearance_ruled(r) { r.layers.len() } else { 1 }];
     // Everywhere, and in each area.
@@ -1556,10 +1572,15 @@ fn obstacles(r: &mut Reader<'_>, every: u32, nets: &[Net], through: f64) -> (Vec
         }
         if let Some((line, width)) = hole(item) {
             let (a, b, radius) = (line.a.vec(), line.b.vec(), width as f64 / 2.0);
-            let gaps = r.gaps_to(Kind::HoleClearance, Some(item), line.a, front);
             let solid = Arc::new(Solid::new(vec![Part::Bar { a, b, radius }]));
             let net = if is_bare { 0 } else { net };
-            things.push(Thing { solid, layers: every, net, gaps, stops_tracks: true, stops_vias: true, is_copper: false, is_area: false, around: None, spares: 0.0, only_small: false });
+            // Some rules want more room on the layers inside, for example.
+            let is_ruled = [Kind::HoleClearance, Kind::PhysicalHoleClearance].iter().any(|&k| r.checker.rules.has_custom(k));
+            let mut by_gaps: BTreeMap<u32, u32> = BTreeMap::new();
+            for l in 0..if is_ruled { r.layers.len() } else { 1 } {
+                *by_gaps.entry(r.gaps_to(Kind::HoleClearance, Some(item), line.a, r.layers[l])).or_default() |= if is_ruled { 1 << l } else { every };
+            }
+            things.extend(by_gaps.into_iter().map(|(gaps, layers)| Thing { solid: solid.clone(), layers, net, gaps, stops_tracks: true, stops_vias: true, is_copper: false, is_area: false, around: None, spares: 0.0, only_small: false }));
             let gap = r.min(Kind::HoleToHole, item, Some(item), None);
             holes.push(Hole { a, b, radius, gap: gap.max(r.checker.rules.settings.setup.hole_to_hole as f64).max(LEAST_GAP) });
         }

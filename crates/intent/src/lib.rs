@@ -311,6 +311,11 @@ impl Finder<'_> {
         let at_memories: HashMap<NetId, (NetId, bool)> = memories.iter().flat_map(|m| {
             m.pins.iter().filter_map(|p| Some((p.net, (m.partner(p)?.net, p.is_positive?))))
         }).collect();
+        // Whoever wrote rules for two lines knows best, whatever they are called.
+        let by_rules: HashMap<NetId, (NetId, bool)> = self.rules.named_pairs(names).into_iter().flat_map(|[a, b]| {
+            let is_first = words::is_first_positive(&names[a.0 as usize], &names[b.0 as usize]);
+            [(a, (b, is_first)), (b, (a, !is_first))]
+        }).collect();
         for (i, name) in names.iter().enumerate() {
             let net = NetId(i as u32);
             if !self.is_signal(net) {
@@ -321,7 +326,7 @@ impl Finder<'_> {
                 let (_, other, positive) = words::pair_name(name)?;
                 Some((NetId(*by_name.get(other.as_str())?), positive))
             });
-            let found = at_memories.get(&net).copied().or(found);
+            let found = at_memories.get(&net).or(by_rules.get(&net)).copied().or(found);
             out[i] = found.filter(|(other, _)| self.is_signal(*other));
         }
         // Nets that KiCad named after a pin have the partner that the pin has.

@@ -8,7 +8,7 @@ use crate::task::Task;
 use crate::tidy::{self, Tidy};
 use crate::solid::{closest, point_to_side};
 use crate::world::Piece;
-use crate::{Copper, NewTrack, Outcome, outcome, solid};
+use crate::{Copper, NewTrack, Outcome, ends, outcome, solid};
 use ecad_board::Board;
 use ecad_geom::Vec2;
 use ecad_rules::Rules;
@@ -385,9 +385,12 @@ impl Base {
         if count > 0 {
             own.say(|| format!("{count} tracks only touch a line, and get to its middle now"));
         }
-        trim(&self.task, &mut lines, &out);
+        let count = lines.tracks.len();
         lines.tracks.append(&mut out.copper.tracks);
         lines.vias.append(&mut out.copper.vias);
+        // Other tracks of their nets may have come to the lines a bit further on.
+        let is_plane = |_, _, _| false;
+        ends::trim(&self.task, &mut lines, count, &ends::Around { board: None, is_plane: &is_plane, open: &out.open });
         out.copper = lines;
         out
     }
@@ -417,60 +420,4 @@ fn join(task: &Task, lines: &Copper, copper: &mut Copper) -> usize {
     let count = more.len();
     copper.tracks.append(&mut more);
     count
-}
-
-/// Cuts the ends of lines off that nothing is at. Other tracks of their nets may have come to them a bit
-/// further on.
-fn trim(task: &Task, lines: &mut Copper, out: &Outcome) {
-    /// Less than this is no end.
-    const SLACK: f64 = 2_000.0;
-    let mut i = 0;
-    while i < lines.tracks.len() {
-        let t = lines.tracks[i].clone();
-        i += 1;
-        if out.open.iter().any(|o| o.net == t.net) {
-            continue;
-        }
-        let layer = 1u32 << task.layers.iter().position(|l| *l == t.layer).unwrap_or(0);
-        let half = t.width as f64 / 2.0;
-        // Where along it something of its net is, from the first end to the second.
-        let (from, to) = (t.a.vec(), t.b.vec());
-        let long = (to - from).length();
-        let mut joints: Vec<f64> = Vec::new();
-        let along = |p: Vec2, reach: f64| {
-            let at = solid::closest(p, from, to);
-            ((p - at).length() <= reach).then(|| (at - from).length())
-        };
-        let others = lines.tracks.iter().enumerate().filter(|(k, _)| k + 1 != i).map(|(_, o)| o).chain(&out.copper.tracks);
-        for o in others.filter(|o| o.net == t.net && o.layer == t.layer) {
-            let (a, b) = (o.a.vec(), o.b.vec());
-            joints.extend([a, b].into_iter().filter_map(|p| along(p, half)));
-            for (at, end) in [(0.0, from), (long, to)] {
-                if solid::point_to_side(end, a, b) <= o.width as f64 / 2.0 {
-                    joints.push(at);
-                }
-            }
-        }
-        let vias = lines.vias.iter().chain(&out.copper.vias).filter(|v| v.net == t.net);
-        joints.extend(vias.filter_map(|v| along(v.at.vec(), v.width as f64 / 2.0)));
-        for (_, solid) in task.pins.iter().filter(|p| p.is_pad && task.on_board(p.net) == t.net.0).flat_map(|p| &p.copper).filter(|c| c.0 & layer != 0) {
-            const STEPS: usize = 20;
-            let inside = (0..=STEPS).map(|k| long * k as f64 / STEPS as f64).filter(|&at| solid.distance(from + (to - from).scaled(at / long.max(1.0)), 1.0) <= 0.0);
-            joints.extend(inside);
-        }
-        let first = joints.iter().copied().fold(f64::INFINITY, f64::min);
-        let last = joints.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        if first <= SLACK && last >= long - SLACK {
-            continue;
-        }
-        let place = |at: f64| (from + (to - from).scaled(at / long)).round();
-        if last - first <= SLACK {
-            lines.tracks.remove(i - 1);
-        } else {
-            let t = &mut lines.tracks[i - 1];
-            (t.a, t.b) = (if first <= SLACK { t.a } else { place(first) }, if last >= long - SLACK { t.b } else { place(last) });
-        }
-        // Now another one may have a loose end.
-        i = 0;
-    }
 }

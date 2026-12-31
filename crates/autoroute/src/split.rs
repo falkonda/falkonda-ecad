@@ -399,6 +399,8 @@ impl Splitter<'_> {
     /// Finds places for both vias between two legs, and leads the lines there.
     fn join(&self, paths: &mut [Vec<Vec<Vec2>>; 2], i: usize, at: Vec2, size: ViaSize, layers: [usize; 2]) -> Option<[Vec2; 2]> {
         const FEW: usize = 12;
+        /// As long as a detour that is worth it for lines that are not too close to each other, in nanometres.
+        const CLOSE: f64 = 1_000_000.0;
         let class = self.task.nets[self.pair.nets[0] as usize].class;
         let clearance = self.task.gap_at([class; 2], layers.iter().fold(0, |m, l| m | 1 << l), at);
         let pitch = self.pair.pitch(layers[0]).max(self.pair.pitch(layers[1]));
@@ -443,9 +445,12 @@ impl Splitter<'_> {
                 for a in &ways[0] {
                     for b in &ways[1] {
                         let cost = a.0 + b.0 + 0.5 * (length(&a.1) - length(&b.1)).abs();
-                        let need = 2.0 * half + self.pair.clearance[layer] - 1.0;
-                        let is_clear = || a.1.windows(2).all(|s| b.1.windows(2).all(|t| side_to_side(s[0], s[1], t[0], t[1]) >= need));
-                        if found.as_ref().is_none_or(|f| cost < f.0) && is_clear() {
+                        if found.as_ref().is_some_and(|f| cost >= f.0) {
+                            continue;
+                        }
+                        let gap = a.1.windows(2).flat_map(|s| b.1.windows(2).map(move |t| side_to_side(s[0], s[1], t[0], t[1]))).fold(f64::INFINITY, f64::min) - 2.0 * half;
+                        let cost = if gap < self.pair.closest[layer] - 1.0 { cost + CLOSE } else { cost };
+                        if gap >= self.pair.clearance[layer] - 1.0 && found.as_ref().is_none_or(|f| cost < f.0) {
                             *found = Some((cost, [a.1.clone(), b.1.clone()]));
                         }
                     }

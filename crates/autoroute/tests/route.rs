@@ -571,3 +571,19 @@ fn a_pair_that_fits_nowhere_side_by_side_is_planned_line_by_line() {
     let found = routed(&mut b, 1);
     assert_eq!((found.open.len(), open(&b), too_close(&b)), (0, 0, 0));
 }
+
+/// A rule for one layer only holds for the holes on that layer.
+#[test]
+fn rules_for_holes_on_some_layers_hold_there() {
+    let pad = r#"(footprint "H" (layer "F.Cu") (uuid "h") (at 10 10) (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers "*.Cu") (net "B") (uuid "hp")))"#;
+    let b = board(&[(3.0, 10.0, "A"), (17.0, 10.0, "A"), (3.0, 3.0, "B")], pad);
+    let places = Places::new(&b);
+    let rule = r#"(version 1) (rule "back" (layer "B.Cu") (condition "A.Type == 'Pad'") (constraint hole_clearance (min 0.9mm)))"#;
+    let task = Task::new(&b, &Rules::new(&b, ecad_rules::Settings::of(&b), Some(rule), &places), &places);
+    let most = |layer: usize| {
+        let holes = task.things.iter().filter(|t| t.layers >> layer & 1 == 1 && !t.is_copper && t.stops_tracks && t.solid.distance(Vec2::new(10e6, 10e6), 1.0) == 0.0);
+        holes.map(|t| task.gaps[t.gaps as usize][0].track).fold(0.0, f64::max)
+    };
+    assert_eq!(most(1), 900_000.0);
+    assert!(most(0) < 500_000.0, "{}", most(0));
+}
