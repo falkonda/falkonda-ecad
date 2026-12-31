@@ -145,6 +145,9 @@ fn main() {
         // As in every other place that routes boards.
         if !std::env::var("TUNE").is_ok_and(|t| t == "0") {
             let start = Instant::now();
+            if std::env::var_os("UNTUNED").is_some() {
+                std::fs::write(folder.join("untuned.kicad_pcb"), routed.doc.write(Default::default())).unwrap();
+            }
             let (right, all) = ecad_tune::tune_new(&mut routed, new.nets()).unwrap();
             if all > 0 {
                 eprintln!("{right} of {all} lengths are right, after {:.1} s", start.elapsed().as_secs_f64());

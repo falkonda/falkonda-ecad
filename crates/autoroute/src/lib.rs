@@ -22,7 +22,7 @@ pub mod grid;
 pub mod bridge;
 pub mod chain;
 pub mod current;
-mod cut;
+pub mod cut;
 pub mod cuts;
 pub mod exits;
 pub mod guide;
@@ -34,6 +34,7 @@ pub mod leads;
 pub mod pairs;
 mod parts;
 pub mod short;
+mod shut;
 pub mod plane;
 mod pocket;
 pub mod price;
@@ -470,7 +471,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         for o in &open {
             router.say(|| format!("open: net {} {} from {:?} to {:?} {:?}", o.net.0, board.nets[o.net.0 as usize], o.from, o.to, o.why));
         }
-        let stuck: Vec<laid::Stuck> = open.iter().map(|o| laid::Stuck { net: o.net.0, from: o.from.vec(), to: o.to.vec(), is_missing: true }).collect();
+        let stuck: Vec<laid::Stuck> = open.iter().map(|o| laid::Stuck { net: o.net.0, from: o.from.vec(), to: o.to.vec(), is_missing: true, shut_by: Vec::new() }).collect();
         if laid::elsewhere(&mut router, &mut made, &stuck) {
             continue;
         }

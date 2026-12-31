@@ -606,6 +606,20 @@ impl<'a> Router<'a> {
         })
     }
 
+    /// Finds another way for a pair, after nets that it shuts in got theirs.
+    pub fn let_out(&mut self, pair: u32, shut_in: &[u32]) {
+        self.clear(pair);
+        self.costs.conflict = f32::INFINITY;
+        for &n in shut_in {
+            let route = &mut self.routes[n as usize];
+            route.regions.clear();
+            route.stranded = 0;
+            let wires = route.wires.clone();
+            self.route(&[(n, wires)]);
+        }
+        self.route(&[(pair, Vec::new())]);
+    }
+
     fn route_again(&mut self, net: u32) {
         self.clear(net);
         self.costs.conflict = f32::INFINITY;

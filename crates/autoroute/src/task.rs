@@ -400,6 +400,8 @@ pub struct Task {
     pub between: Vec<Vec<Gap>>,
     /// Where they have to keep other distances than that, the smallest areas first.
     pub areas: Vec<Area>,
+    /// All that rules for distances may name, with their layers.
+    pub named: Vec<(u32, Arc<Solid>)>,
     /// Between the edges of two drilled holes.
     pub hole_gap: f64,
     /// Between a hole and the copper of other nets.
@@ -468,10 +470,11 @@ fn spaces(board: &Board, rules: &Rules, outlines: &Outlines<'_>, layers: &[Layer
     if !rules.has_custom(Kind::Clearance) {
         return Vec::new();
     }
-    let zones = board.zones.iter().filter(|z| z.keepout.is_some() && !z.name.is_empty());
+    let of_parts = board.footprints.iter().flat_map(|f| f.zones.iter().map(move |z| (Some(f), z)));
+    let zones = board.zones.iter().map(|z| (None, z)).chain(of_parts).filter(|(_, z)| z.keepout.is_some() && !z.name.is_empty());
     let on = |z: &Zone| layers.iter().enumerate().fold(0, |m, (i, l)| m | (z.layers.contains(*l) as u32) << i);
     let size = |s: &Solid| s.bounds.size().0 as f64 * s.bounds.size().1 as f64;
-    let mut all: Vec<(&Zone, u32, Solid)> = zones.map(|z| (z, on(z), Solid::of(&outlines.shape(Item::Zone(None, z), Layer::F_CU)))).collect();
+    let mut all: Vec<(&Zone, u32, Solid)> = zones.map(|(f, z)| (z, on(z), Solid::of(&outlines.shape(Item::Zone(f, z), Layer::F_CU)))).collect();
     all.retain(|a| a.1 != 0 && !a.2.is_empty());
     all.sort_by(|a, b| size(&a.2).total_cmp(&size(&b.2)));
     let solids: Vec<&Solid> = all.iter().map(|a| &a.2).collect();
@@ -740,6 +743,47 @@ impl<'a> Reader<'a> {
         self.known_gaps(gaps)
     }
 
+    /// The same if the other line of its pair has to stay further away from a track than others do. All of its class do so then.
+    fn with_mate(&mut self, gaps: u32, item: Item<'_>, at: Pt, layer: Layer, nets: &[Net]) -> u32 {
+        let Item::Track(t) = item else { return gaps };
+        let mate = self.checker.rules.coupled_net(t.net).and_then(|m| Some((m, nets.get(m.0 as usize)?.class)));
+        let Some((mate, class)) = mate.filter(|m| m.1 < self.classes.len()) else { return gaps };
+        let (track, via) = self.planned_for(mate, class, at, layer);
+        let own = self.gap(Kind::Clearance, &track, &via, Some(item), layer);
+        let mut all = self.gaps[gaps as usize].clone();
+        let more = all[class].at_least(own);
+        if more == all[class] {
+            return gaps;
+        }
+        all[class] = more;
+        self.known_gaps(all)
+    }
+
+    /// The same if it is just outside of areas with rules of their own, which tracks in there have to keep from it, too.
+    fn beside_areas(&mut self, gaps: u32, kind: Kind, item: Item<'_>, solid: &Solid, l: usize) -> u32 {
+        /// No rule asks for more, as far as this matters.
+        const FAR: f64 = 1_000_000.0;
+        let (Rect { min, max }, mut all) = (solid.bounds, gaps);
+        let (x, y) = ([min.x as f64, (min.x + max.x) as f64 / 2.0, max.x as f64], [min.y as f64, (min.y + max.y) as f64 / 2.0, max.y as f64]);
+        for i in 0..self.spaces.len() {
+            let s = &self.spaces[i];
+            if s.layers >> l & 1 == 0 || !s.solid.bounds.grown(FAR as Nm).touches(&solid.bounds) {
+                continue;
+            }
+            let far = x.iter().flat_map(|&x| y.map(|y| Vec2::new(x, y))).map(|p| s.solid.distance(p, FAR)).fold(FAR, f64::min);
+            if far <= 0.0 || far >= FAR {
+                continue;
+            }
+            let there = self.gaps_to(kind, Some(item), s.at, self.layers[l]);
+            let (old, new) = (&self.gaps[all as usize], &self.gaps[there as usize]);
+            let more: Vec<Gap> = old.iter().zip(new).map(|(o, n)| if n.track.max(n.via) > far { o.at_least(*n) } else { *o }).collect();
+            if more != *old {
+                all = self.known_gaps(more);
+            }
+        }
+        all
+    }
+
     fn known_gaps(&mut self, gaps: Vec<Gap>) -> u32 {
         let known = self.gaps.iter().position(|g| *g == gaps);
         known.unwrap_or_else(|| {
@@ -965,6 +1009,7 @@ impl Task {
             tiles: Arc::new(Tiles::new(&s.solid)),
         });
         let areas: Vec<Area> = areas.collect();
+        let named = r.spaces.iter().map(|s| (s.layers, s.solid.clone())).collect();
         // Mostly their rules are about something else, or say what holds anyway.
         let areas = if areas.iter().all(|a| a.both == between && a.one == between) { Vec::new() } else { areas };
 
@@ -1011,6 +1056,7 @@ impl Task {
             classes: r.classes,
             between,
             areas,
+            named,
             nets,
             pins,
             things,
@@ -1468,6 +1514,8 @@ fn obstacles(r: &mut Reader<'_>, every: u32, nets: &[Net], through: f64) -> (Vec
             let mut by_gaps: Vec<(u32, u32)> = Vec::new();
             for l in on {
                 let gaps = r.gaps_to(kind, Some(item), at, r.layers[l]);
+                let gaps = r.with_mate(gaps, item, at, r.layers[l], nets);
+                let gaps = r.beside_areas(gaps, kind, item, &solid, l);
                 match by_gaps.iter_mut().find(|g| g.0 == gaps) {
                     Some(known) => known.1 |= 1 << l,
                     None => by_gaps.push((gaps, if by_layer { 1 << l } else { layers })),

@@ -13,7 +13,7 @@ use rayon::prelude::*;
 
 /// Cuts those that keep more rules in several pieces.
 pub fn at_areas(task: &Task, board: &Board, rules: &Rules, copper: &mut Copper) {
-    if task.areas.is_empty() {
+    if task.named.is_empty() {
         return;
     }
     let mut with = board.clone();
@@ -47,6 +47,7 @@ pub fn at_areas(task: &Task, board: &Board, rules: &Rules, copper: &mut Copper) 
         let pieces = pieces(task, t);
         let is_better = pieces.len() > 1 && {
             let whole = faults(t);
+            if std::env::var_os("SHOWCUT").is_some() { eprintln!("{:?} {:?}: {} faults, pieces {:?}", t.a, t.b, whole, pieces.iter().map(|p| (p.a, p.b, faults(p))).collect::<Vec<_>>()); }
             whole > 0 && pieces.iter().map(&faults).sum::<usize>() < whole
         };
         if is_better { pieces } else { vec![t.clone()] }
@@ -62,7 +63,7 @@ fn pieces(task: &Task, t: &NewTrack) -> Vec<NewTrack> {
     let Some(layer) = task.layers.iter().position(|&l| l == t.layer) else { return vec![t.clone()] };
     let (a, b, half) = (t.a.vec(), t.b.vec(), t.width as f64 / 2.0);
     let bounds = Rect::of([t.a, t.b]).grown(t.width);
-    let areas: Vec<&Solid> = task.areas.iter().filter(|z| z.layers >> layer & 1 == 1 && z.solid.bounds.touches(&bounds)).map(|z| &*z.solid).collect();
+    let areas: Vec<&Solid> = task.named.iter().filter(|z| z.0 >> layer & 1 == 1 && z.1.bounds.touches(&bounds)).map(|z| &*z.1).collect();
     let at = |part: f64| a + (b - a).scaled(part);
     let which = |part: f64| -> Vec<bool> { areas.iter().map(|z| z.distance(at(part), half + 2.0 * AWAY) < half + AWAY).collect() };
     let count = ((b - a).length() / STEP).ceil().max(1.0) as usize;
@@ -116,7 +117,7 @@ mod tests {
             copper.tracks.iter().map(|t| (t.a.x / 1_000, t.b.x / 1_000)).collect::<Vec<_>>()
         };
         // It is 0.25 mm away from a pad that is far from the area, and keeps the usual 0.2 mm.
-        assert_eq!(cut(10_150), [(1_000, 7_897), (7_897, 10_000)]);
+        assert_eq!(cut(10_150), [(1_000, 7_898), (7_898, 10_000)]);
         // Nothing is near this one.
         assert_eq!(cut(9_000), [(1_000, 10_000)]);
     }
