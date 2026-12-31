@@ -1841,6 +1841,7 @@ impl<'a> Router<'a> {
                 break separate();
             }
             let given_up: Vec<(u32, u32)> = lost.iter().map(|&(a, b)| (part_of[a] as u32, part_of[b] as u32)).collect();
+            let is_urgent = urgent.is_some();
             let next = match islands {
                 _ if urgent.is_some() => urgent.take().map(|[from, to]| (from, to)),
                 Some(i) => next_part(&part_of, &region_of, pins.len(), first_island, i, &given_up).map(|(from, to)| {
@@ -1858,7 +1859,7 @@ impl<'a> Router<'a> {
             let mut starts = Vec::new();
             let mut ends = Vec::new();
             // For nets with planes, those of the part that it looks for a way for, and whether pieces belong to it.
-            let is_own = |i: usize| islands.is_some() && part_of[i] == part_of[from.0];
+            let is_own = |i: usize| (islands.is_some() || is_urgent) && part_of[i] == part_of[from.0];
             let (mut own_ends, mut own_islands) = (Vec::new(), Vec::new());
             // For pairs, the gates of both.
             let mut at_gates: [Vec<(u32, Landing, Option<Both>)>; 2] = [Vec::new(), Vec::new()];
@@ -1936,6 +1937,8 @@ impl<'a> Router<'a> {
                 closed: None,
             };
             let own_query = islands.map(|islands| Query { ends: &own_ends, planes: Some(Planes { islands, starts: &start_islands, ends: &own_islands }), ..query });
+            // What lost its way so that a pad gets one has to wait until it has it.
+            let query = if is_urgent && !query.is_pair { own_query.unwrap_or(Query { ends: &own_ends, ..query }) } else { query };
             let (way, saw_all) = self.look(query, own_query, [from.1, to.1], scratch);
             let give_up = |lost: &mut Vec<(usize, usize)>| {
                 // Every part has a pin or a piece of a plane, and they come first.
