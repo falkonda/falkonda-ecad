@@ -5,5 +5,5 @@ contact_links:
     url: https://github.com/falkonda/falkonda/issues/new/choose
     about: All of Falkonda has one place for this, the main repository. Click here, whatever it is about.
   - name: A security hole
-    url: https://github.com/falkonda/falkonda/security/advisories/new
+    url: https://github.com/falkonda/falkonda-ecad/security/advisories/new
     about: Only the maintainers can read it.
