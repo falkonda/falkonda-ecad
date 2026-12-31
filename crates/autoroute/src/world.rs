@@ -197,7 +197,7 @@ impl<'a> World<'a> {
         let turned = |a, b| if is_turned { [b, a] } else { [a, b] };
         let classes = turned(class, other);
         if own_areas | of_other == 0 {
-            return self.task.between[classes[0]][classes[1]];
+            return self.task.usual_gap(classes[0], classes[1], p.layers & o.layers);
         }
         let of = if is_turned { [of_other, own_areas] } else { [own_areas, of_other] };
         self.task.gap_in(classes, p.layers & o.layers, of)

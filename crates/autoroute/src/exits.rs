@@ -98,7 +98,7 @@ impl Task {
         let is_free = |e: &Exit| {
             let net = &self.nets[e.net as usize];
             let neck = net.neck_on(e.layers);
-            let end = e.beyond(long + 2.0 * (neck + self.between[net.class][net.class].track));
+            let end = e.beyond(long + 2.0 * (neck + self.usual_gap(net.class, net.class, e.layers).track));
             let mut is_free = true;
             tree.visit(&Rect::of([e.to.round(), end.round()]).grown(1_000_000), |i| {
                 let t = &self.things[i];

@@ -167,14 +167,14 @@ impl Task {
     pub fn gap_of(&self, p: &Piece, o: &Piece) -> Gap {
         let class = |p: &Piece| self.nets[p.net as usize].class;
         if self.areas.is_empty() {
-            return self.between[class(p)][class(o)];
+            return self.usual_gap(class(p), class(o), p.layers & o.layers);
         }
         self.gap_in([class(p), class(o)], p.layers & o.layers, [self.areas_of(p), self.areas_of(o)])
     }
 
     /// The same for two classes on some layers, where one is in some areas and the other one, too.
     pub fn gap_in(&self, [a, b]: [usize; 2], layers: u32, [of_a, of_b]: [u64; 2]) -> Gap {
-        let usual = self.between[a][b];
+        let usual = self.usual_gap(a, b, layers);
         if (of_a | of_b) == 0 {
             return usual;
         }
@@ -213,7 +213,7 @@ impl Task {
     /// The least and the most that two classes have to stay away from each other anywhere: tracks, a via from a track, and vias.
     pub fn gaps_anywhere(&self, [a, b]: [usize; 2]) -> [(f64, f64); 3] {
         let of = |t: &[Vec<Gap>]| [t[a][b], t[b][a]];
-        let all: Vec<Gap> = of(&self.between).into_iter().chain(self.areas.iter().flat_map(|z| of(&z.both).into_iter().chain(of(&z.one)))).collect();
+        let all: Vec<Gap> = of(&self.between).into_iter().chain(self.by_layers.iter().flat_map(|g| of(&g.1))).chain(self.areas.iter().flat_map(|z| of(&z.both).into_iter().chain(of(&z.one)))).collect();
         [|g: &Gap| g.track, |g: &Gap| g.via, |g: &Gap| g.vias].map(|f: fn(&Gap) -> f64| {
             all.iter().map(f).fold((f64::INFINITY, f64::NEG_INFINITY), |(least, most), g| (least.min(g), most.max(g)))
         })
@@ -221,7 +221,7 @@ impl Task {
 
     /// All gaps between classes that there are anywhere.
     pub fn all_between(&self) -> impl Iterator<Item = &Gap> {
-        self.between.iter().flatten().chain(self.areas.iter().flat_map(Area::all))
+        self.between.iter().chain(self.by_layers.iter().flat_map(|g| &g.1)).flatten().chain(self.areas.iter().flat_map(Area::all))
     }
 }
 

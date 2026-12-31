@@ -1825,6 +1825,8 @@ impl<'a> Router<'a> {
         wires.iter().for_each(|w| parts.add(w));
         let first_island = pins.len();
         let first_wire = first_island + islands.map_or(0, |i| i.sizes.len());
+        // Pins that its own vias had shut in, and what is to be joined next because of that.
+        let (mut freed, mut urgent): (Vec<usize>, Option<[(usize, Vec2); 2]>) = (Vec::new(), None);
         let missing = loop {
             let part_of: Vec<usize> = (0..parts.count()).map(|i| parts.of(i)).collect();
             let region_of = regions_of(&part_of, &regions);
@@ -1840,6 +1842,7 @@ impl<'a> Router<'a> {
             }
             let given_up: Vec<(u32, u32)> = lost.iter().map(|&(a, b)| (part_of[a] as u32, part_of[b] as u32)).collect();
             let next = match islands {
+                _ if urgent.is_some() => urgent.take().map(|[from, to]| (from, to)),
                 Some(i) => next_part(&part_of, &region_of, pins.len(), first_island, i, &given_up).map(|(from, to)| {
                     let at = match from.checked_sub(first_island) {
                         None => task.pins[pins[from] as usize].center,
@@ -1940,7 +1943,26 @@ impl<'a> Router<'a> {
             };
             let Some(way) = way else {
                 if saw_all && self.costs.conflict.is_finite() {
-                    // Other nets were no obstacle, so it will never work.
+                    // Other nets were no obstacle, but one of its own vias may be so close to a pad that the pad gets none.
+                    let sides = [(from.0, to.0), (to.0, from.0)].map(|s| (part_of[s.0], part_of[s.1]));
+                    let pins_in = |part: usize| part_of[..pins.len()].iter().enumerate().filter(move |p| *p.1 == part).map(|p| p.0);
+                    let shut = sides.into_iter().filter(|s| pins_in(s.0).count() == 1).find_map(|(a, b)| {
+                        let other = (0..first_wire).find(|&i| part_of[i] == b)?;
+                        pins_in(a).next().filter(|i| !freed.contains(i)).map(|i| (i, other))
+                    });
+                    if let Some((i, other)) = shut {
+                        freed.push(i);
+                        let at = task.pins[pins[i] as usize].center;
+                        let before = wires.len();
+                        wires.retain(|w| !self.has_via_near(net, w, at));
+                        if wires.len() < before {
+                            parts = Joined::new(self, pins, islands);
+                            wires.iter().for_each(|w| parts.add(w));
+                            urgent = Some([(i, at), (other, at)]);
+                            continue;
+                        }
+                    }
+                    // So it will never work.
                     self.say(|| format!("  round {}: never a way for net {net} from ({:.2}, {:.2}) to ({:.2}, {:.2}), conflict {}, {} starts, {} ends, {} wires", self.round, from.1.x / MM, from.1.y / MM, to.1.x / MM, to.1.y / MM, self.costs.conflict, starts.len(), ends.len(), wires.len()));
                     let own = |part: usize| part_of[..pins.len()].iter().filter(|&&p| p == part).count();
                     let (a, b) = (part_of[from.0], part_of[to.0]);
@@ -1983,6 +2005,19 @@ impl<'a> Router<'a> {
         stranded = stranded.min(missing - regions.iter().copied().max().unwrap_or(0).min(missing));
         let missing = missing.max(regions.iter().copied().max().unwrap_or(0));
         NetRoute { wires, spans: Vec::new(), missing, regions, stranded, moved: ByNode::default() }
+    }
+
+    /// Whether a wire has a via that is too close to a place for another one of the same net to be there.
+    fn has_via_near(&self, net: u32, w: &Wire, at: Vec2) -> bool {
+        let of = &self.maps.via_of[self.task.nets[net as usize].class];
+        let sheet = self.maps.grid.sheet;
+        let drill = |k: usize| self.maps.vias[of[k] as usize].size.drill;
+        let largest = (0..of.len()).map(drill).fold(0.0, f64::max);
+        let changes = w.nodes.windows(2).zip(&w.thin).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet);
+        changes.into_iter().any(|(s, &kind)| {
+            let place = self.maps.via_place(of[kind as usize] as usize, s[0] as usize % sheet);
+            (place - at).length() < (drill(kind as usize) + largest) / 2.0 + self.task.hole_gap + self.maps.grid.step
+        })
     }
 
     /// Searches a way in more and more of the board around two places. Also tells whether it has seen all
@@ -2332,7 +2367,8 @@ impl<'a> Router<'a> {
             let is_impossible = region_of.get(&joining) != region_of.get(&part_of[from]);
             let of = &self.task.nets[net as usize];
             let [a, b] = [from, to].map(|i| self.task.pins[pins[i] as usize].layers());
-            let is_forbidden = is_impossible && (a & !of.barred == 0 || b & !of.barred == 0 || of.no_vias && a & b == 0);
+            let is_shut_off = |i: usize| self.task.is_shut_off(&self.task.pins[pins[i] as usize]);
+            let is_forbidden = is_impossible && (a & !of.barred == 0 || b & !of.barred == 0 || of.no_vias && a & b == 0 || is_shut_off(from) || is_shut_off(to));
             open.push(Open { net, from: center(from), to: center(to), is_impossible, is_forbidden });
         }
     }

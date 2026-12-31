@@ -103,7 +103,7 @@ impl Laid {
             let mut rest = self.lines[i].clone();
             let ends = self.gates.each_ref().map(|g| {
                 // A track that ends there keeps clear of what comes after it.
-                let clear = task.between[class][class].track + task.classes[class].width[g.layer] / 2.0 + 1_000.0;
+                let clear = task.usual_gap(class, class, 1 << g.layer).track + task.classes[class].width[g.layer] / 2.0 + 1_000.0;
                 if self.is_shut() && g.is_open() { split::cut_end(&mut rest, g, clear) } else { Vec::new() }
             });
             Line { net, pads: self.gates.each_ref().map(|g| g.pads[i]), ends, rest }

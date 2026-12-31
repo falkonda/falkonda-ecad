@@ -4,9 +4,11 @@
 //! balls that it passes, so in the end most of them fight for the top layer. And what goes down below the chip
 //! has to come up again elsewhere, so vias are cheap for the whole net, not only below the chip.
 
-use crate::task::{LEAST_GAP, Task};
+use crate::solid::Solid;
+use crate::task::{Gap, LEAST_GAP, Task, Thing};
 use ecad_board::{Board, PadKind};
 use ecad_geom::{Nm, Rect, Vec2};
+use std::sync::Arc;
 
 /// What a via costs such nets, in millimetres of track.
 pub(crate) const PRICE: f64 = 0.4;
@@ -62,8 +64,33 @@ pub(crate) fn mark(board: &Board, task: &mut Task) {
                 let net = &mut task.nets[p.net.0 as usize];
                 net.goes_down = net.goes_down.max(if has_room { Down::Always } else { Down::Short });
             }
+            look_ahead(task, &pads.iter().map(|p| (p.position.vec(), p.net.0)).collect::<Vec<_>>());
             let rim = Rect::of(at.iter().map(|b| b.round())).grown((-pitch / 2.0) as Nm);
             pads.iter().filter(|p| rim.contains(p.position)).for_each(|p| lead_between(task, p.position.vec(), p.net.0, pitch, ball));
+        }
+    }
+}
+
+/// Remembers where laser vias may go down from the balls, on the layers below them.
+fn look_ahead(task: &mut Task, balls: &[(Vec2, u32)]) {
+    for &(at, net) in balls.iter().filter(|b| b.1 != 0) {
+        let own = &task.nets[net as usize];
+        let Some(top) = own.pins.iter().map(|&p| &task.pins[p as usize]).find(|p| p.center.round() == at.round()).map(|p| p.layers()) else { continue };
+        let class = own.class;
+        let from_here = task.shorts.iter().zip(&task.classes[class].shorts).filter(|(s, _)| s.kind == ecad_board::ViaKind::Micro && s.layers & top != 0);
+        let (layers, width) = from_here.fold((0, 0.0f64), |(l, w), (s, size)| (l | s.layers & !top, w.max(size.width)));
+        for l in (0..task.layers.len()).filter(|l| layers >> l & 1 == 1) {
+            let gap = |c: usize| {
+                let gap = task.gap_at([class, c], 1 << l, at);
+                Gap { track: gap.via, via: gap.vias, ..gap }
+            };
+            let gaps: Vec<Gap> = (0..task.classes.len()).map(gap).collect();
+            let known = task.gaps.iter().position(|g| *g == gaps).unwrap_or_else(|| {
+                task.gaps.push(gaps);
+                task.gaps.len() - 1
+            });
+            let solid = Arc::new(Solid::dot(at, width / 2.0));
+            task.ahead.push(Thing { solid, layers: 1 << l, net, gaps: known as u32, stops_tracks: true, stops_vias: false, is_copper: false, is_area: false, around: None, spares: 0.0, only_small: false });
         }
     }
 }

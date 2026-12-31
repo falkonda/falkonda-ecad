@@ -1,6 +1,6 @@
 //! Areas in which other distances hold than elsewhere.
 
-use ecad_autoroute::{route, task::Task, world::Piece};
+use ecad_autoroute::{Why, route, task::Task, world::Piece};
 use ecad_board::Board;
 use ecad_compute::{Choice, Compute, Watch};
 use ecad_geom::Vec2;
@@ -11,6 +11,11 @@ use ecad_board::Layer;
 
 /// One layer, a wall with a passage of 1.5 mm in the middle, and an area around it.
 fn board(nets: usize) -> Board {
+    board_with(nets, r#"(layer "F.Cu")"#)
+}
+
+/// The same with the area on these layers.
+fn board_with(nets: usize, area: &str) -> Board {
     let mut text = String::from(
         r#"(kicad_pcb (version 20260710) (generator "x")
         (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
@@ -22,10 +27,10 @@ fn board(nets: usize) -> Board {
             (polygon (pts (xy 9 {y0}) (xy 11 {y0}) (xy 11 {y1}) (xy 9 {y1}))))"#
         );
     }
-    text += r#"(zone (layer "F.Cu") (uuid "area") (name "TIGHT") (hatch edge 0.5) (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+    text += &format!(r#"(zone {area} (uuid "area") (name "TIGHT") (hatch edge 0.5) (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))
         (polygon (pts (xy 8 8) (xy 12 8) (xy 12 12) (xy 8 12))))
         (zone (layer "B.Cu") (uuid "not") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed))
-        (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))"#;
+        (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))"#);
     for i in 0..nets {
         let y = 10.0 + 2.0 * (i as f64 - (nets as f64 - 1.0) / 2.0);
         for x in [3.0, 17.0] {
@@ -98,4 +103,45 @@ fn pads_beside_an_area_are_as_far_from_tracks_as_it_asks() {
     };
     // The first one begins 0.2 mm beside the area, the second one 2 mm.
     assert_eq!([gap(12.7), gap(14.5)], [600_000.0, 200_000.0]);
+}
+
+/// Makers of boards etch the thinner copper inside of a board finer than that outside.
+#[test]
+fn distances_depend_on_the_layer() {
+    let b = board_with(2, r#"(layers "F.Cu" "B.Cu")"#);
+    let gaps = |of_board: &str, x: f64| {
+        let task = Task::new(&b, &rules(&b, of_board), &Places::new(&b));
+        let nets: Vec<u32> = task.pins.iter().map(|p| p.net).collect();
+        let line = |net: u32, layers: u32| Piece { net, layers, a: Vec2::new(x, 9e6), b: Vec2::new(x + 1e6, 9e6), half: 100_000.0, drill: 0.0 };
+        let (one, two) = (nets[0], *nets.iter().find(|n| **n != nets[0]).unwrap());
+        [1, 2, 3].map(|on| task.gap_of(&line(one, on), &line(two, 3)).track.round() / 1e6)
+    };
+    let back = r#"(rule back (layer "B.Cu") (constraint clearance (min 0.3mm)))"#;
+    assert_eq!(gaps(&format!("{WIDE}{back}"), 1e6), [0.5, 0.3, 0.5]);
+    let tight = TIGHT.replace("(rule tight", r#"(rule tight (layer "B.Cu")"#);
+    let all = format!("{WIDE}{back}{tight}");
+    assert_eq!([gaps(&all, 1e6), gaps(&all, 9e6)], [[0.5, 0.3, 0.5], [0.5, 0.15, 0.5]]);
+}
+
+#[test]
+fn tracks_get_as_thin_as_a_rule_says_if_others_are_so_thin() {
+    let b = board(2);
+    let usual = r#"(rule usual (condition "A.NetName == 'N0'") (constraint track_width (min 0.05mm) (opt 0.08mm)))"#;
+    let fine = r#"(rule fine (condition "A.NetName == 'N1'") (constraint track_width (min 0.06mm) (opt 0.06mm)))"#;
+    let thinnest = |of_board: &str| {
+        let task = Task::new(&b, &rules(&b, of_board), &Places::new(&b));
+        let net = b.nets.iter().position(|n| n == "N0").unwrap();
+        task.classes[task.nets[net].class].thinnest[0]
+    };
+    assert_eq!([thinnest(usual), thinnest(&format!("{usual}{fine}"))], [80_000.0, 60_000.0]);
+}
+
+/// An area that keeps the surroundings of an antenna free often has the antenna's own pad inside.
+#[test]
+fn a_pad_inside_an_area_without_tracks_is_forbidden_and_not_without_room() {
+    let pad = r#"(footprint "A" (layer "F.Cu") (uuid "a") (at 10 5) (pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "N0") (uuid "ap")))"#;
+    let text = board(1).doc.write(Default::default());
+    let b = Board::parse(text.trim_end().trim_end_matches(')').to_owned() + pad + ")").unwrap();
+    let found = route(&b, &rules(&b, ""), &Compute::new(Choice::default()), &Watch::default());
+    assert_eq!(found.open.iter().map(|o| o.why).collect::<Vec<_>>(), [Why::Forbidden]);
 }

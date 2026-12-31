@@ -370,7 +370,7 @@ impl Task {
         (class.width, class.thinnest) = (fat.to_vec(), fat.to_vec());
         class.name += " pair";
         self.classes.push(class);
-        for rows in std::iter::once(&mut self.between).chain(self.areas.iter_mut().flat_map(|a| [&mut a.both, &mut a.one])) {
+        for rows in std::iter::once(&mut self.between).chain(self.by_layers.iter_mut().map(|g| &mut g.1)).chain(self.areas.iter_mut().flat_map(|a| [&mut a.both, &mut a.one])) {
             rows.iter_mut().for_each(|row| row.push(row[base]));
             rows.push(rows[base].clone());
         }
