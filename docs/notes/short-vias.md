@@ -23,7 +23,8 @@ room on the other layers and make a board dearer.
 - `faults()` are doubts before the files are made (`About::Holes`), `says()` is one line for people.
 - `short_vias(&board)`: the kinds that a router may use, which all go together. Empty if no laser gets through the outer sheets.
   Laser holes from the second to the third layer (and at the back) come along if that sheet is thin and soft: the layers between are pressed
-  before the outer ones for the buried holes anyway, so they cost no more presses.
+  before the outer ones for the buried holes anyway, so they cost no more presses. Then the drilled holes only join what lies between all laser holes
+  (3 to 6 of 8 layers, not 2 to 7), as engineers have it on the UNO Q: they leave the second layer free, where the laser holes stand close to each other.
   `for_lasers(&board)` then has a build with thin ones. What JLCPCB builds of four layers when nobody asks has 0.21 mm there, too much.
 - Limits of holes are those of JLCPCB's help page on HDI boards, December 2026: insulation up to 0.127 mm, no hole deeper than wide,
   0.15 mm more copper than hole.

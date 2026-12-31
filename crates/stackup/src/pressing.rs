@@ -268,7 +268,7 @@ const DRILL: Nm = 200_000;
 
 /// The short vias that a router may use on this board, which all go together: laser holes from both outsides
 /// to the next layer, drilled holes through all layers between, and laser holes one layer further in, which are made
-/// when those between are pressed together and drilled anyway. Empty if the board has only two layers
+/// when those between are pressed together and drilled anyway. The drilled ones only join what lies between all laser holes. Empty if the board has only two layers
 /// or no laser gets through its outer sheets; [`for_lasers`](crate::for_lasers) then has another stack.
 pub fn short_vias(board: &Board) -> Vec<ShortVia> {
     let stack = Stack::new(board);
@@ -281,8 +281,15 @@ pub fn short_vias(board: &Board) -> Vec<ShortVia> {
         stack.suits_laser(top, bottom).then_some(via)
     };
     let (Some(first), Some(last)) = (laser(front, below), laser(above, back)) else { return Vec::new() };
-    let inside = ShortVia { kind: ViaKind::Buried, top: below, bottom: above, drill: DRILL, diameter: DRILL + RING };
-    let mut all = vec![first, inside, last];
+    let inside = |top, bottom| ShortVia { kind: ViaKind::Buried, top, bottom, drill: DRILL, diameter: DRILL + RING };
+    if let [_, a, b, .., c, d, _] = layers[..]
+        && let (Some(second), Some(third)) = (laser(a, b), laser(c, d))
+    {
+        // What is left between them is pressed before, so it can be drilled then. Such a hole leaves the layers free where the
+        // laser holes stand close to each other.
+        return vec![first, inside(b, c), last, second, third];
+    }
+    let mut all = vec![first, inside(below, above), last];
     if let [_, a, b, .., c, d, _] = layers[..] {
         all.extend([laser(a, b), laser(c, d)].into_iter().flatten());
     }
@@ -326,7 +333,7 @@ mod tests {
         let vias = short_vias(&Board::parse(text).unwrap());
         assert_eq!(vias.len(), 5);
         assert!(vias[3..].iter().all(|v| v.kind == ViaKind::Micro));
-        assert_eq!((vias[3].top, vias[4].bottom), (vias[1].top, vias[1].bottom));
+        assert_eq!((vias[3].bottom, vias[4].top), (vias[1].top, vias[1].bottom), "the drilled holes begin where the laser holes end");
         // What is usual for four layers is too thick outside.
         assert_eq!(short_vias(&crate::with_layers(&board, &choice(4))), []);
     }

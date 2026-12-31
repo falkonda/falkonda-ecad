@@ -874,7 +874,8 @@ impl Query<'_> {
                 continue;
             }
             let old = s.nodes.get(n);
-            if old.mark >> ROUND == round && old.cost <= cost {
+            // Ways that go on from a place that is done were checked for vias too close to each other. So that must stay as it is.
+            if old.mark >> ROUND == round && (old.mark & DONE != 0 || old.cost <= cost) {
                 continue;
             }
             let owner = views[l].1.cells[at] & BLOCKED;
@@ -1002,7 +1003,18 @@ impl Query<'_> {
                 let from = if how >= HOP { hop_of(how).2 } else { (how - VIA) as usize % layers };
                 let need = (self.largest_drill(vias, [from, i / (w * h) % layers]) + self.drill(kind)) / 2.0 + self.hole_gap;
                 let (dx, dy) = ((i % w).abs_diff(node % w) as f64, (i / w % h).abs_diff(node / w % h) as f64);
-                return dx.hypot(dy) * step < need + step;
+                if dx.hypot(dy) * step < need + step {
+                    return true;
+                }
+                // The one before it may still be close if the way turned around.
+                if how < HOP {
+                    i = i % (w * h) + (how - VIA) as usize * w * h;
+                    continue;
+                }
+                let (steps, d, layer) = hop_of(how);
+                let (dx, dy) = STEPS[d];
+                i = (i as i64 % (w * h) as i64 - steps as i64 * (dx as i64 + dy as i64 * w as i64)) as usize + layer * w * h;
+                continue;
             }
             if how == START {
                 return false;
