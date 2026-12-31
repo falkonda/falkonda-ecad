@@ -1,7 +1,7 @@
 use crate::board::{Board, Copper, Pad, PadKind, Stack};
 use ecad_board::{Layer, LayerSet};
 use ecad_geom::Nm;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// What a design demands of its board.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -176,6 +176,36 @@ pub fn is_pair(a: &str, b: &str) -> bool {
 }
 
 impl Rules {
+    /// For sizes of vias that the other program does not tell with its rules: each class gets the vias that most of its nets
+    /// have on the board already, and new ones will look like them.
+    pub fn take_sizes_of_vias(&mut self, board: &Board) {
+        let class_of: HashMap<&str, usize> = self.classes.iter().enumerate().skip(1).flat_map(|(i, c)| c.nets.iter().map(move |n| (n.as_str(), i))).collect();
+        let mut counts: Vec<[BTreeMap<(Nm, Nm), usize>; 2]> = vec![Default::default(); self.classes.len()];
+        for v in &board.vias {
+            let class = board.nets.get(v.net).and_then(|n| class_of.get(n.as_str())).copied().unwrap_or(0);
+            if v.micro || (v.top, v.bottom) == (Layer::F_CU, Layer::B_CU) {
+                counts.get_mut(class).into_iter().for_each(|c| *c[v.micro as usize].entry((v.size, v.hole)).or_default() += 1);
+            }
+        }
+        // The smaller of two that are there as often.
+        let most = |count: &BTreeMap<(Nm, Nm), usize>| count.iter().rev().max_by_key(|(_, n)| **n).map(|(size, _)| *size);
+        let all = |k: usize| {
+            let mut all = BTreeMap::new();
+            counts.iter().flat_map(|c| &c[k]).for_each(|(size, n)| *all.entry(*size).or_default() += n);
+            most(&all)
+        };
+        let usual = [0, 1].map(|k| counts.first().and_then(|c| most(&c[k])).or_else(|| all(k)));
+        for (i, (class, count)) in self.classes.iter_mut().zip(&counts).enumerate() {
+            let own = [0, 1].map(|k| if i == 0 { usual[k] } else { most(&count[k]).filter(|v| Some(*v) != usual[k]) });
+            if let (Some((size, hole)), None, None) = (own[0], class.via_diameter, class.via_hole) {
+                (class.via_diameter, class.via_hole) = (Some(size), Some(hole));
+            }
+            if let (Some((size, hole)), None, None) = (own[1], class.microvia_diameter, class.microvia_hole) {
+                (class.microvia_diameter, class.microvia_hole) = (Some(size), Some(hole));
+            }
+        }
+    }
+
     /// Follows nets that have other names now, from the old ones to the new ones.
     pub fn rename_nets(&mut self, new: &HashMap<String, String>) {
         let quoted = |name: &str| name.replace('\\', "\\\\").replace('\'', "\\'");
@@ -216,6 +246,21 @@ mod tests {
         assert!(is_pair("USB_DP", "USB_DN") && is_pair("/D+", "/D-") && is_pair("CK_P0", "CK_N0"));
         assert!(!is_pair("USB_DP", "USB_DM") && !is_pair("AP", "BN") && !is_pair("", "P"));
         assert!(!is_pair("CLK", "CLKB"));
+    }
+
+    #[test]
+    fn classes_get_the_vias_of_their_nets() {
+        use crate::board::{Unconnected, Via};
+        use ecad_geom::Pt;
+        let via = |net, size, micro| Via { net, size, hole: size / 2, top: Layer::F_CU, bottom: if micro { Layer::F_CU } else { Layer::B_CU }, micro, position: Pt::default(), sizes: Vec::new(), locked: false, tented: (None, None), filled: false, capped: false, unconnected: Unconnected::Keep, group: None };
+        let vias = vec![via(0, 500, false), via(0, 500, false), via(0, 700, false), via(1, 400, false), via(2, 500, false), via(0, 300, true)];
+        let board = Board { nets: ["A", "B", "C"].map(String::from).to_vec(), vias, ..Board::default() };
+        let class = |net: &str| NetClass { nets: vec![net.into()], ..NetClass::default() };
+        let mut rules = Rules { classes: vec![NetClass::default(), class("B"), class("C")], ..Rules::default() };
+        rules.take_sizes_of_vias(&board);
+        let sizes: Vec<_> = rules.classes.iter().map(|c| (c.via_diameter, c.via_hole, c.microvia_diameter)).collect();
+        // Those of C are as usual.
+        assert_eq!(sizes, [(Some(500), Some(250), Some(300)), (Some(400), Some(200), None), (None, None, None)]);
     }
 
     #[test]

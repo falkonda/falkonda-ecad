@@ -1104,6 +1104,7 @@ dependencies = [
  "ecad-shape",
  "ecad-signal",
  "ecad-stackup",
+ "ecad-tune",
  "rayon",
  "serde_json",
 ]

@@ -13,6 +13,20 @@ struct Kind {
     narrow: f32,
 }
 
+/// The maps of the vias that a class may have, and which of them join the same layers.
+#[derive(Clone, PartialEq, Debug)]
+struct ViaKinds {
+    maps: Vec<u16>,
+    groups: Vec<Group>,
+}
+
+/// Vias that join the same layers: these, and which ones, a bit for each.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Group {
+    pub layers: u32,
+    pub kinds: u32,
+}
+
 /// What a step across a square costs, and one down, compared with an empty one.
 pub type Steps = [f32; 2];
 
@@ -26,8 +40,8 @@ pub struct Prices {
     /// For each class, its kind of vias, and for each kind the maps of the usual and the small one, and those
     /// of vias that do not go through the board.
     via_kind_of: Vec<u16>,
-    via_kinds: Vec<Vec<u16>>,
-    /// The whole costs of vias.
+    via_kinds: Vec<ViaKinds>,
+    /// The whole costs of vias, for each kind and square those of each group.
     vias: Vec<Vec<f32>>,
     /// One more than the least history in each square, layer by layer, and for vias.
     history: Vec<f32>,
@@ -50,7 +64,18 @@ impl Prices {
         }
         let mut out = Prices::default();
         out.kind_of = maps.of_net.iter().zip(&maps.narrow).map(|(&(wide, neck), &narrow)| number(&mut out.kinds, Kind { wide, neck, narrow })).collect();
-        out.via_kind_of = maps.via_of.iter().map(|maps| number(&mut out.via_kinds, maps.clone())).collect();
+        let kinds_of = |of_class: &Vec<u16>| {
+            let mut groups: Vec<Group> = Vec::new();
+            for (k, &map) in of_class.iter().enumerate() {
+                let layers = maps.vias[map as usize].layers;
+                match groups.iter_mut().find(|g| g.layers == layers) {
+                    Some(g) => g.kinds |= 1 << k,
+                    None => groups.push(Group { layers, kinds: 1 << k }),
+                }
+            }
+            ViaKinds { maps: of_class.clone(), groups }
+        };
+        out.via_kind_of = maps.via_of.iter().map(|maps| number(&mut out.via_kinds, kinds_of(maps))).collect();
         out
     }
 
@@ -58,8 +83,14 @@ impl Prices {
         &self.steps[self.kind_of[net as usize] as usize]
     }
 
+    /// For each square, what a via of each group costs.
     pub fn vias_of(&self, class: usize) -> &[f32] {
         &self.vias[self.via_kind_of[class] as usize]
+    }
+
+    /// The vias of a class by the layers that they join.
+    pub fn groups_of(&self, class: usize) -> &[Group] {
+        &self.via_kinds[self.via_kind_of[class] as usize].groups
     }
 
     /// The usual price of a via.
@@ -72,15 +103,19 @@ impl Prices {
         let changed = maps.refresh();
         let maps = &*maps;
         let grid = &maps.grid;
-        let (sheet, tracks) = (grid.square_rows * grid.square_columns, maps.tracks.len());
+        let sheet = grid.squares();
         let all = sheet * grid.layers;
-        let of_kind: Vec<f32> = (0..self.via_kinds.iter().map(Vec::len).max().unwrap_or(0)).map(|k| costs.of_kind(k)).collect();
+        let of_kind: Vec<f32> = (0..self.via_kinds.iter().map(|k| k.maps.len()).max().unwrap_or(0)).map(|k| costs.of_kind(k)).collect();
         if changed.all || (self.conflict, self.via) != (costs.conflict, costs.via) || self.of_kind != of_kind {
             (self.conflict, self.via, self.of_kind) = (costs.conflict, costs.via, of_kind);
             self.history = (0..all).into_par_iter().map(|i| 1.0 + maps.least_history(i / sheet, i % sheet)).collect();
             self.via_history = (0..sheet).into_par_iter().map(|i| 1.0 + maps.least_history(grid.layers, i)).collect();
             self.steps = self.kinds.iter().map(|k| (0..all).into_par_iter().map(|i| self.step(maps, k, i)).collect()).collect();
-            self.vias = self.via_kinds.iter().map(|k| (0..sheet).into_par_iter().map(|i| self.via(maps, k, i)).collect()).collect();
+            self.vias = self.via_kinds.iter().map(|k| {
+                let mut vias = vec![0.0; sheet * k.groups.len()];
+                vias.par_chunks_mut(k.groups.len().max(1)).enumerate().for_each(|(i, out)| self.via(maps, k, i, out));
+                vias
+            }).collect();
             return;
         }
         let mut learned: Vec<usize> = changed.history.iter().map(|&i| maps.square_of_history(i as usize)).collect();
@@ -96,18 +131,23 @@ impl Prices {
         let (mut steps, mut vias) = (std::mem::take(&mut self.steps), std::mem::take(&mut self.vias));
         let this = &*self;
         steps.par_iter_mut().zip(&this.kinds).for_each(|(steps, k)| {
-            let own = changed.squares.iter().map(|&i| (i as usize / all, i as usize % all)).filter(|(map, _)| *map == k.wide as usize || *map == k.neck as usize);
-            own.map(|s| s.1).chain(learned.iter().copied()).for_each(|i| steps[i] = this.step(maps, k, i));
+            let own = changed.squares.iter().filter_map(|&i| {
+                let (number, i) = (i as usize / sheet, i as usize % sheet);
+                let layer = maps.sheets.get(number)?.layer;
+                [k.wide, k.neck].iter().any(|&m| maps.number_of(m as usize, layer) == number).then_some(layer * sheet + i)
+            });
+            own.chain(learned.iter().copied()).for_each(|i| steps[i] = this.step(maps, k, i));
         });
         vias.par_iter_mut().zip(&this.via_kinds).for_each(|(vias, k)| {
-            let own = changed.squares.iter().filter_map(|&i| (i as usize).checked_sub(tracks * all)).filter(|i| k.contains(&((i / sheet) as u16)));
-            own.map(|i| i % sheet).chain(by_vias.iter().map(|i| i - all)).for_each(|i| vias[i] = this.via(maps, k, i));
+            let own = changed.squares.iter().filter_map(|&i| (i as usize).checked_sub(maps.sheets.len() * sheet)).filter(|i| k.maps.contains(&((i / sheet) as u16)));
+            let count = k.groups.len();
+            own.map(|i| i % sheet).chain(by_vias.iter().map(|i| i - all)).for_each(|i| this.via(maps, k, i, &mut vias[i * count..(i + 1) * count]));
         });
         (self.steps, self.vias) = (steps, vias);
     }
 
     fn step(&self, maps: &Maps, k: &Kind, i: usize) -> Steps {
-        self.step_with(maps.tracks[k.wide as usize].rough[i], maps.tracks[k.neck as usize].rough[i], k.narrow, i)
+        self.step_with(maps.rough_of(k.wide as usize, i), maps.rough_of(k.neck as usize, i), k.narrow, i)
     }
 
     /// The price for a net that sees something else in the way in a square of tracks.
@@ -126,19 +166,21 @@ impl Prices {
         [wide[0].min(neck[0]) * self.history[i], wide[1].min(neck[1]) * self.history[i]]
     }
 
-    fn via(&self, maps: &Maps, kind: &[u16], i: usize) -> f32 {
-        self.via_with(kind.iter().map(|&m| maps.vias[m as usize].rough[i]), i)
+    fn via(&self, maps: &Maps, kinds: &ViaKinds, i: usize, out: &mut [f32]) {
+        for (g, out) in kinds.groups.iter().zip(out) {
+            *out = self.via_with(*g, |k| maps.vias[kinds.maps[k] as usize].rough[i], i);
+        }
     }
 
-    /// The same in a square of vias, for all kinds that the net may have. It does not ask which layers they join.
-    pub fn via_with(&self, kinds: impl Iterator<Item = Rough>, i: usize) -> f32 {
-        let cost = |r: Rough| {
-            if r == Rough::SHUT || r.least > 0 && self.conflict == f32::INFINITY {
-                return f32::INFINITY;
+    /// What a via of a group costs a net that sees something else in the way in a square.
+    pub fn via_with(&self, group: Group, rough: impl Fn(usize) -> Rough, i: usize) -> f32 {
+        let mut f = f32::INFINITY;
+        for (k, times) in self.of_kind.iter().enumerate().filter(|k| group.kinds >> k.0 & 1 == 1 && *k.1 < f32::INFINITY) {
+            let r = rough(k);
+            if r != Rough::SHUT && (r.least == 0 || self.conflict < f32::INFINITY) {
+                f = f.min(times * (1.0 + if r.least == 0 { 0.0 } else { self.conflict * r.least as f32 }));
             }
-            1.0 + if r.least == 0 { 0.0 } else { self.conflict * r.least as f32 }
-        };
-        let f = kinds.zip(&self.of_kind).map(|(r, k)| k * cost(r)).fold(f32::INFINITY, f32::min);
+        }
         if f == f32::INFINITY {
             return f;
         }

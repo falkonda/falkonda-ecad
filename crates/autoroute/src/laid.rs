@@ -8,7 +8,7 @@ use crate::task::Task;
 use crate::tidy::{self, Tidy};
 use crate::solid::{closest, point_to_side};
 use crate::world::Piece;
-use crate::{Copper, Outcome, outcome, solid};
+use crate::{Copper, NewTrack, Outcome, outcome, solid};
 use ecad_board::Board;
 use ecad_geom::Vec2;
 use ecad_rules::Rules;
@@ -34,6 +34,8 @@ pub struct Stuck {
     pub to: Vec2,
     /// Or its way is only long.
     pub is_missing: bool,
+    /// The places in the list of pairs of those that shut one of its ends in, the worst first.
+    pub shut_by: Vec<usize>,
 }
 
 /// Ways around laid pairs that nothing crosses, though some are still missing. If it has to stop while pairs
@@ -135,7 +137,18 @@ fn to_blame(router: &Router<'_>, made: &[Laid], e: &Stuck) -> Option<usize> {
     let own = |m: &Laid| router.task.pairs[m.link.pair].nets.contains(&e.net) && m.is_shut() && (e.is_missing || m.tries < TRIES);
     let other = |m: &Laid| e.is_missing && m.tries < TRIES && far(m) < NEAR;
     let nearest = |is_in: &dyn Fn(&Laid) -> bool| (0..made.len()).filter(|&i| is_in(&made[i])).min_by(|&a, &b| made[a].tries.cmp(&made[b].tries).then(far(&made[a]).total_cmp(&far(&made[b]))));
-    nearest(&own).or_else(|| nearest(&other))
+    let shut_by = || e.shut_by.iter().copied().filter(|&i| made[i].tries < TRIES).min_by_key(|&i| made[i].tries);
+    nearest(&own).or_else(shut_by).or_else(|| nearest(&other))
+}
+
+/// The pairs whose lines are around the pocket that an end of an open connection is in, those with most of its rim first.
+fn shut_by(own: &Router<'_>, made: &[Laid], net: u32, ends: [Vec2; 2]) -> Vec<usize> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for pocket in ends.into_iter().filter_map(|at| own.pocket_of(net, at)) {
+        out.extend(made.iter().enumerate().map(|(i, m)| (pocket.is_shut_by(m.lines.iter().flatten()), i)).filter(|m| m.0 > 0));
+    }
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out.into_iter().map(|m| m.1).collect()
 }
 
 /// Looks for other ways for pairs that some connections find no good way because of. After a few tries, or
@@ -167,7 +180,10 @@ pub fn elsewhere(router: &mut Router<'_>, made: &mut Vec<Laid>, stuck: &[Stuck])
         let open = m.gates.iter().filter(|g| g.is_open() && of_pads(g) < f64::INFINITY).min_by(|a, b| of_pads(a).total_cmp(&of_pads(b)));
         let gate = open.or_else(|| m.gates.iter().filter(|g| of_gate(g) < NEAR).min_by(|a, b| of_gate(a).total_cmp(&of_gate(b))));
         router.free_lines(net);
+        let shut_in: Vec<u32> = stuck.iter().filter(|e| e.shut_by.contains(&i) && !nets.contains(&e.net)).map(|e| e.net).collect();
         match (gate, m.nearest(stuck[0].from, stuck[0].to).1) {
+            // Often it only has to turn a bit later.
+            _ if m.tries == 1 && !shut_in.is_empty() => router.let_out(net, &shut_in),
             (Some(g), _) => {
                 // Others next to it would be no better. The last time, only places in front of the pads are left.
                 let is_last = m.tries == TRIES && router.has_exact_gate(net, g.pads);
@@ -283,16 +299,16 @@ pub fn around(router: &Router<'_>, made: &[Laid], board: &Board, rules: &Rules, 
         for n in own.nets().into_iter().filter(|_| !router.is_stopped()) {
             let net = task.on_board(n);
             if own.routes[n as usize].missing > 0 && is_known {
-                out.extend(own.open(n).into_iter().map(|o| Stuck { net, from: o.from, to: o.to, is_missing: true }));
+                out.extend(own.open(n).into_iter().map(|o| Stuck { net, from: o.from, to: o.to, is_missing: true, shut_by: shut_by(own, made, n, [o.from, o.to]) }));
             } else if task.nets[n as usize].part_of.is_some() && own.has_detour(n) {
                 let pads = || task.nets[n as usize].pins.iter().map(|&p| &task.pins[p as usize]).filter(|p| p.is_pad).map(|p| p.center);
                 let is_of_gate = |at: &Vec2| made.iter().any(|m| m.is_shut() && m.gates.iter().any(|g| g.is_open() && g.pads.iter().any(|p| (*p - *at).length() < 1.0)));
-                out.extend(pads().find(is_of_gate).map(|at| Stuck { net, from: at, to: at, is_missing: false }));
+                out.extend(pads().find(is_of_gate).map(|at| Stuck { net, from: at, to: at, is_missing: false, shut_by: Vec::new() }));
             }
         }
         out.retain(|e| to_blame(router, made, e).is_some());
         for e in &out {
-            router.say(|| format!("{} {} from ({:.2}, {:.2}) to ({:.2}, {:.2})", if e.is_missing { "no way for" } else { "a long way for" }, e.net, e.from.x / 1e6, e.from.y / 1e6, e.to.x / 1e6, e.to.y / 1e6));
+            router.say(|| format!("{} {} from ({:.2}, {:.2}) to ({:.2}, {:.2}){}", if e.is_missing { "no way for" } else { "a long way for" }, e.net, e.from.x / 1e6, e.from.y / 1e6, e.to.x / 1e6, e.to.y / 1e6, if e.shut_by.is_empty() { String::new() } else { format!(", shut in by {:?}", e.shut_by.iter().map(|&i| router.task.pairs[made[i].link.pair].nets).collect::<Vec<_>>()) }));
         }
         out
     };
@@ -365,12 +381,42 @@ impl Base {
         let open = |m: &Laid| m.gates.iter().filter(|g| g.is_open()).count() as i32;
         let joined: i32 = made.iter().map(|m| 2 * (1 - open(m))).sum();
         out.wanted = (out.wanted as i32 + joined).max(0) as u32;
+        let count = join(&self.task, &lines, &mut out.copper);
+        if count > 0 {
+            own.say(|| format!("{count} tracks only touch a line, and get to its middle now"));
+        }
         trim(&self.task, &mut lines, &out);
         lines.tracks.append(&mut out.copper.tracks);
         lines.vias.append(&mut out.copper.vias);
         out.copper = lines;
         out
     }
+}
+
+/// Leads tracks that end where they only touch the edge of a line of their net to the middle of it. That is copper
+/// anyway, but KiCad takes such tracks for open.
+fn join(task: &Task, lines: &Copper, copper: &mut Copper) -> usize {
+    let mut more = Vec::new();
+    let is_in = |t: &NewTrack, p: Vec2, by: f64| solid::point_to_side(p, t.a.vec(), t.b.vec()) <= t.width as f64 / 2.0 + by;
+    for (i, t) in copper.tracks.iter().enumerate() {
+        for end in [t.a, t.b] {
+            let at = end.vec();
+            let on_line = || lines.tracks.iter().filter(|l| l.net == t.net && l.layer == t.layer);
+            let Some(line) = on_line().find(|l| is_in(l, at, t.width as f64 / 2.0)) else { continue };
+            let is_joined = on_line().any(|l| is_in(l, at, 0.0) || [l.a, l.b].iter().any(|p| (p.vec() - at).length() <= t.width as f64 / 2.0))
+                || copper.tracks.iter().enumerate().any(|(k, o)| k != i && o.net == t.net && o.layer == t.layer && is_in(o, at, 0.0))
+                || lines.vias.iter().chain(&copper.vias).any(|v| v.net == t.net && (v.at.vec() - at).length() <= v.width as f64 / 2.0);
+            let layer = 1u32 << task.layers.iter().position(|l| *l == t.layer).unwrap_or(0);
+            let is_in_pad = || task.pins.iter().filter(|p| p.is_pad && task.on_board(p.net) == t.net.0).flat_map(|p| &p.copper).any(|c| c.0 & layer != 0 && c.1.distance(at, 1.0) <= 0.0);
+            if !is_joined && !is_in_pad() {
+                let to = solid::closest(at, line.a.vec(), line.b.vec()).round();
+                more.push(NewTrack { a: end, b: to, ..t.clone() });
+            }
+        }
+    }
+    let count = more.len();
+    copper.tracks.append(&mut more);
+    count
 }
 
 /// Cuts the ends of lines off that nothing is at. Other tracks of their nets may have come to them a bit

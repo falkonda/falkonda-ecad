@@ -53,6 +53,8 @@ room on the other layers and make a board dearer.
   it 355, and the plan took 5 minutes instead of 17.
   The same above 1,000 connections if after 12 rounds more than 70 % of what fought after 8 still does. On vme-wren 410 wires did (463 after 8). After 22 rounds
   it were 31 with short vias and 215 without, and 4 connections stayed open in the end instead of 13.
+  Above 4,000 connections after 4 rounds already, if 15 % of all wires have no room by then. A round takes a minute there.
+- A board above 1,000 connections that is complete keeps the short vias it got. To try other prices for vias takes many minutes there and never saved all of them.
 - **Sizes**: rules of a project for vias mostly mean those through the board, but KiCad holds them against all. So `Class::shorts` has a size for each class that
   fits everywhere, in all areas with a name, too. vme-wren asks for 0.4 mm with a hole of 0.2 under its large chips; before, 108 laser vias were smaller. A smaller one
   outside of such an area is not tried yet.

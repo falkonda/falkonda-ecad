@@ -118,28 +118,30 @@ struct Look<'a> {
     net: u32,
     /// Which line it is.
     line: usize,
-    class: usize,
     /// The maps of the thinnest track and the smallest via.
     track: usize,
     via: usize,
     most: usize,
     /// The points near the gate where it may arrive.
     ends: Vec<u32>,
+    /// The least and the most that a track, a via from a track and two vias of both lines are apart anywhere.
+    gaps: [(f64, f64); 3],
 }
 
 impl<'a> Look<'a> {
     fn of_both(task: &'a Task, maps: &'a Maps, gate: &'a Gate, pin: u32, most: usize) -> Option<[Look<'a>; 2]> {
         let pair = &task.pairs[task.nets[task.pins[pin as usize].net as usize].of_pair?];
-        let look = [0, 1].map(|k| Look::new(task, maps, gate, pair.nets[k], k, most));
+        let gaps = task.gaps_anywhere(pair.nets.map(|n| task.nets[n as usize].class));
+        let look = [0, 1].map(|k| Look::new(task, maps, gate, pair.nets[k], k, most, gaps));
         let [Some(p), Some(n)] = look else { return None };
         Some([p, n])
     }
 
-    fn new(task: &'a Task, maps: &'a Maps, gate: &'a Gate, net: u32, line: usize, most: usize) -> Option<Look<'a>> {
+    fn new(task: &'a Task, maps: &'a Maps, gate: &'a Gate, net: u32, line: usize, most: usize, gaps: [(f64, f64); 3]) -> Option<Look<'a>> {
         let pin = task.pins.iter().find(|p| p.net == net && p.center == gate.pads[line])?;
         let class = task.nets[net as usize].class;
         let (track, via) = (maps.of_net[net as usize].1 as usize, maps.via_of[class][1] as usize);
-        let mut out = Look { task, maps, gate, pin, net, line, class, track, via, most, ends: Vec::new() };
+        let mut out = Look { task, maps, gate, pin, net, line, track, via, most, ends: Vec::new(), gaps };
         let (grid, to) = (&maps.grid, out.end().a);
         let [x0, y0, x1, y1] = grid.around(&Rect::of([to.round()]), grid.step);
         let near = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (gate.layer * grid.sheet + y * grid.columns + x) as u32));
@@ -162,7 +164,7 @@ impl<'a> Look<'a> {
     }
 
     fn is_free(&self, node: u32) -> bool {
-        let owner = self.maps.tracks[self.track].cells[node as usize] & BLOCKED;
+        let owner = self.maps.cell(self.track, node as usize) & BLOCKED;
         owner == FREE || owner == self.net
     }
 
@@ -195,13 +197,21 @@ impl<'a> Look<'a> {
         if a.layers & b.layers == 0 && !both_drilled {
             return true;
         }
-        let gap = &self.task.between[self.class][self.class];
         let far = side_to_side(a.a, a.b, b.a, b.b);
         if both_drilled && far < (a.drill + b.drill) / 2.0 + self.task.hole_gap - SLACK {
             return false;
         }
-        let gap = if a.drill > 0.0 || b.drill > 0.0 { gap.via } else { gap.track };
-        a.layers & b.layers == 0 || far >= a.half + b.half + gap - SLACK
+        if a.layers & b.layers == 0 {
+            return true;
+        }
+        let kind = if both_drilled { 2 } else if a.drill > 0.0 || b.drill > 0.0 { 1 } else { 0 };
+        let between = far - a.half - b.half + SLACK;
+        let (least, most) = self.gaps[kind];
+        // Which areas they are in takes long to find out.
+        between >= most || between >= least && {
+            let gap = self.task.gap_of(a, b);
+            between >= [gap.track, gap.via, gap.vias][kind]
+        }
     }
 
     /// Whether a point is on the pad.
@@ -217,7 +227,7 @@ impl<'a> Look<'a> {
 
     /// Whether the smallest via has room.
     fn takes_via(&self, i: usize) -> bool {
-        let owner = self.maps.vias[self.via].cells[i] & BLOCKED;
+        let owner = self.maps.of_via(self.via)[i] & BLOCKED;
         !self.task.nets[self.net as usize].no_vias && (owner == FREE || owner == self.net)
     }
 

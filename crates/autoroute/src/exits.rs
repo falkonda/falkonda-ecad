@@ -121,7 +121,7 @@ impl Task {
             let (mut has_neighbour, mut are_free) = (false, free[i]);
             near.visit(&ends[i].grown(1_000_000), |j| {
                 let o = &self.exits[j];
-                let need = net.neck_on(e.layers) + self.between[net.class][self.nets[o.net as usize].class].track + step;
+                let need = net.neck_on(e.layers) + self.gap_at([net.class, self.nets[o.net as usize].class], e.layers, e.to).track + step;
                 if o.is_kept && o.net != e.net && o.layers & e.layers != 0 && (o.to - e.to).length() < need {
                     has_neighbour = true;
                     are_free &= free[j];
@@ -136,7 +136,7 @@ impl Task {
         }
         for e in self.exits.iter().filter(|e| e.is_kept) {
             let net = &self.nets[e.net as usize];
-            let gaps: Vec<Gap> = self.between.iter().map(|b| b[net.class]).collect();
+            let gaps: Vec<Gap> = (0..self.classes.len()).map(|c| self.gap_at([c, net.class], e.layers, e.to)).collect();
             let known = self.gaps.iter().position(|g| *g == gaps);
             let gaps = known.unwrap_or_else(|| {
                 self.gaps.push(gaps);

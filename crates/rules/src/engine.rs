@@ -3,14 +3,15 @@
 //! wishes of single pads and footprints come first, and those of zones last.
 
 use std::borrow::Cow;
-use crate::context::{Context, zone_name};
+use crate::context::{Context, Knows, Orders, Rest, zone_name};
 use crate::dru::{self, RuleError};
-use crate::expr::{Expr, Units};
+use crate::expr::{Expr, Subject, Units};
 use crate::implicit;
 use crate::item::Item;
 use crate::kind::Kind;
 use crate::known::Known;
 use crate::local::ZoneConnection;
+use crate::named::look_up;
 use crate::netclass::NetClass;
 use crate::pattern::starts_ignoring_case;
 use crate::property::Property;
@@ -53,11 +54,11 @@ struct Entry {
 }
 
 /// An entry that may apply to two items of some sort.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Left {
     entry: Entry,
-    /// Whether its condition holds anyway.
-    is_sure: bool,
+    /// What is left of its condition.
+    rest: Orders,
 }
 
 /// KiCad caps clearances here so that sums of them fit.
@@ -89,6 +90,7 @@ impl Rules {
         }
         for condition in all.iter_mut().filter_map(|r| r.condition.as_mut()) {
             condition.cheap_first();
+            look_up(condition, &board.nets);
         }
 
         let kinds = Kind::ALL.iter().map(|k| *k as usize).max().unwrap_or(0) + 1;
@@ -268,7 +270,7 @@ impl Rules {
         let parts = board.footprints.iter();
         let parts = parts.flat_map(|f| f.zones.iter().map(move |z| (z.node, Item::Zone(Some(f), z))));
         let keepouts = own.chain(parts).filter(|(_, z)| is_keepout(*z)).collect();
-        Checker { rules: self, board, shapes, keepouts, named: named_zones(board), sieve: Arc::default() }
+        Checker { rules: self, board, shapes, keepouts, named: named_zones(board), sieve: Arc::default(), at_place: Vec::new() }
     }
 }
 
@@ -280,6 +282,14 @@ fn named_zones(board: &Board) -> Vec<Item<'_>> {
     named
 }
 
+/// What the conditions of rules see in an item, see [`Checker::looks`].
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Looks {
+    pub atoms: Vec<bool>,
+    /// The nets that rules name together with that of the item: in which condition, and with the item as `A` and as `B`.
+    pub meets: Vec<(u32, NetId, [bool; 2])>,
+}
+
 /// Tells what applies to items of one board.
 #[derive(Clone)]
 pub struct Checker<'a> {
@@ -289,6 +299,8 @@ pub struct Checker<'a> {
     keepouts: HashMap<NodeId, Item<'a>>,
     named: Vec<Item<'a>>,
     sieve: Arc<Sieve<Left>>,
+    /// For items at some place, the rules of some kinds that may hold there.
+    at_place: Vec<(Kind, Arc<[Left]>)>,
 }
 
 impl<'a> Checker<'a> {
@@ -304,20 +316,65 @@ impl<'a> Checker<'a> {
         self.eval_part(kind, a, b, layer, Part::Copper)
     }
 
-    /// How the conditions of all rules of some kinds see an item, apart from its net class. Two nets of a class whose
-    /// planned tracks look alike get the same answers from [`Checker::eval`], so asking for one of them is enough.
-    /// `None` if a rule compares both items, so that every two nets can differ.
-    pub fn looks(&self, kinds: &[Kind], item: Item<'a>, layer: Option<Layer>) -> Option<Vec<bool>> {
-        let rules = self.rules;
+    /// How the conditions of all rules of some kinds see items of one net, apart from its class. Two nets of a class whose
+    /// planned tracks and vias look alike get the same answers from [`Checker::eval`], so asking for one of them is enough.
+    /// `None` if a rule compares them with others, so that every two nets can differ. What rules say about the two nets of a
+    /// pair between themselves is left out.
+    pub fn looks(&self, kinds: &[Kind], items: &[Item<'_>], layer: Option<Layer>) -> Option<Looks> {
+        let checker: &Checker<'_> = self;
+        let rules = checker.rules;
         let mut seen: Vec<usize> = kinds.iter().flat_map(|&k| &rules.by_kind[k as usize]).filter(|e| e.class.is_none()).map(|e| e.rule).collect();
         seen.sort_unstable();
         seen.dedup();
-        let mut atoms = Vec::new();
-        for condition in seen.into_iter().filter_map(|r| rules.all[r].condition.as_ref()) {
-            condition.atoms(&mut atoms);
+        let conditions: Vec<&Expr> = seen.into_iter().filter_map(|r| rules.all[r].condition.as_ref()).collect();
+        let mut looks = Looks::default();
+        let mut count = 0;
+        for &item in items {
+            // What is about others than such an item says nothing about it.
+            let rest = |subject: Subject| {
+                let cx = Context { knows: Knows::SortOf(subject), ..checker.context(kinds[0], item, Some(item), layer, Part::Copper) };
+                conditions.iter().filter_map(move |c| if let Rest::Open(e) = cx.rest_of(c) { Some(e) } else { None })
+            };
+            let rests: Vec<Expr> = rest(Subject::A).chain(rest(Subject::B)).collect();
+            let checker: &Checker<'_> = checker;
+            let cx = checker.context(kinds[0], item, Some(item), layer, Part::Copper);
+            let mut atoms = Vec::new();
+            rests.iter().for_each(|r| r.atoms(&mut atoms));
+            for atom in atoms {
+                count += 1;
+                match atom {
+                    a if a.is_about_one() => looks.atoms.push(cx.number(a) != 0.0),
+                    Expr::Named(named) => {
+                        let net = item.net_field()?.unwrap_or_default();
+                        let mut met = Vec::new();
+                        named.meets(net, rules.coupled_net(net), &mut met);
+                        looks.meets.extend(met.into_iter().map(|(n, how)| (count, n, how)));
+                    }
+                    _ => return None,
+                }
+            }
         }
-        let cx = self.context(kinds[0], item, Some(item), layer, Part::Copper);
-        atoms.into_iter().map(|a| a.is_about_one().then(|| cx.number(a) != 0.0)).collect()
+        Some(looks)
+    }
+
+    /// The same for items that are where these are, and of the same size. What rules of these kinds say about areas is known
+    /// then, which makes it much faster to ask for many nets.
+    pub fn at_place(&self, kinds: &[Kind], a: Item<'_>, b: Option<Item<'_>>, layer: Layer) -> Checker<'a> {
+        let checker: &Checker<'_> = self;
+        let rules = checker.rules;
+        let left = |kind: Kind| -> Arc<[Left]> {
+            let cx = Context { knows: Knows::Places, ..checker.context(kind, a, b, Some(layer), Part::Copper) };
+            let left = |&entry: &Entry| {
+                let rule = &rules.all[entry.rule];
+                if rule.layers.is_some_and(|l| !l.contains(layer)) {
+                    return None;
+                }
+                Some(Left { entry, rest: rule.condition.as_ref().map_or(Some(Orders::Any), |c| cx.rest(c))? })
+            };
+            rules.by_kind[kind as usize].iter().filter_map(left).collect()
+        };
+        let at_place = kinds.iter().map(|&k| (k, left(k))).collect();
+        Checker { at_place, sieve: Arc::default(), ..self.clone() }
     }
 
     /// Whether the hole of an item may be there.
@@ -389,7 +446,7 @@ impl<'a> Checker<'a> {
 
     fn context(&self, kind: Kind, a: Item<'a>, b: Option<Item<'a>>, layer: Option<Layer>, part: Part) -> Context<'_, 'a> {
         let Checker { board, shapes, rules, .. } = *self;
-        Context { board, named: &self.named, known: &rules.known, shapes, kind, a, b, layer, part }
+        Context { board, named: &self.named, known: &rules.known, shapes, kind, a, b, layer, part, knows: Knows::Sorts }
     }
 
     fn eval_part(
@@ -618,26 +675,36 @@ impl<'c, 'a> Question<'c, 'a> {
     }
 
     fn take_rules(&mut self) {
-        let rules = self.checker.rules;
-        let all = &rules.by_kind[self.cx.kind as usize];
+        let checker = self.checker;
+        if let Some((_, at_place)) = checker.at_place.iter().find(|p| p.0 == self.cx.kind) {
+            let sifted = self.sorts().filter(|_| at_place.len() >= MANY).and_then(|sorts| {
+                let left = |l: &Left| Some(Left { entry: l.entry, rest: self.cx.rest_in(&l.rest)? });
+                checker.sieve.get(sorts, || at_place.iter().filter_map(left).collect())
+            });
+            for l in sifted.as_ref().unwrap_or(at_place).iter() {
+                self.take_rule(l.entry, Some(&l.rest));
+            }
+            return;
+        }
+        let all = &checker.rules.by_kind[self.cx.kind as usize];
         if let Some(left) = self.sorts().filter(|_| all.len() >= MANY).and_then(|sorts| self.sift(sorts, all)) {
             for l in left.iter() {
-                self.take_rule(l.entry, l.is_sure);
+                self.take_rule(l.entry, Some(&l.rest));
             }
             return;
         }
         for &e in all {
-            self.take_rule(e, false);
+            self.take_rule(e, None);
         }
     }
 
-    fn take_rule(&mut self, e: Entry, is_sure: bool) {
+    fn take_rule(&mut self, e: Entry, rest: Option<&Orders>) {
         if e.class.is_some_and(|c| !self.classes.contains(&Some(c))) {
             return;
         }
         let rule = &self.checker.rules.all[e.rule];
         let constraint = &rule.constraints[e.constraint];
-        if self.applies(rule, constraint, is_sure) {
+        if self.applies(rule, constraint, rest) {
             self.apply(rule, constraint);
         }
     }
@@ -668,16 +735,16 @@ impl<'c, 'a> Question<'c, 'a> {
                 let is_met = sorts.kind != Kind::Disallow
                     || rule.constraints[entry.constraint].disallow.meets(self.what_a_is())
                         && is_there(zone.layers(checker.board));
-                return is_met.then_some(Left { entry, is_sure: false });
+                return is_met.then_some(Left { entry, rest: Orders::Any });
             }
-            let holds = rule.condition.as_ref().map_or(Some(true), |c| self.cx.surely_holds(c));
-            (holds != Some(false)).then_some(Left { entry, is_sure: holds == Some(true) })
+            let rest = rule.condition.as_ref().map_or(Some(Orders::Any), |c| self.cx.rest(c))?;
+            Some(Left { entry, rest })
         };
         checker.sieve.get(sorts, || all.iter().filter_map(left).collect())
     }
 
-    /// `is_sure` if the condition is known to hold.
-    fn applies(&self, rule: &'a Rule, constraint: &Constraint, is_sure: bool) -> bool {
+    /// `rest` is what is left to ask of its condition, if that is known.
+    fn applies(&self, rule: &'a Rule, constraint: &Constraint, rest: Option<&Orders>) -> bool {
         let cx = &self.cx;
         let keepout = match &rule.source {
             // It may be on a part of the board that is not looked at.
@@ -708,7 +775,13 @@ impl<'c, 'a> Question<'c, 'a> {
         }
         match keepout {
             Some(zone) => cx.in_area(cx.a, *zone, true),
-            None => is_sure || rule.condition.as_ref().is_none_or(|c| cx.holds(c)),
+            None => match rest {
+                Some(rest) => {
+                    let cx: Context<'_, '_> = *cx;
+                    cx.holds_in(rest)
+                }
+                None => rule.condition.as_ref().is_none_or(|c| cx.holds(c)),
+            },
         }
     }
 
@@ -879,6 +952,7 @@ fn assign_component_classes(board: &Board, settings: &Settings, known: &mut Know
             b: None,
             layer: Some(f.side),
             part: Part::Copper,
+            knows: Knows::Sorts,
         };
         let fits = wanted.iter().filter(|(_, condition)| cx.holds(condition));
         let classes: Vec<String> = fits.map(|(class, _)| class.clone()).collect();

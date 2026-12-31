@@ -121,7 +121,9 @@ fn board(name: &str, data: &[u8]) -> Option<Import> {
     out.board = Some(c.board);
     out.models = c.models.into_files();
     out.rules = c.rules;
-    out.rules.minimum.allow_present(out.board.as_ref().expect("it was just made"));
+    let board = out.board.as_ref().expect("it was just made");
+    out.rules.minimum.allow_present(board);
+    out.rules.take_sizes_of_vias(board);
     out.report.append(c.report);
     Some(out)
 }

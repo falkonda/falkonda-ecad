@@ -18,6 +18,7 @@ A crate that gives `ecad_import::Import` (and a `Library`), a line each in `form
 Left over for Allegro: files before version 16, thermal settings of areas, the title. On KiCad's largest test board (VCU118) its design check still finds many small distances between vias and poured copper (0.1016 mm where a rule says 0.127) and pair gaps; whether the original has them too is not known.
 Left over for Capture: no real `.OLB`, no design with variants and no real pair of schematic and board was there to try.
 Left over for Altium: `.LibPkg`, `.DbLib`, several files in one sheet symbol, Protel 99.
+Clearance rules of Altium say between which nets they hold (`NETSCOPE`, `Rule::nets`): different ones, the two of a pair, different pairs, one net. Until 2026-12-31 all of them were taken for rules about everything, and a gap for "between pairs" was asked for inside the pair. "Different pairs" is taken as its help says it: both nets are in pairs. Arcs can't be told from tracks in KiCad's rules, so `IsArc` means all tracks.
 
 ## Decisions
 - Imports become KiCad 10 files, so KiCad 10 and 11 can open them. Nothing is dropped quietly: it goes into the report.

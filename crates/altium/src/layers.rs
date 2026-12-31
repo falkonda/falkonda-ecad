@@ -46,6 +46,14 @@ fn is_plane(number: u32) -> bool {
     (layer::PLANE_1..layer::PLANE_1 + 16).contains(&number)
 }
 
+/// The word that [`layer_number`] knows for a layer's usual name, such as `Mid-Layer 1`.
+fn short(name: &str) -> String {
+    let name = name.to_ascii_lowercase().replace(' ', "");
+    let name = name.replace("mid-layer", "mid").replace("midlayer", "mid");
+    let name = name.replace("internalplane", "plane");
+    name.strip_suffix("layer").map_or(name.clone(), str::to_owned)
+}
+
 fn user(n: u32) -> Option<Layer> {
     Layer::from_name(&format!("User.{n}"))
 }
@@ -116,9 +124,7 @@ impl Layers {
     pub fn called(&self, name: &str) -> Option<Layer> {
         let same = |a: &str| a.eq_ignore_ascii_case(name.trim());
         let number = self.names.iter().filter(|(_, n)| same(n)).map(|(k, _)| *k).min();
-        let general =
-            || layer_number(&name.replace(" Layer", "").replace(' ', "").replace("Mid-", "Mid"));
-        self.get(number.or_else(general)?)
+        self.get(number.or_else(|| layer_number(&short(name)))?)
     }
 
     pub fn name(&self, number: u32) -> String {
@@ -526,6 +532,11 @@ mod tests {
         assert_eq!(l.get(3), Layer::from_name("In2.Cu"));
         assert_eq!(l.get(32), Some(Layer::B_CU));
         assert_eq!(l.place(2), Place::Nowhere);
+        assert_eq!(l.called("MIdLayer2"), l.get(3));
+        assert_eq!(l.called("Mid-Layer 2"), l.get(3));
+        assert_eq!(l.called("InternalPlane1"), l.get(39));
+        assert_eq!(l.called("Bottom Layer"), l.get(32));
+        assert_eq!(l.called("MidLayer1"), None);
         assert_eq!(l.planes().count(), 1);
         assert_eq!(l.slots().iter().map(|s| s.1).collect::<Vec<_>>(), [0, 1, 2, 31]);
         assert_eq!(l.stackup.len(), 13);

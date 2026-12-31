@@ -5,8 +5,10 @@
 //! `(!a) == b` while `!a + b` means `!(a + b)`.
 
 use crate::function::Function;
+use crate::named::Named;
 use crate::property::Property;
 use std::fmt;
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ExprError {
@@ -112,6 +114,8 @@ pub enum Expr {
     Call(Place, Function, Vec<Expr>),
     Not(Box<Expr>),
     Binary(Op, Box<(Expr, Expr)>),
+    /// A part that only asks for names of nets, see [`crate::named`].
+    Named(Arc<Named>),
 }
 
 impl Expr {
@@ -159,6 +163,7 @@ impl Expr {
         match self {
             Expr::Call(_, _, args) => args.iter().for_each(|a| a.walk(f)),
             Expr::Not(x) => x.walk(f),
+            Expr::Named(n) => n.expr.walk(f),
             Expr::Binary(_, sides) => {
                 sides.0.walk(f);
                 sides.1.walk(f);
@@ -167,7 +172,7 @@ impl Expr {
         }
     }
 
-    fn any(&self, mut test: impl FnMut(&Expr) -> bool) -> bool {
+    pub(crate) fn any(&self, mut test: impl FnMut(&Expr) -> bool) -> bool {
         let mut found = false;
         self.walk(&mut |e| found |= test(e));
         found
@@ -236,8 +241,20 @@ impl Expr {
                 };
                 place.up == 0 && is_known
             }
+            Expr::Named(_) => false,
             Expr::Not(x) => x.is_about_sorts(),
             Expr::Binary(_, sides) => sides.0.is_about_sorts() && sides.1.is_about_sorts(),
+        }
+    }
+
+    /// Whether it only depends on where the items are, and on nothing else about them.
+    pub(crate) fn is_about_places(&self) -> bool {
+        match self {
+            Expr::Number(..) | Expr::Text { .. } | Expr::Null | Expr::Layer => true,
+            Expr::Field(..) | Expr::Item(_) | Expr::Named(_) => false,
+            Expr::Call(place, f, args) => place.up == 0 && matches!(f, Function::IntersectsArea | Function::EnclosedByArea) && args.iter().all(Expr::is_about_places),
+            Expr::Not(x) => x.is_about_places(),
+            Expr::Binary(_, sides) => sides.0.is_about_places() && sides.1.is_about_places(),
         }
     }
 
@@ -253,6 +270,17 @@ impl Expr {
 
     /// Whether it is about `A` alone or `B` alone.
     pub(crate) fn is_about_one(&self) -> bool {
+        self.subjects() != [true; 2]
+    }
+
+    /// Whether it is about more than one of the two.
+    pub(crate) fn is_about_other(&self, one: Subject) -> bool {
+        let [a, b] = self.subjects();
+        if one == Subject::A { b } else { a }
+    }
+
+    /// Whether it says something about `A`, and about `B`.
+    fn subjects(&self) -> [bool; 2] {
         fn subjects(e: &Expr, out: &mut [bool; 2]) {
             if let Some(place) = e.place() {
                 out[0] |= place.subject != Subject::B;
@@ -261,13 +289,33 @@ impl Expr {
             match e {
                 Expr::Call(_, _, args) => args.iter().for_each(|a| subjects(a, out)),
                 Expr::Not(x) => subjects(x, out),
+                Expr::Named(n) => subjects(&n.expr, out),
                 Expr::Binary(_, sides) => [&sides.0, &sides.1].into_iter().for_each(|s| subjects(s, out)),
                 _ => {}
             }
         }
         let mut found = [false; 2];
         subjects(self, &mut found);
-        found != [true; 2]
+        found
+    }
+
+    /// Whether another one says the same with `A` and `B` in each other's place. It gives up after some steps.
+    pub(crate) fn is_mirrored(&self, other: &Expr, steps: &mut u32) -> bool {
+        let Some(left) = steps.checked_sub(1) else { return false };
+        *steps = left;
+        match (self, other) {
+            (Expr::Not(x), Expr::Not(y)) => x.is_mirrored(y, steps),
+            (Expr::Binary(op, s), Expr::Binary(o, t)) if op == o && matches!(op, Op::And | Op::Or) => {
+                (s.0.is_mirrored(&t.0, steps) && s.1.is_mirrored(&t.1, steps)) || (s.0.is_mirrored(&t.1, steps) && s.1.is_mirrored(&t.0, steps))
+            }
+            (Expr::Call(p, f, args), Expr::Call(q, g, others)) => {
+                let is_turned = matches!((p.subject, q.subject), (Subject::A, Subject::B) | (Subject::B, Subject::A));
+                // An argument can name an item too: `A.intersectsArea('B')`.
+                let is_plain = |e: &Expr| matches!(e, Expr::Text { text, .. } if !matches!(&text[..], "A" | "B"));
+                is_turned && p.up == q.up && f == g && args == others && args.iter().all(is_plain)
+            }
+            _ => false,
+        }
     }
 
     /// Moves the cheap sides of `&&` and `||` to the front, which decide most cases. That can't
@@ -275,7 +323,7 @@ impl Expr {
     pub(crate) fn cheap_first(&mut self) -> u32 {
         match self {
             Expr::Number(..) | Expr::Text { .. } | Expr::Null | Expr::Layer | Expr::Item(_) => 0,
-            Expr::Field(..) => 1,
+            Expr::Field(..) | Expr::Named(_) => 1,
             Expr::Call(_, f, args) => {
                 let own = if f.needs_shapes() { 100 } else { 3 };
                 own + args.iter_mut().map(Expr::cheap_first).sum::<u32>()

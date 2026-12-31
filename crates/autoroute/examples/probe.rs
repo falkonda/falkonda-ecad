@@ -15,6 +15,8 @@ fn main() {
     let router = Router::new(&task, task.grid_step(), &watch);
     let net = args[2].parse().ok().or(board.nets.iter().position(|n| *n == args[2]).map(|n| n as u32)).unwrap();
     println!("net {}", board.nets[net as usize]);
+    let own = &task.nets[net as usize];
+    println!("class {} {:?} wide {:?} neck {:?} goes down {:?}", own.class, task.classes[own.class].name, own.width, own.neck, own.goes_down);
     let sheets = sheets(&task, &router.maps);
     // With the board's tracks as fixed things.
     let islands = Islands::find(&router.maps, net, &sheets[net as usize], None);
@@ -24,7 +26,7 @@ fn main() {
     for t in task.things.iter().filter(|t| t.net != net) {
         let far = t.solid.distance(place, n[2] * 1e6);
         if far < n[2] * 1e6 {
-            println!("{:.3} mm to a thing of {:?} on {:b}, tracks {} vias {}: {:?}", far / 1e6, board.nets[t.net as usize], t.layers, t.stops_tracks, t.stops_vias, t.solid.parts.first());
+            println!("{:.3} mm to a thing of {:?} on {:b}, gap {:?}, tracks {} vias {}: {:?}", far / 1e6, board.nets[t.net as usize], t.layers, task.gaps[t.gaps as usize][own.class].track, t.stops_tracks, t.stops_vias, t.solid.parts.first());
         }
     }
     for &p in &task.nets[net as usize].pins {

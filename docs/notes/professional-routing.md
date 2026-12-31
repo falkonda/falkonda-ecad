@@ -12,7 +12,7 @@ there twice under another name, and all are open designs: phones and the like, w
 | Curved tracks | 3 | 11 | No. Mostly in evened lengths |
 | Thin necks at pads | 4 | 9 | Yes |
 | Three or more sizes of vias | 1 | 8 | Two for each class |
-| Areas with rules of their own | 2 | 6 | Small vias yes, gaps and widths no |
+| Areas with rules of their own | 2 | 6 | Small vias and gaps yes, widths only as thin as the area allows |
 | Teardrops | 2 | 4 | Drawn after routing, not planned for |
 | Vias in small pads | 1 | 4 | Yes, if wished |
 | Thin only between the balls of a chip | 0 | 3 | Yes |
@@ -30,7 +30,7 @@ By how often it matters, and how much worse a board is without it:
 2. Areas of copper for supplies. Done after routing, where room is left. Next: planned before the tracks, so that these leave room, and where many vias have to lead into them.
 3. Buses as one: lines of the same bus side by side, in order, changing layers together.
 4. Equal circuits laid alike (channels, phases, memories).
-5. Gaps and widths for each rule area.
+5. Gaps and widths for each rule area. Gaps are done, also for tracks that only reach into one. Next: wider tracks where an area asks for them.
 6. Curves in evened lengths, room for teardrops, vias drilled out from behind.
 
 Vias in pads and necks are done and only need to stay so.

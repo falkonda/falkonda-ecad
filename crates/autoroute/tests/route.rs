@@ -1,10 +1,11 @@
 //! Routing small boards from the start.
 
-use ecad_autoroute::{Outcome, Why, real::gaps, route, route::Router, route_task, solid::point_to_side, strip, task::Task};
+use ecad_autoroute::{Outcome, Why, route, route::Router, route_task, solid::point_to_side, strip, task::Task};
 use ecad_board::{Board, Layer, NetId};
 use ecad_compute::{Choice, Compute, Watch};
-use ecad_geom::Vec2;
 use ecad_connect::{Contacts, anchors, missing};
+use ecad_fill::gaps;
+use ecad_geom::Vec2;
 use ecad_rules::{Item, Kind, Rules};
 use ecad_shape::Places;
 use ecad_shape::item::{Outlines, hole};
@@ -375,7 +376,7 @@ fn a_second_plan_may_have_more_pairs_than_the_first() {
     let mut old = Router::new(&first, step, &watch);
     old.plan(&few);
     let mut new = Router::after(&old, &second, &watch);
-    new.plan_from(&old, &more);
+    new.plan_from(old, &more);
     assert!(more.iter().all(|&n| new.missing_of(n) == 0));
 }
 

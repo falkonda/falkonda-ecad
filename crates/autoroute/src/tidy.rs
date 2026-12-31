@@ -5,6 +5,7 @@ use crate::current::Planes;
 use crate::quiet;
 use crate::real::Seen;
 use crate::route::{NetRoute, Router, Wire};
+use crate::solid::side_to_side;
 use crate::task::{SLACK, Task};
 use crate::world::{Handle, Piece, World};
 use ecad_connect::Gap;
@@ -275,31 +276,48 @@ fn count_open(router: &mut Router) -> usize {
 /// Makes sure that nothing is too close to anything else: thins tracks that still are, or else
 /// takes them away. Gives the nets that lost some.
 fn guard<'a>(router: &mut Router<'a>, tidy: &mut Tidy<'a>) -> Vec<u32> {
+    /// So close to something that changed, others may fit once they moved a bit, so they are looked at again.
+    const NEAR: f64 = 2_000_000.0;
     let mut lost = Vec::new();
     loop {
-        let faults = tidy.mend();
-        let Some(worst) = faults.iter().max_by(|a, b| a.missing.total_cmp(&b.missing)) else { break };
-        let net = worst.piece.net;
-        let (strand, wire) = match worst.what {
-            What::Side(i, _) => (Some(i), Some(tidy.strands[i].wire)),
-            What::Via(i) => (None, router.wire_with_via(net, tidy.vias[i].cell, tidy.vias[i].kind)),
-        };
-        let neck = strand.map_or(0.0, |i| router.task.nets[net as usize].neck[tidy.strands[i].layer] / 2.0);
-        match strand {
-            Some(i) if tidy.strands[i].half > neck => {
-                tidy.lift(i);
-                tidy.strands[i].half = neck;
-                tidy.put(i);
+        let mut faults = tidy.mend();
+        faults.sort_by(|a, b| a.missing.total_cmp(&b.missing));
+        let mut done: Vec<Piece> = Vec::new();
+        for f in faults.iter().rev() {
+            let piece = f.piece;
+            if done.iter().any(|d| side_to_side(d.a, d.b, piece.a, piece.b) < NEAR) {
+                continue;
             }
-            _ => {
-                router.say(|| format!("{:.0} nm are missing for {:?}", worst.missing, worst.piece));
-                router.avoid(&worst.piece);
-                router.remove(net, wire.unwrap_or(0));
-                tidy.renew(router, net);
-                lost.push(net);
+            let Some(what) = tidy.still(f) else { continue };
+            done.push(piece);
+            let net = piece.net;
+            let (strand, wire) = match what {
+                What::Side(i, _) => (Some(i), Some(tidy.strands[i].wire)),
+                What::Via(i) => (None, router.wire_with_via(net, tidy.vias[i].cell, tidy.vias[i].kind)),
+            };
+            let neck = strand.map_or(0.0, |i| router.task.nets[net as usize].neck[tidy.strands[i].layer] / 2.0);
+            match strand {
+                Some(i) if tidy.strands[i].half > neck => {
+                    tidy.lift(i);
+                    tidy.strands[i].half = neck;
+                    tidy.put(i);
+                }
+                _ => {
+                    router.say(|| {
+                        let own = if let What::Via(i) = what { tidy.vias[i].handle } else { None };
+                        format!("{:.0} nm are missing for {piece:?} beside {}", f.missing, tidy.world.say_beside(&piece, own))
+                    });
+                    router.avoid(&piece);
+                    router.remove(net, wire.unwrap_or(0));
+                    tidy.renew(router, net);
+                    lost.push(net);
+                }
             }
+            tidy.tell(router, net);
         }
-        tidy.tell(router, net);
+        if done.is_empty() {
+            break;
+        }
     }
     lost.sort_unstable();
     lost.dedup();
@@ -590,7 +608,7 @@ impl<'a> Tidy<'a> {
     }
 
     /// Pieces that are too close to others, and by how much.
-    pub fn faults(&mut self) -> Vec<Fault> {
+    pub fn faults(&self) -> Vec<Fault> {
         let of_strand = |(i, s): (usize, &Strand)| -> Vec<Fault> {
             let sides = s.points.windows(2).enumerate().map(|(side, w)| {
                 let piece = track_piece(s, w[0], w[1]);
@@ -599,19 +617,29 @@ impl<'a> Tidy<'a> {
             sides.filter(|f| f.missing > SLACK).collect()
         };
         let mut out: Vec<Fault> = self.strands.par_iter().enumerate().flat_map_iter(of_strand).collect();
-        for i in 0..self.vias.len() {
-            let piece = via_piece(self.task, &self.vias[i]);
-            // It would find itself.
-            if let Some(h) = self.vias[i].handle.take() {
-                self.world.remove(h);
-            }
-            let missing = self.world.missing(&piece, true);
-            self.vias[i].handle = Some(self.world.add(piece));
-            if missing > SLACK {
-                out.push(Fault { what: What::Via(i), piece, missing });
-            }
-        }
+        out.par_extend(self.vias.par_iter().enumerate().filter_map(|(i, v)| {
+            let piece = via_piece(self.task, v);
+            let missing = self.world.missing_but(&piece, true, v.handle);
+            (missing > SLACK).then_some(Fault { what: What::Via(i), piece, missing })
+        }));
         out
+    }
+
+    /// The strand or via of a fault, if it is still there and too close to something.
+    fn still(&self, f: &Fault) -> Option<What> {
+        let is_side = |s: &Strand| s.net == f.piece.net && 1 << s.layer == f.piece.layers;
+        let (what, own) = match f.what {
+            What::Side(_, side) => {
+                let is_it = |s: &Strand| is_side(s) && s.points.get(side..side + 2).is_some_and(|w| w == [f.piece.a, f.piece.b]);
+                (What::Side(self.strands.iter().position(is_it)?, side), None)
+            }
+            What::Via(_) => {
+                let is_it = |v: &PlacedVia| (v.net, v.at) == (f.piece.net, f.piece.a) && self.task.layers_of(v.kind) == f.piece.layers;
+                let i = self.vias.iter().position(is_it)?;
+                (What::Via(i), self.vias[i].handle)
+            }
+        };
+        (self.world.missing_but(&f.piece, true, own) > SLACK).then_some(what)
     }
 
     /// Moves things by a few micrometres to where they fit. Gives the faults that are left.
@@ -633,6 +661,7 @@ impl<'a> Tidy<'a> {
                         let last = self.strands[i].points.len() - 2;
                         self.push_side(i, side, f.missing)
                             || self.bend(i, side, f.missing)
+                            || self.ease(i, side, f.missing)
                             || side == 0 && self.move_joint(f.piece.net, a, f.missing)
                             || side == last && self.move_joint(f.piece.net, b, f.missing)
                     }
@@ -707,6 +736,46 @@ impl<'a> Tidy<'a> {
         }
         self.put(i);
         found.is_some()
+    }
+
+    /// Moves the ends of a side each on its own, until it fits. Between two pads there may be only one line that does, and
+    /// points of the grid are not quite on it.
+    fn ease(&mut self, i: usize, side: usize, missing: f64) -> bool {
+        const LEAST: f64 = 50.0;
+        self.lift(i);
+        let s = &self.strands[i];
+        let mut points = s.points.clone();
+        let last = points.len() - 1;
+        let sides = side.saturating_sub(1)..(side + 2).min(last);
+        let off = |points: &[Vec2]| -> f64 {
+            points[sides.start..=sides.end].windows(2).map(|w| self.world.missing(&track_piece(s, w[0], w[1]), true).max(0.0)).sum()
+        };
+        let inner: Vec<usize> = [side, side + 1].into_iter().filter(|&k| k > 0 && k < last).collect();
+        let (mut now, mut step) = (off(&points), missing.max(4.0 * LEAST));
+        while now > SLACK / 2.0 && step > LEAST {
+            let before = now;
+            for &k in &inner {
+                let from = points[k];
+                let mut best = (now, from);
+                for turn in 0..8 {
+                    points[k] = from + Vec2::new(1.0, 0.0).rotated(Angle(45.0 * turn as f64)).scaled(step);
+                    let new = off(&points);
+                    if new < best.0 - 1.0 {
+                        best = (new, points[k]);
+                    }
+                }
+                (now, points[k]) = best;
+            }
+            if now >= before {
+                step /= 2.0;
+            }
+        }
+        let is_good = !inner.is_empty() && self.fits(s, &points);
+        if is_good {
+            self.strands[i].points = points;
+        }
+        self.put(i);
+        is_good
     }
 
     pub(crate) fn is_plane_end(&self, net: u32, at: Vec2) -> bool {

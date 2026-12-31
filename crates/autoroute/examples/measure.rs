@@ -1,9 +1,10 @@
 //! Takes the tracks off finished boards, routes them again, and lets KiCad compare both.
 
 use ecad_autoroute::wishes::{VARIABLES, Wishes};
-use ecad_autoroute::{Outcome, real::gaps, route_task, with_first_ways, stitch::add_ground_vias, strip, task::Task};
+use ecad_autoroute::{Outcome, route_task, with_first_ways, stitch::add_ground_vias, strip, task::Task};
 use ecad_board::Board;
 use ecad_compute::Watch;
+use ecad_fill::gaps;
 use ecad_rules::Rules;
 use ecad_shape::Places;
 use std::collections::{BTreeMap, HashSet};
@@ -142,6 +143,14 @@ fn main() {
         let _ = std::fs::create_dir_all(&folder);
         let mut routed = board.clone();
         new.add_to(&mut routed).unwrap();
+        // As in every other place that routes boards.
+        if !std::env::var("TUNE").is_ok_and(|t| t == "0") {
+            let start = Instant::now();
+            let (right, all) = ecad_tune::tune_new(&mut routed, new.nets()).unwrap();
+            if all > 0 {
+                eprintln!("{right} of {all} lengths are right, after {:.1} s", start.elapsed().as_secs_f64());
+            }
+        }
         let file = folder.join(path.file_name().unwrap());
         std::fs::write(&file, routed.doc.write(Default::default())).unwrap();
         for ext in ["kicad_pro", "kicad_dru"] {

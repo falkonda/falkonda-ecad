@@ -1,7 +1,7 @@
 //! The answers were checked with KiCad 11.
 
-use ecad_board::{Board, Layer};
-use ecad_rules::{Checker, Item, Kind, Limit, NoShapes, Rules, Settings, Severity, ZoneConnection};
+use ecad_board::{Board, Layer, LayerSet};
+use ecad_rules::{Checker, Item, Kind, Limit, NoShapes, Part, Rules, Settings, Severity, Shapes, ZoneConnection};
 
 const BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "pcbnew")
     (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (1 "F.Mask" user) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
@@ -170,12 +170,65 @@ fn a_thousand_rules_say_the_same_as_the_few_that_can_hold() {
 fn nets_that_look_alike_need_one_question() {
     let looks = |condition: &str, i: usize| {
         let rules = format!(r#"(version 1) (rule x (constraint clearance (min 1mm)) (condition "{condition}"))"#);
-        with(Some(&rules), |check| check.looks(&[Kind::Clearance], Item::Track(&check.board.tracks[i]), None))
+        with(Some(&rules), |check| check.looks(&[Kind::Clearance], &[Item::Track(&check.board.tracks[i])], None).map(|l| l.atoms))
     };
     // Which class it is in is known without a look.
     assert_eq!(looks("A.NetClass == 'High'", 0), Some(vec![]));
     let named = "A.NetClass == 'High' || B.NetName == 'HV' && !A.inDiffPair('*')";
-    assert_eq!([0, 1, 2, 3].map(|i| looks(named, i)), [[false, false], [true, false], [false, true], [false, true]].map(|l| Some(l.to_vec())));
+    // As `A` and as `B`. KiCad takes `||` first here, and that is true for class High as `A`.
+    let expected = [vec![false; 4], vec![false, true, false], vec![false, true, false, true], vec![false, true, false, true]];
+    assert_eq!([0, 1, 2, 3].map(|i| looks(named, i)), expected.map(Some));
     // Here every two nets can differ.
     assert_eq!(looks("A.NetName != B.NetName", 0), None);
+    // Unless it is about something else.
+    assert_eq!(looks("A.Type == 'Pad' && B.Type == 'Pad' && A.Parent == B.Parent", 0), Some(vec![]));
+}
+
+/// Tracks that begin above a line are in all areas.
+struct Above(i32);
+
+impl Shapes for Above {
+    fn in_area(&self, item: Item<'_>, _: Part, _: Item<'_>, _: LayerSet, _: bool) -> bool {
+        matches!(item, Item::Track(t) if t.start.y < self.0)
+    }
+}
+
+#[test]
+fn at_a_place_only_the_nets_matter() {
+    let rules = [
+        ("A.intersectsArea('Pour') && B.intersectsArea('Pour')", 11),
+        ("A.intersectsArea('Pour') && B.NetName == 'D+'", 12),
+        ("!B.intersectsArea('Pour') && A.NetClass == 'High'", 13),
+        ("A.intersectsArea('None') || A.NetName == 'D-' && L == 'F.Cu'", 14),
+        ("A.intersectsArea('Pour') && A.Width > 1mm", 15),
+    ];
+    // Some more, so that it also sorts out what can't hold for the classes of the nets.
+    for more in [0, 40] {
+        let own = rules.iter().map(|(c, min)| format!(r#"(rule r{min} (constraint clearance (min {min}mm)) (condition "{c}"))"#));
+        let others = (0..more).map(|i| format!(r#"(rule o{i} (constraint clearance (min 9mm)) (condition "A.intersectsArea('Pour') && B.NetClass == 'No{i}'"))"#));
+        let text = others.chain(own).fold("(version 1)".to_owned(), |all, r| all + &r);
+        let board = Board::parse(BOARD).unwrap();
+        let settings = Settings::new(&board, &serde_json::from_str(PROJECT).unwrap());
+        let shapes = Above(6_500_000);
+        let rules = Rules::new(&board, settings, Some(&text), &shapes);
+        assert_eq!(rules.error, None);
+        let check = rules.on(&board, &shapes);
+        let mut seen = std::collections::BTreeSet::new();
+        for (from, to) in [(5, 5), (5, 8), (8, 5), (8, 8)] {
+            let at = |y: i32, net: usize| {
+                let mut t = board.tracks[net].clone();
+                (t.start.y, t.end.y) = (y * 1_000_000, y * 1_000_000);
+                t
+            };
+            let (a, b) = (at(from, 0), at(to, 0));
+            let there = check.at_place(&[Kind::Clearance], Item::Track(&a), Some(Item::Track(&b)), Layer::F_CU);
+            for (a, b) in (0..4).flat_map(|i| (0..4).map(move |k| (i, k))) {
+                let (a, b) = (at(from, a), at(to, b));
+                let ask = |c: &Checker<'_>| short(c.eval(Kind::Clearance, Item::Track(&a), Some(Item::Track(&b)), TOP));
+                assert_eq!(ask(&there), ask(&check), "{a:?} {b:?}");
+                seen.extend(ask(&check).map(|s| s.0));
+            }
+        }
+        assert!([11, 12, 13, 14].iter().all(|m| seen.contains(&(m * 1_000_000))), "{seen:?}");
+    }
 }

@@ -371,20 +371,21 @@ impl Splitter<'_> {
 
     /// A piece that is closer to the other line than the rules allow.
     fn too_close(&self, lines: &Lines) -> Option<Piece> {
-        let class = self.task.nets[self.pair.nets[0] as usize].class;
-        let clearance = self.task.between[class][class];
         for a in &lines[0] {
             for b in &lines[1] {
                 if a.layers & b.layers == 0 {
                     continue;
                 }
+                let clearance = self.task.gap_of(a, b);
                 let need = if a.drill > 0.0 && b.drill > 0.0 {
-                    clearance.via.max((a.drill + b.drill) / 2.0 + self.task.hole_gap - a.half - b.half)
+                    clearance.vias.max((a.drill + b.drill) / 2.0 + self.task.hole_gap - a.half - b.half)
                 } else if a.drill > 0.0 || b.drill > 0.0 {
                     let hole = a.drill.max(b.drill) / 2.0 + self.task.hole_to_copper - a.half.max(b.half);
                     clearance.via.max(hole)
+                } else if self.pair.wide_in & (self.task.areas_of(a) | self.task.areas_of(b)) != 0 {
+                    self.pair.wide
                 } else {
-                    self.pair.clearance
+                    self.pair.clearance[(a.layers & b.layers).trailing_zeros() as usize]
                 };
                 let gap = side_to_side(a.a, a.b, b.a, b.b) - a.half - b.half;
                 if gap < need - SLACK - 1.0 {
@@ -399,9 +400,9 @@ impl Splitter<'_> {
     fn join(&self, paths: &mut [Vec<Vec<Vec2>>; 2], i: usize, at: Vec2, size: ViaSize, layers: [usize; 2]) -> Option<[Vec2; 2]> {
         const FEW: usize = 12;
         let class = self.task.nets[self.pair.nets[0] as usize].class;
-        let clearance = self.task.between[class][class];
+        let clearance = self.task.gap_at([class; 2], layers.iter().fold(0, |m, l| m | 1 << l), at);
         let pitch = self.pair.pitch(layers[0]).max(self.pair.pitch(layers[1]));
-        let apart = via_pitch(size, clearance.via, self.task.hole_gap, pitch);
+        let apart = via_pitch(size, clearance.vias, self.task.hole_gap, pitch);
         let every = (1u32 << self.task.layers.len()) - 1;
         let mut best: Option<Joint> = None;
         // Where the pair turns back, one line has to go around the via of the other one.
@@ -442,7 +443,7 @@ impl Splitter<'_> {
                 for a in &ways[0] {
                     for b in &ways[1] {
                         let cost = a.0 + b.0 + 0.5 * (length(&a.1) - length(&b.1)).abs();
-                        let need = 2.0 * half + self.pair.clearance - 1.0;
+                        let need = 2.0 * half + self.pair.clearance[layer] - 1.0;
                         let is_clear = || a.1.windows(2).all(|s| b.1.windows(2).all(|t| side_to_side(s[0], s[1], t[0], t[1]) >= need));
                         if found.as_ref().is_none_or(|f| cost < f.0) && is_clear() {
                             *found = Some((cost, [a.1.clone(), b.1.clone()]));

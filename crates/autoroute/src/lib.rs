@@ -16,11 +16,13 @@
 //! println!("{} of {} connections are open", found.open.len(), found.wanted);
 //! ```
 
-mod balls;
+mod areas;
+pub mod balls;
 pub mod grid;
 pub mod bridge;
 pub mod chain;
 pub mod current;
+mod cut;
 pub mod cuts;
 pub mod exits;
 pub mod guide;
@@ -32,11 +34,13 @@ pub mod leads;
 pub mod pairs;
 mod parts;
 pub mod short;
+mod shut;
 pub mod plane;
+mod pocket;
 pub mod price;
 pub mod quiet;
 pub mod polish;
-pub mod real;
+mod real;
 pub mod route;
 pub mod search;
 pub mod shadow;
@@ -219,11 +223,15 @@ pub fn route_task(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
 
 fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool, is_short: bool) -> Outcome {
     const COUNT: usize = task::VIA_PRICES.len();
+    const FEW: usize = 5;
     let trial = Trial { task: &task, board, rules, log };
     let effort = Arc::new(Effort::new(is_short));
     // On full boards much depends on what goes first. Another price leads to another order.
     let is_last = effort.is_over();
     let (mut best, mut is_done) = trial.run(0, is_last, watch, &effort);
+    // Where this many have no room, no order connects all, and the last price has to do.
+    let crowded = best.open.iter().filter(|o| !o.is_impossible()).count();
+    let is_far_too_full = crowded > FEW.max(best.wanted as usize / 12);
     let mut take = |found: Vec<(Outcome, bool)>| {
         for (out, _) in &found {
             if out.rank() < best.rank() {
@@ -233,7 +241,7 @@ fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool
         found.iter().any(|f| f.1)
     };
     if !is_done && !is_last {
-        if !effort.is_over() {
+        if !effort.is_over() && !is_far_too_full {
             is_done = take(trial.run_some(1..COUNT - 1, watch, &effort));
         }
         if !is_done {
@@ -242,6 +250,7 @@ fn route_with(task: Task, board: &Board, rules: &Rules, watch: &Watch, log: bool
     }
     best.is_cut_short = is_short && !is_done;
     find_reasons(&task, &mut best.open, watch);
+    cut::at_areas(&task, board, rules, &mut best.copper);
     best
 }
 
@@ -273,7 +282,9 @@ impl Trial<'_> {
             let hopeless = router.hopeless() as usize;
             (outcome(&mut router, board, rules), hopeless)
         });
-        let is_done = out.is_done(hopeless) || watch.is_late();
+        // On a large board other prices take many minutes, and seldom save all vias that end inside it.
+        let is_enough = out.wanted > laid::LARGE && out.open.len() <= hopeless;
+        let is_done = out.is_done(hopeless) || is_enough || watch.is_late();
         (out, is_done)
     }
 
@@ -358,20 +369,19 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
     let mut links = task.join_pairs();
     let (via_price, plan) = (task.via_price, task.plan.clone());
     let again = || Task { via_price, ..Task::planned(board, rules, &Places::new(board), plan.clone()) };
-    let (mut slim, whole) = (again(), again());
-    if links.is_empty() {
-        // Thinner lines may fit where these do not.
-        slim.pairs.iter_mut().for_each(|p| {
-            p.slim();
-        });
-        task = slim;
+    let (mut slim, whole, mut apart) = (again(), again(), again());
+    // Thinner lines may fit where these do not. Where pads leave no room to begin with, that is known before anything is planned.
+    let has_link = |links: &[Link], p: usize| links.iter().any(|l| l.pair == p);
+    let thin: Vec<usize> = (0..task.pairs.len()).filter(|&p| !has_link(&links, p) && slim.pairs[p].slim()).collect();
+    if !thin.is_empty() {
+        thin.iter().for_each(|&p| _ = apart.pairs[p].slim());
+        task = std::mem::replace(&mut slim, again());
+        thin.iter().for_each(|&p| _ = slim.pairs[p].slim());
         links = task.join_pairs();
-        slim = again();
     }
     if links.is_empty() {
         return Err(Box::new(whole));
     }
-    let mut apart = again();
     // The same grid for all, so that ways can stay.
     let mut router = Router::new(&task, whole.grid_step(), watch);
     (router.log, router.effort) = (log, effort.clone());
@@ -394,23 +404,24 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         router = Router::after(&router, &apart, watch);
         router.plan(&nets(&links));
     }
+    if !thin.is_empty() {
+        router.say(|| format!("{} pairs have thinner lines from the start", thin.len()));
+    }
     router.go_on_planning(&nets(&links));
     // Some may have more room with thinner lines.
     let lost: BTreeSet<usize> = links.iter().filter(|l| router.missing_of(l.net) > 0).map(|l| l.pair).collect();
-    let has_link = |p: &usize| links.iter().any(|l| l.pair == *p);
-    let without = (0..task.pairs.len()).filter(|p| !has_link(p));
-    let lost = lost.into_iter().chain(without).filter(|&p| slim.pairs[p].slim()).count();
+    let lost = lost.into_iter().filter(|&p| slim.pairs[p].slim()).count();
     if lost > 0 {
         router.say(|| format!("{lost} pairs need thinner lines"));
         links = slim.join_pairs();
         let mut second = Router::after(&router, &slim, watch);
-        second.plan_from(&router, &nets(&links));
+        second.plan_from(router, &nets(&links));
         router = second;
     }
     if router.is_stopped() {
         // What was planned for the other nets is better than nothing.
         let mut plain = Router::after(&router, &whole, watch);
-        plain.run_from(&router);
+        plain.run_from(router);
         return Ok((outcome(&mut plain, board, rules), 0));
     }
     router.improve_plan(&nets(&links));
@@ -466,7 +477,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         for o in &open {
             router.say(|| format!("open: net {} {} from {:?} to {:?} {:?}", o.net.0, board.nets[o.net.0 as usize], o.from, o.to, o.why));
         }
-        let stuck: Vec<laid::Stuck> = open.iter().map(|o| laid::Stuck { net: o.net.0, from: o.from.vec(), to: o.to.vec(), is_missing: true }).collect();
+        let stuck: Vec<laid::Stuck> = open.iter().map(|o| laid::Stuck { net: o.net.0, from: o.from.vec(), to: o.to.vec(), is_missing: true, shut_by: Vec::new() }).collect();
         if laid::elsewhere(&mut router, &mut made, &stuck) {
             continue;
         }
@@ -493,7 +504,7 @@ fn with_pairs(mut task: Task, board: &Board, rules: &Rules, watch: &Watch, log: 
         router.say(|| format!("{} are open, {} pairs less", open.len(), before - made.len()));
     }
     let mut plain = Router::after(&router, &whole, watch);
-    plain.run_from(&router);
+    plain.run_from(router);
     better(outcome(&mut plain, board, rules));
     Ok((best.unwrap(), hopeless))
 }
@@ -621,12 +632,12 @@ impl Copper {
         }
     }
 
-    /// Millimetres of track.
     /// The nets that it is for.
     pub fn nets(&self) -> std::collections::HashSet<NetId> {
         self.tracks.iter().map(|t| t.net).chain(self.vias.iter().map(|v| v.net)).collect()
     }
 
+    /// Millimetres of track.
     pub fn length(&self) -> f64 {
         self.tracks.iter().map(|t| t.a.distance(t.b)).sum::<f64>() / 1e6
     }

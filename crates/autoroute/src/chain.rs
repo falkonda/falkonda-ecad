@@ -7,7 +7,7 @@
 
 use crate::joined::ByNode;
 use crate::route::{NetRoute, Router, Wire};
-use crate::search::{Port, Query, Scratch, Window};
+use crate::search::{OwnVia, Port, Query, Scratch, Window};
 use crate::own::Own;
 use crate::task::Task;
 use ecad_board::Board;
@@ -100,7 +100,7 @@ impl Router<'_> {
                 ends: ports[1],
                 window: Window { x0: 0, y0: 0, x1: 0, y1: 0 },
                 vias: &vias,
-                via_distance: task.classes[of.class].via.drill + task.hole_gap,
+                hole_gap: task.hole_gap,
                 planes: None,
                 is_pair: false,
                 barred: of.barred,
@@ -124,10 +124,10 @@ impl Router<'_> {
         NetRoute::found(ways.into_iter().flatten().collect(), missing)
     }
 
-    fn own_vias<'a>(&self, wires: impl Iterator<Item = &'a Wire>) -> Vec<u32> {
+    fn own_vias<'a>(&self, wires: impl Iterator<Item = &'a Wire>) -> Vec<OwnVia> {
         let sheet = self.maps.grid.sheet;
-        let steps = wires.flat_map(|w| w.nodes.windows(2)).filter(|s| s[0] as usize / sheet != s[1] as usize / sheet);
-        steps.map(|s| (s[0] as usize % sheet) as u32).collect()
+        let steps = wires.flat_map(|w| w.nodes.windows(2).zip(&w.thin)).filter(|(s, _)| s[0] as usize / sheet != s[1] as usize / sheet);
+        steps.map(|(s, &kind)| OwnVia { at: (s[0] as usize % sheet) as u32, kind }).collect()
     }
 
     /// Where a way between two pins must not go: over the other ways of its net and too close to them, and
@@ -138,23 +138,22 @@ impl Router<'_> {
         let at = ends.map(|p| self.task.pins[p as usize].center);
         let is_shared = |i: usize| at.iter().any(|&p| (grid.point(i) - p).length() < SHARED);
         let of = &self.task.nets[net as usize];
-        let wide = maps.of_net[net as usize].0 as usize * grid.layers;
-        let via = maps.tracks.len() * grid.layers + maps.via_of[of.class][0] as usize;
+        let wide = maps.of_net[net as usize].0 as usize;
+        let via = maps.number_of_via(maps.via_of[of.class][0] as usize);
         for s in ways.flat_map(|w| self.cover_wire(net, w)) {
             let row = s.row as usize * grid.columns;
             let cells = (row + s.from as usize..row + s.to as usize).filter(|&i| !is_shared(i));
             match s.map as usize {
                 m if m == via => closed.vias.extend(cells.map(|i| (i as u32, ()))),
-                m if (wide..wide + grid.layers).contains(&m) => {
-                    closed.tracks.extend(cells.map(|i| (((m - wide) * grid.sheet + i) as u32, ())));
+                m => if let Some(layer) = (0..grid.layers).find(|&l| maps.number_of(wide, l) == m) {
+                    closed.tracks.extend(cells.map(|i| ((layer * grid.sheet + i) as u32, ())));
                 }
-                _ => {}
             }
         }
         for &p in of.chain.iter().filter(|p| !ends.contains(p)) {
             let pin = &self.task.pins[p as usize];
             for (layers, solid) in &pin.copper {
-                let half = maps.tracks[wide / grid.layers].half.iter().copied().fold(0.0, f64::max);
+                let half = maps.tracks[wide].half.iter().copied().fold(0.0, f64::max);
                 let [x0, y0, x1, y1] = grid.around(&solid.bounds, half + grid.step);
                 let cells = (y0..y1).flat_map(|y| (x0..x1).map(move |x| y * grid.columns + x));
                 for i in cells.filter(|&i| !is_shared(i)) {

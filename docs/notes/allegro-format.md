@@ -13,6 +13,7 @@ Binary files of blocks with keys; the layout depends on the version (16.0 to 19)
 - What holds, first to last: the net's own field, Xnet, pair, bus, interface, class, the set DEFAULT. In a region, the physical set DEFAULT means that nets keep their own.
 - Physical sets, 14 numbers for each layer: 1 width, 2 neck, 3 neck length, 5 most width, 7 pair gap, 8 neck gap, 9 neck width of pairs, 10 least gap of pairs, 11 and 12 tolerances of the gap. Before 17.2 all indexes are one less, also in spacing sets.
 - Spacing sets: through pin to through pin 2, SMD 3, via 4, line 5, shape 6; SMD to SMD 8, via 9, line 10, shape 11; via to via 13, line 14, shape 15; line to line 17, shape 18; shape to shape 19; blind via to blind 20, through pin 21, SMD 22, via 23, line 24, shape 25; test pins 29 to 37, test vias 38 to 43; hole to through pin 44, SMD 45, via 46, line 47, shape 48, hole 49 (75 from 17.5); microvia to line 52. The same distances as fields begin at 0x1ce.
+- Sizes of vias are not in the rules, only names of padstacks. So each class gets the vias that most of its nets have on the board (`take_sizes_of_vias` in `ecad-import`), or new ones would be 0.8 mm wide next to 0.45.
 - Hole to hole in files of 16.6 can be a value that was never checked. Poured copper keeps the distance of the nets where a region asks for more.
 
 ## Tables (`Block::Table`, by kind) and memberships

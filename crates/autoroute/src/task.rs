@@ -1,6 +1,7 @@
 //! What there is to route, taken from the board itself: pins, obstacles, and the sizes and
 //! clearances that the design rules ask for.
 
+use crate::areas::{Area, MOST_AREAS, Tiles, lonely_place};
 use crate::cuts::{self, Around, Cuts};
 use crate::exits::Exit;
 use crate::pairs::{self, Gate, Pair};
@@ -13,7 +14,7 @@ use ecad_geom::{Angle, Nm, Pt, Rect, Vec2};
 use ecad_intent::{Feed, Intent};
 use ecad_poly::{Fit, PolySet};
 use ecad_roles::{NetKind, Roles};
-use ecad_rules::{Checker, Disallow, Item, Kind, Limit, Rules, Severity, Size, ZoneConnection};
+use ecad_rules::{Checker, Disallow, Item, Kind, Limit, Looks, Rules, Severity, Size, ZoneConnection};
 use ecad_shape::item::{Outlines, hole, pad_center};
 use ecad_shape::surface::{Surface, filled};
 use ecad_shape::{Shape, closed};
@@ -21,13 +22,13 @@ use ecad_sexpr::NodeId;
 use ecad_signal::Stack;
 use ecad_signal::current::Bar;
 use rayon::prelude::*;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// KiCad lets things be this much closer than the rules say, so rounding does not matter.
 pub const SLACK: f64 = 300.0;
 /// The least distance, for boards whose rules ask for none. Touching is not allowed there either.
-const LEAST_GAP: f64 = 1_000.0;
+pub(crate) const LEAST_GAP: f64 = 1_000.0;
 /// No track is made thinner than this, even if the board's rules know no limit, unless its class asks for it.
 const THINNEST: Nm = 100_000;
 /// How much worse a thin track is that has no current to carry.
@@ -100,7 +101,7 @@ pub struct Net {
     /// The layers where a fast signal would have no plane beside it, though it has on others.
     pub alone: u32,
     /// Whether it starts below a chip with so many balls that each should have a via of its own.
-    pub goes_down: bool,
+    pub goes_down: crate::balls::Down,
     /// The width that a person wants or had, on all layers.
     pub wished: Option<Wide>,
     pub is_ground: bool,
@@ -155,6 +156,8 @@ pub struct Pin {
     /// Whether it only holds a part that has no heat to lead away, or is the contact of a plug. However large it
     /// is, an open hole in it would only draw the solder off, or wear the plug out.
     pub keeps_solder: bool,
+    /// It carries heat away below a chip, and has more solder than it needs.
+    pub is_below_chip: bool,
     /// How many vias it should have to the areas of its net on other layers, if there are some.
     pub ways_down: usize,
     /// Where tracks end best.
@@ -202,7 +205,7 @@ impl Pin {
 
     /// Whether an open hole in it would do harm.
     fn needs_solder(&self, via: ViaSize) -> bool {
-        self.keeps_solder || self.width < SMALL_PAD * via.width
+        self.keeps_solder || self.width < if self.is_below_chip { SMALL_HOT_PAD } else { SMALL_PAD } * via.width
     }
 
     /// Whether a via there stands in this pad, so that its hole has to be filled.
@@ -216,6 +219,8 @@ const DEEP: f64 = 750_000.0;
 
 /// Pads that are narrower than this many vias are small.
 const SMALL_PAD: f64 = 2.5;
+/// The same for those that carry heat away. There is no other way out of them, as pins are all around.
+const SMALL_HOT_PAD: f64 = 1.5;
 
 impl Middle {
     fn line(a: Vec2, b: Vec2) -> Middle {
@@ -269,7 +274,10 @@ pub(crate) const MOST_WISHED: f64 = 5e6;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Gap {
     pub track: f64,
+    /// Of vias from tracks and other copper.
     pub via: f64,
+    /// Of vias from each other.
+    pub vias: f64,
     /// Through the air, where a slot makes the way along the surface long enough. Infinite if no
     /// slot helps, since nothing asks for more along the surface.
     pub air: f64,
@@ -277,26 +285,30 @@ pub struct Gap {
 
 impl Gap {
     /// For what is not in the way of a class at all.
-    const NONE: Gap = Gap { track: -1e9, via: -1e9, air: f64::INFINITY };
+    const NONE: Gap = Gap { track: -1e9, via: -1e9, vias: -1e9, air: f64::INFINITY };
 
     fn of(track: f64, via: f64) -> Gap {
-        Gap { track, via, air: f64::INFINITY }
+        Gap { track, via, vias: via, air: f64::INFINITY }
     }
 
-    fn at_least(self, o: Gap) -> Gap {
+    pub(crate) fn at_least(self, o: Gap) -> Gap {
         // What has no slot to go around needs all of its distance.
         let air = |g: Gap| if g.air < f64::INFINITY { g.air } else { g.track.max(g.via) };
         let has_air = self.air < f64::INFINITY || o.air < f64::INFINITY;
-        Gap { track: self.track.max(o.track), via: self.via.max(o.via), air: if has_air { air(self).max(air(o)) } else { f64::INFINITY } }
+        Gap { track: self.track.max(o.track), via: self.via.max(o.via), vias: self.vias.max(o.vias), air: if has_air { air(self).max(air(o)) } else { f64::INFINITY } }
     }
 }
 
 /// The other net of a pair, and how far tracks have to stay away from its tracks and pads.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Partner {
     pub net: u32,
-    pub track: f64,
+    /// By layers.
+    pub tracks: Arc<[f64]>,
     pub pad: f64,
+    /// See [`Pair::wide_in`].
+    pub wide_in: u64,
+    pub wide: f64,
 }
 
 /// Something that does not move and is in the way of other nets.
@@ -386,6 +398,10 @@ pub struct Task {
     pub classes: Vec<Class>,
     /// By the numbers of two classes.
     pub between: Vec<Vec<Gap>>,
+    /// Where they have to keep other distances than that, the smallest areas first.
+    pub areas: Vec<Area>,
+    /// All that rules for distances may name, with their layers.
+    pub named: Vec<(u32, Arc<Solid>)>,
     /// Between the edges of two drilled holes.
     pub hole_gap: f64,
     /// Between a hole and the copper of other nets.
@@ -426,6 +442,8 @@ struct Reader<'a> {
     /// A net of each class that stands for all of them.
     samples: Vec<NetId>,
     classes: Vec<Class>,
+    /// What rules see in the nets of each class, and the nets that they name together with them.
+    looks: Vec<(u32, Vec<NetId>)>,
     gaps: Vec<Vec<Gap>>,
     /// Areas that rules may name, and a point in each.
     areas: Vec<(&'a Zone, Pt)>,
@@ -433,6 +451,52 @@ struct Reader<'a> {
     surface: Option<Surface>,
     /// The vias that do not go through the board, with the least size that each needs anywhere.
     shorts: Vec<Short>,
+    /// Areas that rules for distances may name.
+    spaces: Vec<Space>,
+}
+
+/// An area in which tracks may have to keep other distances than elsewhere.
+struct Space {
+    layers: u32,
+    solid: Arc<Solid>,
+    /// A point of it that is in as few others as possible.
+    at: Pt,
+    /// A bit for each of the others that this point is in.
+    within: u64,
+}
+
+/// All areas with a name, the smallest first. Those on the same layers with the same name and the same others around them are one.
+fn spaces(board: &Board, rules: &Rules, outlines: &Outlines<'_>, layers: &[Layer]) -> Vec<Space> {
+    if !rules.has_custom(Kind::Clearance) {
+        return Vec::new();
+    }
+    let of_parts = board.footprints.iter().flat_map(|f| f.zones.iter().map(move |z| (Some(f), z)));
+    let zones = board.zones.iter().map(|z| (None, z)).chain(of_parts).filter(|(_, z)| z.keepout.is_some() && !z.name.is_empty());
+    let on = |z: &Zone| layers.iter().enumerate().fold(0, |m, (i, l)| m | (z.layers.contains(*l) as u32) << i);
+    let size = |s: &Solid| s.bounds.size().0 as f64 * s.bounds.size().1 as f64;
+    let mut all: Vec<(&Zone, u32, Solid)> = zones.map(|(f, z)| (z, on(z), Solid::of(&outlines.shape(Item::Zone(f, z), Layer::F_CU)))).collect();
+    all.retain(|a| a.1 != 0 && !a.2.is_empty());
+    all.sort_by(|a, b| size(&a.2).total_cmp(&size(&b.2)));
+    let solids: Vec<&Solid> = all.iter().map(|a| &a.2).collect();
+    // By its name and layers, and the names of those around it.
+    type Key<'a> = (&'a str, u32, BTreeSet<(&'a str, u32)>);
+    let mut kinds: Vec<(Key<'_>, Pt, Vec<Part>)> = Vec::new();
+    for (i, (z, layers, solid)) in all.iter().enumerate() {
+        let Some((at, inside)) = solid.parts.iter().find_map(|p| if let Part::Filled(o) = p { lonely_place(o, &solids) } else { None }) else { continue };
+        let around = inside.into_iter().filter(|&j| j != i).map(|j| (all[j].0.name.as_str(), all[j].1)).filter(|k| *k != (z.name.as_str(), *layers)).collect();
+        let key = (z.name.as_str(), *layers, around);
+        match kinds.iter_mut().find(|k| k.0 == key) {
+            Some(known) => known.2.extend(solid.parts.iter().cloned()),
+            None => kinds.push((key, at, solid.parts.clone())),
+        }
+    }
+    // Those inside of others come first.
+    kinds.sort_by_key(|k| std::cmp::Reverse(k.0.2.len()));
+    kinds.truncate(MOST_AREAS);
+    let names: Vec<(&str, u32)> = kinds.iter().map(|k| (k.0.0, k.0.1)).collect();
+    let within = |k: &Key<'_>| names.iter().enumerate().filter(|n| k.2.contains(n.1)).fold(0, |m, (i, _)| m | 1 << i);
+    let spaces = kinds.iter().map(|(key, at, parts)| Space { layers: key.1, solid: Arc::new(Solid::new(parts.clone())), at: *at, within: within(key) });
+    spaces.collect()
 }
 
 /// The areas with a name, if rules forbid anything.
@@ -466,8 +530,12 @@ fn wanted(limit: Option<Limit<'_>>, or: Nm) -> Nm {
 
 impl<'a> Reader<'a> {
     fn min(&self, kind: Kind, a: Item<'_>, b: Option<Item<'_>>, layer: Option<Layer>) -> f64 {
+        Reader::min_by(&self.checker, kind, a, b, layer)
+    }
+
+    fn min_by(checker: &Checker<'_>, kind: Kind, a: Item<'_>, b: Option<Item<'_>>, layer: Option<Layer>) -> f64 {
         let least = |kind| {
-            let least = self.checker.eval(kind, a, b, layer).map_or(0, |l| l.min()) as f64;
+            let least = checker.eval(kind, a, b, layer).map_or(0, |l| l.min()) as f64;
             // KiCad lets nothing be closer along the surface, not even by what is lost to rounding.
             if kind == Kind::Creepage && least > 0.0 { least + SLACK } else { least }
         };
@@ -477,16 +545,21 @@ impl<'a> Reader<'a> {
             Kind::HoleClearance => &[Kind::PhysicalHoleClearance],
             _ => &[],
         };
-        alike.iter().filter(|k| self.checker.rules.has_custom(**k)).map(|&k| least(k)).fold(least(kind), f64::max)
+        alike.iter().filter(|k| checker.rules.has_custom(**k)).map(|&k| least(k)).fold(least(kind), f64::max)
     }
 
     fn gap(&self, kind: Kind, track: &Track, via: &Via, to: Option<Item<'_>>, layer: Layer) -> Gap {
-        let min = |i: Item<'_>| self.min(kind, i, to, Some(layer)).max(LEAST_GAP);
-        let mut gap = Gap::of(min(Item::Track(track)), min(Item::Via(via)));
+        self.gap_by([&self.checker; 2], kind, track, via, to, layer)
+    }
+
+    /// The same with one that knows where the track is, and one for the via.
+    fn gap_by(&self, [of_track, of_via]: [&Checker<'_>; 2], kind: Kind, track: &Track, via: &Via, to: Option<Item<'_>>, layer: Layer) -> Gap {
+        let min = |checker, i: Item<'_>| Reader::min_by(checker, kind, i, to, Some(layer)).max(LEAST_GAP);
+        let mut gap = Gap::of(min(of_track, Item::Track(track)), min(of_via, Item::Via(via)));
         if kind == Kind::Clearance && self.surface.is_some() {
-            let least = |i, kind| self.checker.eval(kind, i, to, Some(layer)).map_or(0, |l| l.min()) as f64;
-            let straight = |i| least(i, kind).max(if self.checker.rules.has_custom(Kind::PhysicalClearance) { least(i, Kind::PhysicalClearance) } else { 0.0 });
-            let air = straight(Item::Track(track)).max(straight(Item::Via(via))).max(LEAST_GAP);
+            let least = |checker: &Checker<'_>, i, kind| checker.eval(kind, i, to, Some(layer)).map_or(0, |l| l.min()) as f64;
+            let straight = |checker: &Checker<'_>, i| least(checker, i, kind).max(if checker.rules.has_custom(Kind::PhysicalClearance) { least(checker, i, Kind::PhysicalClearance) } else { 0.0 });
+            let air = straight(of_track, Item::Track(track)).max(straight(of_via, Item::Via(via))).max(LEAST_GAP);
             if air < gap.track.min(gap.via) {
                 gap.air = air;
             }
@@ -509,13 +582,21 @@ impl<'a> Reader<'a> {
         let board = self.board;
         let is_ruled = self.checker.rules.has_custom(Kind::TrackWidth);
         let (mut width, mut thinnest, mut widest) = (Vec::new(), Vec::new(), Vec::new());
-        for &layer in &self.layers {
-            let track = planned_track(board, Pt::default(), size(Size::TrackWidth, 200_000), layer, net);
-            let limit = self.checker.eval(Kind::TrackWidth, Item::Track(&track), None, Some(layer));
-            let least = limit.as_ref().map_or(0, Limit::min).max(THINNEST.min(track.width));
+        let own = size(Size::TrackWidth, 200_000);
+        let tracks: Vec<Track> = self.layers.iter().map(|&layer| planned_track(board, Pt::default(), own, layer, net)).collect();
+        let limits: Vec<Option<Limit>> = tracks.iter().map(|t| self.checker.eval(Kind::TrackWidth, Item::Track(t), None, Some(t.layer))).collect();
+        // Who wants thin tracks somewhere has a factory that makes them.
+        let in_areas = self.areas.iter().filter(|_| is_ruled).filter_map(|a| {
+            let track = planned_track(board, a.1, own, self.layers[0], net);
+            self.checker.eval(Kind::TrackWidth, Item::Track(&track), None, Some(track.layer)).and_then(|l| l.range.opt)
+        });
+        let wishes = limits.iter().flatten().filter_map(|l| l.range.opt).filter(|_| is_ruled).chain(in_areas);
+        let floor = wishes.fold(THINNEST.min(own), Nm::min);
+        for limit in limits {
+            let least = limit.as_ref().map_or(0, Limit::min).max(floor);
             let most = limit.as_ref().and_then(|l| l.range.max).unwrap_or(Nm::MAX);
             // Nets of pairs have another width, which is not that of the class.
-            let usual = if is_ruled { wanted(limit, track.width) } else { track.width.min(most) }.max(least);
+            let usual = if is_ruled { wanted(limit, own) } else { own.min(most) }.max(least);
             width.push(usual as f64);
             thinnest.push(least as f64);
             widest.push(most.max(usual) as f64);
@@ -612,6 +693,42 @@ impl<'a> Reader<'a> {
         (layers, is_barred(Item::Via(&planned_via(self.board, at, size, net))))
     }
 
+    /// Those that know what rules for distances say about one place and another one: for a track there, a via, and two vias.
+    fn at_places(&self, [at, away]: [Pt; 2], layer: Layer) -> [Checker<'a>; 3] {
+        let ((track, via), (other, other_via)) = (self.planned(0, at, layer), self.planned(0, away, layer));
+        let checker = |a, b| self.checker.at_place(&[Kind::Clearance, Kind::Creepage, Kind::PhysicalClearance], a, Some(b), layer);
+        [checker(Item::Track(&track), Item::Track(&other)), checker(Item::Via(&via), Item::Track(&other)), checker(Item::Via(&via), Item::Via(&other_via))]
+    }
+
+    /// How far the classes stay away from each other on some layers, with tracks of the first one at one place and those of the
+    /// other one at another.
+    fn between(&self, nets: &[Net], layers: u32, [at, away]: [Pt; 2]) -> Vec<Vec<Gap>> {
+        let count = self.classes.len();
+        // The two lines of a pair may be closer to each other than to others, so they do not stand for their classes together.
+        let is_mate = |n: NetId, o: NetId| self.checker.rules.coupled_net(n) == Some(o);
+        let others = |class: usize, but: NetId| (0..nets.len()).filter(move |&n| n as u32 != but.0).filter(|&n| !nets[n].pins.is_empty() && nets[n].class == class).map(|n| NetId(n as u32)).next();
+        let of_layers = self.layers.iter().enumerate().filter(|(l, _)| count > 0 && layers >> l & 1 == 1);
+        let checkers: Vec<[Checker<'_>; 3]> = of_layers.map(|(_, &layer)| self.at_places([at, away], layer)).collect();
+        let gap = |a: usize, b: usize| {
+            let (mut one, mut two) = (self.samples[a], self.samples[b]);
+            if is_mate(one, two) {
+                match (others(b, two), others(a, one)) {
+                    (Some(net), _) => two = net,
+                    (None, Some(net)) => one = net,
+                    _ => {}
+                }
+            }
+            let on = self.layers.iter().enumerate().filter(|(l, _)| layers >> l & 1 == 1);
+            on.zip(&checkers).fold(Gap::of(LEAST_GAP, LEAST_GAP), |gap, ((_, &layer), [of_track, of_via, of_vias])| {
+                let ((track, via), (other, other_via)) = (self.planned_for(one, a, at, layer), self.planned_for(two, b, away, layer));
+                let to_track = self.gap_by([of_track, of_via], Kind::Clearance, &track, &via, Some(Item::Track(&other)), layer);
+                let vias = Reader::min_by(of_vias, Kind::Clearance, Item::Via(&via), Some(Item::Via(&other_via)), Some(layer)).max(LEAST_GAP);
+                gap.at_least(Gap { vias, ..to_track })
+            })
+        };
+        (0..count).map(|a| (0..count).map(|b| gap(a, b)).collect()).collect()
+    }
+
     /// How far each class stays away from an item.
     fn gaps_to(&mut self, kind: Kind, item: Option<Item<'_>>, at: Pt, layer: Layer) -> u32 {
         let gap = |class: usize| {
@@ -624,6 +741,47 @@ impl<'a> Reader<'a> {
         };
         let gaps: Vec<Gap> = (0..self.classes.len()).map(gap).collect();
         self.known_gaps(gaps)
+    }
+
+    /// The same if the other line of its pair has to stay further away from a track than others do. All of its class do so then.
+    fn with_mate(&mut self, gaps: u32, item: Item<'_>, at: Pt, layer: Layer, nets: &[Net]) -> u32 {
+        let Item::Track(t) = item else { return gaps };
+        let mate = self.checker.rules.coupled_net(t.net).and_then(|m| Some((m, nets.get(m.0 as usize)?.class)));
+        let Some((mate, class)) = mate.filter(|m| m.1 < self.classes.len()) else { return gaps };
+        let (track, via) = self.planned_for(mate, class, at, layer);
+        let own = self.gap(Kind::Clearance, &track, &via, Some(item), layer);
+        let mut all = self.gaps[gaps as usize].clone();
+        let more = all[class].at_least(own);
+        if more == all[class] {
+            return gaps;
+        }
+        all[class] = more;
+        self.known_gaps(all)
+    }
+
+    /// The same if it is just outside of areas with rules of their own, which tracks in there have to keep from it, too.
+    fn beside_areas(&mut self, gaps: u32, kind: Kind, item: Item<'_>, solid: &Solid, l: usize) -> u32 {
+        /// No rule asks for more, as far as this matters.
+        const FAR: f64 = 1_000_000.0;
+        let (Rect { min, max }, mut all) = (solid.bounds, gaps);
+        let (x, y) = ([min.x as f64, (min.x + max.x) as f64 / 2.0, max.x as f64], [min.y as f64, (min.y + max.y) as f64 / 2.0, max.y as f64]);
+        for i in 0..self.spaces.len() {
+            let s = &self.spaces[i];
+            if s.layers >> l & 1 == 0 || !s.solid.bounds.grown(FAR as Nm).touches(&solid.bounds) {
+                continue;
+            }
+            let far = x.iter().flat_map(|&x| y.map(|y| Vec2::new(x, y))).map(|p| s.solid.distance(p, FAR)).fold(FAR, f64::min);
+            if far <= 0.0 || far >= FAR {
+                continue;
+            }
+            let there = self.gaps_to(kind, Some(item), s.at, self.layers[l]);
+            let (old, new) = (&self.gaps[all as usize], &self.gaps[there as usize]);
+            let more: Vec<Gap> = old.iter().zip(new).map(|(o, n)| if n.track.max(n.via) > far { o.at_least(*n) } else { *o }).collect();
+            if more != *old {
+                all = self.known_gaps(more);
+            }
+        }
+        all
     }
 
     fn known_gaps(&mut self, gaps: Vec<Gap>) -> u32 {
@@ -741,13 +899,24 @@ impl Task {
         Task::planned(board, rules, places, Arc::default())
     }
 
-    /// The same for what a person wants.
+    /// Keeps the tracks of a class out of some areas.
+    pub(crate) fn keep_out(&mut self, class: usize, areas: u64) {
+        let gaps: Vec<Gap> = (0..self.classes.len()).map(|c| if c == class { Gap::of(LEAST_GAP, LEAST_GAP) } else { Gap::NONE }).collect();
+        self.gaps.push(gaps);
+        let gaps = self.gaps.len() as u32 - 1;
+        for a in self.areas.iter().enumerate().filter(|a| areas >> a.0 & 1 == 1).map(|a| a.1) {
+            self.things.push(Thing { solid: a.solid.clone(), layers: a.layers, net: 0, gaps, stops_tracks: true, stops_vias: false, is_copper: false, is_area: true, around: None, spares: 0.0, only_small: false });
+        }
+    }
+
+    /// All that a board and its rules ask for, and what a person wants.
     pub fn planned(board: &Board, rules: &Rules, places: &ecad_shape::Places<'_>, plan: Arc<Plan>) -> Task {
         let mut layers: Vec<Layer> = board.layers.iter().map(|l| l.layer).filter(|l| l.is_copper()).collect();
         layers.sort_by_key(|l| l.copper_depth());
         let outlines = Outlines::new(board, rules);
         let checker = rules.on(board, places);
-        let mut r = Reader { board, checker, outlines: &outlines, layers, samples: Vec::new(), classes: Vec::new(), gaps: Vec::new(), areas: ruled_areas(board, rules, &outlines), surface: surface(board, rules), shorts: plan.shorts.kinds.clone() };
+        let spaces = spaces(board, rules, &outlines, &layers);
+        let mut r = Reader { board, checker, outlines: &outlines, layers, samples: Vec::new(), classes: Vec::new(), looks: Vec::new(), gaps: Vec::new(), areas: ruled_areas(board, rules, &outlines), surface: surface(board, rules), shorts: plan.shorts.kinds.clone(), spaces };
         let every = (1u32 << r.layers.len()) - 1;
 
         let mut nets = vec![Net::default(); board.nets.len().max(1)];
@@ -758,7 +927,8 @@ impl Task {
         }
         let zones: Vec<&Zone> = plane_zones(board).map(|z| z.1).collect();
         let mut pins = Vec::new();
-        let mut by_name: HashMap<(String, Option<u32>, Vec<bool>), usize> = HashMap::new();
+        let mut by_name: HashMap<(String, Option<u32>, Looks), usize> = HashMap::new();
+        let mut by_looks = Vec::new();
         // What the classes of nets and the gaps between them depend on.
         const KINDS: [Kind; 10] = [
             Kind::TrackWidth, Kind::ViaDiameter, Kind::HoleSize, Kind::AnnularWidth, Kind::Clearance, Kind::Creepage,
@@ -771,10 +941,19 @@ impl Task {
                 let name = rules.net_class(c.net).name.clone();
                 // Custom rules can tell nets of a class apart, and some even each from all others.
                 let track = planned_track(board, Pt::default(), 200_000, r.layers[0], c.net);
-                let looks = if custom { r.checker.looks(&KINDS, Item::Track(&track), None) } else { Some(Vec::new()) };
+                let via = planned_via(board, Pt::default(), ViaSize { width: 600_000.0, drill: 300_000.0 }, c.net);
+                let looks = if custom { r.checker.looks(&KINDS, &[Item::Track(&track), Item::Via(&via)], None) } else { Some(Looks::default()) };
                 let own = looks.is_none().then_some(net as u32);
-                nets[net].class = *by_name.entry((name, own, looks.unwrap_or_default())).or_insert_with(|| {
+                nets[net].class = *by_name.entry((name, own, looks.unwrap_or_default())).or_insert_with_key(|(name, own, looks)| {
                     let class = r.class_of(c.net);
+                    // Those that are the same to all nets that no rule names together with one of them.
+                    let general: Vec<(u32, [bool; 2])> = looks.meets.iter().filter(|m| m.1 == NetId::NONE).map(|m| (m.0, m.2)).collect();
+                    let key = (name.clone(), *own, looks.atoms.clone(), general, class.clone());
+                    let look = by_looks.iter().position(|k| *k == key).unwrap_or_else(|| {
+                        by_looks.push(key);
+                        by_looks.len() - 1
+                    });
+                    r.looks.push((look as u32, looks.meets.iter().map(|m| m.1).filter(|&n| n != NetId::NONE).collect()));
                     r.classes.push(class);
                     r.samples.push(c.net);
                     r.classes.len() - 1
@@ -809,7 +988,7 @@ impl Task {
             };
             let node = if let Item::Pad(_, p) = c.item { Some(p.node) } else { None };
             let takes_vias = plan.vias_in_pads && matches!(c.item, Item::Pad(_, p) if p.kind == PadKind::Smd && p.drill.is_none());
-            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
+            pins.push(Pin { net: c.net.0, node, copper, center, width, is_pad, takes_vias, keeps_solder: false, is_below_chip: false, ways_down: 1, middle, group: groups.of(i) as u32, joints, gates: Vec::new() });
         }
         merge_classes(&mut r, &mut nets);
         if rules.has_custom(Kind::Disallow) {
@@ -820,17 +999,19 @@ impl Task {
             }
         }
 
-        let count = r.classes.len();
-        let mut between = vec![vec![Gap::of(LEAST_GAP, LEAST_GAP); count]; count];
-        for (a, row) in between.iter_mut().enumerate() {
-            for (b, gap) in row.iter_mut().enumerate() {
-                for &layer in &r.layers {
-                    let (at, away) = (Pt::default(), Pt::default());
-                    let ((track, via), (other, _)) = (r.planned(a, at, layer), r.planned(b, away, layer));
-                    *gap = gap.at_least(r.gap(Kind::Clearance, &track, &via, Some(Item::Track(&other)), layer));
-                }
-            }
-        }
+        let between = r.between(&nets, every, [Pt::default(); 2]);
+        let areas = r.spaces.iter().map(|s| Area {
+            layers: s.layers,
+            solid: s.solid.clone(),
+            both: r.between(&nets, s.layers, [s.at; 2]),
+            one: r.between(&nets, s.layers, [s.at, Pt::default()]),
+            within: s.within,
+            tiles: Arc::new(Tiles::new(&s.solid)),
+        });
+        let areas: Vec<Area> = areas.collect();
+        let named = r.spaces.iter().map(|s| (s.layers, s.solid.clone())).collect();
+        // Mostly their rules are about something else, or say what holds anyway.
+        let areas = if areas.iter().all(|a| a.both == between && a.one == between) { Vec::new() } else { areas };
 
         let (mut things, holes) = obstacles(&mut r, every, &nets, plan.through());
         let cuts = r.cuts(&between, plan.widest());
@@ -874,6 +1055,8 @@ impl Task {
             layers: r.layers,
             classes: r.classes,
             between,
+            areas,
+            named,
             nets,
             pins,
             things,
@@ -895,9 +1078,22 @@ impl Task {
         let intent = Intent::of(board, &roles, rules);
         let with_planes = task.planes.iter().fold(task.plane_layers, |l, p| l | p.layers);
         task.pairs = pairs::find(board, &intent, &r.checker, &task.layers, stack, with_planes);
+        for p in &mut task.pairs {
+            let gap = p.gap.iter().chain(&p.clearance).copied().fold(0.0, f64::max);
+            let [a, b] = p.nets.map(NetId);
+            for (i, s) in r.spaces.iter().enumerate().filter(|_| !task.areas.is_empty()) {
+                for l in (0..task.layers.len()).filter(|l| s.layers >> l & 1 == 1) {
+                    let track = |net| planned_track(board, s.at, p.width[l] as Nm, task.layers[l], net);
+                    let least = r.checker.eval(Kind::Clearance, Item::Track(&track(a)), Some(Item::Track(&track(b))), Some(task.layers[l])).map_or(0, |l| l.min());
+                    if least as f64 > gap + SLACK {
+                        (p.wide_in, p.wide) = (p.wide_in | 1 << i, p.wide.max(least as f64));
+                    }
+                }
+            }
+        }
         for p in &task.pairs {
             for (a, b) in [(0, 1), (1, 0)] {
-                task.nets[p.nets[a] as usize].partner = Some(Partner { net: p.nets[b], track: p.clearance, pad: p.pad_clearance });
+                task.nets[p.nets[a] as usize].partner = Some(Partner { net: p.nets[b], tracks: p.clearance.as_slice().into(), pad: p.pad_clearance, wide_in: p.wide_in, wide: p.wide });
             }
         }
         task.prices = crate::layers::prices(&task, &roles);
@@ -922,8 +1118,9 @@ impl Task {
     fn find_cold_pads(&mut self, board: &Board, roles: &Roles) {
         use ecad_roles::Kind::*;
         const MUCH: f64 = 2.0;
+        const HOT: f64 = 4.0;
         let area = |p: &Pad| p.stack.on(Layer::F_CU).size.x as f64 * p.stack.on(Layer::F_CU).size.y as f64;
-        let mut cold = HashSet::new();
+        let (mut cold, mut hot) = (HashSet::new(), HashSet::new());
         for (part, footprint) in roles.parts.iter().zip(&board.footprints) {
             // Nothing is soldered to these.
             if matches!(part.kind, TestPoint | MountingHole | Shield | Fiducial | Graphic | NetTie) {
@@ -940,9 +1137,11 @@ impl Task {
             let gets_hot = part.kind.is_chip() || matches!(part.kind, Transistor | Led);
             let is_tab = |p: &Pad| pads.len() > 2 && area(p) > MUCH * usual;
             cold.extend(pads.iter().filter(|p| !gets_hot && !is_tab(p)).map(|p| p.node));
+            hot.extend(pads.iter().filter(|p| part.kind.is_chip() && area(p) > HOT * usual).map(|p| p.node));
         }
         for pin in &mut self.pins {
             pin.keeps_solder = pin.node.is_some_and(|n| cold.contains(&n));
+            pin.is_below_chip = pin.node.is_some_and(|n| hot.contains(&n));
         }
     }
 
@@ -1092,7 +1291,13 @@ impl Task {
 
     /// Whether two classes have to stay away from the same things.
     pub fn is_alike(&self, a: usize, b: usize) -> bool {
-        self.between[a] == self.between[b] && self.classes[a].kept_out == self.classes[b].kept_out && self.classes[a].kept_in == self.classes[b].kept_in && self.classes[a].small_in == self.classes[b].small_in
+        self.between[a] == self.between[b] && self.areas.iter().all(|z| z.both[a] == z.both[b] && z.one[a] == z.one[b]) && self.classes[a].kept_out == self.classes[b].kept_out && self.classes[a].kept_in == self.classes[b].kept_in && self.classes[a].small_in == self.classes[b].small_in
+    }
+
+    /// Whether tracks of two classes have to keep the same distances to all others and to all that does not move.
+    pub fn has_same_gaps(&self, a: usize, b: usize) -> bool {
+        let are_same = |rows: &[Vec<Gap>]| rows[a] == rows[b] && rows.iter().all(|row| row[a] == row[b]);
+        are_same(&self.between) && self.gaps.iter().all(|row| row[a] == row[b]) && self.areas.iter().all(|z| are_same(&z.both) && are_same(&z.one))
     }
 
     /// The widest gap that a net has to keep to any other.
@@ -1107,9 +1312,9 @@ impl Task {
         const SMALL: f64 = 100_000.0;
         let through = self.plan.through();
         let mut out = self.clone();
-        for g in out.between.iter_mut().chain(&mut out.gaps).flatten() {
+        for g in out.between.iter_mut().chain(&mut out.gaps).chain(out.areas.iter_mut().flat_map(|a| a.both.iter_mut().chain(&mut a.one))).flatten() {
             let small = |gap: f64| if gap >= through { SMALL } else { gap };
-            *g = Gap::of(small(g.track), small(g.via));
+            *g = Gap { vias: small(g.vias), ..Gap::of(small(g.track), small(g.via)) };
         }
         out
     }
@@ -1210,7 +1415,6 @@ impl Task {
     }
 }
 
-/// Joins classes that only differ in their names.
 /// The board's surface, if rules ask for a distance along it.
 fn surface(board: &Board, rules: &Rules) -> Option<Surface> {
     /// Dirt closes slots that are less wide than this in usual surroundings (IEC 60664-1, 6.8).
@@ -1224,25 +1428,49 @@ fn is_clearance_ruled(r: &Reader<'_>) -> bool {
     [Kind::Clearance, Kind::Creepage, Kind::PhysicalClearance].iter().any(|&k| r.checker.rules.has_custom(k))
 }
 
+/// Joins classes that only differ in their names. Where rules name the two lines of each pair, each net has a class of its own, but
+/// how close a line may be to the other one of its pair is kept with the pair (see [`Partner`]), and here it makes no difference.
 fn merge_classes(r: &mut Reader<'_>, nets: &mut [Net]) {
     let count = r.classes.len();
+    let mates: Vec<Option<NetId>> = r.samples.iter().map(|&n| r.checker.rules.coupled_net(n)).collect();
+    let are_mates = |a: usize, b: usize| mates[a] == Some(r.samples[b]);
     let layers = &r.layers[..if is_clearance_ruled(r) { r.layers.len() } else { 1 }];
-    let row = |a: usize| -> Vec<Gap> {
-        let to = |(b, layer): (usize, Layer)| {
-            let ((track, via), (other, _)) = (r.planned(a, Pt::default(), layer), r.planned(b, Pt::default(), layer));
-            r.gap(Kind::Clearance, &track, &via, Some(Item::Track(&other)), layer)
+    // Everywhere, and in each area.
+    let usual = layers.iter().map(|&l| (l, [Pt::default(); 2]));
+    let inside = r.spaces.iter().filter_map(|s| Some((r.layers[..].get(s.layers.trailing_zeros() as usize).copied()?, s.at)));
+    let places: Vec<(Layer, [Pt; 2])> = usual.chain(inside.flat_map(|(l, at)| [(l, [at; 2]), (l, [at, Pt::default()])])).collect();
+    let checkers: Vec<[Checker<'_>; 3]> = if count > 0 { places.iter().map(|&(layer, at)| r.at_places(at, layer)).collect() } else { Vec::new() };
+    let between = |a: usize, b: usize| -> Vec<Gap> {
+        let to = |(&(layer, [at, away]), [of_track, of_via, _]): (&(Layer, [Pt; 2]), &[Checker<'_>; 3])| {
+            let ((track, via), (other, _)) = (r.planned(a, at, layer), r.planned(b, away, layer));
+            r.gap_by([of_track, of_via], Kind::Clearance, &track, &via, Some(Item::Track(&other)), layer)
         };
-        layers.iter().flat_map(|&l| (0..count).map(move |b| (b, l))).map(to).collect()
+        places.iter().zip(&checkers).map(to).collect()
     };
-    let rows: Vec<Vec<Gap>> = (0..count).map(row).collect();
+    let of_net: HashMap<NetId, usize> = r.samples.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    // Mostly rules name some nets together with a few others each, and all others are alike to them.
+    let special: Vec<BTreeSet<usize>> = r.looks.iter().map(|(_, named)| named.iter().filter_map(|n| of_net.get(n).copied()).collect()).collect();
+    let mut of_look: Vec<Vec<usize>> = vec![Vec::new(); r.looks.iter().map(|l| l.0 as usize + 1).max().unwrap_or(0)];
+    r.looks.iter().enumerate().for_each(|(i, l)| of_look[l.0 as usize].push(i));
+    let is_plain = |a: usize, b: usize| !special[a].contains(&b) && !special[b].contains(&a) && !are_mates(a, b);
+    // Nothing if rules name them all together.
+    let usually = |s: usize, t: usize| -> Option<Vec<Gap>> {
+        let mut pairs = of_look[s].iter().flat_map(|&a| of_look[t].iter().map(move |&b| (a, b)));
+        pairs.find(|&(a, b)| is_plain(a, b)).map(|(a, b)| between(a, b))
+    };
+    let rows: Vec<Vec<Option<Vec<Gap>>>> = (0..of_look.len()).map(|s| (0..of_look.len()).map(|t| usually(s, t)).collect()).collect();
+    let named: Vec<BTreeMap<usize, Vec<Gap>>> = (0..count).map(|a| (0..count).filter(|&b| !is_plain(a, b)).map(|b| (b, between(a, b))).collect()).collect();
     let mut kept: Vec<usize> = Vec::new();
     let mut new = vec![0; count];
     for i in 0..count {
         let c = &r.classes[i];
         let same = kept.iter().position(|&k| {
             let o = &r.classes[k];
-            let all = |c: &Class| Class { name: String::new(), ..c.clone() };
-            all(o) == all(c) && rows[k] == rows[i]
+            let [own, other] = [i, k].map(|n| &rows[r.looks[n].0 as usize]);
+            let gaps = |a: usize, b: usize| named[a].get(&b).or(rows[r.looks[a].0 as usize][r.looks[b].0 as usize].as_ref());
+            let are_alike = own.iter().zip(other).all(|(a, b)| a.is_none() || b.is_none() || a == b);
+            let is_same = |&b: &usize| are_mates(k, b) || are_mates(i, b) || gaps(i, b) == gaps(k, b);
+            Class { name: String::new(), ..c.clone() } == Class { name: String::new(), ..o.clone() } && are_alike && named[i].keys().chain(named[k].keys()).all(is_same)
         });
         new[i] = same.unwrap_or_else(|| {
             kept.push(i);
@@ -1285,6 +1513,8 @@ fn obstacles(r: &mut Reader<'_>, every: u32, nets: &[Net], through: f64) -> (Vec
             let mut by_gaps: Vec<(u32, u32)> = Vec::new();
             for l in on {
                 let gaps = r.gaps_to(kind, Some(item), at, r.layers[l]);
+                let gaps = r.with_mate(gaps, item, at, r.layers[l], nets);
+                let gaps = r.beside_areas(gaps, kind, item, &solid, l);
                 match by_gaps.iter_mut().find(|g| g.0 == gaps) {
                     Some(known) => known.1 |= 1 << l,
                     None => by_gaps.push((gaps, if by_layer { 1 << l } else { layers })),

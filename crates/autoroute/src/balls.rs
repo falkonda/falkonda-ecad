@@ -4,12 +4,30 @@
 //! balls that it passes, so in the end most of them fight for the top layer. And what goes down below the chip
 //! has to come up again elsewhere, so vias are cheap for the whole net, not only below the chip.
 
-use crate::task::Task;
+use crate::task::{LEAST_GAP, Task};
 use ecad_board::{Board, PadKind};
-use ecad_geom::Rect;
+use ecad_geom::{Nm, Rect, Vec2};
 
 /// What a via costs such nets, in millimetres of track.
 pub(crate) const PRICE: f64 = 0.4;
+
+/// Which nets start below a chip with so many balls that each should have a via of its own.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Down {
+    #[default]
+    Never,
+    /// Only if vias may end inside the board, then from the start, though such vias come later. Others have no room between its
+    /// balls, but only in the few places without some, so each via that is not needed is in the way.
+    Short,
+    Always,
+}
+
+impl Down {
+    /// Whether vias are cheap for it on a board that may have some that end inside.
+    pub(crate) fn is_on(self, has_short_vias: bool) -> bool {
+        self == Down::Always || self == Down::Short && has_short_vias
+    }
+}
 
 /// Marks the nets of chips with so many balls so close together that not all of them get out on one layer.
 pub(crate) fn mark(board: &Board, task: &mut Task) {
@@ -35,7 +53,38 @@ pub(crate) fn mark(board: &Board, task: &mut Task) {
         let (width, height) = Rect::of(at.iter().map(|b| b.round())).size();
         let places = (width as f64 / pitch + 1.0) * (height as f64 / pitch + 1.0);
         if pitch < PITCH && pads.len() as f64 > FULL * places {
-            pads.iter().for_each(|p| task.nets[p.net.0 as usize].goes_down = p.net.0 != 0);
+            let ball = pads.iter().map(|p| p.stack.on(task.layers[0]).size).map(|s| s.x.min(s.y) as f64 / 2.0).fold(f64::INFINITY, f64::min);
+            for p in pads.iter().filter(|p| p.net.0 != 0) {
+                let class = task.nets[p.net.0 as usize].class;
+                let via = task.classes[class].small_via.unwrap_or(task.classes[class].via);
+                let gap = task.gap_at([class; 2], 1, p.position.vec()).via.max(LEAST_GAP);
+                let has_room = pitch * std::f64::consts::FRAC_1_SQRT_2 >= via.width / 2.0 + gap + ball;
+                let net = &mut task.nets[p.net.0 as usize];
+                net.goes_down = net.goes_down.max(if has_room { Down::Always } else { Down::Short });
+            }
+            let rim = Rect::of(at.iter().map(|b| b.round())).grown((-pitch / 2.0) as Nm);
+            pads.iter().filter(|p| rim.contains(p.position)).for_each(|p| lead_between(task, p.position.vec(), p.net.0, pitch, ball));
         }
     }
+}
+
+/// Lets the tracks of a ball that is not at the rim get so thin that they fit between two others. If not, all of them could only
+/// go down, and soon there is no room for so many vias.
+fn lead_between(task: &mut Task, at: Vec2, net: u32, pitch: f64, ball: f64) {
+    /// To have a bit of room, if it is there. Few different widths need fewer maps.
+    const EASE: f64 = 10_000.0;
+    const STEP: f64 = 5_000.0;
+    let own = &task.nets[net as usize];
+    // Supplies have areas and need more than such a track.
+    if own.power.is_some() || !own.planes.is_empty() {
+        return;
+    }
+    let layers = own.pins.iter().map(|&p| &task.pins[p as usize]).find(|p| p.center.round() == at.round()).map_or(0, |p| p.layers());
+    let beside = task.things.iter().filter(|t| t.is_copper && !t.is_area && t.net != net && t.layers & layers != 0 && t.solid.distance(at, 1.1 * pitch) < 1.1 * pitch);
+    let gap = beside.map(|t| task.gap(t, own.class).track).fold(0.0, f64::max);
+    let room = pitch - 2.0 * ball - 2.0 * gap;
+    let class = &task.classes[own.class];
+    let thin = |l: usize| (((room - EASE) / STEP).floor() * STEP).max(class.thinnest[l]);
+    let neck = own.neck.iter().enumerate().map(|(l, &w)| if layers >> l & 1 == 1 && room >= class.thinnest[l] { w.min(thin(l)) } else { w }).collect();
+    task.nets[net as usize].neck = neck;
 }
