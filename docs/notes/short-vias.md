@@ -45,7 +45,10 @@ room on the other layers and make a board dearer.
   Also above 1,000 connections, if the plan already had no way for all, what fights at the end takes them right away (`settle_less_deep`), without the other
   tries before it. On vme-wren those tries took so long that the time was over before the first short via.
 - In the search they are kinds 2 and up beside the usual and the small via (`Task::shorts`), three times as dear, each with a map of its own that only
-  has walls on the layers it joins. Pairs don't use them. They may be in pads, as the factory fills them anyway.
+  has walls on the layers it joins. Pairs don't use them. Laser vias may be in every pad that is soldered, small capacitors too, as the factory fills them anyway.
+- **Stacks**: two laser holes on top of each other (1 to 2, 2 to 3) are one kind of their own, which costs 1.7 holes. Ways of both sides of such a kind may also
+  meet at one place. They are written as two vias with "filling yes", and so is a laser via in a pad. Older files than 20250228 can't say it, and get none.
+  Not if a rule says `microvia_stack_depth` 1.
 - **Full boards** (`fills_up` in `route`): if a quarter of all wires, but at least 50, have no room after 8 rounds or no way at all, vias through the
   board are too large for it, and all nets may take short ones from then on. They cost 0.6 of a usual via then: the factory's extra steps are paid
   once, however many there are, and two short ones block less than one through all layers. No connection is to blame alone, so `Gain::connections` is 0
@@ -54,6 +57,8 @@ room on the other layers and make a board dearer.
   The same above 1,000 connections if after 12 rounds more than 70 % of what fought after 8 still does. On vme-wren 410 wires did (463 after 8). After 22 rounds
   it were 31 with short vias and 215 without, and 4 connections stayed open in the end instead of 13.
   Above 4,000 connections after 4 rounds already, if 15 % of all wires have no room by then. A round takes a minute there.
+  On any board right after the first round, if more than 10 % of all wires have no way at all (`NEVER`). The 0.4 mm balls of the UNO Q leave no room for a hole through
+  the board: 1,224 wires. Compared there with waiting for round 8: the same time for 30 rounds, and tracks about 9 % shorter.
 - A board above 1,000 connections that is complete keeps the short vias it got. To try other prices for vias takes many minutes there and never saved all of them.
 - **Sizes**: rules of a project for vias mostly mean those through the board, but KiCad holds them against all. So `Class::shorts` has a size for each class that
   fits everywhere, in all areas with a name, too. vme-wren asks for 0.4 mm with a hole of 0.2 under its large chips; before, 108 laser vias were smaller. A smaller one
@@ -71,5 +76,5 @@ The drill files of a board with a via from layer 1 to 2 are the same as those of
 ## Next
 - Fewer of them on full boards: 2,103 vias on the Rex, people have 1,886. Buried ones are as wide there as the rules ask of vias through the board.
 - `LAYS_SHORT_VIAS` in `wishes.rs` is on. The questions of the window belong into the guide.
-- Laser vias on top of each other or on buried ones, or through two sheets at once; choosing the kind of a via that is there.
+- Laser vias on top of buried ones, or through two sheets at once; choosing the kind of a via that is there.
 - Boards made from a schematic: a build with thin sheets where that saves layers.
